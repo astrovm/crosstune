@@ -305,8 +305,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     }
     // Putting the words in time: a line tapped is the one being sung. Only while something says where the song is.
     var timingPrompt by rememberSaveable(song) { mutableStateOf<TimingPrompt?>(null) }
-    val track = state.following?.takeUnless { it.ad }
-    // An ad hides an automatic offer. Leave the user's own timing tools open across it.
+    val track = state.following?.takeIf { it.timingKnown && !it.ad }
+    // Wait for the song's own clock before offering timing. Keep the tools open if the user asked for them.
     val timingTrack = if (timingPrompt == TimingPrompt.MANUAL) state.following else track
     val syncing = timingPrompt != null && timingTrack != null && state.lyricLines.isNotEmpty() && !state.lyricsTimedByEar
     // Words timed for another take of the song are likely off, so putting them in time is offered once for each song, as soon as
@@ -316,7 +316,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     var offered by rememberSaveable(song) { mutableStateOf(false) }
     val offTake = state.lyricsOffTake
     LaunchedEffect(song, offTake, track != null) {
-        if (offTake && track?.timingKnown == true && !offered) {
+        if (offTake && track != null && !offered) {
             offered = true
             if (timingPrompt == null) timingPrompt = TimingPrompt.AUTOMATIC
         }

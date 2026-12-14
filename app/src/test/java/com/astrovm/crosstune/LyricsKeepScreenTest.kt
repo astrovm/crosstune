@@ -124,6 +124,27 @@ class LyricsKeepScreenTest {
     }
 
     @Test
+    fun thePositionArrivingAfterTheTitleOffersTimingOnceForThatSong() {
+        val player = following(playing = false)
+        val waiting = player.copy(timingKnown = false, loading = true)
+        var shown by mutableStateOf(state(waiting).copy(lyricsOffTake = true))
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(shown, ScreenActions()) } }
+        val reason = composeRule.onNodeWithText(composeRule.activity.getString(R.string.lyrics_sync_reason))
+        reason.assertDoesNotExist()
+        shown = shown.copy(following = player)
+        reason.assertExists()
+        shown = shown.copy(following = waiting)
+        reason.assertDoesNotExist()
+        shown = shown.copy(following = player)
+        reason.assertExists()
+        composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_sync_done)).performClick()
+        shown = shown.copy(following = waiting)
+        reason.assertDoesNotExist()
+        shown = shown.copy(following = player)
+        reason.assertDoesNotExist()
+    }
+
+    @Test
     fun aTimingOfferWaitsForTheSongAfterAMarkedAd() {
         val player = following(playing = false)
         var shown by mutableStateOf(state(player.copy(ad = true)).copy(lyricsOffTake = true))
