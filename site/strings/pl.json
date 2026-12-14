@@ -124,7 +124,7 @@
     ],
     [
       "p",
-      "Jeśli aplikacja nie znajdzie tekstu, może wysłać nazwę wykonawcy do amerykańskiego sklepu Apple, by ocenić, czy utwór jest instrumentalny. Gdy wśród wykonawców o tej samej nazwie kilka gatunków zajmuje pierwsze miejsce, aplikacja może wysłać do Apple identyfikator wykonawcy w Apple Music oraz kod kraju sklepu (US), by sprawdzić gatunki maksymalnie dziesięciu albumów."
+      "Podczas wyszukiwania tekstu aplikacja może wysłać nazwę wykonawcy do amerykańskiego sklepu Apple, by ocenić, czy utwór jest instrumentalny. Jeśli nie znajdzie tekstu, a wśród wykonawców o tej samej nazwie kilka gatunków zajmuje pierwsze miejsce, aplikacja może wysłać do Apple identyfikator wykonawcy w Apple Music oraz kod kraju sklepu (US), by sprawdzić gatunki maksymalnie dziesięciu albumów."
     ],
     [
       "p",

@@ -124,7 +124,7 @@
     ],
     [
       "p",
-      "Findet die App keinen Liedtext, kann sie den Künstlernamen an den US-Store von Apple senden, um einzuschätzen, ob das Stück instrumental ist. Sind bei gleichnamigen Künstlern mehrere Genres gleich häufig, kann sie Apple die Apple Music-ID des Künstlers und den Ländercode US senden, um die Genres von bis zu zehn Alben zu prüfen."
+      "Bei der Suche nach Liedtexten kann die App den Künstlernamen an den US-Store von Apple senden, um einzuschätzen, ob das Stück instrumental ist. Findet sie keinen Liedtext und sind bei gleichnamigen Künstlern mehrere Genres gleich häufig, kann sie Apple die Apple Music-ID des Künstlers und den Ländercode US senden, um die Genres von bis zu zehn Alben zu prüfen."
     ],
     [
       "p",

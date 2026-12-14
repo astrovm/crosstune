@@ -124,7 +124,7 @@
     ],
     [
       "p",
-      "Als de app geen songtekst vindt, kan hij de naam van de artiest naar de Amerikaanse winkel van Apple sturen om in te schatten of het nummer instrumentaal is. Komen meerdere genres even vaak voor bij artiesten met dezelfde naam, dan kan de app Apple de Apple Music-ID van de artiest en de landcode US van de winkel sturen om het genre van maximaal tien albums te controleren."
+      "Bij het zoeken naar songteksten kan de app de naam van de artiest naar de Amerikaanse winkel van Apple sturen om in te schatten of het nummer instrumentaal is. Als de app geen songtekst vindt en meerdere genres even vaak voorkomen bij artiesten met dezelfde naam, kan de app Apple de Apple Music-ID van de artiest en de landcode US van de winkel sturen om het genre van maximaal tien albums te controleren."
     ],
     [
       "p",

@@ -124,7 +124,7 @@
     ],
     [
       "p",
-      "Si l’appli ne trouve pas les paroles, elle peut envoyer le nom de l’artiste à la boutique américaine d’Apple pour estimer si le morceau est instrumental. Si plusieurs genres arrivent à égalité parmi les artistes du même nom, elle peut envoyer à Apple l’identifiant Apple Music de l’artiste et le code de pays US pour vérifier le genre de dix albums au maximum."
+      "Pendant la recherche de paroles, l’appli peut envoyer le nom de l’artiste à la boutique américaine d’Apple pour estimer si le morceau est instrumental. Si elle ne trouve pas les paroles et que plusieurs genres arrivent à égalité parmi les artistes du même nom, elle peut envoyer à Apple l’identifiant Apple Music de l’artiste et le code de pays US pour vérifier le genre de dix albums au maximum."
     ],
     [
       "p",

@@ -124,7 +124,7 @@
     ],
     [
       "p",
-      "Jika lirik tidak ditemukan, aplikasi dapat mengirim nama artis ke toko Apple AS untuk memperkirakan apakah lagu itu instrumental. Jika beberapa genre sama seringnya muncul di antara artis bernama sama, aplikasi dapat mengirim ID Apple Music artis dan kode negara toko US ke Apple untuk memeriksa genre hingga sepuluh album."
+      "Saat mencari lirik, aplikasi dapat mengirim nama artis ke toko Apple AS untuk memperkirakan apakah lagu itu instrumental. Jika lirik tidak ditemukan dan beberapa genre sama seringnya muncul di antara artis bernama sama, aplikasi dapat mengirim ID Apple Music artis dan kode negara toko US ke Apple untuk memeriksa genre hingga sepuluh album."
     ],
     [
       "p",

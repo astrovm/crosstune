@@ -124,7 +124,7 @@
     ],
     [
       "p",
-      "If the app can’t find lyrics, it may send the artist’s name to Apple’s US store to check whether the song is likely instrumental. If artists with the same name tie across genres, it may send Apple the artist’s Apple Music ID and the US store code to check the genres of up to ten albums."
+      "While looking for lyrics, the app may send the artist’s name to Apple’s US store to check whether the song is likely instrumental. If no lyrics turn up and artists with the same name tie across genres, it may send Apple the artist’s Apple Music ID and the US store code to check the genres of up to ten albums."
     ],
     [
       "p",

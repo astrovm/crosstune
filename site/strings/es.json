@@ -124,7 +124,7 @@
     ],
     [
       "p",
-      "Si la app no encuentra la letra, puede enviar el nombre del artista a la tienda de Apple de EE. UU. para averiguar si es probable que el tema sea instrumental. Si entre artistas con el mismo nombre hay un empate entre géneros, puede enviarle a Apple el ID del artista en Apple Music y el código de tienda US para consultar el género de hasta diez álbumes."
+      "Mientras busca la letra, la app puede enviar el nombre del artista a la tienda de Apple de EE. UU. para averiguar si es probable que el tema sea instrumental. Si no encuentra la letra y hay un empate entre los géneros de artistas con el mismo nombre, puede enviarle a Apple el ID del artista en Apple Music y el código de tienda US para consultar el género de hasta diez álbumes."
     ],
     [
       "p",

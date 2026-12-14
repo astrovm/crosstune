@@ -124,7 +124,7 @@
     ],
     [
       "p",
-      "Se non trova il testo, l’app può inviare il nome dell’artista allo store statunitense di Apple per capire se il brano è probabilmente strumentale. Se tra gli artisti omonimi più generi sono a pari merito, può inviare ad Apple l’ID Apple Music dell’artista e il codice paese US dello store per verificare il genere di un massimo di dieci album."
+      "Durante la ricerca del testo, l’app può inviare il nome dell’artista allo store statunitense di Apple per capire se il brano è probabilmente strumentale. Se non trova il testo e tra gli artisti omonimi più generi sono a pari merito, può inviare ad Apple l’ID Apple Music dell’artista e il codice paese US dello store per verificare il genere di un massimo di dieci album."
     ],
     [
       "p",

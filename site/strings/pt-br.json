@@ -124,7 +124,7 @@
     ],
     [
       "p",
-      "Se não encontrar a letra, o app pode enviar o nome do artista à loja da Apple nos EUA para avaliar se a música é instrumental. Em caso de empate entre os gêneros mais comuns de artistas com o mesmo nome, o app pode enviar à Apple o ID do artista no Apple Music e o código do país da loja (US) para consultar o gênero de até dez álbuns."
+      "Durante a busca pela letra, o app pode enviar o nome do artista à loja da Apple nos EUA para avaliar se a música é instrumental. Se não encontrar a letra e houver empate entre os gêneros mais comuns de artistas com o mesmo nome, o app pode enviar à Apple o ID do artista no Apple Music e o código do país da loja (US) para consultar o gênero de até dez álbuns."
     ],
     [
       "p",
