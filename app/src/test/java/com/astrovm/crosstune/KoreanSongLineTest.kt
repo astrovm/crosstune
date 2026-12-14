@@ -44,14 +44,16 @@ class KoreanSongLineTest {
 
     @Test
     fun theLinePickerKeepsTheWordsOfALineTogether() {
+        val next = "너를 사랑한다면 기다릴게 언제까지나"
         compose.setContent {
             CrosstuneTheme {
                 WithOverlays(true, rememberOverlays { false }, true) {
-                    ChooseLinesSheet(song, listOf(text), emptyList(), emptyList(), { null }, false, { _, _ -> }, {})
+                    ChooseLinesSheet(song, listOf(text, next), emptyList(), emptyList(), { null }, false, { _, _ -> }, {})
                 }
             }
         }
         rows(text)
+        rows(next)
     }
 
     @Test
