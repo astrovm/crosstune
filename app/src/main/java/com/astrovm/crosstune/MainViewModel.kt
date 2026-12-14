@@ -2344,6 +2344,7 @@ internal class MainViewModel(
         currentCoroutineContext().ensureActive()
         if (there != null) {
             openPlayer(song, there.appPackage, link, session = there.session)
+            castStarting(song)
             if (!there.clock.playing) source.playPause(song, true, there.appPackage, there.session)
             return
         }
@@ -2355,6 +2356,8 @@ internal class MainViewModel(
             return
         }
         openPlayer(song, app, link)
+        // playSong sends the command before it waits for the app to start. Pause can arrive during that wait.
+        castStarting(song)
         // Other apps can be asked by name. YouTube Music needs its own exact link, and Spotify is opened on it.
         val asked = service.playsAskedSongs && (exact || service != MusicService.YOUTUBE_MUSIC) &&
             source?.playSong(song, app, link, mustStart = true) == true
@@ -2373,13 +2376,11 @@ internal class MainViewModel(
         leftJob?.cancel()
         adJob?.cancel()
         val source = playback?.takeIf { it.hasAccess() }
-        if (asked) castSent(song)
         if (asked && (source == null || playsAsAsked(source, song, app, link, exact))) return true
         currentCoroutineContext().ensureActive()
         if (source == null || !exact || app == null) return false.also { closePlayer() }
         val mayComeBack = source.unlockGuard()
         if (!openWatched(source, song, app, link)) return false.also { closePlayer() }
-        castSent(song)
         val holdStart = HoldStart(now)
         // Kept as the wait after the ads is, so closing the player meanwhile, with Back or another link, ends this one too.
         val (seen, busy) = coroutineScope { asyncKept({ adJob = it }) { seenPlayingOrBusy(source, song, app, link, holdStart) }.await() }
@@ -2700,37 +2701,53 @@ internal class MainViewModel(
         }
     }
 
+    /** An ad or a buffering report says nothing about whether the song is paused. */
+    private val Following.castPlaying: Boolean?
+        get() = if (loading || ad) null else clock.playing
+
     private fun setCastPlaying(play: Boolean) {
-        val playing = uiState.player?.following?.clock?.playing ?: return startCast(play)
+        val playing = uiState.player?.following?.castPlaying ?: return startCast(play)
+        // When the listener pauses during the start check, don't retry by opening the app in front.
+        if (!play && lastRequest?.castPlay != null) stopCastStart()
         if (playing != play) playerPlayPause() else if (!play) stopResume()
     }
 
     /** Before the TV's app reports a clock, Pause still stops the opening, and Play can ask for it again. */
     private fun startCast(play: Boolean) {
         val request = lastRequest ?: return
-        if (request.castPlay == null || request.castPlay == play) return
+        if (request.castPlay == null) return
+        // The app can buffer or play an ad again later, after the first clock has already arrived.
+        val player = uiState.player
+        if (player?.following != null) request.starting = player.song
+        if (request.castPlay == play) return
         // A queued Open belongs to the old request even if another Play arrives before the activity sees it.
         lastRequest = request.copy(castPlay = play)
         pendingPlay = play && request.starting == null
         if (!play) {
             stopResume()
-            handingOver?.cancel()
-            uiState = uiState.copy(playingResult = false)
+            stopCastStart()
         } else if (uiState.result != null) {
             viewModelScope.launch { handlePendingPlay() }
         }
     }
 
-    private fun castSent(song: MusicMetadata) {
+    private fun stopCastStart() {
+        handingOver?.cancel()
+        adJob?.cancel()
+        uiState = uiState.copy(playingResult = false)
+    }
+
+    private fun castStarting(song: MusicMetadata) {
         val request = lastRequest ?: return
-        if (request.castPlay == true && uiState.result == song && uiState.player?.following == null) request.starting = song
+        if (request.castPlay == true && uiState.player?.following?.castPlaying == null) request.starting = song
     }
 
     private fun firstCastClock(song: MusicMetadata, following: Following?) {
         val request = lastRequest ?: return
-        if (request.starting != song || following == null) return
+        if (request.starting != song) return
+        val playing = following?.castPlaying ?: return
         request.starting = null
-        if (request.castPlay == false && following.clock.playing) playerPlayPause()
+        if (request.castPlay == false && playing) playerPlayPause()
     }
 
     /** What this TV plays, for the phones casting to it; null while it plays nothing. */
@@ -2923,6 +2940,7 @@ internal class MainViewModel(
             (over == null || !sameSong(playing.metadata, over) || link?.let { playedAs[app to it] }?.let { sameSong(playing.metadata, it) } == true)
 
     fun closePlayer() {
+        lastRequest?.starting = null
         // Nor brought back to it, or Crosstune to the app, once an ad's over.
         leftJob?.cancel()
         resumeJob?.cancel()
