@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import com.astrovm.crosstune.LyricsFinder.Lyrics
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -50,6 +51,54 @@ class LyricsFinderShapesTest {
         """{"result":{"songs":[{"id":2,"name":"$name","artists":$artists$extra}]}}"""
 
     private fun words(result: Lyrics) = (result as? Lyrics.Found)?.words
+
+    private val doubledTitle = MusicMetadata("夜空色", "夜空色 - 星の声")
+
+    /** Only the search with this exact credit can find the song. */
+    private fun onlyUnder(artist: String, named: String = doubledTitle.title, by: String = artist) {
+        route(lyric = """{"lrc":{"lyric":"[00:03.00]one\n[00:06.00]two"}}""")
+        val answer = fake.handler
+        fake.handler = { request ->
+            if (request.url.queryParameter("s") == "${doubledTitle.title} $artist") {
+                FakeSpotify.html(request, netEaseSong(name = named, artists = """[{"name":"$by"}]"""))
+            } else answer(request)
+        }
+    }
+
+    @Test
+    fun aPlayerMayRepeatTheSongTitleBeforeTheArtist() {
+        onlyUnder("星の声")
+        for (dash in listOf(" - ", " – ", " — ")) {
+            val result = lookUp(doubledTitle.copy(artist = "夜空色${dash}星の声")) as Lyrics.Found
+            assertEquals("one\ntwo", result.words)
+            assertEquals(listOf(3_000L, 6_000L), result.lines.map { it.timeMs })
+        }
+    }
+
+    @Test
+    fun theWholeCreditHasTheFirstChanceEvenWhenTheSongHasTheSameName() {
+        onlyUnder(doubledTitle.artist)
+        assertEquals("one\ntwo", words(lookUp(doubledTitle)))
+        assertTrue(fake.requestedUrls.none { it.toHttpUrl().queryParameter("s") == "夜空色 星の声" })
+    }
+
+    @Test
+    fun takingOffTheTitleStillChecksTheSingerAndTheTake() {
+        onlyUnder("星の声", by = "別の歌手")
+        assertEquals(Lyrics.None, lookUp(doubledTitle))
+        onlyUnder("星の声", named = "夜空色 (Live)")
+        assertEquals(Lyrics.None, lookUp(doubledTitle))
+    }
+
+    @Test
+    fun anUnrelatedCreditOrRecordingNoteIsNotASinger() {
+        for ((credit, artist) in listOf("夜空 - 星の声" to "星の声", "星の声" to "歌手") +
+            listOf("Topic", "Live", "Unknown Artist", "群星").map { "夜空色 - $it" to it }) {
+            onlyUnder(artist)
+            assertEquals(credit, Lyrics.None, lookUp(doubledTitle.copy(artist = credit)))
+            assertTrue(credit, fake.requestedUrls.none { it.toHttpUrl().queryParameter("s") == "夜空色 $artist" })
+        }
+    }
 
     @Test
     fun answersLrclibSendsThatArentSongsOrHaveNoNamesAreLeftOut() {
