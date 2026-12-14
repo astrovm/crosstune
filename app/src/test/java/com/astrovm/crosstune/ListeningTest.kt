@@ -4027,6 +4027,92 @@ class ListeningTest {
     }
 
     @Test
+    fun aRemixerAloneDoesNotCloseStudyButTwoHearingsFollowingTheRemixDoChangeTheWords() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        click(string(R.string.lyrics_study))
+        waitForText(string(R.string.practice_song))
+        val asked = fake.requestedUrls.size
+        val remix = "$LANTERNS (Night Remix)"
+        hearing.heard(remix, 81.0, listens = 5, artist = "DJ Moth")
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        assertTrue(followedAt() < 50_000)
+        waitForText(string(R.string.practice_song))
+        // The correction breaks the streak. When playback really changes, two places that agree are enough.
+        hearing.heard(LANTERNS, 37.0, listens = 6, lengthMs = LANTERNS_MS)
+        hearing.heard(remix, 6.0, listens = 7, artist = "DJ Moth")
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        followTo(43_000)
+        hearing.song(remix, 12.0, artist = "DJ Moth", lengthMs = 336_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == remix }
+        assertEquals("DJ Moth", controllerModel().uiState.lyricsFor?.artist)
+        assertTrue("The remix is ${followedAt()} ms in", followedAt() in 12_000..19_999)
+    }
+
+    @Test
+    fun theSameLiveTakeHasToBeHeardInARowAtPlacesThatAgreeToChangeTheWords() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 120.0)
+        val asked = fake.requestedUrls.size
+        val live = "$LANTERNS (Live)"
+        hearing.heard(live, 81.0, listens = 5)
+        hearing.heard(live, 6.0, listens = 6)
+        hearing.next.trySend(Heard.Nothing)
+        hearing.heard(live, 6.0, listens = 8)
+        hearing.next.trySend(Heard.Song(MusicMetadata(live, "Band", lengthMs = 336_000), null))
+        hearing.heard(live, 6.0, listens = 10)
+        hearing.song(live, 6.0, "hall", lengthMs = 336_000)
+        hearing.song(live, 6.0, "park", lengthMs = 336_000)
+        hearing.song(live, 6.0, "park", lengthMs = 302_000)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 13 }
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        hearing.song(live, 6.0, "park", lengthMs = 302_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == live }
+        assertTrue(followedAt() in 6_000..15_000)
+    }
+
+    @Test
+    fun twoMatchesThatAddOnlyAGuestOnALongerTakeLeaveTheWordsAndTheirPlaceAlone() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        val asked = fake.requestedUrls.size
+        val guest = "$LANTERNS (feat. DJ Moth)"
+        hearing.heard(guest, 81.0, listens = 5)
+        hearing.heard(guest, 81.0, listens = 6)
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        assertTrue("The original is ${followedAt()} ms in", followedAt() < 50_000)
+        hearing.song(guest, 81.0, lengthMs = 336_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == guest }
+        assertTrue(followedAt() >= 81_000)
+    }
+
+    @Test
+    fun aGuestNamedOnTheSameLengthRecordingStillLetsTwoHearingsFollowASeek() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        val guest = "$LANTERNS (feat. DJ Moth)"
+        hearing.heard(guest, 81.0, listens = 5, lengthMs = LANTERNS_MS)
+        hearing.heard(guest, 81.0, listens = 6, lengthMs = LANTERNS_MS)
+        assertEquals(LANTERNS, controllerModel().uiState.lyricsFor?.title)
+        assertTrue(followedAt() >= 81_000)
+    }
+
+    @Test
+    fun aVersionHeardTwiceDoesNotOverruleAnAppStillPlayingTheSongShown() {
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        phone.playing.value = Following(PlaybackClock(38_000, SystemClock.elapsedRealtime()), "Music", canSeek = true)
+        waitUntil(TIMEOUT_MS) { described(string(R.string.lyrics_following_app, "Music")) }
+        val asked = fake.requestedUrls.size
+        hearing.heard("$LANTERNS (Live)", 81.0, listens = 5)
+        hearing.heard("$LANTERNS (Live)", 81.0, listens = 6)
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        assertTrue(followedAt() < 50_000)
+    }
+
+    @Test
     fun anotherReleaseHeardRightWhereTheSongShownIsStillKeepsItInTime() {
         val hearing = FakeHearing()
         versionsWords(hearing, 41.0)
