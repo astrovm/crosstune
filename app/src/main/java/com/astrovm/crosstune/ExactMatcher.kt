@@ -125,7 +125,8 @@ internal fun isTidalArtist(service: MusicService?, type: ItemType): Boolean =
  */
 internal const val FIRST_TIDAL_ARTIST_MATCH_VERSION = 22
 
-internal const val APPLE_ALBUM_MATCH_VERSION = 35
+// Apple albums check the storefront. All albums going to TIDAL now check the barcode it returns.
+internal const val BARCODE_ALBUM_MATCH_VERSION = 35
 
 private fun MusicLink?.checksAppleAlbum(target: MusicService?): Boolean =
     this?.service == MusicService.APPLE_MUSIC && type == ItemType.ALBUM && (target == MusicService.DEEZER || target == MusicService.TIDAL)
@@ -133,10 +134,10 @@ private fun MusicLink?.checksAppleAlbum(target: MusicService?): Boolean =
 /** The latest rule that applies to what was found for an item of [type] on [service]. */
 internal fun matchVersion(service: MusicService?, type: ItemType, link: MusicLink? = null): Int {
     val scoped = when {
-        link.checksAppleAlbum(service) -> APPLE_ALBUM_MATCH_VERSION
+        isTidalAlbum(service, type) || link.checksAppleAlbum(service) -> BARCODE_ALBUM_MATCH_VERSION
         isSpotifySong(service, type) -> SPOTIFY_AUDIO_MATCH_VERSION
         isYouTubeSearchSong(service, type) -> YOUTUBE_SEARCH_MATCH_VERSION
-        isTidalSong(service, type) || isTidalAlbum(service, type) -> MATCH_VERSION
+        isTidalSong(service, type) -> MATCH_VERSION
         isTidalArtist(service, type) -> FIRST_TIDAL_ARTIST_MATCH_VERSION
         else -> BASE_MATCH_VERSION
     }
@@ -1108,7 +1109,10 @@ internal class ExactMatcher(
 
     /** TIDAL sometimes pads a UPC with a zero. If it gives a different code, popularity cannot make that the same release. */
     private fun sameBarcode(album: JSONObject, upc: String): Boolean {
-        val listed = album.code("upc") ?: return true
+        val listed = when (val code = album.opt("upc")) {
+            is Number -> code.toString()
+            else -> album.code("upc") ?: return true
+        }
         return listed.trimStart('0') == upc.trimStart('0')
     }
 

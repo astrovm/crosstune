@@ -508,7 +508,8 @@ async function albumOnTidal(metadata: Metadata, upc: string, apis: Apis, togethe
   const credit = (item: Obj) => objects(item["artists"]).map((artist) => str(artist["name"])).join(", ");
   // TIDAL can add a leading zero to a UPC. A different barcode rules out the result even if it is more popular.
   const albums = mostPlayed(await apis.tidalAlbumsByUpc(upc)).filter((item) => {
-    const listed = code(item["upc"]);
+    const returned = item["upc"];
+    const listed = typeof returned === "number" ? String(returned) : code(returned);
     return (listed === "" || listed.replace(/^0+/, "") === upc.replace(/^0+/, "")) &&
       hasTidalId(item) && matches(metadata, str(item["title"]), credit(item));
   });
