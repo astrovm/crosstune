@@ -206,6 +206,10 @@ class PlaybackTest {
 
     private fun withSponsoredModel(check: (MainViewModel, FakeSpotify) -> Unit) {
         sponsoredPlayback()
+        withPlayingModel(check)
+    }
+
+    private fun withPlayingModel(check: (MainViewModel, FakeSpotify) -> Unit) {
         val fake = FakeSpotify()
         fake.handler = { request ->
             FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else "{}")
@@ -214,7 +218,7 @@ class PlaybackTest {
         val model = MainViewModel(
             LinkResolver(client, Dispatchers.Unconfined), ExactMatcher(client, ioDispatcher = Dispatchers.Unconfined),
             lyricsFinder = LyricsFinder(client, "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined),
-            playback = playback, preferences = app.getSharedPreferences("sponsored-playback-test", Context.MODE_PRIVATE),
+            playback = playback, preferences = app.appPreferences(),
             interception = LinkInterception(app), artwork = ArtworkLoader(client, Dispatchers.Unconfined),
             listener = SongHearing { Heard.Nothing }, systemDispatcher = Dispatchers.Unconfined,
             translationLanguage = { "en" }, mayCalibrate = { false }, mayCapture = { false },
@@ -240,7 +244,7 @@ class PlaybackTest {
     fun recentKeepsTheSongAndAllArtistsInASponsoredSession() = withSponsoredModel { model, _ ->
         model.openPlayingNow()
         shadowOf(Looper.getMainLooper()).idle()
-        val kept = HistoryStore(app.getSharedPreferences("sponsored-playback-test", Context.MODE_PRIVATE)).load().single().metadata
+        val kept = HistoryStore(app.appPreferences()).load().single().metadata
         assertEquals("Song" to "Ana, Bea", kept.title to kept.artist)
     }
 
@@ -333,6 +337,9 @@ class PlaybackTest {
         shadowOf(music).setPlaybackState(PlaybackState.Builder(music.playbackState).setExtras(extras).build())
     }
 
+    private fun nextSpotifySong(title: String, artist: String, albumArtist: String, recommended: Boolean) =
+        spotify(title, artist, "Album", 190_000).also { says(it, artist, albumArtist, recommended) }
+
     @Test
     fun aSongSpotifyRecommendsIsByItsArtistAlone() {
         allow()
@@ -373,6 +380,253 @@ class PlaybackTest {
     }
 
     @Test
+    fun spotifyCreditWhenTheMarkArrivesFirstDoesNotChangeThePreviousArtist() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Kira • Lumen", "Kira", recommended = false)
+        val seen = offered()
+        val picked = nextSpotifySong("Genesis", "Justice • Recommended for you", "Justice", recommended = true)
+        music.saysStateOf(picked)
+        music.saysMetadataOf(picked)
+        assertEquals(listOf("Kira • Lumen", "Justice"), seen.map { it?.metadata?.artist }.distinct())
+        assertEquals(setOf("Recommended for you"), heardWords())
+    }
+
+    @Test
+    fun spotifyCreditWhenTheMetadataArrivesFirstKeepsTheNameUntilSpotifyMarksIt() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Previous", "Previous", recommended = false)
+        val seen = offered()
+        val picked = nextSpotifySong("Genesis", "Justice • Recommended for you", "Justice", recommended = true)
+        music.saysMetadataOf(picked)
+        assertEquals("Justice • Recommended for you", playback.nowPlaying()?.metadata?.artist)
+        assertFalse(seen.any { it?.metadata?.artist == "Justice • Recommended for you" })
+        assertEquals(emptySet<String>(), heardWords())
+        music.saysStateOf(picked)
+        assertEquals("Justice", seen.last()?.metadata?.artist)
+        assertEquals(setOf("Recommended for you"), heardWords())
+    }
+
+    @Test
+    fun spotifyCreditWithoutANewStateStillReachesTheBarWithTheOriginalName() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Previous", "Previous", recommended = false)
+        val seen = offered()
+        val name = "Kira • Recommended for you"
+        val next = nextSpotifySong("Next", name, "Kira", recommended = false)
+        music.saysMetadataOf(next)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000))
+        music.saysMetadataOf(next)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(499))
+        assertFalse(seen.any { it?.metadata?.artist == name })
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertEquals(name, seen.last()?.metadata?.artist)
+        assertEquals(emptySet<String>(), heardWords())
+    }
+
+    @Test
+    fun spotifyCreditWaitsOnlyForItsOwnSessionAndDeadline() {
+        allow()
+        sounding()
+        val other = spotifyRecommends("Paused", "Paused", recommended = false)
+        shadowOf(other).setPlaybackState(PlaybackState.Builder(other.playbackState)
+            .setState(PlaybackState.STATE_PAUSED, 0, 0f, PLAYED_AT).build())
+        val music = spotifyRecommends("Playing", "Playing", recommended = false)
+        val seen = offered()
+        other.saysMetadataOf(nextSpotifySong("Other", "Nova • Recommended for you", "Nova", recommended = false))
+        assertEquals("Playing", seen.last()?.metadata?.artist)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        val name = "Kira • Recommended for you"
+        music.saysMetadataOf(nextSpotifySong("Next", name, "Kira", recommended = false))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_499))
+        assertFalse(seen.any { it?.metadata?.artist == name })
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertEquals(name, seen.last()?.metadata?.artist)
+    }
+
+    @Test
+    fun spotifyCreditWaitEndsWhenTheLastWatcherLeaves() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Previous", "Previous", recommended = false)
+        val seen = offered()
+        val name = "Kira • Recommended for you"
+        music.saysMetadataOf(nextSpotifySong("Next", name, "Kira", recommended = false))
+        assertFalse(seen.any { it?.metadata?.artist == name })
+        collecting.single().cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(name, offered().last()?.metadata?.artist)
+    }
+
+    @Test
+    fun spotifyCreditIsReleasedByAnUnmarkedStateOrAReplacementSong() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Previous", "Previous", recommended = false)
+        val seen = offered()
+        val name = "Kira • Recommended for you"
+        val next = nextSpotifySong("Next", name, "Kira", recommended = false)
+        music.saysMetadataOf(next)
+        music.saysStateOf(next)
+        assertEquals(name, seen.last()?.metadata?.artist)
+        music.saysMetadataOf(spotify("Another", name, "Album", 180_000))
+        music.saysMetadataOf(spotify("Ordinary", "Kira • Lumen", "Album", 190_000))
+        assertEquals("Kira • Lumen", seen.last()?.metadata?.artist)
+        assertEquals(emptySet<String>(), heardWords())
+    }
+
+    @Test
+    fun spotifyCreditArrivingBeforeItsMarkDoesNotSendTheLabelToTheLyricsFinder() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Previous", "Previous", recommended = false)
+        val picked = nextSpotifySong("Genesis", "Justice • Recommended for you", "Justice", recommended = true)
+        withPlayingModel { model, fake ->
+            music.saysMetadataOf(picked)
+            music.saysStateOf(picked)
+            assertEquals("Justice", model.uiState.playingNow?.song?.artist)
+            val requests = fake.requestedUrls.map { it.toHttpUrl() }
+                .filter { it.host == "lrclib.net" && it.queryParameter("track_name") == "Genesis" }
+            assertEquals(listOf("Justice"), requests.map { it.queryParameter("artist_name") }.distinct())
+            model.openPlayingNow()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("Justice", HistoryStore(app.appPreferences()).load().single().metadata.artist)
+        }
+    }
+
+    @Test
+    fun spotifyCreditAfterTwoStaleMarksStaysWholeInRecentAndWhilePlaying() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        val seen = offered()
+        val names = listOf("Kira", "Nova")
+        val entries = names.map { name ->
+            val track = MusicMetadata("Song by $name", "$name • Lumen", playedBy = music.packageName)
+            val url = MusicLinks.recognizedSong(track).url
+            HistoryEntry(MusicLink(null, ItemType.TRACK, url, url), track)
+        }
+        val history = HistoryStore(app.appPreferences())
+        history.replace(entries)
+        // The previous state can be reported again after each new name. Neither is a new label.
+        for (name in names) {
+            val next = nextSpotifySong("Song by $name", "$name • Lumen", name, recommended = false)
+            music.saysMetadataOf(next)
+            music.saysStateOf(music)
+        }
+        music.saysStateOf(nextSpotifySong("Song by Nova", "Nova • Lumen", "Nova", recommended = false))
+        history.tidy()
+        assertEquals(entries.map { it.metadata.artist }, HistoryStore(app.appPreferences()).load().map { it.metadata.artist })
+        assertEquals(listOf("Daft Punk", "Kira • Lumen", "Nova • Lumen"), seen.map { it?.metadata?.artist }.distinct())
+        assertEquals(setOf("Recommended for you"), heardWords())
+        assertEquals(emptySet<String>(), recommendedWords().known())
+    }
+
+    @Test
+    fun spotifyCreditWithAMarkButNoLabelKeepsTheWholeArtist() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Kira • Lumen", "Kira")
+        for (name in listOf("Kira • Lumen", "Kira • Lumen Blue", "Kira • Recommended for you • Lumen")) {
+            says(music, name, "Kira")
+            assertEquals(name, playback.nowPlaying()?.metadata?.artist)
+        }
+        assertEquals(emptySet<String>(), heardWords())
+    }
+
+    @Test
+    fun spotifyCreditWithoutAStateStillNamesTheRecording() {
+        allow()
+        val name = "Kira • Recommended for you"
+        val music = spotifyRecommends("Previous", "Previous")
+        shadowOf(music).setPlaybackState(null)
+        val seen = offered()
+        music.saysMetadataOf(nextSpotifySong("Technologic", name, "Kira", recommended = true))
+        assertNull(seen.last())
+        assertEquals(name, playback.recording(MusicMetadata("Technologic", name))?.artist)
+        assertEquals(emptySet<String>(), heardWords())
+    }
+
+    @Test
+    fun spotifyCreditNeedsAWholeLeadBeforeAnUnfamiliarLabelIsLearned() {
+        allow()
+        sounding()
+        val name = "Daft Punk • Recommended for you"
+        val music = spotifyRecommends(name, "Daft")
+        for (album in listOf("Daft", "Various Artists", null)) {
+            says(music, name, album)
+            assertEquals(name, playback.nowPlaying()?.metadata?.artist)
+        }
+        assertEquals(emptySet<String>(), heardWords())
+        says(music, name, "Daft Punk")
+        assertEquals("Daft Punk", playback.nowPlaying()?.metadata?.artist)
+    }
+
+    // A second credit for the same recording, independent of the album artist. This is a fake
+    // queue, not evidence that a given version of Spotify supplies one.
+    private fun MediaController.queuedCredit(credit: String?, id: Long = 7, media: String? = "track") {
+        shadowOf(this).setMetadata(MediaMetadata.Builder(metadata).putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "track").build())
+        shadowOf(this).setPlaybackState(PlaybackState.Builder(playbackState).setActiveQueueItemId(7).build())
+        val description = MediaDescription.Builder().setMediaId(media).setTitle("Technologic").setSubtitle(credit).build()
+        queues[packageName] = listOf(MediaSession.QueueItem(description, id))
+    }
+
+    @Test
+    fun spotifyCreditCannotBeConfirmedByAnotherItemOrAQueueThatCannotBeRead() {
+        allow()
+        sounding()
+        val name = "Kira • Lumen"
+        val music = spotifyRecommends(name, "Kira")
+        shadowOf(music).setMetadata(MediaMetadata.Builder(music.metadata).putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "track").build())
+        var reads = 0
+        val source = MediaSessionPlayback(app, modes = modes, queueOf = {
+            reads++
+            emptyList()
+        })
+        assertEquals(name, source.nowPlaying()?.metadata?.artist)
+        assertEquals(0, reads)
+        music.queuedCredit("Kira", id = 8)
+        assertEquals(name, playback.nowPlaying()?.metadata?.artist)
+        music.queuedCredit("Kira", media = "different")
+        assertEquals(name, playback.nowPlaying()?.metadata?.artist)
+        music.queuedCredit(null)
+        assertEquals(name, playback.nowPlaying()?.metadata?.artist)
+        music.queuedCredit(name)
+        assertEquals(name, playback.nowPlaying()?.metadata?.artist)
+        music.queuedCredit("Kira")
+        val first = queues.getValue(music.packageName).single()
+        queues[music.packageName] = listOf(first, MediaSession.QueueItem(first.description, 8))
+        assertEquals(name, playback.nowPlaying()?.metadata?.artist)
+        music.queuedCredit("Kira")
+        queueFailure = SecurityException("Queue access lost")
+        assertEquals(name, playback.nowPlaying()?.metadata?.artist)
+        assertEquals(emptySet<String>(), heardWords())
+    }
+
+    @Test
+    fun spotifyCreditCanChangeLanguagesAndUseAnEarlierLabelWithoutAQueue() {
+        allow()
+        sounding()
+        // Use the existing synthetic fixture. Only the English label was seen on the phone.
+        val words = "Te recomendamos esto"
+        val music = spotifyRecommends("Maya • $words", "Maya")
+        assertEquals("Maya • $words", playback.nowPlaying()?.metadata?.artist)
+        music.queuedCredit("Maya")
+        assertEquals("Maya", playback.nowPlaying()?.metadata?.artist)
+        says(music, "Ana • $words", "Ana")
+        music.queuedCredit("Ana")
+        assertEquals("Ana", playback.nowPlaying()?.metadata?.artist)
+        assertEquals(setOf(words), recommendedWords().known())
+        queues.clear()
+        says(music, "Justice • Recommended for you", "Justice")
+        assertEquals("Justice", playback.nowPlaying()?.metadata?.artist)
+        says(music, "Pharrell Williams, Daft Punk • $words", "Various Artists")
+        assertEquals("Pharrell Williams, Daft Punk", playback.nowPlaying()?.metadata?.artist)
+    }
+
+    @Test
     fun recommendationWordsBelongToTheStateThatMarkedTheSong() {
         allow()
         sounding()
@@ -387,9 +641,10 @@ class PlaybackTest {
         }
         metadata("Kira • Lumen", "Kira")
         assertEquals("Kira • Lumen", offered.last()?.metadata?.artist)
-        // Only a new state can vouch for a new recommendation label.
+        // A new state identifies the queue item that also gives the artist alone.
         metadata("Maya • Te recomendamos esto", "Maya")
         assertEquals("Maya • Te recomendamos esto", offered.last()?.metadata?.artist)
+        music.queuedCredit("Maya")
         shadowOf(music).executeOnPlaybackStateChanged(music.playbackState)
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Maya", offered.last()?.metadata?.artist)
@@ -407,6 +662,7 @@ class PlaybackTest {
         assertEquals("Kira • Lumen", playback.nowPlaying()?.named?.artist)
         assertEquals(emptySet<String>(), heardWords())
         says(music, "Maya • Te recomendamos esto", "Maya")
+        music.queuedCredit("Maya")
         assertEquals("Maya", playback.nowPlaying()?.named?.artist)
     }
 
@@ -459,6 +715,7 @@ class PlaybackTest {
         // Measured with one artist only (Issue #1341); a song whose first artist is the album artist keeps all of them.
         // One whose first artist isn't keeps the words (Issue #1405).
         spotifyRecommends("Daft Punk, Pharrell Williams • Te recomendamos esto", "Daft Punk")
+            .queuedCredit("Daft Punk, Pharrell Williams")
         assertEquals("Daft Punk, Pharrell Williams", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
         assertEquals(setOf("Te recomendamos esto"), heardWords())
     }
@@ -1185,6 +1442,19 @@ class PlaybackTest {
             shadowOf(music).executeOnPlaybackStateChanged(music.playbackState)
             shadowOf(Looper.getMainLooper()).idle()
         }
+
+        // The queue can change while the app says no metadata. Even a matching item then
+        // says nothing about which recording the new clock belongs to.
+        val original = music.metadata
+        assertEquals("com.spotify.music:$track", following.last()?.recording)
+        shadowOf(music).setMetadata(null)
+        queues[music.packageName] = listOf(item(4, track))
+        shadowOf(music).setPlaybackState(state(4, 10_000))
+        shadowOf(music).callbacks.toList().forEach { it.onQueueChanged(null) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(following.last()?.recording)
+        assertEquals(42_000L, following.last()?.clock?.positionMs)
+        shadowOf(music).setMetadata(original)
 
         // The queue still names item 5, or the next item is another recording with the same title.
         report(0, item(5, track))

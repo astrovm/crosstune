@@ -473,22 +473,24 @@ internal class MediaSessionPlayback(
         }
     }
 
-    // Spotify sends the metadata and the recommendation mark separately. After the next name arrives,
-    // the old mark can't teach Recent a different label such as the "Lumen" in "Kira • Lumen" (Issue #1410).
-    private val markedWords = ConcurrentHashMap<MediaSession.Token, String>()
+    // Reading extras can unpack an app's own classes, which aren't available here.
+    private fun PlaybackState.recommends() = runCatching { extras?.getBoolean(RECOMMENDATION) }.getOrNull() == true
+
+    private fun knownLabel(words: String) = words == RECOMMENDED_FOR_YOU || words in recommendedWords.known()
 
     private fun MediaController.artistOf(metadata: MediaMetadata, artist: String): String {
-        // Reading extras can unpack an app's own classes, which aren't available here.
-        val marked = runCatching { playbackStateNow?.extras?.getBoolean(RECOMMENDATION) }.getOrNull() == true
-        if (!marked) {
-            markedWords.remove(sessionToken)
-            return artist
-        }
         val words = artist.substringAfterLast(SPOTIFY_WORDS_AFTER, "")
-        // The state can also arrive first, while the old artist has no suffix.
         if (words.isBlank()) return artist
-        val previous = markedWords.putIfAbsent(sessionToken, words)
-        if (previous != null && previous != words) return artist
+        val state = playbackStateNow ?: return artist
+        if (!state.recommends()) return artist
+        // The mark can be for either neighbouring song, even if Spotify repeats it. An album
+        // by Kira doesn't tell us whether "Kira • Lumen" is a whole name (Issue #1410).
+        // Learn unfamiliar words only if the active queue item gives the same recording's
+        // credit without them. Keep recognizing words learnt in any language.
+        if (!knownLabel(words)) {
+            val item = queuedRecording(metadata, state.activeQueueItemId) ?: return artist
+            if (item.description.subtitle?.toString() != artist.substringBeforeLast(SPOTIFY_WORDS_AFTER)) return artist
+        }
         val album = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
         return recommendedWords.credit(artist, album, words)
     }
@@ -514,6 +516,9 @@ internal class MediaSessionPlayback(
     private val queueMetadata = ConcurrentHashMap<MediaSession.Token, QueueMetadata>()
     private val queueWatchers = mutableMapOf<MediaSession.Token, Int>()
     private val queueGraceMs = 1_500L
+    // Spotify can give the next name before its mark. Keep the label out of the bar's lyrics
+    // lookup until the state arrives, or show the whole name if Spotify says nothing more.
+    private val waitingForMark = mutableMapOf<MediaSession.Token, Long>()
     /** Playback history of each watched YouTube Music session, guarded by [queueWatchers]. */
     private val adEnds = mutableMapOf<MediaSession.Token, YouTubeMusicAdEnd>()
     private val restarts = ConcurrentHashMap<MediaSession.Token, Long>()
@@ -536,6 +541,7 @@ internal class MediaSessionPlayback(
         if (remaining == 0) {
             queueWatchers.remove(token)
             queueMetadata.remove(token)
+            waitingForMark.remove(token)
             adEnds.remove(token)
             shared.lengths.leave(token)
             restarts.remove(token)
@@ -561,6 +567,14 @@ internal class MediaSessionPlayback(
             if (sessionToken !in queueWatchers) return
             val previous = queueMetadata[sessionToken]
             val renamed = previous == null || previous.title != title || previous.artist != artist
+            if (renamed && MusicService.ofPackage(packageName) == MusicService.SPOTIFY) {
+                val words = artist.orEmpty().substringAfterLast(SPOTIFY_WORDS_AFTER, "")
+                if (words.isNotBlank() && knownLabel(words) && state?.recommends() == false) {
+                    waitingForMark[sessionToken] = SystemClock.uptimeMillis() + queueGraceMs
+                } else {
+                    waitingForMark.remove(sessionToken)
+                }
+            }
             queueMetadata[sessionToken] = QueueMetadata(id, title, artist, if (renamed) SystemClock.uptimeMillis() else previous.renamedAt, previous?.clock)
             adPlaybackHeard(metadata, state)
         }
@@ -613,7 +627,7 @@ internal class MediaSessionPlayback(
     /** Which item in its queue the session says it plays, as [reported]: told, so nothing is read; see [adStateArrived]. */
     private fun MediaController.stateArrived(reported: PlaybackState?) = synchronized(queueWatchers) {
         if (sessionToken !in queueWatchers) return@synchronized
-        markedWords.remove(sessionToken)
+        waitingForMark.remove(sessionToken)
         shared.lengths.heard(sessionToken, reported?.saidClock())
         if (reported == null || reported.activeQueueItemId == MediaSession.QueueItem.UNKNOWN_ID.toLong()) {
             queueMetadata.remove(sessionToken)
@@ -626,17 +640,16 @@ internal class MediaSessionPlayback(
         }
     }
 
-    /**
-     * A new queue number alone cannot tell a seek from the next song starting under the old name (Issue #1278).
-     * Follow it at once only when the queue identifies the recording by its media ID, at that number and no other.
-     */
-    private fun MediaController.sameQueueRecording(metadata: MediaMetadata?, id: Long): Boolean {
+    /** The active item, only when the queue identifies the recording by its media ID at that number and no other. */
+    private fun MediaController.queuedRecording(metadata: MediaMetadata?, id: Long): MediaSession.QueueItem? {
+        if (id == MediaSession.QueueItem.UNKNOWN_ID.toLong()) return null
         val media = metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
-        if (media.isNullOrBlank()) return false
+        if (media.isNullOrBlank()) return null
         val queue = SessionReads.queue(this, queueOf).orEmpty()
-        return queue.singleOrNull { it.description.mediaId == media }?.queueId == id
+        return queue.singleOrNull { it.description.mediaId == media }?.takeIf { it.queueId == id }
     }
 
+    // A new queue number alone cannot tell a seek from the next song starting under the old name (Issue #1278).
     private fun MediaController.clockMatches(state: PlaybackState): Boolean {
         val id = state.activeQueueItemId
         if (id == MediaSession.QueueItem.UNKNOWN_ID.toLong()) return true
@@ -649,7 +662,7 @@ internal class MediaSessionPlayback(
             val time = SystemClock.uptimeMillis()
             val next = when {
                 known.id == id -> known.copy(waitingId = null)
-                sameQueueRecording(metadata, id) -> known.copy(id = id, waitingId = null)
+                queuedRecording(metadata, id) != null -> known.copy(id = id, waitingId = null)
                 known.waitingId == null -> known.copy(waitingId = id, waitingAt = time)
                 time - known.waitingAt >= queueGraceMs -> known.copy(id = id, waitingId = null)
                 else -> known.copy(waitingId = id)
@@ -670,6 +683,7 @@ internal class MediaSessionPlayback(
         val deadline = synchronized(queueWatchers) {
             controllers.flatMap {
                 listOfNotNull(queueMetadata[it.sessionToken]?.takeIf { entry -> entry.waitingId != null }?.waitingAt?.plus(queueGraceMs),
+                    waitingForMark[it.sessionToken],
                     adEnds[it.sessionToken]?.waitingSince?.plus(AD_END_MS))
             }.filter { it > after }.minOrNull()
         }
@@ -680,6 +694,8 @@ internal class MediaSessionPlayback(
     /** Ends the waits of [controllers] that are over by [time]. */
     private fun expireQueueWaits(controllers: List<MediaController>, time: Long) = synchronized(queueWatchers) {
         controllers.forEach { controller ->
+            val deadline = waitingForMark[controller.sessionToken]
+            if (deadline != null && time >= deadline) waitingForMark.remove(controller.sessionToken)
             queueMetadata.computeIfPresent(controller.sessionToken) { _, previous ->
                 val id = previous.waitingId
                 if (id != null && time - previous.waitingAt >= queueGraceMs) previous.copy(id = id, waitingId = null) else previous
@@ -1516,7 +1532,6 @@ internal class MediaSessionPlayback(
     private fun activeSessions(): List<MediaController> = SessionReads.active { sessions.getActiveSessions(listener).readable() }.also { controllers ->
         val active = controllers.map { it.sessionToken }.toSet()
         late.keys.retainAll(active)
-        markedWords.keys.retainAll(active)
         covers.retainSessions(active)
         modes.retain(active)
         shared.lengths.retain(active)
@@ -1575,7 +1590,11 @@ internal class MediaSessionPlayback(
             .firstNotNullOfOrNull { playing(it, song.lengthMs, songLength = it.streamSongLength(song))?.let { heard -> heard.metadata.copy(title = song.title, artist = song.artist) } }
     }
 
-    override fun nowPlayingUpdates(): Flow<Heard.Song?> = changes(::nowPlaying)
+    override fun nowPlayingUpdates(): Flow<Heard.Song?> = changes {
+        nowPlaying()?.takeUnless { song ->
+            synchronized(queueWatchers) { waitingForMark.keys.any { sessionNumbers.peek(it) == song.session } }
+        }
+    }
 
     override fun plays(app: String): Flow<AppPlays?> = changes {
         runCatching { activeSessions() }.getOrNull().orEmpty()
@@ -2124,6 +2143,9 @@ private val YOUTUBE_APPS = setOf(MusicService.YOUTUBE, MusicService.YOUTUBE_MUSI
 
 /** Where Spotify marks a song it picked by itself, in its playback state's extras: see [MediaSessionPlayback]'s artistOf. */
 private const val RECOMMENDATION = "com.spotify.music.extra.IS_RECOMMENDATION"
+
+/** The exact trailing words seen on Spotify Free 9.2.8.2987 in English (Ireland). */
+private const val RECOMMENDED_FOR_YOU = "Recommended for you"
 
 /** What Spotify puts before the sponsor's name instead of the artist, in English. */
 private const val SPONSORED_ARTIST_PREFIX = "Limited ads, thanks to "
