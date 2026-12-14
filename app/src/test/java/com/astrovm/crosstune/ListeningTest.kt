@@ -4050,6 +4050,20 @@ class ListeningTest {
     }
 
     @Test
+    fun aRemixAfterADashByTheSameBandStillNeedsTwoHearingsAndThenChangesTheWords() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        val asked = fake.requestedUrls.size
+        val remix = "$LANTERNS - Night Remix"
+        hearing.heard(remix, 6.0, listens = 5, lengthMs = 336_000)
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        followTo(42_000)
+        hearing.song(remix, 12.0, lengthMs = 336_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == remix }
+        assertTrue("The remix is ${followedAt()} ms in", followedAt() in 12_000..19_999)
+    }
+
+    @Test
     fun theSameLiveTakeHasToBeHeardInARowAtPlacesThatAgreeToChangeTheWords() {
         val hearing = FakeHearing()
         versionsWords(hearing, 120.0)

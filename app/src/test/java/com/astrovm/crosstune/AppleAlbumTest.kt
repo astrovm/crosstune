@@ -159,8 +159,9 @@ class AppleAlbumTest {
     fun tidalCannotSubstituteAnotherBarcodeEvenWhenThatAlbumIsMorePopular() {
         fun copy(code: String) = JSONObject(clocks.getJSONObject(code).getJSONArray("items").getJSONObject(0).toString())
         val wrong = copy(FIRST).put("popularity", 100)
-        val codes = listOf("0$SECOND", SECOND, "00$SECOND", null, "")
+        val codes = listOf("0$SECOND", SECOND, "00$SECOND", null, "", SECOND.toLong())
         for (code in codes) {
+            if (code is Long) wrong.put("upc", FIRST.toLong())
             val right = copy(SECOND).put("upc", code).put("popularity", 1)
             overrides[SECOND] = JSONObject().put("items", JSONArray().put(wrong).put(right)).toString()
             assertEquals(found(MusicService.TIDAL, TWO), open(MusicService.TIDAL))

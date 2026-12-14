@@ -168,6 +168,13 @@ test("TIDAL cannot substitute another barcode even when that album is more popul
   }
 });
 
+test("TIDAL still has to return the requested barcode if both codes are numbers", async () => {
+  const other = { ...clocks[first].items[0], upc: Number(first), popularity: 100 };
+  const ours = { ...clocks[second].items[0], upc: Number(second), popularity: 1 };
+  const net = releases([[`${tidal}?upc=${second}&`, JSON.stringify({ items: [other, ours] })]]);
+  assert.deepEqual(await open("tidal", net), found("tidal", two));
+});
+
 test("TIDAL accepts a shorter UPC when Deezer padded its barcode with zeros", async () => {
   const padded = "00" + second;
   const net = releases([

@@ -316,6 +316,19 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun aTidalAlbumFoundBeforeBarcodesWereComparedIsCheckedAgainEvenFromDeezer() {
+        val wrong = PreparedLink("https://tidal.com/browse/album/1442815", true, true)
+        val album = entry(303446, ItemType.ALBUM).copy(destinationLinks = mapOf("TIDAL" to wrong))
+        store.replace(listOf(album))
+        val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", 32)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
+        val kept = HistoryStore(preferences).load().single().destinationLinks.getValue("TIDAL")
+        assertEquals(32, kept.olderMatcher)
+        assertEquals(wrong.url, kept.url)
+    }
+
+    @Test
     fun aTidalBuildsAlbumsKeptBeforeEditionsCountedAreFoundAgain() {
         // A TIDAL build found by the links it opens is kept as TIDAL@ its package, and finds an album's edition as TIDAL does.
         val build = "${MusicService.TIDAL.name}${Destination.BUILD_SEPARATOR}com.example.tidal"

@@ -106,10 +106,14 @@ class PlaybackTest {
     private var wakes: MediaController? = null
     private val modes = FakeModes()
     /** Each app's queue, by its package, as Robolectric shows none. */
+    private var unreadableQueue = false
     private val queues = mutableMapOf<String, List<MediaSession.QueueItem>>()
     private val radioNotices = MutableStateFlow<Set<MediaSession.Token>>(emptySet())
     private val playback = MediaSessionPlayback(app, now = { NOW }, waker = { woken += it; wakes }, startMs = 200, playsOnMs = 200, modes = modes,
-        queueOf = { queues[it.packageName] }, clockLog = PracticeClockLog(true), radioNotices = radioNotices)
+        queueOf = {
+            if (unreadableQueue) throw android.os.BadParcelableException("The music app added a class of its own")
+            queues[it.packageName]
+        }, clockLog = PracticeClockLog(true), radioNotices = radioNotices)
     private val song = MusicMetadata("Blinding Lights", "The Weeknd")
     private val collecting = mutableListOf<Job>()
     private val closing = mutableListOf<AutoCloseable>()
@@ -1112,6 +1116,11 @@ class PlaybackTest {
         // The same recording twice could be the next item starting, not a seek.
         report(300, item(5, track), item(4, track))
         assertEquals(42_000L, following.last()?.clock?.positionMs)
+        unreadableQueue = true
+        report(400, item(4, track))
+        assertEquals(42_000L, seen.last()?.offsetMs)
+        assertEquals(42_000L, following.last()?.clock?.positionMs)
+        unreadableQueue = false
         report(120_000, item(4, track), item(6, "spotify:track:next"))
         assertEquals(120_000L, seen.last()?.offsetMs)
         assertEquals(120_000L, following.last()?.clock?.positionMs)
