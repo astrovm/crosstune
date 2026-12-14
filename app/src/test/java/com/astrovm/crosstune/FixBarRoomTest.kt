@@ -1467,6 +1467,19 @@ class FixBarRoomTest {
     @Config(qualifiers = "en-w200dp-h280dp", fontScale = 2f)
     fun inAShorterNarrowWindowTheTitleIsOneLineBesideTheLogo() = titleOnOneLineBesideTheLogo()
 
+    @Test
+    @Config(qualifiers = "en-w200dp-h479dp", fontScale = 2f)
+    fun theLastShortHeightFitsTheTitleOnOneLine() = titleOnOneLineBesideTheLogo()
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h480dp", fontScale = 2f)
+    fun at480DpTheTitleKeepsItsFullSizeEvenWhenItWraps() {
+        show(allBroken)
+        val drawn = title().textLayout()
+        assertEquals(AppTypography.titleLarge.fontSize, drawn.layoutInput.style.fontSize)
+        assertTrue("The full title uses a second line", drawn.lineCount > 1)
+    }
+
     /** One line, beside the logo, at the largest size, a quarter sp a step, that keeps it to one: its own takes two. */
     private fun titleOnOneLineBesideTheLogo() {
         show(allBroken)
