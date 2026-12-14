@@ -150,6 +150,13 @@ for (const target of services) {
     assert.deepEqual(await open(target, releases([search([])])), { kind: "go", how: "search", url });
   });
 
+  test(`${target} keeps the store order when Apple names no release kind`, async () => {
+    const source = { results: [{ ...clocks[two].results[0], collectionName: "Clocks" }] };
+    const net = releases([[`${apple}?id=`, JSON.stringify(source)], search([a, { ...b, record_type: undefined }])]);
+    assert.deepEqual(await open(target, net), found(target, three));
+    assert.deepEqual(reverse(net), []);
+  });
+
   test(`${target} prefers Apple's single or EP to another or unknown release kind before checking barcodes`, async () => {
     for (const [suffix, kind] of [["Single", "single"], ["EP", "ep"]]) {
       const source = { results: [{ ...clocks[two].results[0], collectionName: `Clocks - ${suffix}` }] };
