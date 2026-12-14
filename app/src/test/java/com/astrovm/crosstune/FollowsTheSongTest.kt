@@ -772,6 +772,29 @@ class FollowsTheSongTest {
     }
 
     @Test
+    fun aChordInTheLastWordUsesTheNextLineOnlyWhenItsTimeIsKnown() {
+        val line = LyricLine(10_000, "君の名前を呼んだ夜のこと", listOf(TimedWord(10_000, "君の名前を"), TimedWord(12_000, "呼んだ夜のこと")))
+        val next = LyricLine(16_200, "次の行")
+        lyricLines = listOf(line, next)
+        val chords = sheet.copy(lines = listOf(SheetLine(line.text, listOf(Chord(0, "G"), Chord(6, "C")))))
+        following = pausedAt(12_599)
+        words(ChordsState(on = true, sheet = chords))
+        assertEquals(0, chordLit(line.text))
+        following = pausedAt(12_600)
+        settles()
+        assertEquals(1, chordLit(line.text))
+
+        // Without a time for the next line, fall back to the estimate of 280 ms per character.
+        lyricLines = listOf(line, next.copy(timeMs = LyricLine.NOT_HEARD))
+        following = pausedAt(12_279)
+        settles()
+        assertEquals(0, chordLit(line.text))
+        following = pausedAt(12_280)
+        settles()
+        assertEquals(1, chordLit(line.text))
+    }
+
+    @Test
     fun aChordInTheLastTimedWordUsesTheNetEaseLineEnd() {
         val line = SyncedLyrics.parseWordByWord("[10000,6200](10000,2000,0)君の名前を(12000,4200,0)呼んだ夜のこと").single()
         lyricLines = listOf(line)

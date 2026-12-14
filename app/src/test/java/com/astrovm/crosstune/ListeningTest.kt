@@ -4177,13 +4177,27 @@ class ListeningTest {
 
     @Test
     fun aGuestNamedOnTheSameLengthRecordingStillLetsTwoHearingsFollowASeek() {
+        assertTrue(positionWithGuest(LANTERNS_MS) >= 81_000)
+    }
+
+    @Test
+    fun aGuestOnATakeEightSecondsLongerStillLetsTwoHearingsFollowASeek() {
+        assertTrue(positionWithGuest(LANTERNS_MS + 8_000) >= 81_000)
+    }
+
+    @Test
+    fun aGuestOnATakeMoreThanEightSecondsLongerDoesNotMoveTheOriginal() {
+        assertTrue(positionWithGuest(LANTERNS_MS + 8_001) < 50_000)
+    }
+
+    private fun positionWithGuest(lengthMs: Long): Long {
         val hearing = FakeHearing()
         versionsWords(hearing, 36.0)
         val guest = "$LANTERNS (feat. DJ Moth)"
-        hearing.heard(guest, 81.0, listens = 5, lengthMs = LANTERNS_MS)
-        hearing.heard(guest, 81.0, listens = 6, lengthMs = LANTERNS_MS)
+        hearing.heard(guest, 81.0, listens = 5, lengthMs = lengthMs)
+        hearing.heard(guest, 81.0, listens = 6, lengthMs = lengthMs)
         assertEquals(LANTERNS, controllerModel().uiState.lyricsFor?.title)
-        assertTrue(followedAt() >= 81_000)
+        return followedAt()
     }
 
     @Test
