@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Test
@@ -164,8 +165,9 @@ class MilkdropThreadsTest {
     fun aThreadInterruptedWhileWaitingItsTurnLetsItsSurfaceGoAndTheNextOneDraws() {
         val milkdrop = Sessions()
         val renderer = MilkdropRenderer(milkdrop, { listOf("a") }, { null })
+        var uncaught: Throwable? = null
         fun thread(released: CountDownLatch) = GlThread(Any(), renderer, release = released::countDown).apply {
-            setUncaughtExceptionHandler { _, _ -> }
+            setUncaughtExceptionHandler { _, error -> uncaught = error }
             resize(200, 120)
         }
         val firstReleased = CountDownLatch(1)
@@ -183,6 +185,8 @@ class MilkdropThreadsTest {
             assertTrue("An interrupted thread kept its surface", interruptedReleased.await(5, TimeUnit.SECONDS))
             interrupted.join(5_000)
             assertFalse(interrupted.isAlive)
+            assertNull(uncaught)
+            assertTrue(interrupted.isInterrupted)
             next.start()
         } finally {
             first.finish()
@@ -201,9 +205,10 @@ class MilkdropThreadsTest {
         val renderer = MilkdropRenderer(milkdrop, { listOf("a") }, { null })
         val firstReleased = CountDownLatch(1)
         val nextReleased = CountDownLatch(1)
-        // Out of sight, the first waits between frames, where only an interruption, or an Error, ends it otherwise than finishing.
+        // Out of sight, the first waits between frames. An interrupt here must still hand over the renderer.
+        var uncaught: Throwable? = null
         val first = GlThread(Any(), renderer, release = firstReleased::countDown).apply {
-            setUncaughtExceptionHandler { _, _ -> }
+            setUncaughtExceptionHandler { _, error -> uncaught = error }
             resize(200, 120)
             pause(true)
         }
@@ -224,6 +229,10 @@ class MilkdropThreadsTest {
         assertEquals(listOf("close", "open", "draw"), List(3) { milkdrop.calls.poll(5, TimeUnit.SECONDS) })
         next.finish()
         assertTrue(nextReleased.await(5, TimeUnit.SECONDS))
+        first.join(5_000)
+        assertFalse(first.isAlive)
+        assertNull(uncaught)
+        assertTrue(first.isInterrupted)
     }
 
     @Test(timeout = 20_000)
