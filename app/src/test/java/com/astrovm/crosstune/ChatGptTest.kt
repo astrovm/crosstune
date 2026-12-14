@@ -1,6 +1,8 @@
 package com.astrovm.crosstune
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl
@@ -19,7 +21,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.io.IOException
+import java.net.BindException
 import java.net.ConnectException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -291,6 +295,30 @@ class ChatGptTest {
             assertThrows(ConnectException::class.java) {
                 Socket().use { it.connect(InetSocketAddress("127.0.0.1", callback.port), 1_000) }
             }
+        }
+    }
+
+    @Test
+    fun cancellingWhileOpeningTheListenerFreesThePortBeforeTheBrowserStarts() = runBlocking {
+        val loopback = InetAddress.getByName("127.0.0.1")
+        val port = ServerSocket(0, 1, loopback).use { it.localPort }
+        val io = Gate()
+        val chatGpt = ChatGpt(fake.client(), file, "com.example.crosstune", io, callbackPort = port)
+        assertNull(chatGpt.email()) // Load the account so the next work on IO is opening the listener.
+        for (opened in listOf(false, true)) {
+            io.held = true
+            val attempt = launch(start = CoroutineStart.UNDISPATCHED) {
+                chatGpt.signIn(open = { error("Cancelled before opening the browser") })
+            }
+            if (opened) {
+                io.letGo() // The listener opened, but the caller hasn't resumed yet.
+                assertThrows(BindException::class.java) { ServerSocket(port, 1, loopback).close() }
+            }
+            attempt.cancel()
+            io.letGo()
+            withTimeout(5_000) { attempt.join() }
+            assertTrue(attempt.isCancelled)
+            ServerSocket(port, 1, loopback).close()
         }
     }
 
