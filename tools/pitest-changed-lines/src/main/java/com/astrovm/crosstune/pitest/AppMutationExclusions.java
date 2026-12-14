@@ -220,7 +220,6 @@ final class AppMutationExclusions {
         place("Milkdrop.kt", "MilkdropView", "onVisibilityAggregated", 903, "super.onVisibilityAggregated(isVisible)", "e98483c5e9ee"),
         place("Milkdrop.kt", "NativeMilkdrop", "close", 147, "nativeDestroy(instance)", "bacf416ad621"),
         place("Milkdrop.kt", "NativeMilkdrop", "draw", 92, "override fun draw() = nativeDraw(instance)", "26371afd233b"),
-        place("Milkdrop.kt", "NativeMilkdrop", "finish", 93, "override fun finish() = GLES20.glFinish()", "f2af294b726a"),
         place("Milkdrop.kt", "NativeMilkdrop", "hear", 91, "override fun hear(samples: ByteArray, count: Int) = nativeHe", "c54e267501f6"),
         place("Milkdrop.kt", "NativeMilkdrop", "open", 72, "override fun open(width: Int, height: Int) = if (loaded) sta", "ca23d0b33706"),
         place("Milkdrop.kt", "NativeMilkdrop", "show", 90, "override fun show(preset: String, smooth: Boolean) = nativeL", "be9e66e69e23"),
@@ -760,7 +759,6 @@ final class AppMutationExclusions {
             case "size" -> change.equals(CALL + "com/astrovm/crosstune/NativeMilkdrop::nativeResize");
             case "hear" -> change.equals(CALL + "com/astrovm/crosstune/NativeMilkdrop::nativeHear");
             case "draw" -> change.equals(CALL + "com/astrovm/crosstune/NativeMilkdrop::nativeDraw");
-            case "finish" -> change.equals(CALL + "android/opengl/GLES20::glFinish");
             case "close" -> change.equals(CALL + "com/astrovm/crosstune/NativeMilkdrop::nativeDestroy");
             case "show" -> change.equals("replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::show") ||
                 change.equals("replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop::show");

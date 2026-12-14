@@ -352,7 +352,6 @@ Milkdrop.kt:90-90 NativeMilkdrop::show	90	replaced boolean return with true for 
 Milkdrop.kt:903-903 MilkdropView::onVisibilityAggregated	903	removed call to android/view/TextureView::onVisibilityAggregated	1
 Milkdrop.kt:91-91 NativeMilkdrop::hear	91	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeHear	1
 Milkdrop.kt:92-92 NativeMilkdrop::draw	92	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeDraw	1
-Milkdrop.kt:93-93 NativeMilkdrop::finish	93	removed call to android/opengl/GLES20::glFinish	1
 Milkdrop.kt:931-931 MilkdropBehind::surfaceCreated$lambda$0	931	replaced boolean return with false for com/astrovm/crosstune/MilkdropBehind::surfaceCreated$lambda$0	1
 Milkdrop.kt:931-931 MilkdropBehind::surfaceCreated$lambda$0	931	replaced boolean return with true for com/astrovm/crosstune/MilkdropBehind::surfaceCreated$lambda$0	1
 Milkdrop.kt:950-950 MilkdropBehind::onVisibilityAggregated	950	removed call to android/view/SurfaceView::onVisibilityAggregated	1

@@ -868,7 +868,7 @@ public class ChangedLinesFactoryTest {
         assertTrue(AppMutationExclusions.matches(changedCall(projectM, file, "size", "(II)V", "removed call to " + projectM + "::nativeResize")));
         assertTrue(AppMutationExclusions.matches(changedCall(projectM, file, "hear", "([BI)V", "removed call to " + projectM + "::nativeHear")));
         assertTrue(AppMutationExclusions.matches(changedCall(projectM, file, "draw", "()V", "removed call to " + projectM + "::nativeDraw")));
-        assertTrue(AppMutationExclusions.matches(changedCall(projectM, file, "finish", "()V", "removed call to android/opengl/GLES20::glFinish")));
+        assertFalse(AppMutationExclusions.matches(changedCall(projectM, file, "finish", "()V", "removed call to android/opengl/GLES20::glFinish")));
         assertTrue(AppMutationExclusions.matches(changedCall(projectM, file, "close", "()V", "removed call to " + projectM + "::nativeDestroy")));
         for (boolean value : new boolean[] {false, true}) {
             assertTrue(AppMutationExclusions.matches(changedCall(projectM, file, "show", "(Ljava/lang/String;Z)Z",
