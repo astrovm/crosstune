@@ -68,7 +68,7 @@ class NamesakeAlbumsTest {
                         title -> titleOnly
                         else -> retry
                     }
-                    else -> if (url.queryParameter("id") == offlineTrack && offlineTrack != null) throw IOException("offline") else results()
+                    else -> if (offlineTrack != null && url.queryParameter("id") == offlineTrack) throw IOException("offline") else results()
                 }
                 else -> "{}"
             }
@@ -116,13 +116,16 @@ class NamesakeAlbumsTest {
     @Test
     fun aKnownRivalCountsEvenWhenTheStoreTranslatesTheName() {
         expect(Lyrics.None, songs = results(song(101), song(102, "Trío de Prueba").put("trackId", 5678)))
+        // The store only sends ten profiles. Another singer can appear in a song search alone.
+        expect(Lyrics.None, songs = results(song(101), song(104, "Fake-Trio").put("trackId", 5678)))
     }
 
     @Test
     fun aRecordingOfThisTitleByTheOtherNamesakeAlsoCountsInTheSearchForCovers() {
         val rival = song(102, title = "Rain Piano Solo", genre = "Country").put("trackId", 5678)
         expect(Lyrics.None, titleOnly = results(rival))
-        expect(Lyrics.LikelyInstrumental, lookup = true, titleOnly = results(song(102), song(101, title = "Rain Piano Solo")))
+        val uncredited = song(null, name = "", title = "Rain Piano Solo")
+        expect(Lyrics.LikelyInstrumental, lookup = true, titleOnly = results(song(102), song(101, title = "Rain Piano Solo"), uncredited))
     }
 
     @Test

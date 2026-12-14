@@ -843,12 +843,12 @@ internal class LyricsFinder(
         val checkCredit = saved.netEaseEarlier
         previous?.takeUnless { checkCredit }?.let { (words, provisional) -> return FirstLook(asKept(words, metadata), final = !provisional) }
         val lookup = Answers()
-        val tie = ArtistTie(metadata)
+        val tie = ArtistTie(metadata, lookup)
         // Look up the names in the title with whatever time is left. If that runs out of time, keep what was found before it.
         var before = Best(Lyrics.Unavailable)
         val picked = withTimeoutOrNull(totalTimeoutMs) {
             withContext(lookup + matching) {
-                before = best(metadata, timeoutMs, tie).orOriginal(metadata, timeoutMs)
+                before = best(metadata, timeoutMs, tie).orOriginal(metadata, timeoutMs, tie)
                 val answer = before.orNamedInTitle(metadata, timeoutMs)
                 // A title may still name a singer. Only ask for albums once all the searches for words have missed.
                 if (saved.fillingMiss(answer.lyrics) != Lyrics.None) return@withContext answer
@@ -1218,8 +1218,8 @@ internal class LyricsFinder(
     private suspend fun <T : Lyrics> T.seen(): T = also { if (it is Lyrics.Found) currentCoroutineContext()[Answers]?.copies?.add(it) }
 
     /** With no words of its own for a cover, the words of the song it covers. */
-    private suspend fun Best.orOriginal(metadata: MusicMetadata, timeoutMs: Long): Best =
-        if (lyrics is Lyrics.None || lyrics is Lyrics.Instrumental || lyrics is Lyrics.LikelyInstrumental) original(metadata, timeoutMs)?.let(::Best) ?: this else this
+    private suspend fun Best.orOriginal(metadata: MusicMetadata, timeoutMs: Long, tie: ArtistTie): Best =
+        if (lyrics is Lyrics.None || lyrics is Lyrics.Instrumental || lyrics is Lyrics.LikelyInstrumental) original(metadata, timeoutMs, tie)?.let(::Best) ?: this else this
 
     /**
      * With no words under the names given, the words of the song a video's title names by itself, when
@@ -1324,8 +1324,8 @@ internal class LyricsFinder(
      * The words of the song [cover] covers, by its first singer: timed only when that recording is as
      * long as this one, as a cover is sung in its own time.
      */
-    private suspend fun original(cover: MusicMetadata, timeoutMs: Long): Lyrics.Found? {
-        val artist = coveredArtist(cover) ?: return null
+    private suspend fun original(cover: MusicMetadata, timeoutMs: Long, tie: ArtistTie): Lyrics.Found? {
+        val artist = coveredArtist(cover, tie) ?: return null
         val title = SongNames.coverOf(cover.title)?.title ?: cover.title
         val found = anywhere(cover.copy(title = title, artist = artist, url = null, recordingId = null), timeoutMs) as? Lyrics.Found ?: return null
         val asLong = found.lengthMs != null && cover.lengthMs != null && fits(found, cover)
@@ -1340,10 +1340,11 @@ internal class LyricsFinder(
      * writer of this one. One that says it is takes either: covers of a famous song can come close
      * to its singer's own count, and the writers still tell.
      */
-    private suspend fun coveredArtist(cover: MusicMetadata): String? {
+    private suspend fun coveredArtist(cover: MusicMetadata, tie: ArtistTie): String? {
         val covered = SongNames.coverOf(cover.title)
         covered?.artist?.let { return it }
-        val first = firstSinger(covered?.title ?: cover.title, cover.artist) ?: return null
+        val title = if (covered == null) cover.title else covered.title
+        val first = firstSinger(title, cover.artist, tie) ?: return null
         val saysSo = covered != null
         return first.artist.takeIf { (saysSo && first.farAhead) || ((saysSo || first.farAhead) && writtenBySame(cover, first.id)) }
     }
@@ -1367,15 +1368,21 @@ internal class LyricsFinder(
      * Being many times more than anyone else's says it's theirs by itself: a famous song's covers are
      * many, but by as many singers. A name many songs share, as "Hello", has no one [FirstSinger.farAhead].
      */
-    private suspend fun firstSinger(song: String, cover: String): FirstSinger? = answeredOr(null) {
+    private suspend fun firstSinger(song: String, cover: String, tie: ArtistTie): FirstSinger? = answeredOr(null) {
         val search = ITUNES_SEARCH_URL.toHttpUrl().newBuilder()
             .addQueryParameter("term", song)
             .addQueryParameter("country", "us")
             .addQueryParameter("entity", "song")
             .addQueryParameter("limit", "$SONGS_OF_A_NAME")
             .build()
-        val songs = (parse(search.toString()) as? JSONObject)?.optJSONArray("results").objects()
-            .filter { SongNames.same(SongNames.bareTitle(it.optString("trackName")), song) && it.optString("artistName").let { artist -> artist.isNotBlank() && !SongNames.sameArtist(artist, cover) } }
+        val results = (parse(search.toString()) as? JSONObject)?.optJSONArray("results").objects()
+        // A namesake singing this very song rules out a guess from albums, even though
+        // the shared name keeps that singer out of the search for the original.
+        tie.checkRivals(results.filter { sameTitle(it.optString("trackName"), song) })
+        val songs = results.filter {
+            val artist = it.optString("artistName")
+            SongNames.same(SongNames.bareTitle(it.optString("trackName")), song) && artist.isNotBlank() && !SongNames.sameArtist(artist, cover)
+        }
         val singers = songs.groupBy { it.optString("artistName") }.entries.sortedByDescending { it.value.size }
         val next = singers.getOrNull(1)?.value?.size ?: 0
         singers.firstOrNull()?.takeIf { it.value.size >= MIN_FIRST_SINGER_SONGS }?.let { FirstSinger(it.key, it.value.first().optLong("trackId"), it.value.size >= FIRST_SINGER_LEAD * next) }
@@ -1460,7 +1467,7 @@ internal class LyricsFinder(
             val marks = Marks()
             withContext(marks) { underName(metadata.copy(title = title), metadata, timeoutMs, recording) }.also { answer ->
                 // The bare title is another recording's name, as "Song" is for "Song (Piano Version)".
-                val lookup = currentCoroutineContext()[Answers]?.takeIf { recording != null && title in names }
+                val lookup = recording?.takeIf { title in names }?.lookup
                 if (marks.marked) lookup?.marked?.add(title) else if (answer is Lyrics.Found) lookup?.foundNamed()
                 if (answer is Lyrics.Found) {
                     val native = romanizedScript(answer.words) == null
@@ -1589,18 +1596,25 @@ internal class LyricsFinder(
         if (recording != null) recording.genre in WORDLESS_GENRES else artistGenre(metadata.artist, tie) in WORDLESS_ARTIST_GENRES
 
     /** Only the title as played can identify a namesake. Other spellings can still turn up a rival or the recording itself. */
-    private class ArtistTie(private val playing: MusicMetadata) {
+    private class ArtistTie(private val playing: MusicMetadata, val lookup: Answers) {
         private var original = emptyList<JSONObject>()
         private val hits = mutableListOf<JSONObject>()
         private var candidate: Long? = null
+        private var namesakeIds = emptySet<Long>()
+
+        fun checkRivals(songs: List<JSONObject>) {
+            hits += songs
+        }
 
         fun searched(title: String, songs: List<JSONObject>, matched: Boolean) {
             if (matched) {
                 original = emptyList()
                 return
             }
-            if (title == playing.title) original = songs
-            hits += songs
+            if (title == playing.title) original = songs.filter {
+                it.optString("wrapperType") == "track" && it.optString("kind") == "song" &&
+                    it.optLong("trackId") > 0 && it.optString("trackName").isNotBlank()
+            }
         }
 
         fun consider(namesakes: List<JSONObject>, leaders: Set<String>) {
@@ -1610,6 +1624,7 @@ internal class LyricsFinder(
             val whole = SongNames.normalize(playing.artist)
             if (whole.isEmpty() || SongNames.normalize(profile.optString("artistName")) != whole) return
             candidate = profile.positiveLong("artistId")
+            namesakeIds = namesakes.map { it.optLong("artistId") }.toSet()
         }
 
         fun albumArtist(): Long? {
@@ -1617,7 +1632,7 @@ internal class LyricsFinder(
             if (original.none { it.optLong("artistId") == id }) return null
             val rival = hits.any { song ->
                 val other = song.optLong("artistId")
-                other > 0 && other != id && SongNames.sameArtist(song.optString("artistName"), playing.artist)
+                other > 0 && other != id && (other in namesakeIds || SongNames.sameArtist(song.optString("artistName"), playing.artist))
             }
             return id.takeUnless { rival }
         }
@@ -1858,6 +1873,8 @@ internal class LyricsFinder(
             .addQueryParameter("limit", "10")
             .build()
         val songs = (parse(search.toString()) as? JSONObject)?.optJSONArray("results").objects()
+        // A regional lookup can fail after the US search has already identified a rival.
+        tie?.checkRivals(songs)
         // Null when the song's length isn't known.
         fun asLong(song: JSONObject) = metadata.lengthMs?.let { abs(song.optLong("trackTimeMillis") - it) <= SAME_RECORDING_LENGTH_MS }
         val named = songs.firstOrNull { song ->
