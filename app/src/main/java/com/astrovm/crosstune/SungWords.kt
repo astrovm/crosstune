@@ -424,9 +424,21 @@ internal object SungAlignment {
      * line's first word. One heard only a little off, as near as a word is heard, or heard but not
      * told where it starts, stays [shiftMs] off.
      */
-    fun linesMs(sung: Sung, songAt: (Long) -> Long, lines: List<LyricLine>, shiftMs: Long): Map<Int, Long> {
+    fun linesMs(sung: Sung, songAt: (Long) -> Long, lines: List<LyricLine>, shiftMs: Long): Map<Int, Long> =
+        heardStarts(sung, songAt, lines, shiftMs).mapNotNull { start ->
+            val line = start.line
+            val startMs = start.ms ?: return@mapNotNull (line to lines[line].timeMs + shiftMs).takeIf { start.words >= 2 }
+            val off = startMs - lines[line].timeMs - shiftMs
+            if (abs(off) > LINE_OFF_MS) null else line to lines[line].timeMs + shiftMs + if (abs(off) >= OWN_LINE_MS) off else 0L
+        }.toMap()
+
+    /**
+     * Each of [lines] heard in [sung], about [shiftMs] off as a whole, in order: where it's heard to start, null when
+     * nothing heard tells, as [linesMs] has it, and how many of its words were heard together.
+     */
+    private fun heardStarts(sung: Sung, songAt: (Long) -> Long, lines: List<LyricLine>, shiftMs: Long): List<HeardStart> {
         val heard = heardPieces(sung) { songAt(it) - HEARD_LATE_MS }
-        if (heard.isEmpty()) return emptyMap()
+        if (heard.isEmpty()) return emptyList()
         val from = heard.first().ms - LINE_OFF_MS
         val to = latestMs(heard) + LINE_OFF_MS
         val near = lines.indices.filter { lines[it].heard && lines[it].timeMs + shiftMs in from..to }
@@ -434,7 +446,7 @@ internal object SungAlignment {
         val timed = near.flatMap { line -> wordsOf(lines[line], null, line) }
         val pairs = matched(heard.map { it.text }, timed.map { it.text })
         val matchedHeard = pairs.map { it.first }.toSet()
-        return pairs.groupBy { (_, t) -> timed[t].line }.mapNotNull { (line, matches) ->
+        return pairs.groupBy { (_, t) -> timed[t].line }.map { (line, matches) ->
             // Keep the order across repeated lines, but count only words sung together for each one.
             val its = together(matches, heard)
             val startMs = if (lines[line].words.isNotEmpty()) {
@@ -442,11 +454,13 @@ internal object SungAlignment {
                 offs.takeIf { it.size >= 2 }?.sorted()?.let { it[it.size / 2] + lines[line].timeMs }
             } else {
                 prefixStart(its, timed, heard, matchedHeard)
-            } ?: return@mapNotNull (line to lines[line].timeMs + shiftMs).takeIf { its.size >= 2 }
-            val off = startMs - lines[line].timeMs - shiftMs
-            if (abs(off) > LINE_OFF_MS) null else line to lines[line].timeMs + shiftMs + if (abs(off) >= OWN_LINE_MS) off else 0L
-        }.toMap()
+            }
+            HeardStart(line, startMs, its.size)
+        }
     }
+
+    /** The [line]th line heard, where it's heard to start, when told, and how many of its [words] were heard together. */
+    private class HeardStart(val line: Int, val ms: Long?, val words: Int)
 
     /** A distinct phrase supplies enough content without waiting for several sparse lines. */
     fun canPlaceAlone(line: LyricLine, lines: List<LyricLine>) = distinctLine(pieces(line.text), line, lines)
@@ -548,7 +562,8 @@ internal object SungAlignment {
      * through the song, so the few words each while makes out, sung one after the other where their lines
      * would be that far off, agree. Each while counts on lines of its own, and neither is heard better
      * elsewhere. Only where by far the most of their words agree across the whole song, as a chorus sung
-     * again would agree as well somewhere else. Null when they don't.
+     * again would agree as well somewhere else. Null when they don't. How far is where most of their words say,
+     * or where the lines either heard start say, when two or more of those agree about as far off.
      */
     fun corroboratedMs(earlier: Sung, earlierAt: (Long) -> Long, sung: Sung, songAt: (Long) -> Long, lines: List<LyricLine>): Long? {
         val whiles = listOf(heardPieces(earlier, earlierAt), heardPieces(sung, songAt))
@@ -566,7 +581,13 @@ internal object SungAlignment {
         }
         if (!enough || !clearly) return null
         val offs = both.flatten().map { it.first }.sorted()
-        return offs[offs.size / 2] - HEARD_LATE_MS
+        val guessed = offs[offs.size / 2] - HEARD_LATE_MS
+        // Where in a line a word is sung is a guess by its letters, a second or more off, but where a line starts is
+        // what its timing says. Lines heard starting about as far off, two that agree at least, tell more closely.
+        val starts = listOf(earlier to earlierAt, sung to songAt).flatMap { (heard, at) ->
+            heardStarts(heard, at, lines, guessed).mapNotNull { start -> start.ms?.let { (it - lines[start.line].timeMs) to start.line } }
+        }.filter { abs(it.first - guessed) <= 2 * LINE_OFF_MS }.distinctBy { it.second }
+        return agreed(starts, AGREE_MS) { it.size >= 2 } ?: guessed
     }
 
     /**

@@ -1331,6 +1331,16 @@ class SungWordsTest {
     }
 
     @Test
+    fun twoWhilesHearingDifferentLinesOfAChorusSungTwiceDontAgree() {
+        val earlier = middles(takeLines, listOf(2, 3), 23_600)
+        val later = middles(takeLines, listOf(4, 5), 23_600)
+        assertEquals(23_600L, corroborated(earlier, later))
+        // Lines 2 to 5 sung again a minute later: each while hears lines of its own, but both could be either chorus.
+        val lines = (takeLines + timed(*takeLines.subList(2, 6).map { it.text }.toTypedArray(), "ooh ooh", startMs = 70_000, gapMs = 5_000)).sortedBy { it.timeMs }
+        assertNull(corroborated(middles(lines, listOf(2, 3), 23_600), middles(lines, listOf(4, 5), 23_600), lines))
+    }
+
+    @Test
     fun twoWhilesAgreeOnlyOnLinesOfTheirOwn() {
         // The later while hears the rest of a line the earlier one did.
         val earlier = Sung(0, middles(takeLines, listOf(2), 23_600).words + (1..2).map { wordOf(takeLines, 3, it, 23_600) })
@@ -1371,6 +1381,26 @@ class SungWordsTest {
         assertEquals(23_600L, corroborated(earlier, Sung(0, later)))
         // Four words of a line sung later, heard as if it were 8 s off, are more than the later while heard here.
         assertNull(corroborated(earlier, Sung(0, later + (0..3).map { wordOf(takeLines, 10, it, 8_000) })))
+    }
+
+    /** The first three words of each of [lines] in [all], heard [shiftMs] later than they're timed: where each starts. */
+    private fun firsts(all: List<LyricLine>, lines: List<Int>, shiftMs: Long) = lines.flatMap { index -> (0..2).map { wordOf(all, index, it, shiftMs) } }
+
+    @Test
+    fun linesHeardStartingAgreeHowFarOffMoreCloselyThanWordsGuessedInsideThem() {
+        // Words inside the later while's lines are heard 1.2 s later than their letters guess, as a phrase sung with a rest can be.
+        val later = middles(takeLines, listOf(6, 7, 8), 24_800)
+        assertEquals(24_800L, corroborated(middles(takeLines, listOf(2, 3), 23_600), later))
+        // Two lines heard from their starts say where they are.
+        assertEquals(23_600L, corroborated(Sung(0, firsts(takeLines, listOf(2, 3), 23_600)), later))
+        // So do lines heard starting near where the rest are, but not those heard further off: they're other lines.
+        assertEquals(23_600L, corroborated(Sung(0, firsts(takeLines, listOf(0, 1), 21_600) + firsts(takeLines, listOf(2, 3), 23_600)), later))
+    }
+
+    @Test
+    fun oneLineHeardFromItsStartAloneDoesntSayHowFarOff() {
+        val earlier = firsts(takeLines, listOf(2), 23_600) + (1..3).map { wordOf(takeLines, 3, it, 23_600) }
+        assertEquals(24_800L, corroborated(Sung(0, earlier), middles(takeLines, listOf(6, 7, 8), 24_800)))
     }
 
     private val modelBytes = "a model, as far as a test knows".toByteArray()

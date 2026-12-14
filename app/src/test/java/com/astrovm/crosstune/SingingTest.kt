@@ -1852,6 +1852,84 @@ class SingingTest {
         assertFalse(prefs().contains("lyrics_sync"))
     }
 
+    /** Twelve lines five seconds apart from 4 s, no word in two of them, as for [twoWeakWhiles]. */
+    private val takeLines = listOf(
+        "amber lanterns drift slowly home", "brave sailors whistle under clouds", "crimson rivers carry fallen leaves",
+        "dusty roads remember quiet footsteps", "eager sparrows gather near windows", "frozen meadows sparkle beneath moonlight",
+        "gentle thunder rolls across valleys", "hollow bells echo through canyons", "ivory towers lean toward oceans",
+        "jagged cliffs guard sleeping harbors", "kindred spirits wander lonely streets", "lucky stars shine above deserts",
+    )
+    private val takeTimes = takeLines.indices.map { 4 + it * 5 }
+
+    /**
+     * The [words] of the [index]th of [takeLines], heard [shiftMs] later than they're timed, each about where it is in its
+     * line by its letters, as a line timed as a whole is guessed to be sung: told from where the song is [now].
+     */
+    private fun takeWords(index: Int, words: IntRange, shiftMs: Long, now: Long): List<HeardWord> {
+        val text = takeLines[index].split(' ')
+        val letters = text.sumOf { it.length }
+        val position = startedFromMs + now - startedAt
+        return words.map { at ->
+            HeardWord(text[at], takeTimes[index] * 1_000L + shiftMs + SungAlignment.HEARD_LATE_MS + 4_000L * text.take(at).sumOf { it.length } / letters - position)
+        }
+    }
+
+    /**
+     * Words timed for another take, 23.6 s later than they're timed, picked up 3 s in: the first while makes out only the
+     * first words of two lines, the next only words inside two more, heard 1.2 s later than their letters guess.
+     * Neither tells how far off alone. Then nothing more.
+     */
+    private fun twoWeakWhiles() {
+        lines = takeLines
+        lyricsTimedFor(null, takeTimes)
+        singing.answer = {
+            val now = SystemClock.elapsedRealtime()
+            when (singing.hears) {
+                1 -> Sung(now, listOf(2, 3).flatMap { takeWords(it, 0..2, 23_600, now) })
+                2 -> Sung(now, listOf(6, 7).flatMap { takeWords(it, 1..3, 24_800, now) })
+                else -> awaitCancellation()
+            }
+        }
+    }
+
+    @Test
+    fun twoWhilesThatEachHeardTooLittleKeepTheWordsWhereTheLinesHeardStart() {
+        // As a city pop song went on YouTube Music, its words timed for another take (issue 1184).
+        twoWeakWhiles()
+        openLyrics()
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        // The first while heard nothing to place, so the next is heard straight on, once the first is over.
+        assertFalse(model().uiState.lyricsSynced)
+        passes(20_000)
+        waitUntil { singing.hears == 2 && model().uiState.lyricsSynced }
+        // Where the two lines heard from their starts say, not where the words guessed inside the others do.
+        assertEquals(takeTimes.map { it * 1_000L + 23_600L }, model().uiState.lyricLines.map { it.timeMs })
+        assertTrue(prefs().contains("lyrics_sync"))
+        // Opened again, they start where they're sung.
+        plays(positionMs = 30_000, playing = false)
+        composeRule.runOnIdle { model().dismissLyrics(); model().showLyrics() }
+        waitUntil { model().uiState.lyricLines.size == lines.size && model().uiState.lyricsSynced }
+        assertEquals(takeTimes.map { it * 1_000L + 23_600L }, model().uiState.lyricLines.map { it.timeMs })
+    }
+
+    @Test
+    fun twoWhilesThatEachHeardTooLittleDontMoveWordsPutInTimeByHand() {
+        twoWeakWhiles()
+        openLyrics()
+        composeRule.runOnIdle { model().nudgeSync(500) }
+        val byHand = prefs().getString("lyrics_sync", null)
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertEquals(takeTimes.map { it * 1_000L + 500L }, model().uiState.lyricLines.map { it.timeMs })
+        assertEquals(byHand, prefs().getString("lyrics_sync", null))
+    }
+
     @Test
     fun pickedUpLateOneWhileHeardFarEarlierIsReportedWithoutKeepingIt() {
         val times = listOf(60, 63, 66, 90, 93, 96)
