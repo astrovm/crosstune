@@ -229,6 +229,17 @@ class ReadingsContextTest {
     }
 
     @Test
+    fun aYoTheDictionaryTakesForAnAdjectiveIsNoParticleBeforeEe() {
+        // After the filler まあ, the dictionaries don't take よ for a particle, so よええ is 弱い, as it is alone.
+        assertBothRead(
+            listOf(
+                "まあよええよ" to ("maa yoee yo" to "まあ=まあ|よええ=よわい|よ=よ"),
+                "まあよええ。" to ("maa yoee。" to "まあ=まあ|よええ=よわい")
+            )
+        )
+    }
+
+    @Test
     fun aShiftedAdjectiveDrawnOutWithASmallEIsTheAdjective() {
         assertBothRead(
             listOf(
