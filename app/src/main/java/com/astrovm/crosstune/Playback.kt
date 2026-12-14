@@ -603,14 +603,40 @@ internal class MediaSessionPlayback(
         return PlaybackClock(position, lastPositionUpdateTime, speed, playing = state == PlaybackState.STATE_PLAYING)
     }
 
-    /** The last title and clock heard together, even when an app gives no queue number (Issue #1348). */
-    private class SongClock(val title: String, val clock: PlaybackClock, val length: Long) {
+    /** The last song and state heard together, even when an app gives no queue number (Issue #1348). */
+    private class SongClock(
+        private val title: String, metadata: MediaMetadata, val clock: PlaybackClock, state: PlaybackState, private val recommended: Boolean
+    ) {
+        private val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+        private val mediaId = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
+        val length = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
+        private val queueId = state.activeQueueItemId
+        private val mode = state.state
+        var reportedAt = 0L
         var waiting: PlaybackClock? = null
-        var waitForTitleUntil: Long? = null
+        var refreshAt: Long? = null
+        var waitingForState = false
 
-        // Android can project the same playing state forward each time the getter is read.
-        fun continues(next: PlaybackClock) = clock.playing == next.playing && clock.speed == next.speed &&
-            abs(clock.positionAt(next.atMs) - next.positionMs) <= SAME_CLOCK_MS
+        // A player can reuse one ID for a stream, or fill in a blank ID or a missing credit later.
+        fun sameSong(next: SongClock): Boolean {
+            if (!mediaId.isNullOrBlank() && !next.mediaId.isNullOrBlank() && mediaId != next.mediaId) return false
+            return (title == next.title || SongNames.same(title, next.title)) && SongNames.compatibleArtists(artist, next.artist)
+        }
+
+        // Android projects the getter forward. Only the player's own report can confirm a newer
+        // timestamp on an otherwise unchanged clock, and a late callback can repeat the old one.
+        fun continues(next: SongClock): Boolean {
+            if (reportedAt > clock.atMs && reportedAt <= next.clock.atMs) return false
+            if (queueId != next.queueId || recommended != next.recommended || mode != next.mode) return false
+            return clock.speed == next.clock.speed && abs(clock.positionAt(next.clock.atMs) - next.clock.positionMs) <= SAME_CLOCK_MS
+        }
+
+        fun waitForState(until: Long) {
+            if (waitingForState) return
+            waitingForState = true
+            waiting = PlaybackClock(0, clock.atMs, playing = false)
+            refreshAt = until
+        }
     }
 
     /**
@@ -622,44 +648,48 @@ internal class MediaSessionPlayback(
         val before = clock.positionAt(next.atMs)
         if (before - next.positionMs <= ENDED_WITHIN_MS) return false
         // Repeated states neither move where the song stopped nor extend the wait for its successor.
-        if (waitForTitleUntil == null) {
+        if (refreshAt == null) {
             val canSeek = state.actions and PlaybackState.ACTION_SEEK_TO != 0L
             waiting = when {
                 canSeek && abs(before - length) > ENDED_WITHIN_MS -> null
                 clock.playing -> clock.copy(positionMs = before, atMs = next.atMs, playing = false)
                 else -> clock
             }
-            waitForTitleUntil = SystemClock.uptimeMillis() + queueGraceMs
+            refreshAt = SystemClock.uptimeMillis() + queueGraceMs
         }
         return true
     }
 
     /** Spotify can change the name and the state half a second apart, in either order. */
-    private fun MediaController.heardClock(metadata: MediaMetadata?, state: PlaybackState?, newState: Boolean = false) {
+    private fun MediaController.heardClock(metadata: MediaMetadata?, state: PlaybackState?) {
         val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
         val clock = state?.takeUnless { it.state in NOT_PLAYING }?.saidClock()
         if (clock == null || title.isNullOrBlank() || packageName == VRADIO) {
             songClocks.remove(sessionToken)
             return
         }
+        val next = SongClock(title, metadata, clock, state, MusicService.ofPackage(packageName) == MusicService.SPOTIFY && state.recommends())
         val was = songClocks[sessionToken]
-        val length = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
-        if (was != null && title != was.title) {
-            // A queue number already waiting for its title has the new clock.
-            if (!newState && was.continues(clock) && queueMetadata[sessionToken]?.waitingId == null) {
-                was.waiting = PlaybackClock(0, clock.atMs, playing = false)
-                return
-            }
-        } else if (was != null && length == was.length && was.sawStart(state, clock)) {
-            // A different length under the same name can already be the song after a YouTube ad.
-            return
+        if (was == null || acceptsClock(was, next, state)) songClocks[sessionToken] = next
+    }
+
+    private fun MediaController.acceptsClock(was: SongClock, next: SongClock, state: PlaybackState): Boolean {
+        // A queue number already waiting for its title has the new clock.
+        val oldState = was.continues(next) && queueMetadata[sessionToken]?.waitingId == null
+        if (!oldState) waitingForMark.remove(sessionToken)
+        if (!was.sameSong(next)) {
+            if (oldState) was.waitForState(SystemClock.uptimeMillis() + queueGraceMs)
+            return !oldState
         }
-        songClocks[sessionToken] = SongClock(title, clock, length)
+        // A different length under the same name can already be the song after a YouTube ad.
+        return was.waitingForState || next.length != was.length || !was.sawStart(state, next.clock)
     }
 
     /** Read what's current. A callback can arrive after the getter has gone on to a newer start. */
-    private fun MediaController.playbackHeard(metadata: MediaMetadata?, state: PlaybackState?, newState: Boolean = false) {
-        heardClock(metadata, state, newState)
+    private fun MediaController.playbackHeard(metadata: MediaMetadata?, state: PlaybackState?) {
+        heardClock(metadata, state)
+        // Even the one screen following only the next song needs the old queue number and its change.
+        if (state != null) clockMatches(state)
         val history = adEnds[sessionToken] ?: return
         val clock = state?.adClock()
         val old = history.heard(adItem(metadata, state), clock, SystemClock.uptimeMillis(), now()) ?: return
@@ -677,17 +707,18 @@ internal class MediaSessionPlayback(
     private fun MediaController.playbackArrived() {
         if (!readable()) return
         synchronized(queueWatchers) {
-            if (sessionToken in queueWatchers) playbackHeard(metadataNow, playbackStateNow, newState = true)
+            if (sessionToken in queueWatchers) playbackHeard(metadataNow, playbackStateNow)
         }
     }
 
     /** Which item in its queue the session says it plays, as [reported]: told, so nothing is read; see [playbackArrived]. */
     private fun MediaController.stateArrived(reported: PlaybackState?) = synchronized(queueWatchers) {
         if (sessionToken !in queueWatchers) return@synchronized
-        waitingForMark.remove(sessionToken)
+        songClocks[sessionToken]?.reportedAt = reported?.lastPositionUpdateTime ?: 0L
         shared.lengths.heard(sessionToken, reported?.saidClock())
         if (reported == null || reported.activeQueueItemId == MediaSession.QueueItem.UNKNOWN_ID.toLong()) {
-            queueMetadata.remove(sessionToken)
+            // A repeated state with no number must not make a repeated credit start another wait.
+            queueMetadata.computeIfPresent(sessionToken) { _, previous -> previous.takeIf { it.id == MediaSession.QueueItem.UNKNOWN_ID.toLong() } }
             return@synchronized
         }
         queueMetadata.computeIfPresent(sessionToken) { _, previous ->
@@ -741,7 +772,7 @@ internal class MediaSessionPlayback(
             controllers.flatMap {
                 listOfNotNull(queueMetadata[it.sessionToken]?.takeIf { entry -> entry.waitingId != null }?.waitingAt?.plus(queueGraceMs),
                     waitingForMark[it.sessionToken],
-                    songClocks[it.sessionToken]?.waitForTitleUntil,
+                    songClocks[it.sessionToken]?.refreshAt,
                     adEnds[it.sessionToken]?.waitingSince?.plus(AD_END_MS))
             }.filter { it > after }.minOrNull()
         }
@@ -758,15 +789,17 @@ internal class MediaSessionPlayback(
                 val id = previous.waitingId
                 if (id != null && time - previous.waitingAt >= queueGraceMs) previous.copy(id = id, waitingId = null) else previous
             }
-            val titleDue = songClocks[controller.sessionToken]?.waitForTitleUntil
-            if (titleDue != null && time >= titleDue) {
-                songClocks.remove(controller.sessionToken)
-                controller.heardClock(controller.metadataNow, controller.playbackStateNow)
+            val song = songClocks[controller.sessionToken]
+            if (song?.refreshAt?.let { time >= it } == true) {
+                // With no new title, accept a replay. With no new state, check once for a lost
+                // callback, but never give the next song its predecessor's clock.
+                if (song.waitingForState) song.refreshAt = null else songClocks.remove(controller.sessionToken)
+                if (controller.readable()) controller.heardClock(controller.metadataNow, controller.playbackStateNow)
             }
             val history = adEnds[controller.sessionToken]
             if (history?.waitingSince?.let { time - it >= AD_END_MS } == true) {
                 // Even if the callback was lost, the getter can now show a different origin.
-                controller.playbackHeard(controller.metadataNow, controller.playbackStateNow)
+                if (controller.readable()) controller.playbackHeard(controller.metadataNow, controller.playbackStateNow)
                 history.expire(time)
             }
         }
@@ -1784,8 +1817,11 @@ internal class MediaSessionPlayback(
         metadataNow?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
             ?.let { MusicMetadata(it, metadataNow?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()) }
 
-    /** Stopped or paused at its song's end, where it said it is. */
+    private fun MediaController.waitingClock() = synchronized(queueWatchers) { songClocks[sessionToken]?.waiting }
+
+    /** Only the song's own pause or stop can mark the end of a playlist. */
     private fun MediaController.ended(): Boolean {
+        if (waitingClock() != null) return false
         val state = playbackStateNow ?: return false
         val duration = metadataNow?.let { saidLength(it) } ?: return false
         return state.state in STILL && state.position >= duration - ENDED_WITHIN_MS
@@ -1962,7 +1998,7 @@ internal class MediaSessionPlayback(
         val adLoading = state.state == PlaybackState.STATE_BUFFERING && controller.adEnding(metadata, state)
         val ad = adLoading || metadata?.let { controller.songUnderAd(it, asked) } != null
         val reported = if (ad) said.copy(positionMs = 0, playing = false) else said
-        val waiting = if (ad) null else synchronized(queueWatchers) { songClocks[controller.sessionToken]?.waiting }
+        val waiting = if (ad) null else controller.waitingClock()
         val clock = queueClock(controller, state, reported, matches, said.atMs)
         val duration = metadata?.let { controller.lengthOf(it, asked) }
         return Following(

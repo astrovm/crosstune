@@ -2370,6 +2370,10 @@ class PlaybackTest {
         shadowOf(music).executeOnPlaybackStateChanged(paused(NOW - 501))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(false, seen.last()?.ended)
+        // The callback can arrive before the getter catches up to it.
+        shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(paused(NOW)) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(false, seen.last()?.ended)
         // The very same position with a new timestamp is the new song's own pause.
         shadowOf(music).executeOnPlaybackStateChanged(paused(NOW))
         shadowOf(Looper.getMainLooper()).idle()
@@ -2394,6 +2398,21 @@ class PlaybackTest {
         assertTrue(following.now().timingKnown)
         assertTrue(following.now().canSeek)
         assertFalse(following.now().loading)
+    }
+
+    @Test
+    fun aPlayerCanTakeBackANewTitleWithoutRepeatingTheClockOrId() {
+        allow()
+        sounding()
+        val music = spotify(song.title, song.artist, "After Hours", 180_000, position = 30_500, at = NOW)
+        shadowOf(sessions).addController(music)
+        val seen = offered()
+        music.saysMetadataOf(spotify("Next Song", song.artist, "After Hours", 180_000))
+        assertNull(seen.last()?.offsetMs)
+        music.saysMetadataOf(player(music.packageName, "Spotify", song.title, song.artist, album = "After Hours", duration = 180_000))
+        assertEquals(song.title, seen.last()?.metadata?.title)
+        assertEquals(30_500L, seen.last()?.offsetMs)
+        assertEquals(NOW, seen.last()?.startedAtMs)
     }
 
     @Test
