@@ -25,36 +25,43 @@ export const trailingVideoNoiseRegex = phoneWords(String.raw`\s*(?:[|\-–]\s*)?
 
 const captionWords = phoneWords(`(?:${MUSIC_TAG_WORDS})`);
 
+/** The brackets around a recording note, paired in the same order as on Android. */
+export const TAG_OPENS = "([【〔（［";
+export const TAG_CLOSES = ")]】〕）］";
+
 /**
  * Read nested labels as a whole so "(Live [HD])" leaves no stray ")".
  * If the brackets do not pair up, Android reads each label up to the next closing bracket.
  */
-function videoTags(title: string, nested = true): [number, number][] {
+function videoTags(title: string, versions: boolean, nested = true): [number, number][] {
   const tags: [number, number][] = [];
   const expected: string[] = [];
   let start = 0;
-  for (const match of title.matchAll(/[()[\]]/g)) {
-    const ch = match[0];
-    if (ch === "(" || ch === "[") {
-      if (expected.length === 0) start = match.index;
-      if (nested || expected.length === 0) expected.push(ch === "(" ? ")" : "]");
-    } else {
+  const opens = versions ? TAG_OPENS : "([";
+  const closes = versions ? TAG_CLOSES : ")]";
+  for (let at = 0; at < title.length; at++) {
+    const ch = title.charAt(at);
+    const kind = opens.indexOf(ch);
+    if (kind >= 0) {
+      if (expected.length === 0) start = at;
+      if (nested || expected.length === 0) expected.push(closes.charAt(kind));
+    } else if (closes.includes(ch)) {
       const close = expected.pop();
-      if (nested && close !== ch) return videoTags(title, false);
-      if (close && expected.length === 0) tags.push([start, match.index + 1]);
+      if (nested && close !== ch) return videoTags(title, versions, false);
+      if (close && expected.length === 0) tags.push([start, at + 1]);
     }
   }
-  return nested && expected.length > 0 ? videoTags(title, false) : tags;
+  return nested && expected.length > 0 ? videoTags(title, versions, false) : tags;
 }
 
 export function hasMusicTag(title: string): boolean {
-  return videoTags(title).some(([from, end]) => captionWords.test(title.slice(from, end)));
+  return videoTags(title, false).some(([from, end]) => captionWords.test(title.slice(from, end)));
 }
 
-export function withoutVideoNoise(title: string): string {
+export function withoutVideoNoise(title: string, versions = false): string {
   const kept: string[] = [];
   let from = 0;
-  for (const [start, end] of videoTags(title)) {
+  for (const [start, end] of videoTags(title, versions)) {
     if (videoNoise.test(title.slice(start, end))) {
       kept.push(title.slice(from, start).trimEnd());
       from = end;

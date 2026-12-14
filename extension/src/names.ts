@@ -2,7 +2,7 @@
 // same two names are the same song here and there. Left out: what only the app's fallbacks need
 // (loose matching for queues, kanji, names in another script, covers).
 
-import { phoneWords, videoCaptionWord, WORD_EDGE } from "./captions.ts";
+import { phoneWords, TAG_CLOSES, TAG_OPENS, videoCaptionWord, WORD_EDGE } from "./captions.ts";
 import { str } from "./json.ts";
 
 const leadingArticle = /^the\s+/i;
@@ -60,8 +60,6 @@ const OTHER_RECORDING = new Set(["live", "remix", "acoustic", "demo", "instrumen
 
 // A recording note belongs to the row even when only the album carries it. A compilation name like
 // "Acoustic Covers Collection" or a song like "Live Forever" has no such note.
-const TAG_BRACKET_OPENS = "([【〔（［";
-const TAG_BRACKET_CLOSES = ")]】〕）］";
 const TAG_DASHES = "-–—";
 
 const LIVE_WORDS = new Set(["live", "vivo", "directo"]);
@@ -164,9 +162,9 @@ function tagsOf(name: string): string[] {
   let start = 0;
   for (let at = 0; at < name.length; at++) {
     const ch = name.charAt(at);
-    if (TAG_BRACKET_OPENS.includes(ch)) {
+    if (TAG_OPENS.includes(ch)) {
       if (depth++ === 0) start = at + 1;
-    } else if (TAG_BRACKET_CLOSES.includes(ch) && depth > 0) {
+    } else if (TAG_CLOSES.includes(ch) && depth > 0) {
       if (--depth === 0) tags.push(name.slice(start, at));
     }
   }
@@ -200,7 +198,7 @@ function tagNamesUnpluggedShow(tag: string): boolean {
   if (saysAnotherVersionThanLive(tag)) return false;
   let open = -1;
   for (let i = 0; i < tag.length; i++) {
-    if (TAG_BRACKET_OPENS.includes(tag.charAt(i))) {
+    if (TAG_OPENS.includes(tag.charAt(i))) {
       open = i;
       break;
     }
@@ -347,9 +345,6 @@ export function sameRecording(title: string, candidate: string, album: string, s
     (albumNotes(str(sourceAlbum), title).size > 0 && sameVersion(candidate, title, release(str(sourceAlbum), title)));
 }
 
-/** The brackets a name's tag is written in, as the app reads them, and the dashes that set one apart. */
-const TAG_OPENS = "([【〔（［";
-const TAG_CLOSES = ")]】〕）］";
 const DASHES = "-–—";
 const EM_DASH = "—";
 const space = /\s/;

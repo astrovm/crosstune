@@ -168,8 +168,10 @@ export function youtubeVideo(title: string, channel: string): Metadata | null {
   // Topic channels title songs by name alone, so a dash there is part of it, e.g. "Song - Remastered 2011";
   // anywhere, a dash before only such a tag is.
   // A recording after a guest, "Song feat. A - Remix", has no artist separator either.
-  const untagged = withoutEditionTag(raw, false);
-  const tagOnly = untagged !== raw && !untagged.includes(" - ");
+  // Read past a wide video label when checking for an edition. Keep the label on the displayed title.
+  const read = withoutVideoNoise(raw, true);
+  const untagged = withoutEditionTag(read, false);
+  const tagOnly = untagged !== read && !DASHES.some((dash) => untagged.includes(dash));
   const separator = channel.endsWith(" - Topic") || tagOnly ? -1 : artistSeparator(raw);
   if (separator <= 0) return { title: raw, artist: author, type: "track" };
   const left = raw.slice(0, separator).trim();
