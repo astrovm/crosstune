@@ -239,7 +239,8 @@ class MilkdropThreadsTest {
     fun aThreadToldToFinishBeforeItStartsNeverStartsTheVisuals() {
         val milkdrop = Sessions()
         val released = AtomicInteger()
-        val thread = GlThread(Any(), MilkdropRenderer(milkdrop, { listOf("a") }, { null }), release = { released.incrementAndGet() })
+        val renderer = MilkdropRenderer(milkdrop, { listOf("a") }, { null })
+        val thread = GlThread(Any(), renderer, release = { released.incrementAndGet() })
         thread.resize(200, 120)
         thread.finish()
         thread.start()
@@ -247,6 +248,7 @@ class MilkdropThreadsTest {
         assertFalse(thread.isAlive)
         assertEquals(1, released.get())
         assertTrue(milkdrop.calls.isEmpty())
+        assertFalse(renderer.threads.isLocked)
     }
 
     @Test(timeout = 20_000)

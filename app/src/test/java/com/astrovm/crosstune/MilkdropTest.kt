@@ -80,16 +80,18 @@ class MilkdropTest {
      */
     private fun drawn(milkdrop: FakeMilkdrop, sized: Boolean, finish: Boolean, released: () -> Unit): Throwable? {
         var thrown: Throwable? = null
-        val thread = GlThread(Any(), renderer(milkdrop), release = released)
+        val renderer = renderer(milkdrop)
+        val thread = GlThread(Any(), renderer, release = released)
         thread.setUncaughtExceptionHandler { _, e -> thrown = e }
-        thread.start()
         if (sized) thread.resize(360, 772)
+        thread.start()
         if (finish) {
             assertTrue(milkdrop.opened.await(10, TimeUnit.SECONDS))
             thread.finish()
         }
         thread.join(10_000)
         assertFalse("the GL thread didn't end", thread.isAlive)
+        assertFalse("the next surface cannot use the renderer", renderer.threads.isLocked)
         return thrown
     }
 
