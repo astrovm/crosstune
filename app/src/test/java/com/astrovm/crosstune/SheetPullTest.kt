@@ -542,6 +542,25 @@ class SheetPullTest {
     }
 
     @Test
+    fun aFingerOnAClosingSheetHoldsTheButtonForATapThenLetsTheSheetContinueOut() {
+        val pull = pulled(FAR + 4)
+        pull.letGo(0f, FAR, FLICK) { dropped() }
+        repeat(2) { frames.frame() }
+        val at = pull.down
+        pull.touchStarted()
+        pull.fingerOn(PointerId(1L))
+        frames.frame()
+        repeat(HELD_FRAMES) {
+            frames.frame()
+            assertEquals(at, pull.down, 0f)
+            assertEquals(0, gone)
+        }
+        frames.toTheEnd()
+        assertEquals(1, gone)
+        assertEquals(TALL.toInt(), pull.down.roundToInt())
+    }
+
+    @Test
     fun aFlingThatGoesOnAfterAFingerLeftLeavesASettlingSheetSettlingWhileAFingerRestsOnIt() {
         val pull = pulled(FAR + 4)
         pull.letGo(0f, FAR, FLICK) { dropped() }

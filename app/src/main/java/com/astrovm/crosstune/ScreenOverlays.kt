@@ -578,8 +578,8 @@ internal class SheetPull(private val scope: CoroutineScope) {
     private var settling: Job? = null
 
     /** Let go to go out: from there it is on its way out of sight, and stays out of sight, as what shows it drops it. */
-    var goingOut by mutableStateOf(false)
-        private set
+    private var dismiss by mutableStateOf<(() -> Unit)?>(null)
+    val goingOut get() = dismiss != null
 
     /** This touch moved the sheet: a fling is the sheet's to let go only then, not one of the content's while an earlier pull settles. */
     private var moved = false
@@ -602,9 +602,9 @@ internal class SheetPull(private val scope: CoroutineScope) {
 
     fun touchStarted() {
         // Hold the sheet under a finger that landed on it. Even between the down and
-        // up of one tap the spring can move a button past the finger. A lift still puts
-        // the sheet away, a pull catches it, and a touch Android takes back returns it.
-        if (goingOut) settling?.cancel()
+        // up of one tap the spring can move a button past the finger. A lift puts the sheet
+        // away, a pull catches it, and a finger left resting on it lets it continue out.
+        dismiss?.let { settle(0f, it, waitForTap = true) }
         onIt.clear()
         touching = true
         taken = false
@@ -625,7 +625,7 @@ internal class SheetPull(private val scope: CoroutineScope) {
     /** Pulls it [px] further down, or back up, no higher than open, and returns how much of that it took. */
     fun by(px: Float): Float {
         settling?.cancel()
-        goingOut = false
+        dismiss = null
         val from = down
         down = (from + px).coerceIn(0f, maxOf(tall, from))
         moved = true
@@ -636,7 +636,7 @@ internal class SheetPull(private val scope: CoroutineScope) {
     fun back() {
         if (down <= 0f) return
         settling?.cancel()
-        goingOut = false
+        dismiss = null
         scope.launchKept({ settling = it }) { animate(down, 0f) { value, _ -> fall(value) } }
     }
 
@@ -655,12 +655,16 @@ internal class SheetPull(private val scope: CoroutineScope) {
         away = true
         gone()
         scope.launch {
-            val from = withFrameNanos { it }
-            var now = from
-            while (now - from < KEPT_NANOS) now = withFrameNanos { it }
+            waitForPress()
             away = false
             if (goingOut) back()
         }
+    }
+
+    private suspend fun waitForPress() {
+        val from = withFrameNanos { it }
+        var now = from
+        while (now - from < KEPT_NANOS) now = withFrameNanos { it }
     }
 
     /**
@@ -678,14 +682,19 @@ internal class SheetPull(private val scope: CoroutineScope) {
      */
     fun letGo(velocity: Float, far: Float, flick: Float, gone: () -> Unit) {
         val out = velocity >= flick || (velocity > -flick && down >= far)
+        settle(velocity, if (out) gone else null, waitForTap = false)
+    }
+
+    private fun settle(velocity: Float, gone: (() -> Unit)?, waitForTap: Boolean) {
         settling?.cancel()
-        goingOut = out
+        dismiss = gone
         scope.launchKept({ settling = it }) {
+            if (waitForTap) waitForPress()
             var arrived = false
             // Put away as soon as it's drawn out of sight, as its offset is rounded to a pixel, not once its spring has settled
             // there, which it only nears. It stays there: what shows it drops it.
             fun arrive() {
-                if (out && !arrived && down.roundToInt() >= tall) {
+                if (gone != null && !arrived && down.roundToInt() >= tall) {
                     arrived = true
                     putAway(gone)
                 }
@@ -694,9 +703,9 @@ internal class SheetPull(private val scope: CoroutineScope) {
                 fall(value)
                 arrive()
             }
-            animate(down, if (out) tall else 0f, velocity, block = follow)
+            animate(down, if (gone != null) tall else 0f, velocity, block = follow)
             // The sheet may be taller by the time it's down there, as a long answer arriving makes it: on to its height now.
-            while (out && !arrived) animate(down, tall, block = follow)
+            while (gone != null && !arrived) animate(down, tall, block = follow)
         }
     }
 
