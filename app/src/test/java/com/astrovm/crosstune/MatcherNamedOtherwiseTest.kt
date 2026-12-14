@@ -160,6 +160,59 @@ class MatcherNamedOtherwiseTest {
     }
 
     @Test
+    fun aHiraganaWordThatIsTheTitlesWordsRunTogetherReadsAsTheTitle() {
+        // なつのひ reads "natsuno hi", and hiragana isn't cut: "natsuno" is "Natsu no" run together, so 夏のうた, "natsu no uta",
+        // beside it doesn't rule it out, either way round.
+        val summer = song("夏のうた", "summer00000", "4:07")
+        assertEquals(WATCH + "day00000000", find("Natsu no Hi", 242_760, listOf(song("なつのひ", "day00000000", "4:02"), summer)))
+        assertEquals(WATCH + "day00000000", find("Natsu no Hi", 242_760, listOf(summer, song("なつのひ", "day00000000", "4:02"))))
+        // ほしぞら and はなび are read word by word, "hoshi zo ra" and "hana bi", so they're the title's words already.
+        assertEquals(WATCH + "starry00000", find("Hoshi Zora", 242_760, listOf(song("ほしぞら", "starry00000", "4:02"), song("星のうた", "star0000000", "4:07"))))
+        assertEquals(WATCH + "fireworks00", find("Hana Bi", 242_760, listOf(song("花のうた", "flower00000", "4:07"), song("はなび", "fireworks00", "4:02"))))
+        // はなし, "hanashi", is no words of "Hana Kaze" run together: it's still ruled out.
+        assertEquals(null, find("Hana Kaze", 242_760, listOf(song("はなしのつづき", "story000000", "4:02"), song("風になる", "wind0000000", "4:07"))))
+    }
+
+    @Test
+    fun aNameIsReadCutByCutOnlyAsFarAsItsLettersPayFor() {
+        // Each cut of カメラ 16 times over reads its 48 letters again: 2,000 letters pay for its first 41 cuts of 47, and
+        // none of them reads "ame". The cuts it can't pay for are no reason to think it's the song, so it's ruled out, as
+        // 15 times over, read cut by cut, is.
+        val rain = song("雨の夜", "rain0000000", "3:59")
+        assertEquals(null, find("Ame Story", 242_760, listOf(rain, song("カメラ".repeat(16), "camera00000", "4:00"))))
+        assertEquals(null, find("Ame Story", 242_760, listOf(rain, song("カメラ".repeat(15), "camera00000", "4:00"))))
+        // アメ before カメラ 16 times over, 50 letters, reads "ame" at its second cut, one paid for: it may be the song. After
+        // it, アメ is at the 48th cut, past the 40 paid for, so nothing says so and it's ruled out too.
+        assertEquals(WATCH + "camera00000", find("Ame Story", 242_760, listOf(rain, song("アメ" + "カメラ".repeat(16), "camera00000", "4:00"))))
+        assertEquals(null, find("Ame Story", 242_760, listOf(rain, song("カメラ".repeat(16) + "アメ", "camera00000", "4:00"))))
+        // Cuts stop where the kanji or katakana do: 亀, "kame", and カメラ before の are read whole, and ruled out.
+        assertEquals(null, find("Ame Story", 242_760, listOf(rain, song("亀のうた", "turtle00000", "4:00"))))
+        assertEquals(null, find("Ame Story", 242_760, listOf(rain, song("カメラのうた", "camera00000", "4:00"))))
+    }
+
+    @Test
+    fun aReadingWordThatIsOnlyTheTitlesShortWordsRunTogetherIsNotTheTitle() {
+        // 縄 reads "nawa", "Na wa" of "Kimi no Na wa" run together, but with no word of the title a reading can say
+        // something by: beside 君のうた, "kimi no uta", it's another song, either way round. きみのなは is the title's words.
+        val you = song("君のうた", "you00000000", "4:07")
+        assertEquals(null, find("Kimi no Na wa", 242_760, listOf(song("縄のうた", "rope0000000", "4:02"), you)))
+        assertEquals(null, find("Kimi no Na wa", 242_760, listOf(you, song("縄のうた", "rope0000000", "4:02"))))
+        assertEquals(WATCH + "name0000000", find("Kimi no Na wa", 242_760, listOf(song("きみのなは", "name0000000", "4:02"), you)))
+        // 物 reads "mono", "Mo no" of "Mo no Kaze", beside 風のうた, "kaze no uta": another song. For "Mono Kaze" it's the title's.
+        val wind = song("風のうた", "windsong000", "4:07")
+        assertEquals(null, find("Mo no Kaze", 242_760, listOf(song("物のうた", "tale0000000", "4:02"), wind)))
+        assertEquals(null, find("Mo no Kaze", 242_760, listOf(wind, song("物のうた", "tale0000000", "4:02"))))
+        assertEquals(WATCH + "tale0000000", find("Mono Kaze", 242_760, listOf(song("物のうた", "tale0000000", "4:02"), wind)))
+        // こいのうた reads "koinouta", "Koi no Uta" run together: "koi" and "uta", three letters, are words a reading says
+        // something by, beside 恋のうた, "koi no uta".
+        assertEquals(WATCH + "lovesong000", find("Koi no Uta", 242_760, listOf(song("こいのうた", "lovesong000", "4:02"), song("恋のうた", "love0000000", "4:07"))))
+        // ようこそ reads "youkoso", "Yoko So" run together with its long vowel written short, beside 横のうた, "yoko no uta".
+        val side = song("横のうた", "side0000000", "4:07")
+        assertEquals(WATCH + "welcome0000", find("Yoko So", 242_760, listOf(song("ようこそ", "welcome0000", "4:02"), side)))
+        assertEquals(WATCH + "welcome0000", find("Yoko So", 242_760, listOf(side, song("ようこそ", "welcome0000", "4:02"))))
+    }
+
+    @Test
     fun aKanjiWrittenTheOldWayOrAsChinaSimplifiesItIsTheSameKanji() {
         // 櫻 is 桜 and 氣 is 気 as Japan wrote them before 1946. Simplifying makes 櫻 樱 and 氣 气, not 桜 or 気, but Japan's
         // table of old forms says each is the other: the row may be the song.
