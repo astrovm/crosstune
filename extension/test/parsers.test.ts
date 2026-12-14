@@ -38,6 +38,28 @@ test("a page with nothing to read is no metadata", () => {
   assert.equal(tidal("<html></html>", "track"), null);
 });
 
+test("the artist still has a dash when the song ends with a remaster", () => {
+  for (const dash of [" - ", " – ", " — "]) {
+    const title = "Song" + dash + "Remastered 2011";
+    const song = { title, artist: "Band", type: "track" };
+    assert.deepEqual(youtube({ title, author_name: "Band" }), song);
+    assert.deepEqual(youtube({ title: "Band" + dash + title, author_name: "Label" }), song);
+    assert.deepEqual(musicVideo("Band" + dash + "Song (2011 Remaster)", "Label"), { ...song, title: "Song (2011 Remaster)" });
+  }
+});
+
+test("a wide video label stays on the title without hiding the edition", () => {
+  for (const label of ["【4K】", "（Official Video）", "［HD］", "〔MV〕", "【HD（4K）】", "【4K）", "〔4K】", "【4K】〔HD〕"]) {
+    const title = "Song - Remastered 2011 " + label;
+    const song = { title, artist: "Band", type: "track" };
+    assert.deepEqual(youtube({ title, author_name: "Band" }), song, label);
+    assert.deepEqual(musicVideo("Band – " + title, "Label"), song, label);
+  }
+  assert.deepEqual(musicVideo("Song - Live 【Remix】", "Band"), { title: "Live 【Remix】", artist: "Song", type: "track" });
+  assert.deepEqual(youtube({ title: "Song - Remastered 2011 [4K]", author_name: "Band" }),
+    { title: "Song - Remastered 2011", artist: "Band", type: "track" });
+});
+
 test("a dash after a guest can identify the recording in a video title", () => {
   for (const title of ["Song feat. A - Live", "Song 𝐟𝐭. A - Remix"]) {
     const song = { title, artist: "Band", type: "track" };
@@ -67,6 +89,23 @@ test("out-of-order brackets keep the first closing bracket as the end of a label
   assert.equal(song("Song (M/V)]"), "Song]");
   assert.equal(song("Song (HD) [Unfinished"), "Song [Unfinished");
   assert.equal(song("Song [(] Official)"), "Song [(] Official)");
+});
+
+test("a quality or subtitle after the song can have spaces or bars around it", () => {
+  for (const label of ["|Lyrics", "–Lyrics", "  -   Lyrics", " |   Lyrics", "   Lyrics", " Lyrics| HD |", " Lyrics HD|",
+      " Lyrics|HD", " Lyric4K", "   HQ", "   Full   HD", " // Sub Español + Lyrics // Video Oficial"]) {
+    assert.equal(youtube({ title: "Song" + label, author_name: "Band" })?.title, "Song", label);
+  }
+  for (const title of ["Song Lyrics|XHD", "Song Lyrics HDx|", "Song HDCloud", "Song FullAlbumHD", " Lyrics "]) {
+    assert.equal(youtube({ title, author_name: "Band" })?.title, title.trim(), title);
+  }
+});
+
+test("a video can name an artist with a dash, or carry a music label in brackets", () => {
+  assert.deepEqual(musicVideo("Band - Song", "Label"), { title: "Song", artist: "Band", type: "track" });
+  assert.equal(musicVideo(" - Song", "Label"), null);
+  assert.equal(musicVideo("Letra de A [HD]", "Label"), null);
+  assert.deepEqual(musicVideo("Song [Letra]", "Band"), { title: "Song", artist: "Band", type: "track" });
 });
 
 test("a final Lyrics label can follow a space without a dash", () => {

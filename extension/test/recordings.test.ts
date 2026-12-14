@@ -226,6 +226,7 @@ test("a guest's dash and what follows it read as in the app", () => {
   const read = {
     // Any dash after a guest reads as a hyphen for the edition before a bracket, and a second one starts another tag.
     "Song ft. X － Album Version (Live)": "Song (Live)", "Love ft. 后来 － Album Version【Instrumental】": "Love【Instrumental】",
+    "Song ft. X - — Remastered (Live)": "Song (Live)",
     "Song ft. X — Remastered—2011 (Live)": "Song (Live)", "Song ft. X - Remastered — Live (Mono)": "Song - Remastered — Live (Mono)",
     "Song ft. X - Remastered － Live (Mono)": "Song - Remastered － Live (Mono)",
     // What's left at the dash is read for guests again.
