@@ -8242,6 +8242,28 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aTapThatPlacesTheWordsAlsoPlacesThePlayerForThisStreamOnly() {
+        val playback = FakePlayback()
+        val radio = radioStream().copy(recording = "same")
+        val model = lyricsModel(playback, app = radio)
+        val tap = SystemClock.elapsedRealtime()
+        model.syncLine(1)
+        model.lyricsToPlayer()
+        idle()
+        val player = checkNotNull(model.uiState.player?.following)
+        assertEquals(10_000L, player.clock.positionAt(tap))
+        assertEquals(12_000L, player.clock.positionAt(tap + 2_000))
+        model.playerLyrics()
+        idle()
+        val words = checkNotNull(model.uiState.following)
+        assertTrue(words.timingKnown)
+        assertEquals(10_000L, words.clock.positionAt(tap))
+        playback.playing.value = radio.copy(session = 42)
+        idle()
+        assertFalse(checkNotNull(model.uiState.following).timingKnown)
+    }
+
+    @Test
     fun aRadioStreamCannotReuseALeadFromTheSameSongOnAnotherDay() {
         val recording = "com.ilv.vradio:duration:180000"
         val named = song.copy(recordingId = recording, lengthMs = 180_000)

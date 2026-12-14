@@ -5895,6 +5895,12 @@ class ExactMatcherTest {
             assertEquals("https://www.youtube.com/watch?v=studio00000", matcher.find(MusicService.YOUTUBE, song))
             namesAndTabs(songs = listOf(studio, live))
             assertEquals("https://www.youtube.com/watch?v=live0000000", matcher.find(MusicService.YOUTUBE, song.copy(album = "Live Album")))
+            // A name ending in the letters of a disco note need not ask for that version.
+            val named = youTubeMusicRow("Song", "Band • Studiodiscomix • 4:41", videoId = "letter00000")
+            namesAndTabs(songs = listOf(studio))
+            assertEquals("https://www.youtube.com/watch?v=studio00000", matcher.find(MusicService.YOUTUBE, song.copy(album = "Studio")))
+            namesAndTabs(songs = listOf(named))
+            assertEquals("https://www.youtube.com/watch?v=letter00000", matcher.find(MusicService.YOUTUBE, song.copy(album = "Studiodiscomix")))
             // Elsewhere, as on Deezer, the album is not part of the cache key, so a newly known album reuses the cached answer.
             cache.put("find@${matchVersion(MusicService.DEEZER, ItemType.TRACK)}|DEEZER|TRACK|Song|Band|", "https://www.deezer.com/track/1")
             fake.handler = { error("Deezer should reuse the cached answer") }
