@@ -369,10 +369,19 @@ export function withoutFeaturing(title: string, keepSubtitle = true): string {
     kept += title.slice(from, original(match.index));
     const guest = str(match[1]);
     const dash = /\s+[-–—－]\s/u.exec(guest);
-    const suffix = keepSubtitle && dash !== null ? guest.length - dash.index : 0;
-    from = original(match.index + match[0].length - suffix);
+    let end = match.index + match[0].length;
+    if (keepSubtitle && dash !== null) {
+      const tag = guest.slice(dash.index);
+      // A bracket can hide the edition from the end check, as in "ft. X - Remastered (Live)".
+      if (end === read.length || !editionBeforeBracket(tag)) end -= tag.length;
+    }
+    from = original(end);
   }
   return kept + title.slice(from);
+}
+
+function editionBeforeBracket(tag: string): boolean {
+  return editionTag.exec(tag)?.index === 0 && ![...words(tag)].some((word) => OTHER_RECORDING.has(word));
 }
 
 /**

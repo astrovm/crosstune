@@ -125,9 +125,14 @@ internal object SongNames {
         // Read only a guest we can cut. Looking to a stray closing bracket from every "ft." would cost time squared.
         val text = title.letters(guest until end)
         val dash = text.indices.firstOrNull { (text[it] in TitleDelimiters.DASHES || text[it] == '－') && isBetweenSpaces(text, it) } ?: return end
-        // A spaced dash ends the credit. What follows can name a part as well as a take.
+        // A bracket can hide the edition from the end check, as in "ft. X - Remastered (Live)".
+        // Cut that edition with the guest, but keep a part number or another recording.
+        if (bracket < title.end && editionBeforeBracket(text.substring(dash + 1))) return end
         return title.spacesStart(title.after(guest, dash), guest)
     }
+
+    private fun editionBeforeBracket(tag: String) =
+        editionTag.matches(" -$tag") && words(tag).none { it in OTHER_RECORDING }
 
     private val featuringWord = phoneRegex("""(?:feat|ft|featuring)\b""", RegexOption.IGNORE_CASE)
     private val featuringSaid = phoneRegex("""(?:feat\.?|ft\.?|featuring)\s""", RegexOption.IGNORE_CASE)
