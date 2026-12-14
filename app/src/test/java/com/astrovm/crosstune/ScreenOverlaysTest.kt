@@ -146,10 +146,23 @@ class ScreenOverlaysTest {
 
     @Test
     fun usingKeysOnTheCoverReturnsFocusFromTheMenu() {
-        menu(inside = true, touch = true)
-        compose.onNodeWithText("Copy link").performClick()
+        alert = false
+        screen(inside = true, touch = true) {
+            Column {
+                TextField("Link", {})
+                Button(onClick = { alert = true }) { Text("Show menu") }
+                ScreenMenu(expanded = alert, onDismissRequest = { alert = false }) {
+                    DropdownMenuItem(text = { Text("Copy link") }, onClick = { alert = false })
+                }
+            }
+        }
+        val opener = compose.onNodeWithText("Show menu")
+        opener.performSemanticsAction(SemanticsActions.RequestFocus)
+        opener.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        compose.onNodeWithText("Copy link").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
         compose.onNodeWithText("Copy link").assertDoesNotExist()
-        compose.onNodeWithText("Show menu").assertIsFocused()
+        opener.assertIsFocused()
+        compose.onNodeWithText("Link").assertIsNotFocused()
     }
 
     @Test
