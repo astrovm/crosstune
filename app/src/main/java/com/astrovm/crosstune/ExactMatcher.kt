@@ -1067,7 +1067,7 @@ internal class ExactMatcher(
             barcodes.map { upc -> async { upc to appleCollection(apple, upc) } }.awaitAll()
         }
         if (answers.any { it.second == null }) return null
-        val code = answers.singleOrNull { it.second == apple.id }?.first ?: return null
+        val (code) = answers.singleOrNull { it.second == apple.id } ?: return null
         return AppleRelease(tied.first { codes[it.optLong("id")] == code }, code)
     }
 
