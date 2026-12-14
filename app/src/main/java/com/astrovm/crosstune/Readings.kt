@@ -1182,7 +1182,7 @@ internal object Readings {
     /** What a noun made of an old verb is, as IPADIC names it: うたがひ is a noun, わりあひ an adverb. */
     private val NOUNS = setOf("名詞", "副詞")
 
-    /** Held while [listed] or [oldKana] is read from its file, so two threads that ask at once read it once. */
+    /** Held while [jmdict] or [oldKana] is read from its file, so two threads that ask at once read it once. */
     private val tables = Any()
 
     /** JMdict words for old-kana readings and tokenizer searches, and modern spellings that protect old-kana readings. */
@@ -2475,7 +2475,7 @@ internal object Readings {
                 // A word JMdict lists, 丸印 まるじるし, it reads whole later. After an act in kanji it's the seal stamped
                 // for it, いん: 確認印 and 合格印, as JMdict's 訂正印, 受領印 and 届出印. In katakana, チェック印, it's a mark.
                 piece.surface == "印" && last != null && last.kind == "名詞" && last.subkind !in NUMBERS &&
-                    endsInKanjiOrKatakana(last) && listed.orEmpty()[last.surface + "印"] == null -> out += when {
+                    endsInKanjiOrKatakana(last) && jmdict[last.surface + "印"] == null -> out += when {
                     // Before a stop IPADIC tags 印 as a suffix. Keep the seal itself available to tap in both dictionaries.
                     last.subkind == "サ変接続" && isHan(last.surface.last()) -> piece.read("いん", "名詞", "一般")
                     piece.kana == "しるし" -> piece.read("じるし")
@@ -2848,7 +2848,7 @@ internal object Readings {
         val kanji = piece.surface.takeWhile(::isHan)
         val ending = piece.surface.drop(kanji.length)
         if (kanji.isEmpty() || ending.any { !isKana(it) } || !piece.kana.endsWith(hiragana(ending))) return null
-        if (listed.orEmpty()[piece.base]?.endsWith("れる") == true) return null
+        if (jmdict[piece.base]?.endsWith("れる") == true) return null
         val over = piece.kana.dropLast(ending.length)
         val after = ending.ifEmpty { next?.surface.orEmpty() }.firstOrNull()
         return if (over.length > 1 && over.last() == 'れ' && after == 'る') over.dropLast(1) + hiragana(ending) else null
@@ -2857,12 +2857,14 @@ internal object Readings {
     /**
      * Words of two kanji or more, and single-kanji る forms, that JMdict reads one way only and the phone reads
      * another, 体中 からだじゅう for からだちゅう, kept in [LISTED]: made by `scripts/readingsaudit`, see
-     * CONTRIBUTING.md. Read once, when a line first needs them, whatever threads ask at once; null to read them
+     * CONTRIBUTING.md. Read once, as [jmdict], when a line first needs them, whatever threads ask at once; null to read them
      * again, empty to read without them.
      */
     @Volatile
     internal var listed: Map<String, String>? = null
-        get() = field ?: synchronized(tables) { field ?: readListed().also { field = it } }
+
+    internal val jmdict: Map<String, String>
+        get() = listed ?: synchronized(tables) { listed ?: readListed().also { listed = it } }
 
     private const val LISTED = "/com/astrovm/crosstune/jmdict-readings.txt"
 
@@ -2871,7 +2873,7 @@ internal object Readings {
     }
 
     /**
-     * [pieces] with the words JMdict [listed] read as it does, where the pieces next to each other
+     * [pieces] with the readings from [jmdict] where the pieces next to each other
      * make one: 体 and 中 are 体中, からだじゅう, and 一番 and 星 are 一番星, いちばんぼし. A verb is
      * looked up as the dictionary writes it, 肉付く for 肉付いた. Only whole pieces, so 一人舞 is not taken
      * out of 一人舞う; never starting or ending in a particle, so 今日は stays きょうは; and never one piece
@@ -2880,7 +2882,7 @@ internal object Readings {
      * see [numberGoesOn]; nor one that ends a longer number, 三日 of 十三日; see [numberGoesBefore].
      */
     private fun listedWords(pieces: List<Piece>): List<Piece> {
-        val table = listed.orEmpty()
+        val table = jmdict
         if (table.isEmpty()) return pieces
         val out = mutableListOf<Piece>()
         var at = 0

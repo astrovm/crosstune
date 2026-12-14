@@ -4105,8 +4105,9 @@ class ReadingsTest {
             threads.forEach { it.join() }
             return got.toList()
         }
-        val listed = atOnce({ Readings.listed = null }) { Readings.listed }
+        val listed = atOnce({ Readings.listed = null }) { Readings.jmdict }
         assertTrue(listed.size == 8 && listed.all { it === listed.first() })
+        assertSame(listed.first(), Readings.listed)
         val oldKana = atOnce({ Readings.oldKanaRead = null }) { Readings.oldKana }
         assertTrue(oldKana.size == 8 && oldKana.all { it === oldKana.first() })
     }
@@ -5018,7 +5019,8 @@ class ReadingsTest {
     fun wordsJmdictListsAreReadAsItReadsThem() {
         // Read from the file again, and its header is no word.
         Readings.listed = null
-        assertTrue(Readings.listed.orEmpty().keys.none { it.startsWith("#") })
+        val table = Readings.jmdict
+        assertTrue(table.isNotEmpty() && table.keys.none { it.startsWith("#") })
         for (withUniDic in listOf(false, true)) {
             val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
             // Pieces that make a word JMdict reads one way only: 体中 からだじゅう, 水車小屋 すいしゃごや.
