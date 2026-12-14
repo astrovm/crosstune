@@ -1697,6 +1697,19 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aDiscoTitleKeepsItsOwnLabelWhenNeitherEditHasTheRequestedLength() = runBlocking {
+        val song = MusicMetadata("Song (Disco Version)", "Band", lengthMs = 447_000)
+        val wanted = youTubeMusicRow(song.title, "Band • Album • 3:30", videoId = "exact000000")
+        val other = youTubeMusicRow("Song (Disco Mix)", "Band • Album • 3:40", videoId = "other000000")
+        for (rows in listOf(listOf(wanted, other), listOf(other, wanted))) {
+            namesAndTabs(songs = rows)
+            assertEquals("https://music.youtube.com/watch?v=exact000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        }
+        namesAndTabs(songs = listOf(other))
+        assertEquals("https://music.youtube.com/watch?v=other000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+    }
+
+    @Test
     fun aDiscoTitleWithoutBracketsNeedsTheMixToo() = runBlocking {
         val plain = youTubeMusicRow("Song", "Band • Album • 7:27", videoId = "plain000000")
         val mix = youTubeMusicRow("Song (Disco Mix)", "Band • Album • 7:27", videoId = "mix00000000")
