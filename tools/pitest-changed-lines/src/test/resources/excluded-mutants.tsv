@@ -68,8 +68,8 @@ AndroidPictures.kt:277-277 ComposableSingletons$AndroidPicturesKt::lambda__17047
 AndroidPictures.kt:290-290 AndroidPicturesKt::PictureGap	290	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 BorrowedTimings.kt:110-113 BorrowedTimings::timeAt	110	changed conditional boundary	1
 BorrowedTimings.kt:110-113 BorrowedTimings::timeAt	113	changed conditional boundary	1
-CardTypesPanel.kt:163-164 ComposableSingletons$CardTypesPanelKt::lambda__2123388960$lambda$0	163	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CardTypesPanel.kt:163-164 ComposableSingletons$CardTypesPanelKt::lambda__2123388960$lambda$0	164	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
+CardTypesPanel.kt:167-168 ComposableSingletons$CardTypesPanelKt::lambda__2123388960$lambda$0	167	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CardTypesPanel.kt:167-168 ComposableSingletons$CardTypesPanelKt::lambda__2123388960$lambda$0	168	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 CardTypesPanel.kt:173-173 ComposableSingletons$CardTypesPanelKt::lambda__329694060$lambda$0	173	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 ChatGptSignInService.kt:39-39 ChatGptSignInService$Companion::stop	39	replaced boolean return with false for com/astrovm/crosstune/ChatGptSignInService$Companion::stop	1
 ChatGptSignInService.kt:39-39 ChatGptSignInService$Companion::stop	39	replaced boolean return with true for com/astrovm/crosstune/ChatGptSignInService$Companion::stop	1
