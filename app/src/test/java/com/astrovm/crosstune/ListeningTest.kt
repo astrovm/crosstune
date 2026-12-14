@@ -4074,7 +4074,8 @@ class ListeningTest {
     @Test
     fun aRemixTenSecondsAwayDoesNotCountAsTheFirstOfTwoFarHearings() {
         val hearing = FakeHearing()
-        versionsWords(hearing, 36.0)
+        // After 30 seconds the same place on two releases already identifies the recording.
+        versionsWords(hearing, 20.0)
         val asked = fake.requestedUrls.size
         val remix = MusicMetadata("$LANTERNS (Night Remix)", "Band", lengthMs = 336_000)
         fun hearBehind(gapMs: Long) {
