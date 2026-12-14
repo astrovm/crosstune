@@ -624,6 +624,17 @@ internal class MediaSessionPlayback(
         }
     }
 
+    /**
+     * A new queue number alone cannot tell a seek from the next song starting under the old name (Issue #1278).
+     * Follow it at once only when the queue identifies the recording by its media ID, at that number and no other.
+     */
+    private fun MediaController.sameQueueRecording(metadata: MediaMetadata?, id: Long): Boolean {
+        val media = metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
+        if (media.isNullOrBlank()) return false
+        val queue = SessionReads.queue(this, queueOf).orEmpty()
+        return queue.singleOrNull { it.description.mediaId == media }?.queueId == id
+    }
+
     private fun MediaController.clockMatches(state: PlaybackState): Boolean {
         val id = state.activeQueueItemId
         if (id == MediaSession.QueueItem.UNKNOWN_ID.toLong()) return true
@@ -636,6 +647,7 @@ internal class MediaSessionPlayback(
             val time = SystemClock.uptimeMillis()
             val next = when {
                 known.id == id -> known.copy(waitingId = null)
+                sameQueueRecording(metadata, id) -> known.copy(id = id, waitingId = null)
                 known.waitingId == null -> known.copy(waitingId = id, waitingAt = time)
                 time - known.waitingAt >= queueGraceMs -> known.copy(id = id, waitingId = null)
                 else -> known.copy(waitingId = id)

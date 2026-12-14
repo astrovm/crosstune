@@ -417,7 +417,7 @@ NativeWhisper.kt:45-45 NativeWhisper$Jni::open	45	replaced long return with 0 fo
 NativeWhisper.kt:47-47 NativeWhisper$Jni::words	47	replaced return value with null for com/astrovm/crosstune/NativeWhisper$Jni::words	1
 NativeWhisper.kt:48-48 NativeWhisper$Jni::close	48	removed call to com/astrovm/crosstune/NativeWhisper::access$nativeClose	1
 OpenSongActivity.kt:16-16 OpenSongActivity::onCreate	16	removed call to android/app/Activity::onCreate	1
-Playback.kt:660-660 MediaSessionPlayback::scheduleQueueRefresh	660	changed conditional boundary	1
+Playback.kt:672-672 MediaSessionPlayback::scheduleQueueRefresh	672	changed conditional boundary	1
 PlayerScreen.kt:167-167 PlayerScreenKt::PlayerScreen$lambda$16	167	replaced long return with 0 for com/astrovm/crosstune/PlayerScreenKt::PlayerScreen$lambda$16	1
 PracticeList.kt:73-73 ComposableSingletons$PracticeListKt::lambda_1726700978$lambda$0	73	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 PracticeList.kt:75-75 PracticeListKt::PracticeList$lambda$19	75	removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo	1
