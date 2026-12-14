@@ -139,6 +139,9 @@ test("a guest marked in wide or styled letters goes before any tag, and only the
   assert.equal(withoutEditionTag("Song ft. A —Remastered） ｆｔ． B"), "Song");
   assert.equal(withoutEditionTag("Song ｆｔ． A (Remastered) ft. B"), "Song");
   assert.equal(withoutEditionTag("Song (2011 Remaster) ｆｔ． A"), "Song");
+  // A marker in plain letters is wide by its full stop alone, "Song ft． A", and goes before any tag as well.
+  assert.equal(withoutEditionTag("Song ft． A"), "Song");
+  assert.equal(withoutEditionTag("Song ft． - Remastered 2011", false), "Song");
   assert.equal(withoutEditionTag("Song (ｆｅａｔ． A) ft. B —Remastered）"), "Song");
   assert.equal(withoutEditionTag("Song ｆｅａｔｕｒｉｎｇ A (Remastered) ft. B"), "Song");
   assert.equal(withoutEditionTag("Song　ｆｔ．A —Remastered）"), "Song　ｆｔ．A");
@@ -148,6 +151,7 @@ test("a guest marked in wide or styled letters goes before any tag, and only the
   // Written plainly, the edition goes first and takes the outer guest's bracket, as the app reads it.
   assert.equal(withoutEditionTag("Song (feat. A (feat. B) - Remastered)"), "Song (feat. A");
   assert.equal(withoutEditionTag("ＬＥＦＴＹ (feat. A (feat. B) - Remastered)"), "ＬＥＦＴＹ (feat. A");
+  assert.equal(withoutEditionTag("ＬＥＦＴＹ (feat A (feat B) - Remastered)"), "ＬＥＦＴＹ (feat A");
   // A video's title keeps no subtitle after a guest, whichever way the guest is marked.
   assert.equal(withoutEditionTag("Song ｆｔ． A - Part 1"), "Song - Part 1");
   assert.equal(withoutEditionTag("Song ｆｔ． A - Part 1", false), "Song");

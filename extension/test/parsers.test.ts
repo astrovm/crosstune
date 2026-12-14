@@ -69,6 +69,18 @@ test("a dash inside a recording note does not name the artist", () => {
   assert.equal(musicVideo("Concert (公式)", "Label")?.title, "Concert");
 });
 
+test("a dash typed right after the artist splits however the song is spaced or quoted", () => {
+  const song = { title: "Song", artist: "Band 182", type: "track" };
+  // The artist can end in a number, and the song can follow more than one space.
+  assert.deepEqual(youtube({ title: "Band 182- Song", author_name: "Label" }), song);
+  assert.deepEqual(youtube({ title: "Band 182-  Song", author_name: "Label" }), song);
+  // The song is read without the space after the dash, so its quotes and track number still come off.
+  assert.deepEqual(youtube({ title: 'Band 182- "Song"', author_name: "Label" }), song);
+  assert.deepEqual(youtube({ title: "Band 182- 06 Song", author_name: "Label" }), song);
+  // A track number can leave a dash with nothing before it; the song is still after the artist's dash.
+  assert.equal(youtube({ title: "07 -  - Band 182- Song", author_name: "Label" })?.title, "Song");
+});
+
 test("a wide video label stays on the title without hiding the edition", () => {
   for (const label of ["【4K】", "（Official Video）", "［HD］", "〔MV〕", "【HD（4K）】", "【4K）", "〔4K】", "【4K】〔HD〕"]) {
     const title = "Song - Remastered 2011 " + label;
