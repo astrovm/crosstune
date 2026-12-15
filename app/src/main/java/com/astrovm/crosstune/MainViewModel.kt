@@ -4494,23 +4494,30 @@ internal class MainViewModel(
             hearOnce(hearing, lines.map { it.text }, early) { sung ->
                 if (!stillPlays(song, lines, playing)) return@hearOnce null
                 // Nothing where the words are timed may mean they're far off. Hear the next while straight on.
-                val heardShift = SungAlignment.shiftMs(sung, clock::positionAt, shown)
-                val corroborated = if (heardShift == null && putInTime) corroborated(earlier, sung, clock, shown) else null
+                val (shift, corroborated) = heardShiftOf(earlier, sung, clock, shown, putInTime)
                 // Worked out off the main thread: a seek or a change of speed meanwhile leaves what was heard behind.
                 if (!stillPlays(song, lines, playing)) return@hearOnce null
                 earlier = sung to clock
-                val shift = heardShift ?: corroborated
                 straightOn = shift == null
                 if (putInTime) found = foundSinging(found, sung, clock, shown, shift, voiced)
                 val first = heardTo == null
                 val end = sung.startedAtMs + SingingListener.SECONDS * 1000L
                 heardTo = clock.positionAt(end)
-                done = if (putInTime) placeHearing(song, lines, sung, clock, shown, shift, first, corroborated != null) else stopReadingPass(shift)
+                done = if (putInTime) placeHearing(song, lines, sung, clock, shown, shift, first, corroborated) else stopReadingPass(shift)
                 readings.window(sung, playing, shown, shift, end)
             } ?: return@coroutineScope
             if (!stillPlays(song, lines, playing)) return@coroutineScope
         }
         readings.finished()
+    }
+
+    private suspend fun heardShiftOf(
+        earlier: Pair<Sung, PlaybackClock>?, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, putInTime: Boolean
+    ): Pair<Long?, Boolean> {
+        SungAlignment.shiftMs(sung, clock::positionAt, shown)?.let { return it to false }
+        if (!putInTime) return null to false
+        val agreed = corroborated(earlier, sung, clock, shown)
+        return agreed to (agreed != null)
     }
 
     /**
