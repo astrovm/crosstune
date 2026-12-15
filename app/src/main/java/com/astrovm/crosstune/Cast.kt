@@ -231,6 +231,9 @@ internal class CastPlayback(
     inner class Track(private val song: MusicMetadata, private val app: String?, private val session: Int?) {
         private var followed = route.value?.takeIf { app == null && it.target != null && sameSong(it.song, song) }?.handoff
 
+        /** What the TV or the phone's apps let this follow. */
+        fun hasAccess() = this@CastPlayback.hasAccess()
+
         fun following(): Flow<Following?> = updates(
             local = { source.follow(song, app, session) },
             remote = { target -> followingOnTv(target, song) }

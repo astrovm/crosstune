@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -1843,13 +1844,15 @@ internal class MainViewModel(
 
     /** Pauses the song playing now, or plays it again: as its button shows, playing when its app doesn't say where it is. */
     fun playingNowPlayPause() {
+        val source = phonePlayback ?: return
         val bar = onTheBar() ?: return
-        phonePlayback?.let { control(it, bar.song, bar.following?.clock?.playing == false, bar.app, bar.session) }
+        control(source, bar.song, bar.following?.let { it.clock.playing } == false, bar.app, bar.session)
     }
 
     fun playingNowSkip() {
+        val source = phonePlayback ?: return
         val bar = onTheBar() ?: return
-        phonePlayback?.skip(bar.song, true, bar.app, bar.session)
+        source.skip(bar.song, true, bar.app, bar.session)
         movedOn(bar.app)
     }
 
@@ -2314,13 +2317,11 @@ internal class MainViewModel(
         viewModelScope.launchKept({ job = it; handingOver = it }) {
             if (!prepareCoverForPlayback()) return@launchKept
             uiState = uiState.copy(playingResult = true)
-            try {
-                val link = prepareDestination(destination) ?: return@launchKept
-                val song = uiState.result ?: return@launchKept
-                playPreparedSong(song, destination, link, tapped)
-            } finally {
-                if (lastRequest === request) uiState = uiState.copy(playingResult = false)
-            }
+            // However it ends, unless another request took over meanwhile.
+            coroutineContext.job.invokeOnCompletion { if (lastRequest === request) uiState = uiState.copy(playingResult = false) }
+            val link = prepareDestination(destination) ?: return@launchKept
+            val song = uiState.result ?: return@launchKept
+            playPreparedSong(song, destination, link, tapped)
         }
     }
 
@@ -2628,13 +2629,14 @@ internal class MainViewModel(
      */
     fun cast() {
         val song = uiState.songToCast ?: return
-        if (cast.target.value == null) {
+        val tv = cast.target.value
+        if (tv == null) {
             castWhenConnected = song
             effectChannel.trySend(Effect.ChooseTv)
         } else if (casting?.isCasting(song) == true) {
             effectChannel.trySend(Effect.ShowTv)
         } else {
-            castTo(song)
+            castTo(song, tv.name)
         }
     }
 
@@ -2646,22 +2648,24 @@ internal class MainViewModel(
         }
         castWhenConnected?.let { song ->
             castWhenConnected = null
-            castTo(song)
+            castTo(song, target.name)
         }
     }
 
-    /** Hands [song] to the TV, and stops it in the phone's app: from now on the phone's player is the TV's remote. */
-    private fun castTo(song: MusicMetadata) {
-        val tv = cast.target.value?.name ?: return
+    /** Hands [song] to [tv], and stops it in the phone's app: from now on the phone's player is the TV's remote. */
+    private fun castTo(song: MusicMetadata, tv: String) {
         val link = uiState.linkToCast(song)
         castJob?.cancel()
         viewModelScope.launchKept({ castJob = it }) {
-            val source = phonePlayback?.takeIf { it.hasAccess() }
-            val local = withTimeoutOrNull(APP_ASKED_MS) { source?.follow(song)?.firstOrNull() }
-            if (cast.target.value?.name != tv) return@launchKept
+            // The phone's app, when it was playing the song as it was asked.
+            val playingHere = phonePlayback?.takeIf { it.hasAccess() }?.takeIf { phone ->
+                withTimeoutOrNull(APP_ASKED_MS) { phone.follow(song).firstOrNull() }?.let { it.clock.playing } == true
+            }
+            // Another TV was picked meanwhile, or none.
+            if (uiState.castingTo != tv) return@launchKept
             stopResume()
             adJob?.cancel()
-            if (local?.clock?.playing == true) source?.playPause(song, false)
+            playingHere?.playPause(song, false)
             casting?.casting(song)
             cast.load(CastSong(song.title, song.artist, link, song.artworkUrl, song.lengthMs))
             openPlayer(song, app = null, link = link, played = true)
@@ -2675,8 +2679,9 @@ internal class MainViewModel(
 
     /** A phone cast [song] to this TV: it opens as a link opened here does, and plays. */
     fun castLoad(song: CastSong) {
-        val input = song.link?.let { MusicLinks.parse(it) } ?: MusicLinks.recognizedSong(song.toMetadata())
-        val text = (input as? LinkInput.Link)?.link?.url ?: (input as? LinkInput.RecognizedSong)?.text.orEmpty()
+        // The link field shows what was sent, as it would a pasted link, also while a short link is looked up.
+        val sent = song.link?.let { link -> MusicLinks.parse(link)?.let { link to it } }
+        val (text, input) = sent ?: MusicLinks.recognizedSong(song.toMetadata()).let { it.text to it }
         // resolve() drops whatever was on the screen before, as it does for any other song.
         uiState = uiState.copy(linkText = text, handlingIncomingLink = true, handingOff = false, afterLookup = AfterLookup.OPEN, leaveSettings = true)
         playOnArrival = true
@@ -2754,11 +2759,12 @@ internal class MainViewModel(
     val castTv: CastTvState?
         get() = uiState.player?.let { player ->
             val following = player.following
+            val clock = following?.clock
             CastTvState(
                 player.song.title,
                 player.song.artist,
-                following?.clock?.playing == true,
-                following?.clock?.positionAt(now()) ?: 0,
+                clock?.playing == true,
+                clock?.positionAt(now()) ?: 0,
                 following?.durationMs ?: player.song.lengthMs,
                 following?.canSeek == true,
                 following?.canSkipNext == true,
@@ -3113,7 +3119,8 @@ internal class MainViewModel(
         handingOver = currentCoroutineContext()[Job]
         val url = preparedUrl ?: prepareDestination(destination) ?: return
         val castStillCurrent = castEffectGuard()
-        val original = uiState.link?.takeIf { it.service != null }
+        // The link that came in, and the app it belongs to, when a service has one.
+        val original = uiState.link?.let { link -> link.service?.let { link.url to it.packageName } }
         if (uiState.resultMissing) {
             when (uiState.notFoundAction) {
                 // It stays here, saying it isn't there, with both ways on. With nowhere else to open,
@@ -3125,7 +3132,7 @@ internal class MainViewModel(
                     return
                 }
                 NotFoundAction.ORIGINAL -> if (original != null) {
-                    effectChannel.send(opening(original.url, original.service?.packageName, finishAfterOpen).copy(castStillCurrent = castStillCurrent))
+                    effectChannel.send(opening(original.first, original.second, finishAfterOpen).copy(castStillCurrent = castStillCurrent))
                     return
                 }
                 NotFoundAction.SEARCH -> Unit
@@ -5162,7 +5169,7 @@ internal class MainViewModel(
         gapMatch = null
         placeHeard()
         uiState = uiState.copy(following = heardFollowing(song))
-        val track = lyricsTrack?.takeIf { playback?.hasAccess() == true } ?: return
+        val track = lyricsTrack?.takeIf { it.hasAccess() } ?: return
         viewModelScope.launchKept({ followJob = it }) {
             track.following().collect { playing -> handleFollowing(song, playing) }
         }
@@ -5258,7 +5265,7 @@ internal class MainViewModel(
     private fun watchNext(song: MusicMetadata) {
         nextJob?.cancel()
         nextJob = null
-        val track = lyricsTrack?.takeIf { playback?.hasAccess() == true && !nextPaused } ?: return
+        val track = lyricsTrack?.takeIf { it.hasAccess() && !nextPaused } ?: return
         val queue = if (followingRadioLyrics) snapshotFlow { uiState.playingUnnamed?.confirmedQueueSong } else flowOf(null)
         viewModelScope.launchKept({ nextJob = it }) {
             // The app the song shown plays in, as seen here: following it for its words may not have started yet, as it
