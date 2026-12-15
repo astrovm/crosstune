@@ -3130,7 +3130,7 @@ internal class MainViewModel(
         val url = preparedUrl ?: prepareDestination(destination) ?: return
         val castStillCurrent = castEffectGuard()
         // The link that came in, and the app it belongs to, when a service has one.
-        val original = uiState.link?.let { link -> link.service?.let { link.url to it.packageName } }
+        val original = originalApp()
         if (uiState.resultMissing) {
             when (uiState.notFoundAction) {
                 // It stays here, saying it isn't there, with both ways on. With nowhere else to open,
@@ -7391,6 +7391,9 @@ internal class MainViewModel(
         val packageName = if (video.frontendUrl == null) MusicService.YOUTUBE.packageName else null
         effectChannel.send(Effect.Open(video.frontendUrl ?: video.url, packageName, finishAfterOpen = true, castStillCurrent = castEffectGuard()))
     }
+
+    /** The link that came in and the app of the service it belongs to; null for a song by name, or for none. */
+    private fun originalApp(): Pair<String, String>? = uiState.link?.let { link -> link.service?.let { link.url to it.packageName } }
 
     fun setOnlyMusicVideos(enabled: Boolean) {
         uiState = uiState.copy(onlyMusicVideos = enabled)
