@@ -7150,6 +7150,23 @@ class MainViewModelTest {
     }
 
     @Test
+    fun songsLikeOneHaveNoLinkOfTheirOwnAndStillOpenInTheAppPicked() {
+        shadowOf(app.packageManager).installPackage(installedApp(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music"))
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val model = searchingModel(openAi)
+        openAi.reply = { _ -> 200 to FakeOpenAi.stream("""[{"title":"Moon","artist":"Luna"},{"title":"Stars","artist":"Orbit"}]""") }
+        val effects = mutableListOf<Effect>()
+        model.viewModelScope.launch { model.effects.collect { effects += it } }
+        model.songsLike(song)
+        until("listed") { model.uiState.songsLike }
+        assertNull(model.uiState.link)
+        // No link came in, so there's no original to fall back on: the list opens in the app picked.
+        model.openResult(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        until("opened") { effects.any { it is Effect.Open } }
+        assertEquals(MusicService.YOUTUBE_MUSIC.packageName, effects.filterIsInstance<Effect.Open>().single().packageName)
+    }
+
+    @Test
     fun wordsLeftAreKeptAndComeBackWithoutAskingAgain() {
         val model = lyricsModel(FakePlayback())
         val asked = lrclibAsked()
