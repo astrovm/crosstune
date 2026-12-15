@@ -1808,7 +1808,12 @@ internal class ExactMatcher(
         } else {
             songRow(metadata, rows, videoRows, available, recording, appleSong, disco)
         }
-        song?.let { return Answer(watchUrl + it.id, lasting = available.everyStore) }
+        song?.let {
+            val chosen = if (appleSong == null && available.deezerNames.isEmpty()) {
+                closerTakeByArtistId(it, rows, available, recording, disco, sourceLength)
+            } else it
+            return Answer(watchUrl + chosen.id, lasting = available.everyStore)
+        }
         // A song row nothing told apart from its like still comes before a video.
         plainRecording(metadata, exact.map { it.second }, rows, available, recording, disco)
             ?.let { return Answer(watchUrl + it.id, lasting = available.everyStore) }
@@ -2878,6 +2883,34 @@ internal class ExactMatcher(
         return rows.firstOrNull { row -> withinMs(row.lengthMs, source, SHOWN_LENGTH_MS) && otherScriptNames(row).any(names::contains) }
     }
 
+    /**
+     * When [song] is off the link's length by more than a second, a later take within a second that shares a name in
+     * another script may credit the same artist in that script, which Apple's regional artist page can confirm by ID.
+     */
+    private suspend fun closerTakeByArtistId(
+        song: Row, rows: List<Row>, names: Names, recording: RequestedRecording, disco: DiscoRequest, sourceLength: Long?
+    ): Row {
+        val source = sourceLength ?: return song
+        val artistId = names.appleArtistId ?: return song
+        if (withinMs(song.lengthMs, source, SHOWN_LENGTH_MS)) return song
+        val shared = otherScriptNames(song)
+        if (shared.isEmpty()) return song
+        val candidates = rows.filter { closerTakeCandidate(it, shared, names, recording, disco, source) }
+        val asked = Asked()
+        val match = candidates.firstOrNull { artistAtHome(it.details.first(), artistId, asked) }
+        if (match == null && asked.failed) names.complete = false
+        return match?.let { chosen -> sourceEdition(rows.filter { sameDisplayedRows(listOf(chosen, it)) }, names.sourceExplicit) } ?: song
+    }
+
+    private fun closerTakeCandidate(
+        row: Row, shared: Set<String>, names: Names, recording: RequestedRecording, disco: DiscoRequest, source: Long
+    ): Boolean = row.id != null && row.id !in names.rejectedCandidates &&
+        withinMs(row.lengthMs, source, SHOWN_LENGTH_MS) &&
+        !knownArtist(row.details.first(), names) &&
+        otherScriptNames(row).any(shared::contains) &&
+        !isAnotherTake(row, names) && keepsRequestedRecording(recording, row) &&
+        keepsRerecording(recording, row.name, row.album) && disco.allows(row)
+
     /** The row's names in another script, as a whole and each half: "소녀의 기도" of "A girl's prayer (소녀의 기도)". */
     private fun otherScriptNames(row: Row): Set<String> =
         (row.titles + parenthesizedAlias(row.name)?.toList().orEmpty()).filter(::namedInAnotherScript).map(SongNames::normalize).toSet()
@@ -3128,14 +3161,16 @@ internal class ExactMatcher(
         /** The one album Apple has the song on, among its editions as long as the link, whoever it credits. */
         val editionAlbum: String?,
         /** The link's credit before its guests, when a row is credited to all of it, as one name: see [wholeCredit]. */
-        val wholeCredit: String?
+        val wholeCredit: String?,
+        /** Apple Music's ID for the song's artist, used to confirm the artist's name in another store's script. */
+        val appleArtistId: Long? = null
     ) {
         val rejectedCandidates: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         fun copyForDeezer() = withTitles(titles)
 
         fun withTitles(titles: Set<String>) = Names(titles, artists, lengthsMs, japaneseTitle, requestedTitle, requestedArtist, linkedEdition, corroboratingAlbum, deezerNames,
             appleFound, appleIds, ambiguousSourceEdition, primaryEdition, sourceExplicit, takesOnAlbum, searchFailed, complete, failedLookups, editionAlbum,
-            wholeCredit)
+            wholeCredit, appleArtistId)
 
         // A failed lookup can leave a name missing even where the names are complete, as for Lemon (Music Box).
         val everyStore get() = complete && failedLookups.isEmpty()
@@ -3207,7 +3242,8 @@ internal class ExactMatcher(
         return Names(
             titles, artists, lengthsMs, japaneseTitle, metadata.title, metadata.artist, linkedAppleEdition(metadata, found?.editions.orEmpty()), album,
             emptyList(), found != null, ids, hasAmbiguousSourceEdition(metadata, found), primaryEdition(metadata, found),
-            explicitness(metadata, found?.editions.orEmpty()), albumTakes(metadata, found), searchFailed, complete, unanswered, editionAlbum(metadata, found), wholeCredit
+            explicitness(metadata, found?.editions.orEmpty()), albumTakes(metadata, found), searchFailed, complete, unanswered, editionAlbum(metadata, found), wholeCredit,
+            song?.positiveLong("artistId")
         )
     }
 
@@ -3481,10 +3517,11 @@ internal class ExactMatcher(
     }
 
     /** A store can lack the song but still name the same artist. Its page can say 高橋洋子 where its credit says Yoko Takahashi. */
-    private suspend fun artistAtHome(artist: String, song: JSONObject, asked: Asked): Boolean {
-        val id = song.positiveLong("artistId") ?: return false
-        val stores = SongNames.storesWriting(artist)
-        val profiles = coroutineScope { stores.map { store -> async { asked.answer { appleLookup(id, store) } } }.awaitAll() }
+    private suspend fun artistAtHome(artist: String, song: JSONObject, asked: Asked): Boolean =
+        song.positiveLong("artistId")?.let { artistAtHome(artist, it, asked) } == true
+
+    private suspend fun artistAtHome(artist: String, id: Long, asked: Asked): Boolean {
+        val profiles = coroutineScope { SongNames.storesWriting(artist).map { store -> async { asked.answer { appleLookup(id, store) } } }.awaitAll() }
         return profiles.filterNotNull().any { namesArtist(it, id, artist) }
     }
 

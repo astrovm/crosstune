@@ -7,10 +7,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.IOException
 
+import java.net.URLEncoder
+
 /**
  * Rows known only by their artist and length, takes of one song that share its name in another script (Issue #983). Made-up
- * names in the shape of a captured search: the singer's re-recordings "A girl's prayer (소녀의 기도)", 3:45, and "A girl's pray
- * (소녀의 기도)", 3:44, came before the original "소녀의 기도", 3:47, credited in Korean, for a link 3:46.855 long.
+ * names in the shape of a captured search: the singer's re-recordings "A fake prayer (가짜 기도)", 3:45, and "A fake pray
+ * (가짜 기도)", 3:44, came before the original "가짜 기도", 3:47, credited in Korean, for a link 3:46.855 long.
  */
 @RunWith(RobolectricTestRunner::class)
 class MatcherTakeAsLongAsLinkTest {
@@ -30,32 +32,49 @@ class MatcherTakeAsLongAsLinkTest {
      * Apple's US store has [TITLE] by [LATIN_SINGER], [lengthMs] long, under a name none of the rows has; the link says it's
      * [linkMs] long, 0 when it doesn't say. With [appleDown], no Apple store answers.
      */
-    private fun find(songs: List<String>, lengthMs: Long = LINK_MS, linkMs: Long = lengthMs, appleDown: Boolean = false): String? {
-        val us = """{"trackId":7,"trackName":"$TITLE","artistName":"$LATIN_SINGER","collectionName":"Album","trackTimeMillis":$lengthMs}"""
+    private fun find(
+        songs: List<String>,
+        lengthMs: Long = LINK_MS,
+        linkMs: Long = lengthMs,
+        appleDown: Boolean = false,
+        artistId: Long? = ARTIST_ID,
+        artistLookupFails: Boolean = false
+    ): String? {
+        val idField = artistId?.let { ""","artistId":$it""" }.orEmpty()
+        val us = """{"trackId":7$idField,"trackName":"$TITLE","artistName":"$LATIN_SINGER","collectionName":"Album","trackTimeMillis":$lengthMs}"""
+        val krArtist = """{"wrapperType":"artist","artistId":$ARTIST_ID,"artistName":"$LATIN_SINGER",""" +
+            """"artistLinkUrl":"https://music.apple.com/kr/artist/${URLEncoder.encode(SINGER, "UTF-8")}/$ARTIST_ID?uo=4"}"""
         fake.handler = { request ->
             val url = request.url
             val store = url.queryParameter("country").orEmpty()
+            val id = url.queryParameter("id")
             when {
                 url.host == "itunes.apple.com" && appleDown -> throw IOException("Apple is down")
                 url.host == "itunes.apple.com" && url.encodedPath == "/search" -> FakeSpotify.html(request, """{"results":[${if (store == "US") us else ""}]}""")
+                url.host == "itunes.apple.com" && url.encodedPath == "/lookup" && id == ARTIST_ID.toString() -> {
+                    if (artistLookupFails) throw IOException("KR artist lookup failed")
+                    FakeSpotify.html(request, """{"results":[${if (store == "KR") krArtist else ""}]}""")
+                }
                 url.host == "itunes.apple.com" -> FakeSpotify.html(request, """{"results":[]}""")
                 url.host == "api.deezer.com" -> FakeSpotify.html(request, """{"data":[]}""")
                 else -> FakeSpotify.html(request, page(if (FakeSpotify.bodyOf(request).contains(VIDEOS)) emptyList() else songs))
             }
         }
-        val matcher = ExactMatcher(fake.client(), "US", artistAliases = { setOf(SINGER, LATIN_SINGER) })
+        val matcher = ExactMatcher(fake.client(), "US")
         return runBlocking { matcher.find(MusicService.YOUTUBE_MUSIC, MusicMetadata(TITLE, LATIN_SINGER, lengthMs = linkMs)) }
     }
 
     private val prayer = song("A fake prayer (가짜 기도)", "prayer00000", "3:45", album = "Destiny")
     private val pray = song("A fake pray (가짜 기도)", "pray0000000", "3:44", album = "Love")
     private val original = song("가짜 기도", "original000", "3:47", artist = SINGER, album = "Golden")
+    private val sameArtistOriginal = song("가짜 기도", "sameart0000", "3:47", artist = LATIN_SINGER, album = "Golden")
 
     @Test
     fun aTakeWithinASecondOfTheLinkOpensOverAnotherOfItsNameListedFirst() {
+        assertEquals(WATCH + "sameart0000", find(listOf(prayer, pray, sameArtistOriginal), artistId = null))
         assertEquals(WATCH + "original000", find(listOf(prayer, pray, original)))
         assertEquals(WATCH + "original000", find(listOf(pray, prayer, original)))
-        // Listed first, it opened before too.
+        // Listed first, it opens too.
         assertEquals(WATCH + "original000", find(listOf(original, prayer, pray)))
         // Named the other way round, it shares the name all the same.
         assertEquals(WATCH + "original000", find(listOf(prayer, song("가짜 기도 (A fake prayer)", "original000", "3:47", artist = SINGER))))
@@ -72,10 +91,14 @@ class MatcherTakeAsLongAsLinkTest {
     }
 
     @Test
-    fun aRowOfAnotherNameIsNoTakeOfTheFirst() {
+    fun aRowOfAnotherNameOrUnconfirmedArtistIsNoTakeOfTheFirst() {
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("다른 노래", "other000000", "3:47", artist = SINGER))))
         // Sharing a name in Latin letters alone, as a translation, is no proof either.
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("A fake prayer (다른 노래)", "other000000", "3:47"))))
+        // Another artist with the same title and length is rejected unless Apple confirms the artist ID.
+        assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("가짜 기도", "stranger000", "3:47", artist = "다른가수"))))
+        assertEquals(WATCH + "prayer00000", find(listOf(prayer, original), artistId = null))
+        assertEquals(WATCH + "prayer00000", find(listOf(prayer, original), artistLookupFails = true))
     }
 
     @Test
@@ -85,6 +108,7 @@ class MatcherTakeAsLongAsLinkTest {
     }
 
     private companion object {
+        const val ARTIST_ID = 42L
         const val SINGER = "가짜가수"
         const val LATIN_SINGER = "Fake Singer"
         const val TITLE = "Fake Attempt"
