@@ -4265,6 +4265,9 @@ class ListeningTest {
     @Test
     fun aMixThatNamesSomeoneOtherThanItsArtistIsAnotherSongByThem() = takesOverAtOnce("$LANTERNS (DJ Moth Extended Mix)", "Someone Else")
 
+    @Test
+    fun aMixWithASymbolOnlyArtistIsAnotherSongByThem() = takesOverAtOnce("$LANTERNS (DJ Moth Extended Mix)", "..., Someone Else")
+
     private fun takesOverAtOnce(title: String, artist: String) {
         val hearing = FakeHearing()
         versionsWords(hearing, 36.0)

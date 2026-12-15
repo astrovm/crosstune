@@ -99,6 +99,10 @@ class MatcherTakeAsLongAsLinkTest {
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("가짜 기도", "stranger000", "3:47", artist = "다른가수"))))
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, original), artistId = null))
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, original), artistLookupFails = true))
+        // Unplayable rows or different takes with the right length are skipped too.
+        assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("가짜 기도", "", "3:47", artist = SINGER))))
+        assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("가짜 기도 (Live)", "live0000000", "3:47", artist = SINGER))))
+        assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("가짜 기도 (From The First Take)", "rerec000000", "3:47", artist = SINGER))))
     }
 
     @Test

@@ -2894,12 +2894,12 @@ internal class ExactMatcher(
         val artistId = names.appleArtistId ?: return song
         if (withinMs(song.lengthMs, source, SHOWN_LENGTH_MS)) return song
         val shared = otherScriptNames(song)
-        if (shared.isEmpty()) return song
         val candidates = rows.filter { closerTakeCandidate(it, shared, names, recording, disco, source) }
         val asked = Asked()
         val match = candidates.firstOrNull { artistAtHome(it.details.first(), artistId, asked) }
         if (match == null && asked.failed) names.complete = false
-        return match?.let { chosen -> sourceEdition(rows.filter { sameDisplayedRows(listOf(chosen, it)) }, names.sourceExplicit) } ?: song
+        return if (match == null) song
+        else sourceEdition(rows.filter { sameDisplayedRows(listOf(match, it)) }, names.sourceExplicit)
     }
 
     private fun closerTakeCandidate(
@@ -2908,8 +2908,8 @@ internal class ExactMatcher(
         withinMs(row.lengthMs, source, SHOWN_LENGTH_MS) &&
         !knownArtist(row.details.first(), names) &&
         otherScriptNames(row).any(shared::contains) &&
-        !isAnotherTake(row, names) && keepsRequestedRecording(recording, row) &&
-        keepsRerecording(recording, row.name, row.album) && disco.allows(row)
+        !isAnotherTake(row, names) &&
+        keepsRequestedRecording(recording, row) && disco.allows(row)
 
     /** The row's names in another script, as a whole and each half: "소녀의 기도" of "A girl's prayer (소녀의 기도)". */
     private fun otherScriptNames(row: Row): Set<String> =
