@@ -3699,7 +3699,7 @@ internal class MainViewModel(
                 return listenForVersion(held, hearing, previous, guest)
             }
         }
-        followHearing(hearing, shown, playerSpeed, capturedClock)
+        followHearing(hearing, shown, playerSpeed, capturedClock, guest)
         return null
     }
 
@@ -3717,14 +3717,14 @@ internal class MainViewModel(
         return version
     }
 
-    private fun followHearing(hearing: Heard.Song, shown: MusicMetadata, playerSpeed: Float, capturedClock: PlaybackClock?) {
+    private fun followHearing(hearing: Heard.Song, shown: MusicMetadata, playerSpeed: Float, capturedClock: PlaybackClock?, guest: Boolean) {
         val song = hearing.metadata
         noteHeardSpeed(shown, hearing, playerSpeed)
         appFollowing?.takeIf(::learnsGap)?.let { learnGap(it, shown, hearing) }
         appFollowing?.let { learnPace(it, shown, hearing, playerSpeed) }
         val gap = if (sameHeardTake(song, shown)) gapOf(hearing) else 0L
         val heard = hearing.copy(offsetMs = hearing.offsetMs?.plus(gap))
-        val kept = keepsHeardRecording(heard, shown)
+        val kept = keepsHeardRecording(heard, shown, guest)
         if (!kept && followHeardSong(heard, hearing, song, shown, gap)) return
         learnLead(shown, hearing, heard, capturedClock)
         if (!kept) guessHeardLead(song, shown, heard)
@@ -3793,8 +3793,20 @@ internal class MainViewModel(
     private fun versionOf(song: MusicMetadata, shown: MusicMetadata): Boolean {
         if (song.recordingId != null && shown.recordingId != null) return false
         if (partsOf(song.title) != partsOf(shown.title)) return false
-        return SongNames.releasesOfOneSong(song, shown) ||
-            (Takes.Take.REMIX in Takes.takesInTags(song.title) && SongNames.same(SongNames.bareTitle(song.title), SongNames.bareTitle(shown.title)))
+        if (SongNames.releasesOfOneSong(song, shown)) return true
+        val remix = Takes.Take.REMIX in Takes.takesInTags(song.title) || mixedBy(song)
+        return remix && SongNames.same(SongNames.bareTitle(song.title), SongNames.bareTitle(shown.title))
+    }
+
+    /**
+     * Whether [song]'s tag is a mix it names as its own artist's, "Song (DJ Moth Extended Mix)" by DJ Moth, which says it's
+     * a remix without the word. "Song (Extended Mix)" by someone else says nothing of whose song it is.
+     */
+    private fun mixedBy(song: MusicMetadata): Boolean {
+        val tags = SongNames.wordList(song.title).drop(SongNames.wordList(SongNames.bareTitle(song.title)).size)
+        if (tags.lastOrNull() != MIX) return false
+        val label = tags.dropLast(1)
+        return SongNames.artistNames(song.artist).map(SongNames::wordList).any { name -> name.isNotEmpty() && name in label.windowed(name.size) }
     }
 
     private fun anotherGuestTake(song: MusicMetadata, shown: MusicMetadata): Boolean {
@@ -3869,14 +3881,16 @@ internal class MainViewModel(
      * recording on another release, as Shazam sometimes names it, not the next song, which starts over.
      * Another song heard there is still another song, e.g. one the phone plays, the room's named first.
      */
-    private fun keepsHeardRecording(heard: Heard.Song, shown: MusicMetadata): Boolean {
+    private fun keepsHeardRecording(heard: Heard.Song, shown: MusicMetadata, guest: Boolean): Boolean {
         val clock = playingOn()
         val at = heard.clock
         if (at == null || clock == null || !sameRecordingThere(heard.metadata, shown, at, clock)) return false
         // Stopped by a listen that named nothing, it's put where it's heard.
         putHeard(steadied(heardClock, at))
-        // The clock may follow this release now, so the song may be over once this release is.
-        heardLengths = heardLengths + listOfNotNull(heard.metadata.lengthMs)
+        // The clock may follow this release now, so the song may be over once this release is. A take that adds a guest at
+        // another length only starts the same: its length would let it pass as the song shown, and two hearings of it
+        // further on move the words there.
+        if (!guest) heardLengths = heardLengths + listOfNotNull(heard.metadata.lengthMs)
         return true
     }
 
@@ -7550,6 +7564,8 @@ internal class MainViewModel(
         /** Words a title names a part of a song by, before its number: "Part Two", "Pt. II". */
         private val PART_WORDS = setOf("part", "pt")
         private val RECORD_UNITS = setOf("inch", "inches")
+        /** The last word of a tag that names a mix, as "(DJ Moth Extended Mix)" does. */
+        private const val MIX = "mix"
         /** A number this long in a title's tag is a year, not a part. */
         private const val YEAR_DIGITS = 4
         /** How long one listen is, at most as long as a song plays on through one that names nothing. */

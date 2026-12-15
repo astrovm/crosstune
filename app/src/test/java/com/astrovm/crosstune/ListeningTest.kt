@@ -4201,6 +4201,79 @@ class ListeningTest {
     }
 
     @Test
+    fun aGuestTakeHeardWhereTheSongShownIsStillNeedsThreeFarHearingsToTakeOver() {
+        // Heard right where the song shown is, the longer take with a guest shares its start, but its length isn't the
+        // song shown's: two hearings of it further on are no seek in the original.
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        val asked = fake.requestedUrls.size
+        val guest = "$LANTERNS (feat. DJ Moth)"
+        hearing.heard(guest, 40.0, listens = 5)
+        hearing.heard(guest, 81.0, listens = 6)
+        hearing.heard(guest, 81.0, listens = 7)
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        assertTrue("The original is ${followedAt()} ms in", followedAt() < 50_000)
+        hearing.song(guest, 81.0, lengthMs = 336_000)
+        waitForHeardVersion(guest)
+        assertTrue("The guest take is ${followedAt()} ms in", followedAt() >= 81_000)
+    }
+
+    @Test
+    fun aRemixerCreditedVersusTheBandDoesNotCloseStudyButTwoHearingsThatAgreeChangeTheWords() =
+        twoHearingsOfAVersion("$LANTERNS (Night Remix)", "DJ Moth vs. Band")
+
+    @Test
+    fun anExtendedMixNamedByItsRemixerAloneDoesNotCloseStudyButTwoHearingsThatAgreeChangeTheWords() =
+        twoHearingsOfAVersion("$LANTERNS (DJ Moth Extended Mix)", "DJ Moth")
+
+    @Test
+    fun aClubMixNamedByItsRemixerAloneNeedsTwoHearingsThatAgreeToo() = twoHearingsOfAVersion("$LANTERNS (DJ Moth Club Mix)", "DJ Moth")
+
+    @Test
+    fun aDubMixNamedByItsRemixerAloneNeedsTwoHearingsThatAgreeToo() = twoHearingsOfAVersion("$LANTERNS (DJ Moth Dub Mix)", "DJ Moth")
+
+    @Test
+    fun aVipMixNamedByItsRemixerAloneNeedsTwoHearingsThatAgreeToo() = twoHearingsOfAVersion("$LANTERNS [DJ Moth VIP Mix]", "DJ Moth")
+
+    @Test
+    fun aMixAfterADashNamedByItsRemixerAloneNeedsTwoHearingsThatAgreeToo() = twoHearingsOfAVersion("$LANTERNS - DJ Moth Mix", "DJ Moth")
+
+    /**
+     * Hears [title] by [artist] 81 seconds into it, with Study open on the song shown 36 seconds in: the words, their place
+     * and Study stay. Heard there again, it takes over, where it's heard.
+     */
+    private fun twoHearingsOfAVersion(title: String, artist: String) {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        click(string(R.string.lyrics_study))
+        waitForText(string(R.string.practice_song))
+        val asked = fake.requestedUrls.size
+        hearing.heard(title, 81.0, listens = 5, artist = artist)
+        assertTrue("$title by $artist", keptWordsOf(LANTERNS, asked))
+        assertTrue("The original is ${followedAt()} ms in", followedAt() < 50_000)
+        assertTrue("The Study menu closed", shown(string(R.string.practice_song)))
+        hearing.song(title, 81.0, artist = artist, lengthMs = 336_000)
+        waitForHeardVersion(title)
+        assertEquals(artist, controllerModel().uiState.lyricsFor?.artist)
+        assertTrue("$title is ${followedAt()} ms in", followedAt() >= 81_000)
+    }
+
+    // Without the artist credited naming the mix as theirs, nothing says it's this song's: it may be a song of their own.
+    @Test
+    fun aMixThatNamesNoRemixerIsAnotherSongByAnotherArtist() = takesOverAtOnce("$LANTERNS (Extended Mix)", "DJ Moth")
+
+    @Test
+    fun aMixThatNamesSomeoneOtherThanItsArtistIsAnotherSongByThem() = takesOverAtOnce("$LANTERNS (DJ Moth Extended Mix)", "Someone Else")
+
+    private fun takesOverAtOnce(title: String, artist: String) {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        hearing.song(title, 81.0, artist = artist, lengthMs = 336_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.artist == artist }
+        assertEquals(title, controllerModel().uiState.lyricsFor?.title)
+    }
+
+    @Test
     fun aVersionHeardTwiceDoesNotOverruleAnAppStillPlayingTheSongShown() {
         val phone = FakePlayback().apply { access = true }
         MainActivity.playbackFactory = { phone }
