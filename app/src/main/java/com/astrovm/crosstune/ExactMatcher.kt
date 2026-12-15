@@ -2899,7 +2899,7 @@ internal class ExactMatcher(
         val match = candidates.firstOrNull { artistAtHome(it.details.first(), artistId, asked) }
         if (match == null && asked.failed) names.complete = false
         return if (match == null) song
-        else sourceEdition(rows.filter { sameDisplayedRows(listOf(match, it)) }, names.sourceExplicit)
+        else sourceEdition(candidates.filter { sameDisplayedRows(listOf(match, it)) }, names.sourceExplicit)
     }
 
     private fun closerTakeCandidate(

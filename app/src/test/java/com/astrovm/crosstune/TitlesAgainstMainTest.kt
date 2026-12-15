@@ -391,7 +391,7 @@ class TitlesAgainstMainTest {
                 val main = reading.main()?.split(TitleFuzz.PART)?.takeIf { it.size == 2 } ?: return@Better false
                 val here = reading.here()?.split(TitleFuzz.PART)?.takeIf { it.size == 2 }
                 if (here != null) splitsAfterBracketedDash(main, here)
-                else reading.field == "musicVideo" && TitleDelimiters.insideVersionBrackets(main[1], main[0])
+                else reading.field == "musicVideo" && reading.here() == null && TitleDelimiters.insideVersionBrackets(main[1], main[0])
             },
             // Issue #1353: a multi-part label upload ("Song - Film | Actors | Singers") keeps its full title by the
             // channel instead of taking the song before the dash for the artist.

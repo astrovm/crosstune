@@ -2,6 +2,8 @@ package com.astrovm.crosstune
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -32,14 +34,14 @@ class MatcherTakeAsLongAsLinkTest {
      * Apple's US store has [TITLE] by [LATIN_SINGER], [lengthMs] long, under a name none of the rows has; the link says it's
      * [linkMs] long, 0 when it doesn't say. With [appleDown], no Apple store answers.
      */
-    private fun find(
+    private fun lookup(
         songs: List<String>,
         lengthMs: Long = LINK_MS,
         linkMs: Long = lengthMs,
         appleDown: Boolean = false,
         artistId: Long? = ARTIST_ID,
         artistLookupFails: Boolean = false
-    ): String? {
+    ): ExactMatcher.Lookup {
         val idField = artistId?.let { ""","artistId":$it""" }.orEmpty()
         val us = """{"trackId":7$idField,"trackName":"$TITLE","artistName":"$LATIN_SINGER","collectionName":"Album","trackTimeMillis":$lengthMs}"""
         val krArtist = """{"wrapperType":"artist","artistId":$ARTIST_ID,"artistName":"$LATIN_SINGER",""" +
@@ -61,8 +63,17 @@ class MatcherTakeAsLongAsLinkTest {
             }
         }
         val matcher = ExactMatcher(fake.client(), "US")
-        return runBlocking { matcher.find(MusicService.YOUTUBE_MUSIC, MusicMetadata(TITLE, LATIN_SINGER, lengthMs = linkMs)) }
+        return runBlocking { matcher.lookup(MusicService.YOUTUBE_MUSIC, MusicMetadata(TITLE, LATIN_SINGER, lengthMs = linkMs)) }
     }
+
+    private fun find(
+        songs: List<String>,
+        lengthMs: Long = LINK_MS,
+        linkMs: Long = lengthMs,
+        appleDown: Boolean = false,
+        artistId: Long? = ARTIST_ID,
+        artistLookupFails: Boolean = false
+    ): String? = (lookup(songs, lengthMs, linkMs, appleDown, artistId, artistLookupFails).match as? ExactMatcher.Match.Found)?.url
 
     private val prayer = song("A fake prayer (가짜 기도)", "prayer00000", "3:45", album = "Destiny")
     private val pray = song("A fake pray (가짜 기도)", "pray0000000", "3:44", album = "Love")
@@ -78,6 +89,8 @@ class MatcherTakeAsLongAsLinkTest {
         assertEquals(WATCH + "original000", find(listOf(original, prayer, pray)))
         // Named the other way round, it shares the name all the same.
         assertEquals(WATCH + "original000", find(listOf(prayer, song("가짜 기도 (A fake prayer)", "original000", "3:47", artist = SINGER))))
+        // An unplayable duplicate of the closer take listed ahead of it does not take its place.
+        assertEquals(WATCH + "original000", find(listOf(prayer, song("가짜 기도", "", "3:47", artist = SINGER, album = "Golden"), original)))
     }
 
     @Test
@@ -96,9 +109,13 @@ class MatcherTakeAsLongAsLinkTest {
         // Sharing a name in Latin letters alone, as a translation, is no proof either.
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("A fake prayer (다른 노래)", "other000000", "3:47"))))
         // Another artist with the same title and length is rejected unless Apple confirms the artist ID.
-        assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("가짜 기도", "stranger000", "3:47", artist = "다른가수"))))
+        val stranger = lookup(listOf(prayer, song("가짜 기도", "stranger000", "3:47", artist = "다른가수")))
+        assertEquals(WATCH + "prayer00000", (stranger.match as? ExactMatcher.Match.Found)?.url)
+        assertNull(stranger.retry)
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, original), artistId = null))
-        assertEquals(WATCH + "prayer00000", find(listOf(prayer, original), artistLookupFails = true))
+        val failed = lookup(listOf(prayer, original), artistLookupFails = true)
+        assertEquals(WATCH + "prayer00000", (failed.match as? ExactMatcher.Match.Found)?.url)
+        assertNotNull(failed.retry)
         // Unplayable rows or different takes with the right length are skipped too.
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("가짜 기도", "", "3:47", artist = SINGER))))
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("가짜 기도 (Live)", "live0000000", "3:47", artist = SINGER))))

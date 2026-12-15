@@ -429,6 +429,9 @@ class MetadataParsersTest {
         assertEquals(MusicMetadata("Song", "Band :-( Live"), MetadataParsers.youtubeVideo("Band :-( Live- Song", "Chan"))
         assertEquals(MusicMetadata("Song", "Band （Live"), MetadataParsers.youtubeVideo("Band （Live - Song", "Chan"))
         assertEquals(MusicMetadata("】 - Song", "Band （Live"), MetadataParsers.youtubeVideo("Band （Live - 】 - Song", "Chan"))
+        // Unclosed ASCII brackets still keep spaced dashes inside them, while glued dashes only look at matched brackets.
+        assertEquals(MusicMetadata("Band (Live - Song", "Chan"), MetadataParsers.youtubeVideo("Band (Live - Song", "Chan"))
+        assertEquals(MusicMetadata("Song", "Band (Live"), MetadataParsers.youtubeVideo("Band (Live- Song", "Chan"))
     }
 
     @Test

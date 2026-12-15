@@ -1977,6 +1977,28 @@ class SingingTest {
     }
 
     @Test
+    fun twoWhilesAgreeingExactlyTwoSecondsOffStillKeepTheWordsInTime() {
+        lines = takeLines
+        lyricsTimedFor(null, takeTimes)
+        singing.answer = {
+            val now = SystemClock.elapsedRealtime()
+            when (singing.hears) {
+                1 -> Sung(now, listOf(2, 3).flatMap { takeWords(it, 1..3, MainViewModel.WORDS_OFF_MS, now) })
+                2 -> Sung(now, listOf(6, 7).flatMap { takeWords(it, 1..3, MainViewModel.WORDS_OFF_MS, now) })
+                else -> awaitCancellation()
+            }
+        }
+        openLyrics()
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        assertFalse(model().uiState.lyricsSynced)
+        passes(20_000)
+        waitUntil { singing.hears == 2 && model().uiState.lyricsSynced }
+        assertEquals(takeTimes.map { it * 1_000L + MainViewModel.WORDS_OFF_MS }, model().uiState.lyricLines.map { it.timeMs })
+    }
+
+    @Test
     fun pickedUpLateOneWhileHeardFarEarlierIsReportedWithoutKeepingIt() {
         val times = listOf(60, 63, 66, 90, 93, 96)
         lyricsTimedFor(null, times)

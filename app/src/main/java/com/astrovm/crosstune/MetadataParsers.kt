@@ -810,7 +810,7 @@ internal object MetadataParsers {
         for (at in title.indices) {
             depth += covered[at]
             if (openAscii) asciiDepth = nextAsciiDepth(asciiDepth, title[at])
-            if ((depth > 0 || asciiDepth > 0) && title[at] in TitleDelimiters.DASHES) credit[at] = '_'
+            if (depth > 0 || asciiDepth > 0) credit[at] = '_'
         }
         return credit.toString()
     }
