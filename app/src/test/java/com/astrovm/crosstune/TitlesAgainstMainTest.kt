@@ -169,6 +169,21 @@ class TitlesAgainstMainTest {
         assertEquals("Song (\u00A0FEAT. X)", TitleFuzz.plainGuests("Song （\u00A0FEAT. X）"))
     }
 
+    @Test
+    fun skippingADashInsideWideBracketsMovesOnlyToALaterUnbracketedDash() {
+        val rule = BETTER.single { it.name == "a dash inside wide brackets does not split artist and song" }
+        fun songReading(here: String, main: String) = Reading(
+            TitleFuzz.Title("A ［ – ］ B - C", "", ""),
+            "youtubeVideo",
+            TitleFuzz.FIELDS.map { if (it == "youtubeVideo") here else null },
+            Readings(TitleFuzz.FIELDS.map { if (it == "youtubeVideo") main else null }, emptyList()),
+            emptyMap(),
+        )
+        assertTrue(rule.applies(songReading("C${TitleFuzz.PART}A ［ – ］ B", "］ B - C${TitleFuzz.PART}A ［")))
+        assertFalse(rule.applies(songReading("D${TitleFuzz.PART}A ［ – ］ B", "］ B - C${TitleFuzz.PART}A ［")))
+        assertFalse(rule.applies(songReading("C${TitleFuzz.PART}A ［ – ］ B", "B - C${TitleFuzz.PART}A")))
+    }
+
     /** A reading of [title]'s featuring field: [here], [main]'s, and main's of the title with its wide guest written [plain]. */
     private fun reading(title: String, here: String, main: String, plain: String? = null): Reading {
         fun readings(featuring: String) = Readings(TitleFuzz.FIELDS.map { if (it == "featuring") featuring else null }, emptyList())
@@ -372,6 +387,12 @@ class TitlesAgainstMainTest {
                 (asciiForm(reading.title) != reading.title || TitleDelimiters.EM_DASH in reading.title || " – " in reading.title) &&
                     (halves(reading.main(), reading.here()) || halves(reading.here(), reading.main()))
             },
+            Better("a dash inside wide brackets does not split artist and song", SONGS) { reading ->
+                val main = reading.main()?.split(TitleFuzz.PART)?.takeIf { it.size == 2 } ?: return@Better false
+                val here = reading.here()?.split(TitleFuzz.PART)?.takeIf { it.size == 2 }
+                if (here != null) splitsAfterBracketedDash(main, here)
+                else reading.field == "musicVideo" && TitleDelimiters.insideVersionBrackets(main[1], main[0])
+            },
             // Issue #1353: a multi-part label upload ("Song - Film | Actors | Singers") keeps its full title by the
             // channel instead of taking the song before the dash for the artist.
             Better("a multi-part label upload stays whole at its dash", SONGS) { reading ->
@@ -398,6 +419,22 @@ class TitlesAgainstMainTest {
             val song = song(whole) ?: return false
             val (name, artist) = split?.split(TitleFuzz.PART) ?: return false
             return artist.isNotEmpty() && Regex("${Regex.escape(artist)}$DASH_BETWEEN${Regex.escape(name)}").matches(song)
+        }
+
+        /**
+         * Whether [main] split artist and song inside wide brackets, while [here] moved past that dash to a later dash
+         * outside them on the exact same title: `mainArtist <dash> rest` is `hereArtist`, and `rest <dash> hereSong` is `mainSong`.
+         */
+        private fun splitsAfterBracketedDash(main: List<String>, here: List<String>): Boolean {
+            val (mainSong, mainArtist) = main
+            val (hereSong, hereArtist) = here
+            if (!TitleDelimiters.insideVersionBrackets(mainArtist, mainSong) || TitleDelimiters.insideVersionBrackets(hereArtist, hereSong)) return false
+            if (!hereArtist.startsWith(mainArtist) || !mainSong.endsWith(hereSong)) return false
+            val afterMainArtist = hereArtist.substring(mainArtist.length)
+            val firstDash = Regex("^$DASH_BETWEEN").find(afterMainArtist) ?: return false
+            val rest = afterMainArtist.substring(firstDash.range.last + 1)
+            val beforeHereSong = mainSong.substring(0, mainSong.length - hereSong.length)
+            return beforeHereSong.startsWith(rest) && Regex("^$DASH_BETWEEN$").matches(beforeHereSong.substring(rest.length))
         }
 
         private const val DASH_BETWEEN = """[\s\p{Z}]*[-–—][\s\p{Z}]*"""

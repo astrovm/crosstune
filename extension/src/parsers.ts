@@ -117,18 +117,41 @@ const danglingDashRegex = /\s+[-–]\s*$/;
 const spacedDash = / [-–—] /;
 const gluedDash = /(?<=[\p{L}\p{N}.])[-–—]\s+(?=\S)/gu;
 
+function creditDashes(title: string, openAscii: boolean): string {
+  const opens: number[][] = Array.from({ length: TAG_OPENS.length }, () => []);
+  const covered = new Int32Array(title.length + 1);
+  for (let at = 0; at < title.length; at++) {
+    const ch = title.charAt(at);
+    const open = TAG_OPENS.indexOf(ch);
+    if (open >= 0) {
+      opens[open]?.push(at);
+    } else {
+      const close = TAG_CLOSES.indexOf(ch);
+      const start = close >= 0 ? opens[close]?.pop() : undefined;
+      if (start !== undefined) {
+        covered[start + 1] = (covered[start + 1] ?? 0) + 1;
+        covered[at] = (covered[at] ?? 0) - 1;
+      }
+    }
+  }
+  let depth = 0;
+  let asciiDepth = 0;
+  return title.split("").map((letter, at) => {
+    depth += covered[at] ?? 0;
+    if (openAscii) {
+      if (letter === "[" || letter === "(") asciiDepth++;
+      else if (letter === "]" || letter === ")") asciiDepth = Math.max(0, asciiDepth - 1);
+    }
+    return (depth > 0 || asciiDepth > 0) && "-–—".includes(letter) ? "_" : letter;
+  }).join("");
+}
+
 /** Where "Artist - Song" splits, but not at a dash inside brackets: "NOFX [Reggae & Ska - 2014 Mixtape]" is one name. */
 function artistSeparator(title: string, allowGlued = false): number {
-  let depth = 0;
-  const credit = title.split("").map((letter) => {
-    if (TAG_OPENS.includes(letter)) depth++;
-    else if (TAG_CLOSES.includes(letter)) depth = Math.max(0, depth - 1);
-    return depth && "-–—".includes(letter) ? "_" : letter;
-  }).join("");
-  const spaced = credit.search(spacedDash);
+  const spaced = creditDashes(title, true).search(spacedDash);
   if (!allowGlued || spaced > 0) return spaced;
   // Only a single "Artist- Song" split is unambiguous. By itself it does not identify a music video.
-  const [first, second] = credit.matchAll(gluedDash);
+  const [first, second] = creditDashes(title, false).matchAll(gluedDash);
   return first && !second ? first.index : -1;
 }
 

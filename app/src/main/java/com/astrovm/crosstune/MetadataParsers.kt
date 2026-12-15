@@ -768,10 +768,9 @@ internal object MetadataParsers {
      * artist, "Artist- Song", as uploads often have it; not at one inside a name, as "Jay-Z".
      */
     private fun artistSeparatorRange(title: String): IntRange? {
-        val credit = creditDashes(title)
-        val spaced = credit.indexOfAny(SPACED_DASHES)
+        val spaced = artistSeparator(title)
         if (spaced > 0) return spaced until spaced + SEPARATOR_WIDTH
-        return gluedDash.matchesIn(credit).singleOrNull()?.range
+        return gluedDash.matchesIn(creditDashes(title, openAscii = false)).singleOrNull()?.range
     }
 
     /** A dash after a name's last letter and before a space, "Artist- Song"; one in a name has none after it. */
@@ -783,20 +782,43 @@ internal object MetadataParsers {
     private const val TOPIC = " - Topic"
 
     /** Where "Artist - Song" splits, but not at a dash inside brackets: "NOFX [Reggae & Ska - 2014 Mixtape]" is one name. */
-    private fun artistSeparator(title: String): Int = creditDashes(title).indexOfAny(SPACED_DASHES)
+    private fun artistSeparator(title: String): Int = creditDashes(title, openAscii = true).indexOfAny(SPACED_DASHES)
 
-    /** Hide dashes inside a note from both ways of finding the artist. Keep offsets into the original title. */
-    private fun creditDashes(title: String): String {
-        val credit = StringBuilder(title)
-        var depth = 0
+    /**
+     * Hide dashes inside matched brackets from both ways of finding the artist, and when [openAscii] is set, inside
+     * unclosed ASCII brackets too. Keep offsets into the original title.
+     */
+    private fun creditDashes(title: String, openAscii: Boolean): String {
+        val opens = Array(TitleDelimiters.versionOpens.length) { ArrayDeque<Int>() }
+        val covered = IntArray(title.length + 1)
         for (at in title.indices) {
-            when (title[at]) {
-                in TitleDelimiters.versionOpens -> depth++
-                in TitleDelimiters.versionCloses -> depth = (depth - 1).coerceAtLeast(0)
-                in TitleDelimiters.DASHES -> if (depth != 0) credit[at] = '_'
+            val open = TitleDelimiters.versionOpens.indexOf(title[at])
+            if (open >= 0) {
+                opens[open].addLast(at)
+            } else {
+                val close = TitleDelimiters.versionCloses.indexOf(title[at])
+                val start = if (close >= 0) opens[close].removeLastOrNull() else null
+                if (start != null) {
+                    covered[start + 1]++
+                    covered[at]--
+                }
             }
         }
+        val credit = StringBuilder(title)
+        var depth = 0
+        var asciiDepth = 0
+        for (at in title.indices) {
+            depth += covered[at]
+            if (openAscii) asciiDepth = nextAsciiDepth(asciiDepth, title[at])
+            if ((depth > 0 || asciiDepth > 0) && title[at] in TitleDelimiters.DASHES) credit[at] = '_'
+        }
         return credit.toString()
+    }
+
+    private fun nextAsciiDepth(depth: Int, letter: Char): Int = when (letter) {
+        '[', '(' -> depth + 1
+        ']', ')' -> (depth - 1).coerceAtLeast(0)
+        else -> depth
     }
 
     /** YouTube's page data: from its `{` to the first `};</script>` after it, what's between read as main read it. */

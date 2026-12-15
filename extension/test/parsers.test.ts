@@ -200,3 +200,10 @@ test("Apple Music, Deezer, TIDAL and SoundCloud answers name the item", () => {
   assert.deepEqual(tidal(fixture("tidal-track.html"), "track"), { title: "Pleasant Relief", artist: "Afterhour Chillout", type: "track" });
   assert.deepEqual(soundCloud(JSON.parse(fixture("soundcloud-oembed.json")), "track"), { title: "Never Be Like You", artist: "Flume", type: "track" });
 });
+
+test("unclosed or mismatched wide brackets do not hide a later artist separator", () => {
+  assert.deepEqual(youtube({ title: "Band 【Mix - Series】 - Song", author_name: "Chan" }), { title: "Song", artist: "Band 【Mix - Series】", type: "track" });
+  assert.deepEqual(youtube({ title: "Band :-( Live- Song", author_name: "Chan" }), { title: "Song", artist: "Band :-( Live", type: "track" });
+  assert.deepEqual(youtube({ title: "Band （Live - Song", author_name: "Chan" }), { title: "Song", artist: "Band （Live", type: "track" });
+  assert.deepEqual(youtube({ title: "Band （Live - 】 - Song", author_name: "Chan" }), { title: "】 - Song", artist: "Band （Live", type: "track" });
+});

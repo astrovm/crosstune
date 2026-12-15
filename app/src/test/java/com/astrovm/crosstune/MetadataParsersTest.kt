@@ -424,6 +424,11 @@ class MetadataParsersTest {
         assertEquals(MusicMetadata("Song", "Band"), MetadataParsers.youtubeVideo("Band — Song", "Chan"))
         assertEquals(MusicMetadata("Band–Song", "Chan"), MetadataParsers.youtubeVideo("Band–Song", "Chan"))
         assertEquals(MusicMetadata("Song", "Band ) [Mix - Series]"), MetadataParsers.youtubeVideo("Band ) [Mix - Series] - Song", "Chan"))
+        // Matched wide brackets hide dashes too, while unclosed or mismatched wide brackets do not swallow a later separator.
+        assertEquals(MusicMetadata("Song", "Band 【Mix - Series】"), MetadataParsers.youtubeVideo("Band 【Mix - Series】 - Song", "Chan"))
+        assertEquals(MusicMetadata("Song", "Band :-( Live"), MetadataParsers.youtubeVideo("Band :-( Live- Song", "Chan"))
+        assertEquals(MusicMetadata("Song", "Band （Live"), MetadataParsers.youtubeVideo("Band （Live - Song", "Chan"))
+        assertEquals(MusicMetadata("】 - Song", "Band （Live"), MetadataParsers.youtubeVideo("Band （Live - 】 - Song", "Chan"))
     }
 
     @Test
