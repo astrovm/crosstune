@@ -61,4 +61,4 @@ Compare the signing certificate’s SHA-256 fingerprint with the one on the [rel
 
 ## Development
 
-[Build, test and contribute](CONTRIBUTING.md) · [GPL-3.0-only](LICENSE) · [Third-party credits](CREDITS.md)
+[Build, test and contribute](CONTRIBUTING.md#building) · [GPL-3.0-only](LICENSE) · [Third-party credits](CREDITS.md)
