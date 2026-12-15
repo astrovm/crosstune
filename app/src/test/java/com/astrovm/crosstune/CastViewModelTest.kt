@@ -1037,4 +1037,221 @@ class CastViewModelTest {
         model.castCommand(CastCommand.Stop)
         assertNull(model.uiState.player)
     }
+
+    // --- Without a playback source, and the words' clock during a handoff ---
+
+    @Test
+    fun withoutAnyPlaybackSourceASongStillGoesToTheTvAndThePhoneBarDoesNothing() {
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Hush", "Band · Song · 1987")) }
+        val cast = FakeCast().apply { target.value = CastTarget("Living room") }
+        val model = model(null, cast)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        assertNull(model.uiState.playingNow)
+        model.onUrlChange("https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8")
+        model.resolveTypedInput()
+        until("found the song") { model.uiState.result != null && !model.uiState.isLoading }
+
+        model.cast()
+        idle()
+        assertEquals(listOf("Hush"), cast.loaded.map { it.title })
+        assertEquals("Hush", model.uiState.player?.song?.title)
+        // No app on the phone to pause or skip, and nothing on the bar to act on.
+        model.playingNowPlayPause()
+        model.playingNowSkip()
+        assertTrue(cast.sent.isEmpty())
+
+        model.castCommand(CastCommand.Stop)
+        idle()
+        assertNull(model.uiState.player)
+    }
+
+    @Test
+    fun wordsAlreadyFollowingThePhoneMoveToTheTvsClockWhenTheSongIsCast() {
+        val playback = FakePlayback()
+        val cast = FakeCast().apply { target.value = CastTarget("Living room", tv) }
+        val model = playingModel(playback, cast, lyricsFinder = lyricsFinder())
+        model.playerLyrics()
+        idle()
+        assertEquals(1_000L, model.uiState.following?.clock?.positionMs)
+        val follows = playback.followed.size
+
+        model.cast()
+        idle()
+        assertEquals(5_000L, model.uiState.following?.clock?.positionMs)
+        // The words' own follow carries on, on the TV, rather than starting again.
+        cast.target.value = CastTarget("Living room", tv.copy(positionMs = 7_000))
+        idle()
+        assertEquals(7_000L, model.uiState.following?.clock?.positionMs)
+        assertEquals(1, cast.loaded.size)
+        assertTrue(playback.followed.size - follows <= 1)
+    }
+
+    @Test
+    fun wordsStillBeingLookedUpFollowTheTvOnceTheyArrive() {
+        val answer = CountDownLatch(1)
+        fake.handler = { request ->
+            answer.await(10, TimeUnit.SECONDS)
+            val title = request.url.queryParameter("track_name")
+            val words = if (request.url.host == "lrclib.net" && title != null) {
+                """[{"trackName":"$title","artistName":"Band","duration":200,"syncedLyrics":"[00:00.00] First words of $title\n[00:10.00] Second line"}]"""
+            } else ""
+            FakeSpotify.html(request, words)
+        }
+        val playback = FakePlayback()
+        val cast = FakeCast().apply { target.value = CastTarget("Living room", tv) }
+        val finder = LyricsFinder(fake.client(), "test", Dispatchers.IO, busyPauseMs = 0)
+        try {
+            val model = playingModel(playback, cast, lyricsFinder = finder)
+            playback.access = false
+            model.playerLyrics()
+            idle()
+            assertTrue(model.uiState.isLoadingLyrics)
+            model.cast()
+            idle()
+            assertEquals(1, cast.loaded.size)
+            // The words aren't there yet, so nothing follows them.
+            assertTrue(model.uiState.isLoadingLyrics)
+            assertNull(model.uiState.following?.clock)
+            answer.countDown()
+            until("found the words") { !model.uiState.isLoadingLyrics }
+            until("followed the TV") { model.uiState.following?.clock?.positionMs == 5_000L }
+        } finally {
+            answer.countDown()
+        }
+    }
+
+    @Test
+    fun theWordsOfAnotherSongStayWithThePhoneWhenTheWaitingSongGoesToTheTv() {
+        val playback = FakePlayback()
+        val cast = FakeCast()
+        val model = playingModel(playback, cast, lyricsFinder = lyricsFinder())
+        val effects = effects(model)
+        model.cast()
+        idle()
+        assertEquals(listOf<Effect>(Effect.ChooseTv), effects)
+
+        // While the TV is picked, the phone moves on, and the words are opened on the next song.
+        val next = MusicMetadata("Next", "Band")
+        playback.onThePhone = Heard.Song(next, null, app = "com.spotify")
+        idle()
+        model.peekPlayingNow()
+        idle()
+        model.playerLyrics()
+        idle()
+        assertEquals("Next", model.uiState.lyricsFor?.title)
+
+        cast.target.value = CastTarget("Living room", tv)
+        idle()
+        assertEquals(listOf(CastSong("Hush", "Band")), cast.loaded.toList())
+        assertEquals("Next", model.uiState.lyricsFor?.title)
+        assertEquals("Spotify", model.uiState.following?.app)
+    }
+
+    @Test
+    fun pickingAnotherTvWhileThePhoneAppIsSlowLeavesTheSongOnThePhone() {
+        val playback = FakePlayback()
+        val cast = FakeCast().apply { target.value = CastTarget("Living room", tv) }
+        val model = playingModel(playback, cast)
+        val ready = CompletableDeferred<Unit>()
+        playback.said = ready
+        model.cast()
+        idle()
+        cast.target.value = CastTarget("Bedroom", tv)
+        idle()
+        ready.complete(Unit)
+        idle()
+        assertTrue(cast.loaded.isEmpty())
+        assertTrue(playback.plays.isEmpty())
+        assertEquals("Bedroom", model.uiState.castingTo)
+        assertEquals("Spotify", model.uiState.player?.following?.app)
+    }
+
+    @Test
+    fun theTvSaysWhenItsAppCannotSeekOrSkip() {
+        val playback = FakePlayback()
+        playback.access = true
+        playback.onThePhone = Heard.Song(song, null, app = "com.spotify")
+        playback.playing.value = following().copy(canSeek = false, canSkipNext = false, canSkipPrevious = false)
+        val model = model(playback, FakeCast(), Phone.TV)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        model.peekPlayingNow()
+        idle()
+        val state = requireNotNull(model.castTv)
+        assertTrue(state.playing)
+        assertFalse(state.canSeek || state.canSkipNext || state.canSkipPrevious)
+    }
+
+    @Test
+    fun aShortLinkOrALinkCrosstuneCannotReadStaysInTheFieldWhileItIsLookedUp() {
+        val answer = CountDownLatch(1)
+        fake.handler = { request -> answer.await(10, TimeUnit.SECONDS); FakeSpotify.html(request, "") }
+        try {
+            val model = model(null, FakeCast(), Phone.TV)
+            val short = "https://spotify.link/abcdEFGH123"
+            model.castLoad(CastSong("Hush", "Band", short))
+            idle()
+            assertEquals(short, model.uiState.linkText)
+
+            // A link that isn't music is no use: the song is looked up by its name.
+            model.castLoad(CastSong("Hush", "Band", "https://example.com/not-music"))
+            idle()
+            assertEquals("Hush by Band", model.uiState.linkText)
+        } finally {
+            answer.countDown()
+        }
+    }
+
+    @Test
+    fun aPhonesPauseBeforeASongTheTvOpenedItselfReportsAClockChangesNothing() {
+        val playback = FakePlayback().apply { access = true }
+        val model = loadingTv(playback)
+        until("asked for the cast song") { playback.songsAsked.size == 1 }
+        // On the TV, another song is opened as any link is: no phone asked for it.
+        model.onUrlChange("https://music.youtube.com/watch?v=typedSong12")
+        model.resolveTypedInput()
+        until("looked the typed link up") { model.uiState.result != null && !model.uiState.isLoading && model.uiState.player?.following == null }
+        model.castCommand(CastCommand.Pause)
+        idle()
+        assertTrue(playback.plays.isEmpty())
+        // Its first clock isn't taken for one a phone's Pause waits for.
+        playback.playing.value = following().copy(app = "YouTube Music", appPackage = MusicService.YOUTUBE_MUSIC.packageName)
+        idle()
+        assertTrue(playback.plays.isEmpty())
+    }
+
+    @Test
+    fun aTvWithoutNotificationAccessStillOpensTheCastSongAndFollowsNothing() {
+        val playback = FakePlayback()
+        val model = loadingTv(playback)
+        until("asked for the cast song") { playback.songsAsked.size == 1 }
+        idle()
+        assertEquals("Hush", model.uiState.player?.song?.title)
+        assertNull(model.uiState.player?.following)
+        assertTrue(playback.followed.isEmpty())
+        // The phones see the song, not yet playing, from its start.
+        val state = requireNotNull(model.castTv)
+        assertFalse(state.playing)
+        assertEquals(0L, state.positionMs)
+    }
+
+    @Test
+    fun aSongCastByNameThatTheTvsAppDoesNotHaveIsSearchedForThere() {
+        val service = MusicService.YOUTUBE_MUSIC
+        shadowOf(app.packageManager).installPackage(installedApp(service.packageName, "YouTube Music"))
+        prefs().edit().putString("default_target", service.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, "") }
+        val model = model(null, FakeCast(), Phone.TV)
+        model.refreshSystemState()
+        model.setCanFloatOverApps(true)
+        val effects = effects(model)
+        // A song by name has a search link of its own, which no music app opens as its original.
+        model.castLoad(CastSong("Hush", "Band"))
+        until("opened the app") { effects.any { it is Effect.Open } }
+        val open = effects.filterIsInstance<Effect.Open>().single()
+        assertEquals(service.packageName, open.packageName)
+        assertTrue(open.url, open.url.startsWith("https://music.youtube.com/search"))
+        assertFalse(open.finishAfterOpen)
+    }
 }

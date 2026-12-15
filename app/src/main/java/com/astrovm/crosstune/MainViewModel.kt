@@ -19,7 +19,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -2317,12 +2316,19 @@ internal class MainViewModel(
         viewModelScope.launchKept({ job = it; handingOver = it }) {
             if (!prepareCoverForPlayback()) return@launchKept
             uiState = uiState.copy(playingResult = true)
-            // However it ends, unless another request took over meanwhile.
-            coroutineContext.job.invokeOnCompletion { if (lastRequest === request) uiState = uiState.copy(playingResult = false) }
-            val link = prepareDestination(destination) ?: return@launchKept
-            val song = uiState.result ?: return@launchKept
-            playPreparedSong(song, destination, link, tapped)
+            try {
+                val link = prepareDestination(destination) ?: return@launchKept
+                val song = uiState.result ?: return@launchKept
+                playPreparedSong(song, destination, link, tapped)
+            } finally {
+                playResultEnded(request)
+            }
         }
+    }
+
+    /** However playing [request]'s result ends, it's no longer on its way, unless another request took over meanwhile. */
+    private fun playResultEnded(request: Request?) {
+        if (lastRequest === request) uiState = uiState.copy(playingResult = false)
     }
 
     /** On a TV the song's words cover the app it plays in, which Android has to allow first. */
@@ -2742,9 +2748,13 @@ internal class MainViewModel(
         uiState = uiState.copy(playingResult = false)
     }
 
+    /**
+     * [song] was just asked of its app, which hasn't reported a clock for it yet. Until it does, a Pause from the phone
+     * waits for that clock, and its first one says whether the song still has to be paused.
+     */
     private fun castStarting(song: MusicMetadata) {
         val request = lastRequest ?: return
-        if (request.castPlay == true && uiState.player?.following?.castPlaying == null) request.starting = song
+        if (request.castPlay == true) request.starting = song
     }
 
     private fun firstCastClock(song: MusicMetadata, following: Following?) {
