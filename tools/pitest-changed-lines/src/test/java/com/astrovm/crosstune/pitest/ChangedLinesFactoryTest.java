@@ -503,15 +503,15 @@ public class ChangedLinesFactoryTest {
         String chain = "(Ljava/util/List;Ljava/util/Map;)Ljava/util/List;";
         String found = "(Ljava/util/List;Ljava/util/List;)Ljava/util/List;";
         String alike = "(Ljava/lang/String;Ljava/lang/String;)D";
-        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 380)));
-        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 466)));
-        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 684)));
-        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 687)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 399)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 485)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 703)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 706)));
         // Their other boundaries, and other changes on those lines, are still listed.
-        assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 383)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 475)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 680)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "found", found, "negated conditional"), 466)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 402)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 494)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 699)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "found", found, "negated conditional"), 485)));
         String parsers = "com/astrovm/crosstune/MetadataParsers";
         String text = "(Ljava/lang/String;)Ljava/lang/String;";
         assertTrue(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 522)));
@@ -599,14 +599,11 @@ public class ChangedLinesFactoryTest {
             {names, "SongNames.kt", "mayNameEdition", always.replace("beginsWith", "mayNameEdition"), 299, 124, true},
             {names, "SongNames.kt", "mayNameEdition", always.replace("beginsWith", "mayNameEdition"), 298, 124, false},
             {names, "SongNames.kt", "mayNameEdition", always.replace("true", "false").replace("beginsWith", "mayNameEdition"), 299, 124, false},
-            {timing + "Kt", "SungTiming.kt", "found", boundary, 466, 1, false},
-            {chain, "SungTiming.kt", "better", boundary, 371, 37, true},
-            {chain, "SungTiming.kt", "worse", boundary, 371, 37, false},
-            {chain, "SungTiming.kt", "better", boundary, 370, 37, false},
-            {chain, "SungTiming.kt", "better", boundary, 371, 36, false},
-            {timing, "SungTiming.kt", "foundAgainInstead", boundary, 225, 84, true},
-            {timing, "SungTiming.kt", "foundAgainInstead", boundary, 225, 83, false},
-            {timing, "SungTiming.kt", "foundAgainInstead", boundary, 224, 84, false},
+            {timing + "Kt", "SungTiming.kt", "found", boundary, 485, 1, false},
+            {chain, "SungTiming.kt", "better", boundary, 390, 37, true},
+            {chain, "SungTiming.kt", "worse", boundary, 390, 37, false},
+            {chain, "SungTiming.kt", "better", boundary, 389, 37, false},
+            {chain, "SungTiming.kt", "better", boundary, 390, 36, false},
         };
         for (Object[] place : cases) {
             MutationDetails mutation = indexed((String) place[0], (String) place[1], (String) place[2], (String) place[3], (int) place[4], (int) place[5]);
@@ -628,8 +625,8 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(indexed(names, "SongNames.kt", "mayNameEdition", negated, 296, 34)));
         String timing = "com/astrovm/crosstune/SungTiming";
         String boundary = "changed conditional boundary";
-        assertTrue(AppMutationExclusions.matches(indexed(timing, "SungTiming.kt", "distinctWordStarts$app", boundary, 452, 294)));
-        assertFalse(AppMutationExclusions.matches(indexed(timing, "SungTiming.kt", "distinctWordStarts$app", boundary, 452, 273)));
+        assertTrue(AppMutationExclusions.matches(indexed(timing, "SungTiming.kt", "distinctWordStarts$app", boundary, 471, 294)));
+        assertFalse(AppMutationExclusions.matches(indexed(timing, "SungTiming.kt", "distinctWordStarts$app", boundary, 471, 273)));
     }
 
     /** The same mutant, on [line] of its file. */

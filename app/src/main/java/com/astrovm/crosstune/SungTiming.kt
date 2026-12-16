@@ -191,7 +191,8 @@ internal object SungTiming {
         val weight = best.sumOf { it.support }
         val present = best.map { it.line }.toSet()
         val (starting, after) = starting(sorted, lines)
-        return best.filter { placed ->
+        return best.filterIndexed { index, placed ->
+            val previous = best.getOrNull(index - 1)
             val elsewhere = sorted.indices.filter { sorted[it].line == placed.line && elsewhere(placed, sorted[it], durations.getValue(placed.line)) }
                 .maxOfOrNull { ending[it] + starting[it] - sorted[it].support } ?: 0.0
             val before = sorted.indices.filter { sorted[it].line < placed.line }
@@ -205,7 +206,7 @@ internal object SungTiming {
                 .filter { k -> unplacedCopy(placed, sorted[k], text, present) }
                 .maxOfOrNull { ending[it] + starting[it] - sorted[it].support } ?: 0.0
             // Two whiles finding it at once outweigh what only one found: only what two found is as likely.
-            val alternative = if (placed.heardAgain) foundAgainInstead(placed, sorted, ending, starting, durations, lineWords) else maxOf(elsewhere, skipped)
+            val alternative = if (placed.heardAgain) foundAgainInstead(placed, previous, sorted, ending, starting, durations, lineWords) else maxOf(elsewhere, skipped)
             alternative < weight - placed.support * SURE_SHARE && otherChorus < weight * CHORUS_CHAIN_SHARE
         }
     }
@@ -213,24 +214,42 @@ internal object SungTiming {
     /**
      * The best chain through something else two whiles found: [placed]'s line elsewhere, or another line at its place,
      * as near as two whiles agree, as a line sung with about the same words as another can be. That line has to be heard
-     * by as many words: a short line whose words are some of this one's is found inside it. Or it's written before this
-     * one with a word changed: the next play is the same sound, so the model can mishear that word as this line's
-     * both times, and the line before skips fewer lines. So this line heard as sung is unsure too while the line
-     * before isn't put: nothing heard tells the two apart (Issue #1396). A copy with the same words is this line sung
-     * again, not another line: where it goes is for where it's likely sung and the lines' order to say.
+     * by as many words: a short line whose words are some of this one's is found inside it. Or it's an earlier skipped
+     * line when not enough time has passed since [previous] to sing the lines before [placed] at an everyday pace (or
+     * when no earlier line is placed): both plays hear the same sound and can mishear words as the later line's
+     * (Issue #1396). Once enough time has passed for the skipped lines, the fuller later match is kept. A copy with the
+     * same words is this line sung again, not another line: where it goes is for where it's likely sung and the lines'
+     * order to say.
      */
-    private fun foundAgainInstead(placed: Placed, sorted: List<Placed>, ending: DoubleArray, starting: DoubleArray, durations: Map<Int, Long>, lineWords: List<List<String>>): Double =
-        sorted.indices.filter {
+    private fun foundAgainInstead(
+        placed: Placed,
+        previous: Placed?,
+        sorted: List<Placed>,
+        ending: DoubleArray,
+        starting: DoubleArray,
+        durations: Map<Int, Long>,
+        lineWords: List<List<String>>,
+    ): Double {
+        val tooSoon = previous == null || placed.ms - previous.ms < skippedDurationMs(previous.line, placed.line, durations)
+        return sorted.indices.filter {
             val other = sorted[it]
-            other.heardAgain && if (other.line == placed.line) elsewhere(placed, other, durations.getValue(placed.line)) else (other.words >= placed.words || other.line < placed.line && oneWordApart(lineWords[other.line], lineWords[placed.line])) && abs(other.ms - placed.ms) <= AGAIN_MS && lineWords[other.line] != lineWords[placed.line]
-        }
-            .maxOfOrNull { ending[it] + starting[it] - sorted[it].support } ?: 0.0
+            other.heardAgain && when {
+                other.line < placed.line -> sameTimeAlternative(placed, previous, other, tooSoon, lineWords)
+                other.line == placed.line -> elsewhere(placed, other, durations.getValue(placed.line))
+                else -> sameTimeAlternative(placed, previous, other, tooSoon = false, lineWords)
+            }
+        }.maxOfOrNull { ending[it] + starting[it] - sorted[it].support } ?: 0.0
+    }
 
-    /**
-     * Whether two lines' pieces, as [SpokenWords.pieces] has them, are the same but for one, in its place: a word, or
-     * a letter of unspaced writing, so a Japanese word of two letters changed is two apart.
-     */
-    private fun oneWordApart(a: List<String>, b: List<String>) = a.size == b.size && a.indices.count { a[it] != b[it] } < 2
+    /** Everyday singing time for the lines from [fromLine] up to [toLine]. */
+    private fun skippedDurationMs(fromLine: Int, toLine: Int, durations: Map<Int, Long>): Long =
+        (fromLine until toLine).sumOf { durations[it] ?: 0L } * SUNG_LETTER_MS / LETTER_MS
+
+    private fun sameTimeAlternative(placed: Placed, previous: Placed?, other: Placed, tooSoon: Boolean, lineWords: List<List<String>>): Boolean {
+        if (abs(other.ms - placed.ms) > AGAIN_MS || lineWords[other.line] == lineWords[placed.line]) return false
+        if (other.words >= placed.words) return true
+        return tooSoon && (previous == null || other.line > previous.line)
+    }
 
     private fun unplacedCopy(placed: Placed, other: Placed, text: List<String>, present: Set<Int>): Boolean =
         other.line !in present && abs(other.ms - placed.ms) < CHORUS_PLACE_MS && text[other.line].equals(text[placed.line], ignoreCase = true)
