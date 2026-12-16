@@ -663,3 +663,36 @@ test("a self-titled solo recording still needs an artist in the search result", 
   const metadata = { type: "track" as const, title: "Rain", artist: "Rain" };
   assert.deepEqual(await lookFor("youtubemusic", metadata, new Apis(net.fetch, "US")), { kind: "missing" });
 });
+
+test("a live recording keeps live presentations and reissue mixes while rejecting other cuts and mixes", () => {
+  for (const album of ["Live at X", "Acústico MTV", "Album (Acústico MTV)"]) {
+    assert.equal(sameRecording("Song (Ao Vivo)", "Song (Acústico MTV) (Ao Vivo)", album), true, album);
+    assert.equal(sameRecording("Song (Ao Vivo)", "Song (MTV Acústico) (Ao Vivo)", album), true, album);
+    assert.equal(sameRecording("Song (Ao Vivo)", "Song (Acústico) (Ao Vivo)", album), false, album);
+  }
+  for (const accepted of [
+    "Song (Live ver.)", "Song (Live) (ライブver.)", "Song (Live) - 1999 Mix", "Song (Live) - 2023 Mix",
+    "Song (Live) - Stereo Mix", "Song (Live) - Mono Mix", "Song (Live)",
+  ]) {
+    assert.equal(sameRecording("Song (Live)", accepted, "Live at X"), true, accepted);
+  }
+  assert.equal(sameRecording("Short Story (Live)", "Short Story (Live ver.)", "Live at X"), true);
+  assert.equal(sameRecording("Little Mix (Live)", "Little Mix (Live)", "Live at X"), true);
+  assert.equal(sameRecording("Little Mix (Live)", "Little Mix (Live) (Club Mix)", "Live at X"), false);
+  assert.equal(sameRecording("Song (Live) (Club Mix)", "Song (Live) (Club Mix)", "Live at X"), true);
+  assert.equal(sameRecording("Song", "Song (Live)", "Live at X", "Live at X"), true);
+  assert.equal(sameRecording("Song", "Song (Live) (Club Mix)", "Live at X", "Live at X"), false);
+  assert.equal(anotherAlbumTake("Hits (MTV Unplugged Live ver.)", "Song (Live)"), false);
+  assert.equal(anotherAlbumTake("Hits (MTV Unplugged (2023 Mix))", "Song (Live)"), false);
+  assert.equal(anotherAlbumTake("Hits (MTV Unplugged (Club Mix))", "Song (Live)"), true);
+  assert.equal(anotherAlbumTake("Hits (MTV Unplugged (Movie ver.))", "Song (Live)"), true);
+  assert.equal(anotherAlbumTake("Hits (MTV Unplugged (ライブver.))", "Song (Live)"), false);
+  assert.equal(anotherAlbumTake("Hits (MTV Unplugged (Stereo Mix))", "Song (Live)"), false);
+  for (const rejected of [
+    "Song (Live) (Movie ver.)", "Song (Live Movie ver.)", "Song (Live) (Short ver.)", "Song (Live) (TV ver.)",
+    "Song (Live) (TV Size)", "Song (Live) (Club Mix)", "Song (Live Mix)", "Song (Live) - 1899 Mix",
+    "Song (Live) (ver.)", "Song (Live) (mix)", "Song (Live) (TV Size Acústico MTV)",
+  ]) {
+    assert.equal(sameRecording("Song (Live)", rejected, "Live at X"), false, rejected);
+  }
+});
