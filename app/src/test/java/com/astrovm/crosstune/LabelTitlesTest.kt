@@ -307,8 +307,77 @@ class LabelTitlesTest {
         val finder = finder(mapOf(("Fake Song" to "Fake Singer") to sung))
         val title = "Fake Song Song With Telugu Lyrics | Fake Film | Fake Actor, Other Actor | Fake Channel"
         assertEquals("First fake line\nSecond fake line", finder.wordsOf(title, "Fake Singer"))
-        // Report 137's: no singer named anywhere, so none is found.
+        // Report 137's: no singer named anywhere and no soundtrack entry to confirm one.
         assertEquals(Lyrics.None, runBlocking { finder.lyricsOf(MusicMetadata(title, "Fake Channel")) })
+    }
+
+    private val upload = "Copper Kite Song With Hindi Lyrics | Blue Hill | First Actor, Second Actor | Sky Label"
+    private val soundtrack = """{"trackName":"Copper Kite","artistName":"Mira Vale","collectionName":"Blue Hill (Original Motion Picture Soundtrack)","trackId":1,"trackTimeMillis":210000}"""
+
+    private fun channelWords(
+        title: String = upload, channel: String = "Sky Label", track: String = soundtrack, length: String = "3:30",
+        videoTitle: String = "Copper Kite", videoArtist: String = "Mira Vale"
+    ): String? {
+        val finder = finder(mapOf(("Copper Kite" to "Mira Vale") to sung))
+        val other = fake.handler
+        fake.handler = { request ->
+            when {
+                request.url.queryParameter("term") == "Copper Kite Blue Hill" -> FakeSpotify.html(request, """{"results":[$track]}""")
+                request.url.encodedPath == "/youtubei/v1/next" -> FakeSpotify.html(request,
+                    """{"browseId":"MPLYt_0","playlistPanelVideoRenderer":{"videoId":"0","title":{"runs":[{"text":"$videoTitle"}]},
+                        "longBylineText":{"runs":[{"text":"$videoArtist"}]},"musicVideoType":"MUSIC_VIDEO_TYPE_ATV","lengthText":{"runs":[{"text":"$length"}]}}}""")
+                else -> other(request)
+            }
+        }
+        return finder.wordsOf(title, channel)
+    }
+
+    @Test
+    fun aChannelCanNameASongOnItsFilmsSoundtrack() {
+        assertEquals("First fake line\nSecond fake line", channelWords())
+        assertEquals("Mira Vale", asked.last().second)
+        for (suffix in listOf(" - EP", " - Single")) {
+            assertEquals("First fake line\nSecond fake line", channelWords(track = soundtrack.replace("Soundtrack)", "Soundtrack)$suffix")))
+        }
+        for (track in listOf(
+            "", soundtrack.replace("Blue Hill", "Silver Hill"), soundtrack.replace("Copper Kite", "Copper Kite (Live)"),
+            "$soundtrack,${soundtrack.replace("Mira Vale", "Lake Choir")}", soundtrack.replace("Mira Vale", "Lake Choir")
+        )) assertNull(channelWords(track = track))
+        assertNull(channelWords(length = "4:01"))
+        assertNull(channelWords(length = ""))
+    }
+
+    @Test
+    fun theVideoMustConfirmTheSoundtrackCreditEvenAtTheSameLength() {
+        assertNull(channelWords(videoTitle = "Copper Kite (Live)"))
+        assertNull(channelWords(videoArtist = "Lake Choir"))
+        assertNull(channelWords(videoTitle = ""))
+    }
+
+    @Test
+    fun anOrdinaryCreditCannotBeReplacedWithASoundtrackArtist() {
+        assertEquals("First fake line\nSecond fake line", channelWords(title = upload.replace("Song With Hindi Lyrics", "song with hindi lyrics")))
+        assertNull(channelWords(channel = "First Actor"))
+        assertNull(channelWords(title = upload.replace(", Second Actor", "")))
+        assertNull(channelWords(title = upload.replace(" Song With Hindi Lyrics", "")))
+        assertNull(channelWords(title = upload.replace("Song With Hindi Lyrics", "Full Video")))
+        assertNull(channelWords(title = upload.replace("Song With Hindi Lyrics", "With Hindi Lyrics")))
+        assertNull(channelWords(title = upload.replace("Song With Hindi Lyrics", "Song With Hindi Lyrics 4K")))
+        assertNull(channelWords(title = upload.replace("Song With Hindi Lyrics", "Song With 2 Lyrics")))
+        assertEquals(1, asked.count { it.second == "Mira Vale" })
+    }
+
+    @Test
+    fun aLineSungByTheNamedArtistsCanIdentifyTheirYouTubeMusicLyrics() {
+        val line = "Amber windows shimmer"
+        val title = "Summer Pines (From Blue Hill - A New Dawn) Extended"
+        val artist = "Mira Vale & Lake Choir"
+        val words = mapOf((title to artist) to listOf("Falling stars" to 5_000L, line to 11_000L))
+        val finder = finder(words)
+        assertEquals("Falling stars\n$line", finder.wordsOf(line, "$title - $artist"))
+        assertNull(finder.wordsOf("Amber windows shiver", "$title - $artist"))
+        assertNull(finder.wordsOf(line, "$title – Topic"))
+        assertTrue(asked.none { it.second == "Topic" })
     }
 
     @Test

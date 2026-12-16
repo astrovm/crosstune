@@ -851,10 +851,10 @@ internal class LyricsFinder(
                 before = best(metadata, timeoutMs, tie).orOriginal(metadata, timeoutMs, tie)
                 val answer = before.orEmbeddedCredit(metadata, timeoutMs)
                 // A title may still name a singer. Only ask for albums once all the searches for words have missed.
-                val artist = if (saved.fillingMiss(answer.lyrics) == Lyrics.None) tie.albumArtist() else null
-                if (artist != null && saidInstrumental(metadata, Lyrics.None, lookup) == Lyrics.None && wordlessAlbums(artist, timeoutMs)) {
-                    Best(Lyrics.LikelyInstrumental)
-                } else answer
+                if (saved.fillingMiss(answer.lyrics) != Lyrics.None || saidInstrumental(metadata, Lyrics.None, lookup) != Lyrics.None) return@withContext answer
+                val artist = tie.albumArtist()
+                if (artist != null && wordlessAlbums(artist, timeoutMs)) return@withContext Best(Lyrics.LikelyInstrumental)
+                verifiedCredit(metadata, timeoutMs, lookup)?.let(::Best) ?: answer
             }
         } ?: before
         val available = saved.fillingMiss(picked.lyrics)
@@ -1226,7 +1226,7 @@ internal class LyricsFinder(
         if (lyrics !is Lyrics.None) return this
         if (RecordingKey.localFile(metadata)) LabelTitles.videoFileNames(metadata.title)?.let { (artist, title) ->
             val named = metadata.copy(title = title, artist = artist)
-            return fromVideoFileTitle(named, timeoutMs)?.let(::Best) ?: this
+            return fullCredit(named, timeoutMs)?.let(::Best) ?: this
         }
         val names = withTimeoutOrNull(timeoutMs) { namedInTitle(metadata) }
         val found = names?.let { anywhere(it, timeoutMs) as? Lyrics.Found }
@@ -1238,13 +1238,46 @@ internal class LyricsFinder(
     /** A dash can belong to the artist. Try "Song - Singer" only after the full credit failed. */
     private suspend fun afterRepeatedTitle(metadata: MusicMetadata, timeoutMs: Long): Lyrics.Found? {
         val credit = MetadataParsers.creditedSong(metadata.artist) ?: return null
-        if (credit.title != metadata.title || credit.artist.equals("Topic", ignoreCase = true)) return null
-        if (MetadataParsers.noArtist(credit.artist) || SongNames.artists(credit.artist).isEmpty()) return null
+        if (credit.title != metadata.title || !namesSinger(credit.artist)) return null
         return anywhere(metadata.copy(artist = credit.artist), timeoutMs) as? Lyrics.Found
     }
 
-    /** Only LRCLIB answers naming both fields in full may lend words to a video-named local file. */
-    private suspend fun fromVideoFileTitle(named: MusicMetadata, timeoutMs: Long): Lyrics.Found? = withTimeoutOrNull(timeoutMs) {
+    private fun namesSinger(artist: String) =
+        !artist.equals("Topic", ignoreCase = true) && !MetadataParsers.noArtist(artist) && SongNames.artists(artist).isNotEmpty()
+
+    /** When both player fields need reinterpreting, require evidence independent of the proposed credit. */
+    private suspend fun verifiedCredit(metadata: MusicMetadata, timeoutMs: Long, lookup: Answers): Lyrics.Found? {
+        val track = withTimeoutOrNull(timeoutMs) {
+            answeredOr(null) { soundtrack(metadata, lookup) ?: translatedMaster(metadata, lookup) }
+        }
+        if (track != null) {
+            val artist = track.nonBlankString("artistName") ?: return null
+            val length = track.positiveLong("trackTimeMillis") ?: return null
+            if (!namesSinger(artist)) return null
+            val song = MusicMetadata(track.optString("trackName"), artist, lengthMs = length)
+            return verifiedWords(song, timeoutMs) { it.asLongAs(length) == true && it.timedFor(metadata.lengthMs) }
+        }
+        return lyricInTitle(metadata, timeoutMs)
+    }
+
+    /** Some players put a sung line in the title. Only a complete line can confirm the song in the artist field. */
+    private suspend fun lyricInTitle(metadata: MusicMetadata, timeoutMs: Long): Lyrics.Found? {
+        val credit = MetadataParsers.creditedSong(metadata.artist) ?: return null
+        val line = metadata.title.trim()
+        if (line.count(Char::isLetter) < MIN_LINE_LETTERS || line.split(whitespace).size < MIN_LINE_WORDS) return null
+        if (SongNames.same(line, credit.title) || SongNames.same(line, credit.artist)) return null
+        if (!namesSinger(credit.artist)) return null
+        return verifiedWords(credit.copy(lengthMs = metadata.lengthMs), timeoutMs) { words ->
+            words.timedFor(metadata.lengthMs) && words.words.lineSequence().any { it.trim() == line } &&
+                (words.lines.isEmpty() || words.lines.any { it.text.trim() == line })
+        }
+    }
+
+    private suspend fun verifiedWords(song: MusicMetadata, timeoutMs: Long, accepts: (Lyrics.Found) -> Boolean): Lyrics.Found? =
+        fromYouTubeMusic(song, timeoutMs, verifyCredit = true)?.takeIf(accepts) ?: fullCredit(song, timeoutMs)?.takeIf(accepts)
+
+    /** Only LRCLIB answers naming both fields in full may lend words to a reconstructed credit. */
+    private suspend fun fullCredit(named: MusicMetadata, timeoutMs: Long): Lyrics.Found? = withTimeoutOrNull(timeoutMs) {
         answeredOr(null) {
             val matching = answersFor(named).orEmpty().filter { it.isFullCredit(named) }
             wordsOf(matching, named) { null } as? Lyrics.Found
@@ -1370,19 +1403,50 @@ internal class LyricsFinder(
         emptySet()
     }
 
+    /** A label may credit just the actors and its channel. Require the film in the soundtrack album itself. */
+    private suspend fun soundtrack(metadata: MusicMetadata, lookup: Answers): JSONObject? {
+        val parts = LabelTitles.parts(metadata.title)
+        if (parts.size != FILM_UPLOAD_PARTS || parts.last() != metadata.artist || ',' !in parts[2]) return null
+        val song = LabelTitles.song(parts) ?: return null
+        if (!isLanguageLyrics(parts.first().removePrefix(song))) return null
+        val film = parts[1]
+        val album = "$film (Original Motion Picture Soundtrack)"
+        val releases = setOf(album, "$album - EP", "$album - Single")
+        return songsNamed("$song $film", lookup).singleOrNull {
+            it.optString("trackName") == song && it.optString("collectionName") in releases
+        }
+    }
+
+    /** The artist field may be the Japanese title. Require the same master, track and artist in both stores. */
+    private suspend fun translatedMaster(metadata: MusicMetadata, lookup: Answers): JSONObject? {
+        val tag = masterTag(metadata.title) ?: return null
+        if (!metadata.artist.endsWith(tag) || !metadata.artist.hasJapanese() || !metadata.title.removeSuffix(tag).hasLatin()) return null
+        val track = songsNamed(metadata.title, lookup).singleOrNull { it.optString("trackName") == metadata.title } ?: return null
+        val id = track.positiveLong("trackId") ?: return null
+        val artist = track.positiveLong("artistId") ?: return null
+        val url = ITUNES_LOOKUP_URL.toHttpUrl().newBuilder().addQueryParameter("id", id.toString()).addQueryParameter("country", "jp").build()
+        val home = (parse(url.toString()) as? JSONObject)?.optJSONArray("results").objects().singleOrNull() ?: return null
+        return track.takeIf { home.optLong("trackId") == id && home.optLong("artistId") == artist && home.optString("trackName") == metadata.artist }
+    }
+
+    /** Reuse the original title search when checking the other store's name for the recording. */
+    private suspend fun songsNamed(song: String, lookup: Answers): List<JSONObject> {
+        val search = ITUNES_SEARCH_URL.toHttpUrl().newBuilder()
+            .addQueryParameter("term", song)
+            .addQueryParameter("country", "us")
+            .addQueryParameter("entity", "song")
+            .addQueryParameter("limit", "$SONGS_OF_A_NAME")
+            .build().toString()
+        return (lookup.of(search) { parse(search) } as? JSONObject)?.optJSONArray("results").objects()
+    }
+
     /**
      * Who most likely first sang [song], as the iTunes Store has the most songs of that name by them.
      * Being many times more than anyone else's says it's theirs by itself: a famous song's covers are
      * many, but by as many singers. A name many songs share, as "Hello", has no one [FirstSinger.farAhead].
      */
     private suspend fun firstSinger(song: String, cover: MusicMetadata, tie: ArtistTie): FirstSinger? = answeredOr(null) {
-        val search = ITUNES_SEARCH_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("term", song)
-            .addQueryParameter("country", "us")
-            .addQueryParameter("entity", "song")
-            .addQueryParameter("limit", "$SONGS_OF_A_NAME")
-            .build()
-        val results = (parse(search.toString()) as? JSONObject)?.optJSONArray("results").objects()
+        val results = songsNamed(song, tie.lookup)
         // A namesake singing this very song rules out a guess from albums, even though
         // the shared name keeps that singer out of the search for the original.
         tie.checkRivals(results.filter {
@@ -1727,25 +1791,30 @@ internal class LyricsFinder(
      * its lyrics service has them so, and are otherwise the words alone. Null when it has none, or
      * doesn't answer in time.
      */
-    private suspend fun fromYouTubeMusic(metadata: MusicMetadata, timeoutMs: Long): Lyrics.Found? {
+    private suspend fun fromYouTubeMusic(metadata: MusicMetadata, timeoutMs: Long, verifyCredit: Boolean = false): Lyrics.Found? {
         val find = youTubeMusicSong
         if (find == null && RecordingKey.youTubeId(metadata) == null) return null
         return withTimeoutOrNull(timeoutMs) {
             answeredOr(null) {
                 val videoId = RecordingKey.youTubeId(metadata) ?: find?.invoke(metadata) ?: return@withTimeoutOrNull null
-                lyricsForVideo(videoId)
+                lyricsForVideo(videoId, metadata.takeIf { verifyCredit })
             }
         }
     }
 
-    private suspend fun lyricsForVideo(videoId: String): Lyrics.Found? {
+    private suspend fun lyricsForVideo(videoId: String, expected: MusicMetadata? = null): Lyrics.Found? {
         val watching = post(YouTubeMusicApi.NEXT_URL, YouTubeMusicApi.body().put("videoId", videoId))
         // A song without words has no page for them.
         val page = lyricsPage.find(watching)?.groupValues?.get(1) ?: return null
+        val video = MetadataParsers.youtubeMusicVideo(JSONObject(watching), videoId)
+        // A search match can be a different take. Never use a conflicting credit to confirm a guess.
+        if (expected != null && video != null) {
+            if (video.title != expected.title || video.artist != expected.artist) return null
+        }
         // Only YouTube Music's app is given them timed.
         val words = youTubeMusicWords(JSONObject(post(YouTubeMusicApi.BROWSE_URL, YouTubeMusicApi.body(YouTubeMusicApi.APP_CLIENT, YouTubeMusicApi.APP_CLIENT_VERSION).put("browseId", page))))
         // Timed for that very release, which, found by its name, may be another edit of the song.
-        return words?.copy(lengthMs = MetadataParsers.youtubeMusicVideo(JSONObject(watching), videoId)?.lengthMs)
+        return words?.copy(lengthMs = video?.lengthMs)
     }
 
     private suspend fun post(url: String, body: JSONObject): String {
@@ -2465,6 +2534,23 @@ internal class LyricsFinder(
         /** How many of a title's other parts are asked about with its first, as its artist; the song's singers come early. */
         private const val MAX_TITLE_PARTS = 3
         private const val MAX_LABEL_CREDITS = 4
+        private const val MIN_LINE_LETTERS = 10
+        private const val MIN_LINE_WORDS = 3
+        private const val FILM_UPLOAD_PARTS = 4
+        private const val SONG_WITH = " Song With "
+        private const val LYRICS_WORD = " Lyrics"
+        private const val MASTER_TAG_LENGTH = 14
+        private const val MASTER_YEAR_END = 6
+
+        private fun isLanguageLyrics(tail: String): Boolean {
+            if (!tail.startsWith(SONG_WITH, ignoreCase = true) || !tail.endsWith(LYRICS_WORD, ignoreCase = true)) return false
+            return tail.substring(SONG_WITH.length, tail.length - LYRICS_WORD.length).all(Char::isLetter)
+        }
+
+        private fun masterTag(title: String): String? =
+            title.takeLast(MASTER_TAG_LENGTH).takeIf {
+                it.startsWith(" (") && it.endsWith(" Master)") && it.substring(2, MASTER_YEAR_END).all { c -> c in '0'..'9' }
+            }
 
         const val ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
         const val ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"

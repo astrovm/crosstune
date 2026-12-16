@@ -13,6 +13,15 @@ import java.util.Base64
 class MetadataParsersTest {
 
     @Test
+    fun thePlayerKeepsTheLineWhileTheCreditCanBeReadSeparately() {
+        val title = "A painted sky turns green"
+        val song = MusicMetadata("Paper Moss (From River Hill - New Shores) Extended", "Sky Choir, Reed Vale & Luna Grove")
+        val artist = "${song.title} - ${song.artist}"
+        assertEquals(MusicMetadata(title, artist), MetadataParsers.sessionSong(title, artist))
+        assertEquals(song, MetadataParsers.creditedSong(artist))
+    }
+
+    @Test
     fun aDashInsideARecordingNoteDoesNotNameTheArtist() {
         for (title in listOf("Song （Live - 2011）", "Song ［Take – 2］", "Song 〔Acoustic — 2008〕", "Song 【Live- 2011】", "Song (Live- 2011)")) {
             assertEquals(title, MusicMetadata(title, "Band"), MetadataParsers.youtubeVideo(title, "Band"))
