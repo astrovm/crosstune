@@ -58,11 +58,12 @@ HEADER = re.compile(
     r"(?m)^[ \t]*(?:@NonRestartableComposable\s+)?@Composable\s+"
     r"(?:(?:private|internal)\s+)?fun (?:<[^>]+>\s+)?[\w.]+\("
 )
+BODY = re.compile(r"[ \t]*(?::[^\n{}=;]+)?[ \t]*(?:\n[ \t]*)?(?:\{|=\s*\S)")
 KEYS = re.compile(r"\b(?:remember|LaunchedEffect|rememberSaveable)\(([^()]*)\)")
 
 
 def _header_end(source, start):
-    """Index of the `{` or `=` expression starting a composable body after its `(`, or None."""
+    """(close_paren, body_end) after the `(` of a composable header, or None if it has no body."""
     depth, index, length = 1, start, len(source)
     while index < length and depth > 0:
         char = source[index]
@@ -74,17 +75,10 @@ def _header_end(source, start):
     if depth != 0:
         return None
     close = index - 1
-    while index < length and source[index] not in "{=};":
-        index += 1
-    if index >= length or source[index] in "};":
+    body = BODY.match(source, close + 1)
+    if body is None:
         return None
-    if source[index] == "=":
-        index += 1
-        while index < length and source[index].isspace():
-            index += 1
-        if index >= length:
-            return None
-    return close, index
+    return close, body.end()
 
 
 def weights(sources):
@@ -99,8 +93,8 @@ def weights(sources):
             if bounds is None:
                 continue
             close, body = bounds
-            number += source.count("\n", last, body + 1)
-            last = body + 1
+            number += source.count("\n", last, body)
+            last = body
             if "NonRestartableComposable" in match[0]:
                 continue
             arguments = source[match.end():close]

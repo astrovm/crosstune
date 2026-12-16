@@ -686,6 +686,7 @@ test("a live recording keeps live presentations and reissue mixes while rejectin
   assert.equal(sameRecording("Song (Live) (Short Version)", "Song (Live) (Movie ver.)", "Live at X"), false);
   assert.equal(sameRecording("Song (Live) (Club Mix)", "Song (Live) (Short Version)", "Live at X"), false);
   assert.equal(sameRecording("Song (Live)", "Song (Live) feat. Guest（Club Mix）", "Live at X"), false);
+  assert.equal(sameRecording("Song (Live)", "Song (Live) feat. リトル・ミックス（Little Mix）", "Live at X"), true);
   assert.equal(sameRecording("Song (Live) (Club Mix)", "Song (Live) (Club Mix)", "Live at X"), true);
   assert.equal(sameRecording("Song", "Song (Live)", "Live at X", "Live at X"), true);
   assert.equal(sameRecording("Song", "Song (Live) (Club Mix)", "Live at X", "Live at X"), false);
@@ -724,5 +725,9 @@ test("live YouTube Music lookups ignore guest credits containing mix and reject 
   assert.deepEqual(
     await opens("Song (Live)", row("Live at X", "wideclub000", "Song (Live) feat. Guest（Club Mix）")),
     { kind: "missing" },
+  );
+  assert.deepEqual(
+    await opens("Song (Live)", row("Live at X", "widealias00", "Song (Live) feat. リトル・ミックス（Little Mix）")),
+    { kind: "found", url: "https://music.youtube.com/watch?v=widealias00" },
   );
 });

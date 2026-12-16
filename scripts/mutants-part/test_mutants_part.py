@@ -113,13 +113,17 @@ class Parts(unittest.TestCase):
                 "    onTap: (() -> Unit)? = null,\n"
                 "    mark: (@Composable (choice: T, inList: Boolean) -> Unit)? = null\n"
                 ") = Unit\n"
-                "interface Face { @Composable fun Abstract(a: Int) }\n"
+                "interface Face {\n"
+                "    @Composable\n"
+                "    fun Abstract(a: Int)\n"
+                "    fun other() = Unit\n"
+                "}\n"
                 "@Composable\n"
                 "private fun After(x: Int) {}\n"
             )
             self.assertEqual(
                 mutants_part.weights(src),
-                {"A.kt:2": 162, "A.kt:7": 162, "A.kt:15": 352, "A.kt:18": 112},
+                {"A.kt:2": 162, "A.kt:7": 162, "A.kt:15": 352, "A.kt:22": 112},
             )
 
     def test_heavy_lines_go_to_the_lightest_job_of_all_weeks_and_the_rest_follow_in_turn(self):

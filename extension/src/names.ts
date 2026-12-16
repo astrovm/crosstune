@@ -210,7 +210,7 @@ function isExcusedMix(list: string[]): boolean {
 
 function liveCutKinds(name: string): Set<string> {
   const cuts = new Set<string>();
-  for (const tag of tagsOf(withoutPlainGuests(name, true).normalize("NFKC"))) {
+  for (const tag of tagsOf(withoutGuestsIn(name, true, "guestNames", true).normalize("NFKC"))) {
     if (otherTakesOf(tag).has("short")) cuts.add("short");
     const list = writtenWords(tag).flatMap(scriptRuns);
     if (!isExcusedVer(list)) cuts.add("ver");
@@ -429,10 +429,10 @@ export function withoutFeaturing(title: string, keepSubtitle = true): string {
 type GuestReading = "guestNames" | "plain" | "written";
 
 /** [title] without its guests, read as [reading] says. */
-function withoutGuestsIn(title: string, keepSubtitle: boolean, reading: GuestReading): string {
+function withoutGuestsIn(title: string, keepSubtitle: boolean, reading: GuestReading, recordingNotes = false): string {
   // After the first pass, an edition cut can expose only a guest marked in the original spelling.
   const { letters, original } = reading === "written" ? { letters: title, original: (at: number) => at } : plainLetters(title);
-  const read = reading === "guestNames" && /[（［）］]/.test(letters) ? guestBracketsOnly(letters) : letters;
+  const read = reading === "guestNames" && /[（［）］]/.test(letters) ? guestBracketsOnly(letters, recordingNotes) : letters;
   let kept = "";
   let from = 0;
   featuring.lastIndex = 0;
@@ -513,7 +513,7 @@ const NAME_BRACKET = "\uE000";
  * "（feat. Guest）", and one outside every bracket that holds a take or an edition, "（Remix）", with the ones
  * that close them. Each letter is read for one bracket at most.
  */
-function guestBracketsOnly(read: string): string {
+function guestBracketsOnly(read: string, recordingNotes = false): string {
   const opened: boolean[] = [];
   // How many of the brackets the guest reader reads are open here: within one, a wide bracket is the guest's.
   let depth = 0;
@@ -523,7 +523,7 @@ function guestBracketsOnly(read: string): string {
     const kind = WIDE_OPENS.indexOf(letter);
     let shown = true;
     if (kind >= 0) {
-      shown = opensGuest(read, at + 1) || (depth === 0 && namesRecordingIn(read, at, kind));
+      shown = opensGuest(read, at + 1) || (depth === 0 && namesRecordingIn(read, at, kind, recordingNotes));
       opened.push(shown);
     } else if (WIDE_CLOSES.includes(letter)) {
       shown = opened.pop() === true;
@@ -548,12 +548,13 @@ function opensGuest(read: string, from: number): boolean {
 const LONGEST_WORD = 10;
 
 /** Whether the wide bracket at [open], of [kind], holds a take or an edition up to its own close, with no bracket between. */
-function namesRecordingIn(read: string, open: number, kind: number): boolean {
+function namesRecordingIn(read: string, open: number, kind: number, recordingNotes = false): boolean {
   let close = open + 1;
   while (close < read.length && !GUEST_BRACKETS.includes(narrowLetter(read.charAt(close)))) close++;
   if (read.charAt(close) !== WIDE_CLOSES.charAt(kind)) return false;
-  const tag = `(${read.slice(open + 1, close)})`;
-  return saysTake(tag) || editionTag.exec(tag)?.index === 0;
+  const inner = read.slice(open + 1, close);
+  const tag = `(${inner})`;
+  return saysTake(tag) || editionTag.exec(tag)?.index === 0 || (recordingNotes && isRecordingNote(inner));
 }
 
 /** Like Android's NarrowText, read "﹙" as "(" but keep "⑴" whole. Expanding it would invent a pair of brackets. */
