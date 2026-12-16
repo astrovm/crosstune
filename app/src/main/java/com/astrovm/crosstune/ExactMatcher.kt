@@ -3933,7 +3933,7 @@ internal class ExactMatcher(
      * The same words, and an artist of the song's, or a lead's name written inside a lead's: "Randy" for "Randy Nota
      * Loca". A guest that is not a solo credit still leads neither, unless the leads are in different scripts and the length fits.
      */
-    private fun looselyMatches(metadata: MusicMetadata, name: String, artist: String, lengthMs: Long? = null): Boolean {
+    private fun looselyMatches(metadata: MusicMetadata, name: String, artist: String, lengthMs: Long?): Boolean {
         if (SongNames.artists(metadata.artist).isEmpty() || !SongNames.wordsMatch(name, metadata.title)) return false
         if (!SongNames.leadInside(artist, metadata.artist)) return false
         val solo = SongNames.artists(artist).size == 1 || SongNames.artists(metadata.artist).size == 1
