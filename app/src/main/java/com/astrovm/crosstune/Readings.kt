@@ -134,6 +134,8 @@ internal object Readings {
      * Use the month and words such as 付け to tell the first of a month from a day of time.
      * Read old and half-width kana, separate voicing marks and long vowels in lyrics and tapped words.
      * Keep kana adjectives whole after まじ, before ない and before んだ. Read the kana that end a noun only once.
+     * Say 付く after a noun as the noun's 付 does, 名付いて, read an old kanji's stem before して, 戀して, and take UniDic's
+     * plain noun for IPADIC's name in context, 河原の石.
      */
     const val VERSION = 35
 
@@ -1353,11 +1355,29 @@ internal object Readings {
             val b = mutableListOf(theirs[j++])
             while (a.last().end != b.last().end) if (a.last().end < b.last().end) a += ours[i++] else b += theirs[j++]
             val whole = keptWhole(a, b) && !verbInNoun(a, b, ours.getOrNull(i))
-            val better = a.any { it.unknown } || whole || (a.size == 1 && b.size == 1 && (a[0].strayAffix(before) || nounNotAffix(a[0], b[0], before)))
+            val better = a.any { it.unknown } || whole || (a.size == 1 && b.size == 1 && oneBetter(a[0], b[0], before, ours.getOrNull(i)))
             out += if (better && b.none { it.unknown }) b else a
         }
         return out
     }
+
+    /** Whether UniDic's one word [theirs] reads better than IPADIC's [ours] over the same letters, between [before] and [after]. */
+    private fun oneBetter(ours: Piece, theirs: Piece, before: Piece?, after: Piece?) =
+        ours.strayAffix(before) || nounNotAffix(ours, theirs, before) || commonNotName(ours, theirs, after)
+
+    /**
+     * Whether IPADIC's name [ours] is, by the words around it, the plain noun UniDic reads otherwise, [theirs]: IPADIC
+     * takes 河原 for a surname, かわはら, wherever it stands, and UniDic reads 河原の石 as a riverbed, かわら, while it keeps
+     * the names 高木の家 and 白石の上. A name's suffix or another name after it, [after], keeps it a name: 河原君, as UniDic
+     * takes even 太郎 in 太郎君 for a plain noun.
+     */
+    private fun commonNotName(ours: Piece, theirs: Piece, after: Piece?): Boolean {
+        if (ours.subkind != "固有名詞" || theirs.kind != "名詞" || theirs.subkind != "普通名詞") return false
+        return theirs.kana != ours.kana && after?.subkind !in NAME_AFTER
+    }
+
+    /** What makes the noun before it a name: a suffix, 君 or さん, or another name. */
+    private val NAME_AFTER = setOf("接尾", "固有名詞")
 
     /**
      * Whether a kanji IPADIC takes for a suffix to the noun before it, [ours], is the plain noun UniDic
@@ -1587,6 +1607,9 @@ internal object Readings {
         "樂楽萬万與与爭争戰戦繪絵戲戯聽聴譯訳變変邊辺鐵鉄靜静顏顔惠恵濱浜擧挙寫写對対數数斷断曉暁歡歓歲歳殘残滿満" +
         "燒焼爲為畫画當当盡尽眞真禮礼經経綠緑總総續続處処號号螢蛍觀観讀読豐豊賣売輕軽辭辞醉酔黃黄齒歯淚涙")
         .chunked(2).associate { it[0] to it[1] }
+
+    /** [text] with the old forms of its kanji as the new ones, 恋 for 戀, as the dictionaries read a line. */
+    private fun inNewForms(text: String) = text.map { NEW_FORMS[it] ?: it }.joinToString("")
 
     /**
      * [line] of a Japanese song as Japan writes it, when a Chinese site wrote it China's way: kanji
@@ -2335,6 +2358,7 @@ internal object Readings {
                 tokenizer.knownWord(piece.surface)?.takeIf { it.partOfSpeechLevel1 == "動詞" && it.reading != null && it.reading != "*" }
             } else null
             val inflected = last?.let { inflectedCompound(it, piece, next) }
+            val tsuku = last?.let { nounAndTsuku(it, piece, next) }
             // A suffix said with a voice after a word it can't be part of is the noun it is alone: いつか日, 一度星.
             val apart = last?.takeIf { standsApart(it, piece) }?.let { alone(piece.surface) }
             // A noun said with a voice after a number and a counter: 千本桜 せんぼんざくら, 二枚刃 にまいば.
@@ -2443,6 +2467,10 @@ internal object Readings {
                     skipUntil = index + 2
                 }
                 inflected != null -> out[out.lastIndex] = inflected
+                tsuku != null -> {
+                    out[out.lastIndex] = tsuku.first()
+                    out += tsuku.drop(1)
+                }
                 word != null -> out[out.lastIndex] = Piece(last.surface + piece.surface, word, "名詞", "一般", reader = Reader.RULES)
                 last != null && count != null -> out[out.lastIndex] = Piece(last.surface + piece.surface, count, "名詞", "一般", reader = Reader.RULES)
                 saidCount != null -> out.joinCount(piece, saidCount)
@@ -2491,8 +2519,10 @@ internal object Readings {
                 }
                 SAID_ELSEWHERE[piece.surface]?.first == piece.kana -> out += piece.read(SAID_ELSEWHERE.getValue(piece.surface).second)
                 // An adjective's stem can't go on with て or た: 愛して and 楽して are the verbs, あいして and らくして.
+                // The dictionary reads the stem in its new form, 恋 for 戀 in 戀して, as it read the adjective.
                 last != null && stemOfVerb(last, piece) -> {
-                    out[out.lastIndex] = last.read(tokenizer.tokenize(last.surface.dropLast(1)).joinToString("") { hiragana(it.reading ?: it.surface) } + "し", "動詞", "自立")
+                    val stem = tokenizer.tokenize(inNewForms(last.surface.dropLast(1))).joinToString("") { hiragana(it.reading ?: it.surface) }
+                    out[out.lastIndex] = last.read(stem + "し", "動詞", "自立")
                     out += piece
                 }
                 // 何 before d, t or n is なん: 何でも, 何だ, 何と, 何て, 何の, 何なの.
@@ -2554,6 +2584,41 @@ internal object Readings {
     }
 
     private fun Piece?.takesCompoundStem() = this?.kind == "助動詞" && (base == "たい" || base == "ます")
+
+    /**
+     * 付く after a noun, said as 付 is in the noun the dictionary has for the two: 名付 is なづけ, so 名付く is なづく, as
+     * 色付け and 色付く are いろづけ and いろづく, and 傷付け and 傷付く きずつけ and きずつく. IPADIC splits 名付く into 名 and
+     * 付く, つく, and 名付いて into its noun 名付, なづけ, and いる. A い written right after 付 is never 付け's: it's 付く's.
+     */
+    private fun nounAndTsuku(before: Piece, piece: Piece, after: Piece?): List<Piece>? {
+        if (before.kind != "名詞" || piece.kind != "動詞") return null
+        return tsukuAfterNoun(before, piece) ?: tsukuInNoun(before, piece, after)
+    }
+
+    /** 付く after [noun], as one verb said as the dictionary's noun of both says 付: 名 and 付く are 名付く, なづく. */
+    private fun tsukuAfterNoun(noun: Piece, verb: Piece): List<Piece>? {
+        if (verb.base != "付く" || !verb.surface.startsWith('付') || !verb.kana.startsWith('つ')) return null
+        val whole = tokenizer.knownWord(inNewForms(noun.surface) + "付")?.takeIf { it.partOfSpeechLevel1 == "名詞" } ?: return null
+        val kana = hiragana(whole.reading.orEmpty())
+        val tsu = kana.removePrefix(noun.kana).removeSuffix("け")
+        if (!kana.startsWith(noun.kana) || !kana.endsWith('け') || tsu.isEmpty()) return null
+        return listOf(Piece(noun.surface + verb.surface, noun.kana + tsu + verb.kana.drop(1), "動詞", "自立", noun.surface + "付く", reader = Reader.RULES))
+    }
+
+    /** The い of 付く after [noun], which IPADIC reads as 付け and the verb いる: 名付 and いて are 名付い, なづい, and て. */
+    private fun tsukuInNoun(noun: Piece, verb: Piece, after: Piece?): List<Piece>? {
+        if (!noun.surface.endsWith('付') || !noun.kana.endsWith('け') || !verb.surface.startsWith('い')) return null
+        if (verb.base !in setOf("いる", "いてる")) return null
+        val rest = verb.surface.drop(1)
+        val ending = rest.ifEmpty { after?.surface.orEmpty() }
+        if (TSUKU_ENDINGS.none(ending::startsWith)) return null
+        val stem = Piece(noun.surface + "い", noun.kana.dropLast(1) + "い", "動詞", "自立", noun.surface + "く", reader = Reader.RULES)
+        val tail = rest.takeIf { it.isNotEmpty() }?.let { Piece(it, it, "動詞", "非自立", verb.base.drop(1), reader = Reader.RULES) }
+        return listOfNotNull(stem, tail)
+    }
+
+    /** What follows the い of a verb in く, 付いて, 付いた and 付いちゃう. */
+    private val TSUKU_ENDINGS = listOf("て", "た", "ちゃ")
 
     /**
      * How a [number] and the counter [piece] after it read, when the number runs into it: いち, はち and

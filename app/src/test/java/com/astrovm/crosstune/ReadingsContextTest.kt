@@ -662,4 +662,24 @@ class ReadingsContextTest {
             )
         )
     }
+
+    @Test
+    fun uniDicReadsAPlainNounWhereIpadicHasANameByTheWordsAroundIt() {
+        // IPADIC takes 河原 and 白石 for surnames wherever they stand. UniDic reads the riverbed and a white stone by the
+        // words around them, and keeps the names: 高木の家, 白石の上, and a name with its suffix or given name after it.
+        val plain = listOf(
+            "河原の道を 自転車で" to "かわらのみちを じてんしゃで", "河原の石" to "かわらのいし", "夕暮れの河原" to "ゆうぐれのかわら",
+            "河原に座る" to "かわらにすわる", "白石を拾う" to "しろいしをひろう"
+        )
+        val names = listOf(
+            "高木の家" to "たかぎのいえ", "高木が好き" to "たかぎがすき", "白石の上" to "しらいしのうえ", "中島の家" to "なかじまのいえ",
+            "河原君と" to "かわはらくんと", "河原さんと" to "かわはらさんと", "河原太郎" to "かわはらたろう",
+            "高木君と" to "たかぎくんと", "太郎君と" to "たろうくんと", "上野で会おう" to "うえのであおう", "河原" to "かわはら"
+        )
+        fun kana(lines: List<Pair<String, String>>) = lines.map { (line, _) -> kanaOf(line) }
+        assertEquals((plain + names).map { it.second }, TestUniDic.reading { kana(plain + names) })
+        assertEquals(names.map { it.second }, kana(names))
+        // IPADIC alone has the same name and の before 石 as before 家: 河原の石 stays the surname, and 河原で is the riverbed.
+        assertEquals(listOf("かわはらのいし", "かわらであそぶ"), kana(listOf("河原の石" to "", "河原で遊ぶ" to "")))
+    }
 }
