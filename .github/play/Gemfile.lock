@@ -48,7 +48,6 @@ GEM
     domain_name (0.7.20261117)
     dotenv (2.8.1)
     drb (2.2.3)
-    emoji_regex (3.2.3)
     erb (6.0.7)
     excon (1.12.0)
     faraday (2.16.0)
@@ -67,22 +66,21 @@ GEM
     faraday-retry (2.4.0)
       faraday (~> 2.0)
     fastimage (2.4.3)
-    fastlane (2.242.0)
+    fastlane (2.243.0)
       CFPropertyList (>= 2.3, < 5.0.0)
       abbrev (~> 0.1)
       addressable (>= 2.9.0, < 3.0.0)
       artifactory (~> 3.0)
       aws-sdk-s3 (~> 1.197)
-      babosa (>= 1.0.3, < 2.0.0)
+      babosa (>= 1.0.3, < 3.0.0)
       base64 (~> 0.2)
       benchmark (>= 0.1.0)
       bundler (>= 2.4.0, < 5.0.0)
       cgi (~> 0.4)
       colored (~> 1.2)
-      commander (~> 4.6)
+      commander (>= 4.6, < 7.0)
       csv (~> 3.3)
-      dotenv (>= 2.1.1, < 3.0.0)
-      emoji_regex (>= 0.1, < 4.0)
+      dotenv (>= 2.1.1, < 4.0.0)
       erb (>= 4.0, < 7.0)
       excon (>= 1.0.0, < 2.0.0)
       faraday (~> 2.7)
@@ -95,14 +93,13 @@ GEM
       gh_inspector (>= 1.1.2, < 2.0.0)
       google-apis-androidpublisher_v3 (~> 0.99)
       google-apis-playcustomapp_v1 (~> 0.1)
-      google-cloud-env (>= 1.6.0, < 2.5.0)
       google-cloud-storage (~> 1.31)
-      highline (~> 2.0)
+      highline (>= 2.0, < 4.0)
       irb (>= 1.8)
       json (< 3.0.0)
       jwt (>= 2.10.3, < 4)
       logger (>= 1.6, < 2.0)
-      mini_magick (>= 4.9.4, < 5.0.0)
+      mini_magick (>= 4.10.0, < 6.0.0)
       multi_json (~> 1.12)
       multipart-post (>= 2.0.0, < 3.0.0)
       mutex_m (~> 0.3)
@@ -258,7 +255,7 @@ GEM
       unicode-emoji (~> 4.3)
     unicode-emoji (4.3.0)
     uri (1.1.2)
-    webmock (5.0.0)
+    webmock (5.1.0)
       addressable (>= 2.8.0)
       crack (>= 0.4.6)
       diff-lcs (>= 1.3, < 3)
@@ -291,10 +288,10 @@ PLATFORMS
   x86_64-linux-musl
 
 DEPENDENCIES
-  fastlane (= 2.242.0)
+  fastlane (= 2.243.0)
   google-apis-androidpublisher_v3 (= 0.113.0)
   minitest (= 6.1.0)
-  webmock (= 5.0.0)
+  webmock (= 5.1.0)
 
 CHECKSUMS
   CFPropertyList (3.0.8) sha256=2c99d0d980536d3d7ab252f7bd59ac8be50fbdd1ff487c98c949bb66bb114261
@@ -325,7 +322,6 @@ CHECKSUMS
   domain_name (0.7.20261117) sha256=13f6a6cc6190892a75041b606d90bfb358ecbd869c1099fdd57b83b11d79269e
   dotenv (2.8.1) sha256=c5944793349ae03c432e1780a2ca929d60b88c7d14d52d630db0508c3a8a17d8
   drb (2.2.3) sha256=0b00d6fdb50995fe4a45dea13663493c841112e4068656854646f418fda13373
-  emoji_regex (3.2.3) sha256=ecd8be856b7691406c6bf3bb3a5e55d6ed683ffab98b4aa531bb90e1ddcc564b
   erb (6.0.7) sha256=c5ca6dc25b0ef974a44dc8f59fe847577122483b1968a38dec305c60bf91ee92
   excon (1.12.0) sha256=ce2f4f12a44278479d132a94db544e42cb0683230a467ce80529b4ac805c579e
   faraday (2.16.0) sha256=61129eff2d33a61d95d659de0abc553f53a9b9cca876495498a8b1ed711666a6
@@ -335,7 +331,7 @@ CHECKSUMS
   faraday-net_http (3.5.0) sha256=2e7094c34e38754ee048cc3df47376f8657005d9375f8473bce1c3b526a22e36
   faraday-retry (2.4.0) sha256=7b79c48fb7e56526faf247b12d94a680071ff40c9fda7cf1ec1549439ad11ebe
   fastimage (2.4.3) sha256=304457e3c35bfdaefda3f1dacab2222a96b230b8ce6977b6b54748c1cc7ec539
-  fastlane (2.242.0) sha256=c1df04d5ba83049b239c9979727c2adf05f19e8bd8ad9e183a3df27029d16d2e
+  fastlane (2.243.0) sha256=33a17d4eb216a40f6b4ec85986e62e5bce5074b85ec51998b1085e1a8701c0a7
   fastlane-sirp (1.1.0) sha256=10bc94f9682efd8e1badfb31452a76dd8981f1f3a33717c765fde6d75b54d847
   gh_inspector (1.1.3) sha256=04cca7171b87164e053aa43147971d3b7f500fcb58177698886b48a9fc4a1939
   google-apis-androidpublisher_v3 (0.113.0) sha256=fac40abd295217141d2cdc71375a919557a49fdf55946afb6934f1cd712f9f7f
@@ -410,7 +406,7 @@ CHECKSUMS
   unicode-display_width (3.3.0) sha256=4b7aa66a4b11db50f6f7e98411215cd0dd10eaecb665d36eec5bcacb3fa0b613
   unicode-emoji (4.3.0) sha256=11c02fa73290378c066bb0562cd4c87d8e1b706fbbe0059ca12746a4244de8ce
   uri (1.1.2) sha256=89292e98eabbef6248b0a0ed5e7e398e152f83f17560023a6d94a7f492b169fb
-  webmock (5.0.0) sha256=6f4aa1c929e3ad7f783201d4119e593cc29b597bd530e8f19a2ac167cd3fb0ae
+  webmock (5.1.0) sha256=d4d7928fb967d85dee6180c26a7e671424ca8f26e2d37341555ae680ae5aac17
   word_wrap (1.0.0) sha256=f556d4224c812e371000f12a6ee8102e0daa724a314c3f246afaad76d82accc7
   xcodeproj (1.28.1) sha256=6f12670f00739d9817ca27ac89d6ef01cc86050e22a0bc08a3131487e5b5cddc
   xcpretty (0.4.1) sha256=b14c50e721f6589ee3d6f5353e2c2cfcd8541fa1ea16d6c602807dd7327f3892
