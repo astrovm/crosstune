@@ -662,4 +662,36 @@ class ReadingsContextTest {
             )
         )
     }
+
+    @Test
+    fun aSurnameStaysANameWhereUniDicReadsAPlainNounByItsParticle() {
+        // UniDic reads 河原 and 白石 as plain nouns after の, に or を, and 笑 as わらい after a surname, people or not.
+        // IPADIC's names stay: these are people.
+        assertBothRead(
+            listOf(
+                "河原に会いたい" to ("kawahara ni aitai" to "河原=河原|に=に|会いたい=会う"),
+                "白石を呼んで" to ("shiraishi o yonde" to "白石=白石|を=を|呼んで=呼ぶ"),
+                "山田笑です" to ("yamada emi desu" to "山田=山田|笑=笑|です=です")
+            )
+        )
+    }
+
+    @Test
+    fun aNounBeforeTsukuStaysItsOwnWord() {
+        // No dictionary has 受付く, 手付く, 目付く or 名付く: a noun then いる or 付く stays two words, read as each is.
+        assertBothRead(
+            listOf(
+                "受付いてくれる？" to ("uketsuke ite kureru？" to "受付=受付|いて=いる|くれる=くれる"),
+                "床に手付いて" to ("yuka ni te tsuite" to "床=床|に=に|手=手|付いて=付く"),
+                "どこに目付いてんだ" to ("doko ni me tsuite nda" to "どこ=どこ|に=に|目=目|付いて=付く|んだ=ん")
+            )
+        )
+        // So the lyric's 名付いてる keeps IPADIC's noun 名付, なづけ, though it is sung なづいてる.
+        val kana = listOf("誰か受付いた？" to "だれかうけつけいた？", "今君と名付いてる全て欲しい" to "いまきみとなづけいてるすべてほしい")
+        fun check() {
+            for ((line, read) in kana) assertEquals(line, read, kanaOf(line))
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
 }

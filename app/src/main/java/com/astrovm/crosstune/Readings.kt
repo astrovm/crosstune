@@ -130,12 +130,13 @@ internal object Readings {
      * keep digits except where their sound changes, and keep a word's sound when another reading is corrected.
      * 35 to look up a kana verb before だり that IPADIC splits as another verb, つかんだり as つかむ, not つく, and read
      * colloquial adjectives after a subject that ends in だけ or の, 足だけがいてえ and 走るのがおせえ.
+     * 36 to read an old kanji's adjective stem before して as the verb, 戀して こいして, not *して.
      * Use the phrase around colloquial adjectives and verbs, tell a seal from a mark, and recognize かど and まど.
      * Use the month and words such as 付け to tell the first of a month from a day of time.
      * Read old and half-width kana, separate voicing marks and long vowels in lyrics and tapped words.
      * Keep kana adjectives whole after まじ, before ない and before んだ. Read the kana that end a noun only once.
      */
-    const val VERSION = 35
+    const val VERSION = 36
 
     /** The script [lines] are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does. */
     fun scriptOf(lines: List<String>): Script? {
@@ -1588,6 +1589,9 @@ internal object Readings {
         "燒焼爲為畫画當当盡尽眞真禮礼經経綠緑總総續続處処號号螢蛍觀観讀読豐豊賣売輕軽辭辞醉酔黃黄齒歯淚涙")
         .chunked(2).associate { it[0] to it[1] }
 
+    /** [text] with the old forms of its kanji as the new ones, 恋 for 戀, as the dictionaries read a line. */
+    private fun inNewForms(text: String) = text.map { NEW_FORMS[it] ?: it }.joinToString("")
+
     /**
      * [line] of a Japanese song as Japan writes it, when a Chinese site wrote it China's way: kanji
      * Japan doesn't use, as 间 or 仆, as Japan's own, 間 and 僕, which have readings, and the comma
@@ -2491,8 +2495,10 @@ internal object Readings {
                 }
                 SAID_ELSEWHERE[piece.surface]?.first == piece.kana -> out += piece.read(SAID_ELSEWHERE.getValue(piece.surface).second)
                 // An adjective's stem can't go on with て or た: 愛して and 楽して are the verbs, あいして and らくして.
+                // The dictionary reads the stem in its new form, 恋 for 戀 in 戀して, as it read the adjective.
                 last != null && stemOfVerb(last, piece) -> {
-                    out[out.lastIndex] = last.read(tokenizer.tokenize(last.surface.dropLast(1)).joinToString("") { hiragana(it.reading ?: it.surface) } + "し", "動詞", "自立")
+                    val stem = tokenizer.tokenize(inNewForms(last.surface.dropLast(1))).joinToString("") { hiragana(it.reading ?: it.surface) }
+                    out[out.lastIndex] = last.read(stem + "し", "動詞", "自立")
                     out += piece
                 }
                 // 何 before d, t or n is なん: 何でも, 何だ, 何と, 何て, 何の, 何なの.

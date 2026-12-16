@@ -3048,6 +3048,21 @@ class ReadingsTest {
     }
 
     @Test
+    fun anOldKanjiBeforeShiteIsReadAsItsNewForm() {
+        // 戀して is 恋して, the verb: its stem is read in the new form the dictionary knows, not left as IPADIC's unknown 戀.
+        val cases = mapOf(
+            "不器用に戀して居た事。" to "ぶきようにこいしていたこと。", "戀して" to "こいして", "戀しい" to "こいしい",
+            "愛して" to "あいして", "楽して" to "らくして"
+        )
+        fun readings() = Readings.of(cases.keys.toList(), Script.JAPANESE).map { it.reading }
+        val expected = cases.values.toList()
+        assertEquals(listOf(expected, expected), listOf(readings(), TestUniDic.reading { readings() }))
+        fun parts() = Readings.of(listOf("戀して"), Script.JAPANESE).single().parts
+        val ruby = listOf(Ruby("戀", "こい"), Ruby("して"))
+        assertEquals(listOf(ruby, ruby), listOf(parts(), TestUniDic.reading { parts() }))
+    }
+
+    @Test
     fun aCompoundVerbBeforeTaiOrMasuIsTwoVerbs() {
         // No particle comes before たい or ます, so IPADIC's noun 溺れ死 and particle に are the verbs 溺れ and 死に, as before そう.
         val cases = mapOf("溺れ死にたい" to "おぼれしにたい", "溺れ死にます" to "おぼれしにます", "溺れ死にそう" to "おぼれしにそう")
