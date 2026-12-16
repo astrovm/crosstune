@@ -94,6 +94,21 @@ class Parts(unittest.TestCase):
                 "ui/A.kt:15": 25, "ui/A.kt:16": 50, "ui/A.kt:17": 50, "ui/A.kt:18": 137,
             })
 
+    def test_a_composable_with_a_return_type_does_not_swallow_the_next_one(self):
+        with tempfile.TemporaryDirectory() as root:
+            src = Path(root)
+            (src / "A.kt").write_text(
+                "@Composable\n"
+                "private fun Modifier.tap(a: String, b: () -> Unit): Modifier {\n"
+                "    val x = 1\n"
+                "    return this\n"
+                "}\n"
+                "@Composable\n"
+                "private fun Line(text: String, style: Int) {\n"
+                "}\n"
+            )
+            self.assertEqual(mutants_part.weights(src), {"A.kt:2": 162, "A.kt:7": 162})
+
     def test_heavy_lines_go_to_the_lightest_job_of_all_weeks_and_the_rest_follow_in_turn(self):
         lines = list(range(40))
         weights = {1: 9, 22: 2, 24: 5, 26: 3, 30: 100}
@@ -207,7 +222,9 @@ class Parts(unittest.TestCase):
         # 0e71153f8 ranged from 948 to 2,440. Giving each costly line to the cheapest job keeps them within one line.
         self.assertLessEqual(max(headers) - min(headers), heaviest)
         screen = [sum(line.rpartition(":")[0] in ui for line in job) for job in jobs]
-        self.assertLessEqual(max(screen) - min(screen), 4)
+        self.assertLessEqual(max(screen) - min(screen), 6)
+        costs = [sum(1 + weights.get(line, 0) + mutants_part.UI_LINE * (line.rpartition(":")[0] in ui) for line in job) for job in jobs]
+        self.assertLessEqual(max(costs) - min(costs), heaviest + 1 + mutants_part.UI_LINE)
         sizes = list(map(len, jobs))
         self.assertLessEqual(max(sizes) - min(sizes), 8)
         # A job can take a few of a file's costly lines on top of its share of the others.

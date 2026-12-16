@@ -6211,6 +6211,7 @@ class ExactMatcherTest {
         namesAndTabs(songs = listOf(youTubeMusicRow(disco, "八神純子 • Full Moon • 7:27", videoId = id)))
         assertEquals("https://music.youtube.com/watch?v=$id", matcher("US").find(MusicService.YOUTUBE_MUSIC, song.copy(title = disco, lengthMs = null)))
         // A title consisting only of a disco tag or an album-type lookup still leaves DiscoRequest.title null.
+        namesAndTabs(songs = listOf(youTubeMusicRow("(Disco Mix)", "Band • Album • 4:00", videoId = "empty000000")))
         assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("(Disco Version)", "Band", lengthMs = null)))
         assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Album (Disco Version)", "Band", type = ItemType.ALBUM)))
     }
@@ -6530,6 +6531,20 @@ class ExactMatcherTest {
         for (credit in listOf("AC/DC [with Guest]", "Fake Duo feat. AC/DC", "ＡＣ／ＤＣ ｆｅａｔ． Guest", "ＡＣ／ＤＣ（feat. Guest）")) {
             assertEquals(credit, "row10000000", youTubeMusicPicks(credit, "DC", "AC/DC"))
         }
+    }
+
+    @Test
+    fun aWholeBandCreditStillMatchesItsRowUnderAnAlternateTitle() = runBlocking {
+        // Two ambiguous rows set wholeCredit = "Simon & Garfunkel" before falling through to namesOf / knownArtist.
+        val song = MusicMetadata("Fake Song", "Simon & Garfunkel", lengthMs = 200_000)
+        namesAndTabs(
+            songs = listOf(
+                youTubeMusicRow("Fake Song", "Simon & Garfunkel • Album A • 3:20", videoId = "first000000"),
+                youTubeMusicRow("Fake Song", "Simon & Garfunkel • Album B • 3:20", videoId = "second00000")
+            ),
+            apple = mapOf("US" to appleSong("Fake Song", "Simon & Garfunkel", 200_000, album = "Album B"))
+        )
+        assertEquals("https://music.youtube.com/watch?v=second00000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
     }
 
     @Test

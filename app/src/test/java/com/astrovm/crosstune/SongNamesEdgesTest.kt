@@ -1021,6 +1021,12 @@ class SongNamesEdgesTest {
         }
     }
 
+    @Test
+    fun aWideRecordingBracketAfterAClosedAsciiBracketStillNormalizes() {
+        assertEquals("Song (Part 1)（Remix）", SongNames.withoutFeaturing("Song (Part 1) ft. X（Remix）"))
+        assertEquals("Song", SongNames.withoutFeaturing("Song (feat. X（Remix）)"))
+    }
+
     private companion object {
         const val WARM_UP = 5_000
         const val READS = 1_000

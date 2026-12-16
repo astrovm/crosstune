@@ -439,6 +439,15 @@ class AppleAlbumTest {
     }
 
     @Test
+    fun aNonCollectionOrMalformedAppleReplyDoesNotGuessTheOtherBarcode() {
+        for (bad in listOf("""{"results":[1]}""", """{"results":[{"wrapperType":"track","collectionId":"999"}]}""")) {
+            overrides["apple-$FIRST"] = bad
+            assertEquals(found(MusicService.DEEZER, THREE), open(MusicService.DEEZER))
+            assertEquals(found(MusicService.TIDAL, THREE), open(MusicService.TIDAL))
+        }
+    }
+
+    @Test
     fun onlyAppleAlbumAnswersOnDeezerAndTidalNeedTheTrackListCheck() {
         val link = checkNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/misfits/$DELUXE"))
         for (target in targets) assertEquals(36, matchVersion(target, ItemType.ALBUM, link))

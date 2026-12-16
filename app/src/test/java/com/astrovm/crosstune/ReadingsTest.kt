@@ -3060,6 +3060,7 @@ class ReadingsTest {
         fun parts() = Readings.of(listOf("戀して"), Script.JAPANESE).single().parts
         val ruby = listOf(Ruby("戀", "こい"), Ruby("して"))
         assertEquals(listOf(ruby, ruby), listOf(parts(), TestUniDic.reading { parts() }))
+        assertEquals('桜', Readings.NEW_FORMS['櫻'])
     }
 
     @Test

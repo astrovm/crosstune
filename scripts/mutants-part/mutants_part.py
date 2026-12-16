@@ -56,7 +56,8 @@ def all_lines(sources=SOURCES):
 # This is a cost estimate in ordinary lines. A missed header only changes which job runs it.
 HEADER = re.compile(
     r"(?ms)^[ \t]*(?:@NonRestartableComposable\s+)?@Composable\s+"
-    r"(?:(?:private|internal)\s+)?fun [\w.]+\((.{0,1200}?)\)\s*(?:\{|=\s*\S)"
+    r"(?:(?:private|internal)\s+)?fun (?:<[^>]+>\s+)?[\w.]+\(([^)]*(?:\([^)]*\)[^)]*)*)\)"
+    r"(?:\s*:\s*[^={]+?)?\s*(?:\{|=\s*\S)"
 )
 KEYS = re.compile(r"\b(?:remember|LaunchedEffect|rememberSaveable)\(([^()]*)\)")
 

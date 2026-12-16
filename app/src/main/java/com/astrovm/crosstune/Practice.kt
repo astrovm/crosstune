@@ -343,7 +343,8 @@ internal class PracticeCards(
     private suspend fun playLine(target: NativeTarget, song: MusicMetadata, line: SavedLine, explicit: Boolean, following: () -> Following?): Boolean {
         val app = target.app
         val (reached, playing) = reachAsAsked(target, song, line, explicit, following)
-        val (at, window) = reached ?: return notThere(target, song, playing)
+        val at = reached?.at ?: return notThere(target, song, playing)
+        val window = reached.window
         // The card says the line plays before the sound comes out. A listener can already hear it
         // while the card still says it is loading, if the sound is let out first.
         if (playing) setSound(line, LineSound.PLAYING)
@@ -358,7 +359,7 @@ internal class PracticeCards(
         }
     }
 
-    private data class Reached(val at: Long, val window: LineWindow)
+    private class Reached(val at: Long, val window: LineWindow)
 
     /**
      * Gets [target] to [line]. Checks the visible side again after readiness changes.

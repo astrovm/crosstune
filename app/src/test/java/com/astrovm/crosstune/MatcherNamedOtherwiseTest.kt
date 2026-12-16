@@ -264,6 +264,28 @@ class MatcherNamedOtherwiseTest {
     }
 
     @Test
+    @Config(sdk = [29])
+    fun androidTenAlreadyRulesOutARowInOtherKanji() {
+        assertEquals(WATCH + "named000000", find(LIFETIME, 263_760, listOf(song("共同渡過", "other000000", "4:23")), listOf(video("今生今世", "named000000", "4:06")),
+            native = "今生今世"))
+    }
+
+    @Test
+    fun aNamedRowWithoutALengthStillOpensWhenTheLinkHasOne() {
+        val noLength = row("偽の歌", "$SINGER • Album", "nolength000")
+        val wrongLength = song("偽の歌", "wrong000000", "4:40", artist = SINGER, album = "Other Album")
+        assertEquals(WATCH + "nolength000", find("Fake Song", 220_000, listOf(wrongLength, noLength), native = "偽の歌", linkMs = 200_000))
+    }
+
+    @Test
+    fun aThreeLetterRunTogetherReadingStillMatchesItsTitle() {
+        // "こい" reads as three-letter "koi", matching "Kou i" once "ou" shortens to "o" at READ_WORD == 3.
+        val beside = song("よぞら", "beside00000", "4:02")
+        val koi = song("こい", "koi00000000", "4:00")
+        assertEquals(WATCH + "koi00000000", find("Kou i Yozora", 242_760, listOf(koi, beside)))
+    }
+
+    @Test
     fun aRowInOtherKanjiThanTheStoresNameIsNotTheSongBesideThatName() {
         val other = song("共同渡過", "other000000", "4:23")
         val named = video("今生今世", "named000000", "4:06")
