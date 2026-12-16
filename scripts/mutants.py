@@ -7,10 +7,11 @@ change at a time, and runs the tests that cover each. A change no test notices i
   python3 scripts/mutants.py --gradle "sh run.sh"   # Gradle run some other way, like in a container
 
 Uncommitted changes count too. Lists the changes that lived, by file and line, and exits 1 if any
-did; PIT's full report is in app/build/reports/pitest/debug/. Exits 2, with no tally, if PIT ran none
+did; PIT's full report is in app/build/reports/pitest/playDebug/. Exits 2, with no tally, if PIT ran none
 of a parameterized test class's tests, as it once missed all of them (Issue #1560).
 """
 import argparse
+import importlib
 import re
 import shlex
 import subprocess
@@ -19,23 +20,24 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent / "mutants-part"))
-from mutants_part import CODE, SHAPES, lived  # noqa: E402  the weekly run lists changes the same way
+mutants_part = importlib.import_module("mutants_part")
 
-SOURCES = "app/src/main/java/"
+SOURCES = ("app/src/main/java/", "app/src/play/java/")
 TESTS = ROOT / "app/src/test/java"
 LINES = ROOT / "app/build/mutants/changed-lines.txt"
-REPORT = ROOT / "app/build/reports/pitest/debug/mutations.xml"
+REPORT = ROOT / "app/build/reports/pitest/playDebug/mutations.xml"
 
 
 def changed_lines(base):
     """Each changed line of code, as "com/astrovm/crosstune/File.kt:12", the way PIT names one."""
     since = subprocess.run(["git", "merge-base", base, "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
-    diff = subprocess.run(["git", "diff", "-U0", "--no-color", since, "--", SOURCES], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+    diff = subprocess.run(["git", "diff", "-U0", "--no-color", since, "--", *SOURCES], cwd=ROOT, check=True, capture_output=True, text=True).stdout
     lines, file = [], None
     for line in diff.splitlines():
         if line.startswith("+++ "):
             path = line[4:].removeprefix("b/")
-            file = path.removeprefix(SOURCES) if path.endswith(CODE) else None
+            source = next((root for root in SOURCES if path.startswith(root)), None)
+            file = path.removeprefix(source) if source and path.endswith(mutants_part.CODE) else None
         elif line.startswith("@@") and file:
             start, _, count = re.match(r"@@ -\S+ \+(\d+)(,(\d+))? @@", line).groups()
             lines += [f"{file}:{n}" for n in range(int(start), int(start) + int(count or 1))]
@@ -81,14 +83,14 @@ def expected_parameterized(command, names):
 
 def gradle(command):
     """Runs Gradle, its output passed on as it comes, and gives the test classes PIT gathered coverage for, which
-    its verbose output names one test at a time; None when Gradle reused a cached or up-to-date :app:pitestDebug."""
+    its verbose output names one test at a time; None when Gradle reused a cached or up-to-date :app:pitestPlayDebug."""
     ran = set()
     cached = False
     # A byte that isn't UTF-8, like a time PIT writes in the system's own encoding, is shown as "�" rather than ending the run.
     with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace") as process:
         for line in process.stdout:
             print(line, end="", flush=True)
-            if re.match(r"^> Task :app:pitestDebug (?:FROM-CACHE|UP-TO-DATE)\s*$", line):
+            if re.match(r"^> Task :app:pitestPlayDebug (?:FROM-CACHE|UP-TO-DATE)\s*$", line):
                 cached = True
             ran.update(re.findall(r"Gathering coverage for test Description \[testClass=([\w.$]+),", line))
     if process.returncode:
@@ -110,11 +112,11 @@ def main():
     LINES.write_text("\n".join(lines) + "\n")
     print(f"{len(lines)} changed lines in {len({line.split(':')[0] for line in lines})} files.")
     REPORT.unlink(missing_ok=True)
-    SHAPES.unlink(missing_ok=True)
+    mutants_part.SHAPES.unlink(missing_ok=True)
     # Verbose, as only then does PIT say why a test failed before any change: quiet, it names the
     # test and nothing else, and a test that fails once in a while can't be looked into. Verbose, it
     # names each test it runs, too.
-    command = [*shlex.split(args.gradle), ":app:pitestDebug", f"-PmutateLines={LINES}", "-PmutateVerbose=true"]
+    command = [*shlex.split(args.gradle), ":app:pitestPlayDebug", f"-PmutateLines={LINES}", "-PmutateVerbose=true"]
     ran = gradle(command)
 
     # A change only these tests catch would read as one no test covers, so no tally is better than that one.
@@ -124,7 +126,7 @@ def main():
             print(f"PIT ran none of the tests of {', '.join(unrun)}: the plugin that finds them is NestedTestsPlugin, in tools/pitest-changed-lines.", file=sys.stderr)
             return 2
 
-    rows, total = lived(REPORT)
+    rows, total = mutants_part.lived(REPORT)
     for row in rows:
         print(row)
     print(f"{total - len(rows)} of {total} changes caught by a test.")

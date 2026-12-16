@@ -1,6 +1,6 @@
 Buka link apa pun. Ikuti setiap kata.
 
-Seseorang mengirim link dari satu layanan musik, tapi kamu dengar di layanan lain. Ketuk linknya, dan lagu yang sama terbuka di aplikasi favoritmu. Spotify ke YouTube Music, Apple Music ke Deezer: padukan sesukamu. Berfungsi untuk lagu, album, artis, dan playlist.
+Buka link musik di aplikasi favoritmu, misalnya dari Spotify ke YouTube Music atau dari Apple Music ke Deezer. Bisa untuk lagu, album, artis, dan playlist.
 
 <b>Fitur</b>
 <ul>
@@ -17,9 +17,9 @@ Seseorang mengirim link dari satu layanan musik, tapi kamu dengar di layanan lai
 <li>Lirik yang pas waktunya: mengikuti aplikasi musikmu atau ikut mendengarkan, melayang di atas aplikasi lain, dan diputar dengan visual MilkDrop di belakangnya. Lirik, waktu, atau bacaan salah? Laporkan sekali ketuk dari lirik atau di kata: terkirim secara pribadi ke pengembang.</li>
 <li>Pelajari kata dengan kana, pinyin, romaji dan terjemahan. Pilih isi tiap sisi kartu. Beberapa jenis kartu per baris, masing-masing dengan jadwal sendiri. Pengingat harian.</li>
 <li>Masuk dengan paket ChatGPT berbayar untuk menerjemahkan lagu utuh, menjelaskan baris, menemukan kata yang layak dipelajari, dan mencari lagu dengan mendeskripsikannya.</li>
-<li>Juga di Android TV.</li>
+<li>Android TV juga, via Cast.</li>
 <li>Warna Material You di Android 12 ke atas.</li>
 </ul>
 
 <b>Privasi</b>
-Tanpa akun, analitik, atau iklan. Riwayat tetap di perangkatmu. Sampul tersimpan diminta lagi sekitar seminggu sekali, hanya lewat Wi-Fi. Shazam hanya menerima sidik jari suara, bukan audio; lirik diselaraskan dengan nyanyian di perangkatmu. Judul dan artis dikirim ke layanan musik yang mencari dan membukanya, serta ke situs lirik, chord, dan terjemahan. Untuk file lokal, pencarian lirik dapat mengirim lagu dan artis dari judul berakhiran catatan video ke LRCLIB, dan untuk "Artis - Kata X Kata", inisial judul dan artis ke YouTube Music. Apple, Deezer, dan MusicBrainz dapat memeriksa judul atau artis untuk menemukan rekaman yang sama. Untuk artis TIDAL yang tak dipastikan Deezer, MusicBrainz menerima link dan ID MusicBrainz-nya, dan TIDAL hingga tiga ISRC. Masuk ChatGPT, AI mengirim lagu, lirik, dan pertanyaanmu ke OpenAI. Satu-satunya server Crosstune menerima laporanmu, dan laporan otomatis jika dinyalakan. Laporan bacaan salah juga menyertakan bacaan dan sumbernya. Server tak menyimpan IP dan menghapus laporan setelah 180 hari. Semua layanan dan isi laporan: https://crosstune.cc/id/privacy/
+Tanpa akun, analitik, atau iklan. Saat kamu mentransmisikan lagu, Google Cast mengirim detail lagu dan perintah pemutaran ke TV kamu. Riwayat tetap di perangkatmu. Sampul tersimpan diminta lagi sekitar seminggu sekali, hanya lewat Wi-Fi. Shazam hanya menerima sidik jari suara, bukan audio; lirik diselaraskan dengan nyanyian di perangkatmu. Judul dan artis dikirim ke layanan musik yang mencari dan membukanya, serta ke situs lirik, chord, dan terjemahan. Untuk file lokal, pencarian lirik dapat mengirim lagu dan artis dari judul berakhiran catatan video ke LRCLIB, dan untuk "Artis - Kata X Kata", inisial judul dan artis ke YouTube Music. Apple, Deezer, dan MusicBrainz dapat memeriksa judul atau artis untuk menemukan rekaman yang sama. Untuk artis TIDAL yang tak dipastikan Deezer, MusicBrainz menerima link dan ID MusicBrainz-nya, dan TIDAL hingga tiga ISRC. Masuk ChatGPT, AI mengirim lagu, lirik, dan pertanyaanmu ke OpenAI. Satu-satunya server Crosstune menerima laporanmu, dan laporan otomatis jika dinyalakan. Laporan bacaan salah juga menyertakan bacaan dan sumbernya. Server tak menyimpan IP dan menghapus laporan setelah 180 hari. Semua layanan dan isi laporan: https://crosstune.cc/id/privacy/

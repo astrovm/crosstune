@@ -985,7 +985,7 @@ private fun LyricsActions(
 private enum class BarMenu(val tool: LyricsTool) { LEARN(LyricsTool.LEARN), STUDY(LyricsTool.STUDY), VISUALS(LyricsTool.VISUALS) }
 
 /** What a TV's remote can be on among the tools that come and go with the bar: the bar's own and the song's info. */
-private enum class LyricsTool { INFO, LEARN, STUDY, VISUALS, FLOAT, SYNC, SOURCE, PLAY }
+private enum class LyricsTool { INFO, LEARN, STUDY, VISUALS, FLOAT, CAST, SYNC, SOURCE, PLAY }
 
 /** The tools [state] shows, which the remote can be sent back to. */
 private fun toolsIn(state: UiState): Set<LyricsTool> = buildSet {
@@ -996,6 +996,7 @@ private fun toolsIn(state: UiState): Set<LyricsTool> = buildSet {
     if (state.lyrics.isNotEmpty()) addAll(listOf(LyricsTool.LEARN, LyricsTool.STUDY))
     // Floating shows the line being sung, which only timed words have.
     if (state.lyricLines.isNotEmpty()) add(LyricsTool.FLOAT)
+    if (state.canCast) add(LyricsTool.CAST)
     // Putting the words in time needs to know where the song is, and words timed by ear time themselves.
     if (state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar) add(LyricsTool.SYNC)
     if (playFrom(state) != null) add(LyricsTool.PLAY)
@@ -1217,6 +1218,7 @@ private fun BarTools(
                 if (LyricsTool.FLOAT in tools) {
                     IconButton(onClick = actions.onFloat, modifier = Modifier.remoteOn(remote, LyricsTool.FLOAT)) { AppIcon(R.drawable.ic_float, contentDescription = stringResource(R.string.floating_float)) }
                 }
+                if (LyricsTool.CAST in tools) CastButton(state, actions.onCast, Modifier.remoteOn(remote, LyricsTool.CAST))
                 if (LyricsTool.SYNC in tools) {
                     LitButton(syncing, R.drawable.ic_timer, stringResource(R.string.lyrics_sync), Modifier.remoteOn(remote, LyricsTool.SYNC), onClick = onSync)
                 }

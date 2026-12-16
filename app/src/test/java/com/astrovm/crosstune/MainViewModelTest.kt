@@ -637,6 +637,19 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aFailedFixFromTheStepKeepsItOpenWithoutAddingTheList() {
+        val model = model(oneTap = OneTapSetup(app, listOf(FakeShell(does = { false }))))
+        model.fixSteps(listOf(Need.Float))
+        assertTrue(model.fixInOneTap(OneTapFix.FLOAT))
+        idle()
+        assertEquals(Fixes(list = false, steps = listOf(Need.Float), failed = true), model.uiState.fixes)
+        model.setCanFloatOverApps(true)
+        assertTrue(model.fixInOneTap(OneTapFix.LINKS))
+        idle()
+        assertTrue(model.uiState.canFloatOverApps)
+    }
+
+    @Test
     fun aFixThatFailsLeavesTheStepToDoByHandAndKeepsTheListOpen() {
         val shell = FakeShell(does = { false })
         val model = model(oneTap = OneTapSetup(app, listOf(shell)))
@@ -7134,6 +7147,23 @@ class MainViewModelTest {
         val bare = model()
         bare.songsLike(song)
         assertEquals(before, bare.uiState)
+    }
+
+    @Test
+    fun songsLikeOneHaveNoLinkOfTheirOwnAndStillOpenInTheAppPicked() {
+        shadowOf(app.packageManager).installPackage(installedApp(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music"))
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val model = searchingModel(openAi)
+        openAi.reply = { _ -> 200 to FakeOpenAi.stream("""[{"title":"Moon","artist":"Luna"},{"title":"Stars","artist":"Orbit"}]""") }
+        val effects = mutableListOf<Effect>()
+        model.viewModelScope.launch { model.effects.collect { effects += it } }
+        model.songsLike(song)
+        until("listed") { model.uiState.songsLike }
+        assertNull(model.uiState.link)
+        // No link came in, so there's no original to fall back on: the list opens in the app picked.
+        model.openResult(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        until("opened") { effects.any { it is Effect.Open } }
+        assertEquals(MusicService.YOUTUBE_MUSIC.packageName, effects.filterIsInstance<Effect.Open>().single().packageName)
     }
 
     @Test

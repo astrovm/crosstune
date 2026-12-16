@@ -943,9 +943,10 @@ private fun LazyListScope.licenseItems(
         }
         val pieces = units[notice.name].orEmpty()
         pieces.forEachIndexed { at, unit ->
-            item(key = "text:${notice.name}:$at") {
+            val key = "text:${notice.name}:$at"
+            item(key = key) {
                 val end = at == pieces.lastIndex
-                LicensePiece(unit, end, look.box(first = false, last = last && end).then(focusing("text:${notice.name}:$at")))
+                LicensePiece(unit, end, look.box(first = false, last = last && end).then(focusing(key)).testTag(key))
             }
         }
     }

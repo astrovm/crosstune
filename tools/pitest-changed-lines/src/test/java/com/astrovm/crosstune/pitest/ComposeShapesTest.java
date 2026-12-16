@@ -44,10 +44,10 @@ import org.pitest.plugin.ToggleStatus;
  * the repo's Kotlin moves on. To build them again, from the repo's root:
  * <ol>
  *   <li>cp tools/pitest-changed-lines/src/test/resources/compose-shapes/ComposeShapes.kt.txt app/src/main/java/com/astrovm/crosstune/ComposeShapes.kt</li>
- *   <li>./gradlew :app:compileDebugKotlin :app:compileReleaseKotlin</li>
+ *   <li>./gradlew :app:compilePlayDebugKotlin :app:compilePlayReleaseKotlin</li>
  *   <li>For each of ComposeShapesKt.class and ShapesHolder.class, copy it from
- *       app/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes/com/astrovm/crosstune/ to compose-shapes/,
- *       and from app/build/intermediates/built_in_kotlinc/release/compileReleaseKotlin/classes/com/astrovm/crosstune/ to
+ *       app/build/intermediates/built_in_kotlinc/playDebug/compilePlayDebugKotlin/classes/com/astrovm/crosstune/ to compose-shapes/,
+ *       and from app/build/intermediates/built_in_kotlinc/playRelease/compilePlayReleaseKotlin/classes/com/astrovm/crosstune/ to
  *       compose-shapes/release/.</li>
  *   <li>rm app/src/main/java/com/astrovm/crosstune/ComposeShapes.kt, then run these tests. A line that moved is
  *       Kotlin's new code: check what it keeps before changing what's expected.</li>

@@ -108,6 +108,25 @@ internal fun AppIcon(@DrawableRes id: Int, contentDescription: String?, modifier
     Icon(painterResource(id), contentDescription = contentDescription, modifier = modifier, tint = tint)
 }
 
+/**
+ * Casting the song to a TV: plain while it can be, lit with the TV's name for a description while it is. Either way a tap
+ * is the same one, as there is one TV to choose or one to look after.
+ */
+@Composable
+internal fun CastButton(state: UiState, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val to = state.castingTo
+    IconButton(onClick = onClick, modifier = modifier) {
+        AppIcon(
+            if (to != null) R.drawable.ic_cast_connected else R.drawable.ic_cast,
+            contentDescription = castDescription(to),
+            tint = if (to != null) MaterialTheme.colorScheme.primary else LocalContentColor.current
+        )
+    }
+}
+
+@Composable
+internal fun castDescription(to: String?) = if (to != null) stringResource(R.string.casting_to_tv, to) else stringResource(R.string.cast_to_tv)
+
 @Composable
 internal fun BackButton(onBack: () -> Unit) = IconButton(onClick = onBack) {
     AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))

@@ -70,6 +70,24 @@ android {
         }
     }
 
+    // Casting a song to Crosstune on a TV is Google Cast, which is Google Play Services, a proprietary
+    // library. "play" has it, for Google Play and the APK on GitHub; "foss" has no Google code at all,
+    // and builds the same app without casting, for F-Droid and anyone who wants none. Everything that
+    // names a Google class lives in src/play, behind the interface in src/main (see Cast.kt).
+    flavorDimensions += "store"
+    productFlavors {
+        create("play") {
+            dimension = "store"
+            // What Android Studio opens, and what a build without a flavor named means.
+            isDefault = true
+            // The Cast app ID Google gave Crosstune's TV receiver; see "Casting" in CONTRIBUTING.md.
+            buildConfigField("String", "CAST_APP_ID", "\"${providers.gradleProperty("castAppId").get()}\"")
+        }
+        create("foss") {
+            dimension = "store"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -107,6 +125,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -184,12 +203,18 @@ kover {
                 // Hearing words runs whisper.cpp's native library, which unit tests don't load; it's
                 // checked on a phone. What it hears is parsed, and lined up, in tested code.
                 classes("com.astrovm.crosstune.NativeWhisper*")
+                // Google Cast needs Google Play Services and a TV or Chromecast on the network, which unit
+                // tests have neither of; it's checked on a phone and a TV. What it's told, and what it says, is tested.
+                classes("com.astrovm.crosstune.GoogleCastSender*", "com.astrovm.crosstune.GoogleCastReceiver", "com.astrovm.crosstune.GoogleCastReceiver\$*")
+                // Gradle writes the Cast app ID and the build flavor used to choose an update.
+                classes("com.astrovm.crosstune.BuildConfig")
                 // Capturing what music apps play needs Android's projection, given only on a phone,
                 // where it's checked. Which sound is heard, and when it's silent, is tested.
                 classes("com.astrovm.crosstune.PlaybackCapture*", "com.astrovm.crosstune.Projections*", "com.astrovm.crosstune.CaptureAsk*", "com.astrovm.crosstune.CaptureService*")
             }
         }
-        variant("debug") {
+        // The play build is the one with every line of the app; the foss one only leaves the casting out.
+        variant("playDebug") {
             verify {
                 rule {
                     minBound(100)
@@ -259,6 +284,12 @@ dependencies {
     // Glance draws a placed widget through WorkManager, so a test that places one starts it, as Glance's version of it.
     testImplementation("androidx.work:work-testing:2.12.0")
 
+    // Casting, in the play flavor only: the phone's side, and a TV's, Crosstune being a Cast Connect receiver.
+    "playImplementation"("com.google.android.gms:play-services-cast-framework:23.0.0")
+    "playImplementation"("com.google.android.gms:play-services-cast-tv:21.1.1")
+    // Cast's media route dialogs bring Fragment 1.1.0, which lint rejects for the activity result calls MainActivity makes.
+    "playImplementation"("androidx.fragment:fragment:1.9.1")
+
     pitest(project(":pitest-changed-lines"))
 
     debugImplementation("androidx.compose.ui:ui-tooling")
@@ -268,26 +299,29 @@ dependencies {
 // Everything CI verifies, so `./gradlew :app:ci` locally runs exactly what the CI job does.
 tasks.register("ci") {
     group = "verification"
-    description = "Unit tests with the 100% line and 88% branch coverage gates, the notices check, lint, detekt, and the debug and minified release APKs."
+    description = "Unit tests with the 100% line and 88% branch coverage gates, the notices check, lint, detekt, the debug and minified release APKs, and the foss build's checks."
     dependsOn(
-        "testDebugUnitTest",
+        "testPlayDebugUnitTest",
+        "testFossDebugUnitTest",
         "checkTestForks",
         "growthTests",
         "notices",
         ":pitest-changed-lines:test",
-        "koverLogDebug",
-        "koverXmlReportDebug",
-        "koverVerifyDebug",
-        "lintDebug",
+        "koverLogPlayDebug",
+        "koverXmlReportPlayDebug",
+        "koverVerifyPlayDebug",
+        "lintPlayDebug",
+        "lintFossDebug",
         "detekt",
-        "assembleDebug",
-        "assembleRelease"
+        "assemblePlayDebug",
+        "assemblePlayRelease",
+        "assembleFossRelease"
     )
 }
 
 // Kover doesn't hook its gate into `check`, so without this a local check passes below 100%.
 tasks.named("check") {
-    dependsOn("koverVerifyDebug", "detekt")
+    dependsOn("koverVerifyPlayDebug", "detekt")
 }
 
 // detekt keeps new logic from tangling: a function with too many paths, a condition with too many
@@ -324,7 +358,7 @@ tasks.register<JavaExec>("detekt") {
 val noUnsafeCalls = tasks.register<Test>("noUnsafeCalls") {
     group = "verification"
     description = "Checks source for null assertions, and the app for media sessions read outside SessionReads, where detekt cannot resolve the type."
-    val unitTests = tasks.named<Test>("testDebugUnitTest").get()
+    val unitTests = tasks.named<Test>("testPlayDebugUnitTest").get()
     testClassesDirs = unitTests.testClassesDirs
     classpath = unitTests.classpath
     filter.includeTestsMatching("com.astrovm.crosstune.NoUnsafeCallsTest")
@@ -338,7 +372,7 @@ tasks.named("detekt") { dependsOn(noUnsafeCalls) }
 val shots = tasks.register<Test>("shots") {
     group = "documentation"
     description = "Draws the store screenshots and the site's clips in every language. Run scripts/shots/shots.py instead."
-    val unitTests = tasks.named<Test>("testDebugUnitTest").get()
+    val unitTests = tasks.named<Test>("testPlayDebugUnitTest").get()
     testClassesDirs = unitTests.testClassesDirs
     classpath = unitTests.classpath
     filter.includeTestsMatching("com.astrovm.crosstune.shots.*")
@@ -353,7 +387,7 @@ val songcheckTest = providers.gradleProperty("songcheckTest").orElse("com.astrov
 val songCheck = tasks.register<Test>("songCheck") {
     group = "verification"
     description = "Checks lyrics, timing, chords, readings and translations on the top songs. Run scripts/songcheck/songcheck.py instead."
-    val unitTests = tasks.named<Test>("testDebugUnitTest").get()
+    val unitTests = tasks.named<Test>("testPlayDebugUnitTest").get()
     testClassesDirs = unitTests.testClassesDirs
     classpath = unitTests.classpath
     filter.includeTestsMatching(songcheckTest.get())
@@ -425,7 +459,7 @@ object CompileNote {
 val kotlinCompiled = layout.buildDirectory.dir("crosstune/kotlin-compiled")
 val kotlinInputsNowFile = layout.buildDirectory.file("crosstune/kotlin-inputs-now.txt")
 
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { it.name == "compileDebugKotlin" }.configureEach {
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { it.name == "compilePlayDebugKotlin" }.configureEach {
     outputs.dir(kotlinCompiled).withPropertyName("crosstuneCompiled")
     val note = kotlinCompiled.get().file("note.txt").asFile
     val classes = destinationDirectory
@@ -439,7 +473,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { it.
 }
 
 tasks.register("kotlinInputsNow") {
-    val compile = tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().getByName("compileDebugKotlin")
+    val compile = tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().getByName("compilePlayDebugKotlin")
     // What makes the files the compile reads, as resources' R classes, runs first; the compile itself doesn't.
     val read = compile.inputs.files
     inputs.files(read).withPropertyName("read")
@@ -489,7 +523,7 @@ tasks.register("cachePitestDependencies") {
 // file the app depends on outside Maven. The notices task fails when one has no notice in Settings →
 // About → Licenses, so a new library, or one a new version brings in, gets one.
 val releaseLibraries = tasks.register("releaseLibraries") {
-    val runtime = configurations.named("releaseRuntimeClasspath")
+    val runtime = configurations.named("playReleaseRuntimeClasspath")
     val libraries = runtime.flatMap { it.incoming.resolutionResult.rootComponent }.map { root ->
         val seen = mutableSetOf<ResolvedComponentResult>()
         fun walk(component: ResolvedComponentResult) {
@@ -523,7 +557,7 @@ val releaseLibraries = tasks.register("releaseLibraries") {
                 file.isFile -> ZipFile(file).use { zip -> zip.entries().toList().filterNot { it.isDirectory }.map { it.name } }
                 else -> emptyList<String>()
             }
-            names.filter { notice.containsMatchIn(it) }.map { "maven $library!$it" }
+            names.filter { !it.endsWith(".kotlin_module") && notice.containsMatchIn(it) }.map { "maven $library!$it" }
         }
         val lines = libraries.get().map { "maven $it" } + carried + files.get()
         out.get().asFile.writeText(lines.distinct().sorted().joinToString("") { "$it\n" })
@@ -536,14 +570,15 @@ val releaseLibraries = tasks.register("releaseLibraries") {
 val notices = tasks.register<Test>("notices") {
     group = "verification"
     description = "Fails on anything in the release APK with no notice in Settings → About → Licenses."
-    val unitTests = tasks.named<Test>("testDebugUnitTest").get()
+    val unitTests = tasks.named<Test>("testPlayDebugUnitTest").get()
     testClassesDirs = unitTests.testClassesDirs
     classpath = unitTests.classpath
     filter.includeTestsMatching("com.astrovm.crosstune.notices.*")
-    dependsOn("mergeReleaseNativeLibs", releaseLibraries)
+    dependsOn("mergePlayReleaseNativeLibs", releaseLibraries)
     systemProperty("notices.libraries", layout.buildDirectory.file("notices/release-libraries.txt").get().asFile.path)
     systemProperty("notices.cxx", layout.projectDirectory.dir(".cxx/RelWithDebInfo").asFile.path)
     inputs.dir(rootProject.layout.projectDirectory.dir("app/src/main"))
+    inputs.dir(rootProject.layout.projectDirectory.dir("app/src/play"))
     outputs.upToDateWhen { false }
 }
 
@@ -578,7 +613,7 @@ val askedTests: Map<String, List<String>> = buildMap<String, MutableList<String>
 tasks.register<Test>("growthTests") {
     group = "verification"
     description = "The tests that judge how reading grows, by the work the work-count agent counts."
-    val unitTests = tasks.named<Test>("testDebugUnitTest").get()
+    val unitTests = tasks.named<Test>("testPlayDebugUnitTest").get()
     testClassesDirs = unitTests.testClassesDirs
     classpath = unitTests.classpath
     countedTests.forEach { filter.includeTestsMatching(it) }
@@ -604,6 +639,12 @@ val robolectricJvmArgs = listOf(
     "--enable-native-access=ALL-UNNAMED",
     "--sun-misc-unsafe-memory-access=allow",
 )
+
+// The foss build is the play one without casting: what it needs is that it has no Google code, which its own
+// tests check, and everything else is what the play build's tests already run.
+tasks.matching { it.name == "testFossDebugUnitTest" }.configureEach {
+    (this as Test).filter.includeTestsMatching("com.astrovm.crosstune.Foss*")
+}
 
 object TestForks {
     // With Kotlin in process, the daemon still held 6.5 GB after :app:ci. The next two test JVMs
@@ -634,7 +675,7 @@ tasks.register("checkTestForks") {
     description = "Check how many Android test processes fit alongside Gradle on small machines and CI."
     doLast {
         val gib = 1L shl 30
-        fun forks(bytes: Long, cpus: Int = 4) = TestForks.count("testDebugUnitTest", bytes, cpus)
+        fun forks(bytes: Long, cpus: Int = 4) = TestForks.count("testPlayDebugUnitTest", bytes, cpus)
         check(forks(13_674L shl 20) == 1) // The cloud session in Issue #1460.
         check(forks(15 * gib - 1) == 1)
         check(forks(15 * gib) == 2)
@@ -758,7 +799,7 @@ afterEvaluate {
         // and every unit test ran before PIT started, 12 minutes in CI.
         additionalClasspath.setFrom(
             mutableCodePaths,
-            tasks.named<Test>("testDebugUnitTest").get().classpath.filter { "runtime_app_classes_jar" !in it.path },
+            tasks.named<Test>("testPlayDebugUnitTest").get().classpath.filter { "runtime_app_classes_jar" !in it.path },
         )
     }
 }

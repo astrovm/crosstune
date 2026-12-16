@@ -463,6 +463,8 @@ internal data class ScreenActions(
     val onPickSong: (MusicMetadata) -> Unit = {},
     /** Closes the list of songs. */
     val onDismissSongSearch: () -> Unit = {},
+    /** Hands the song to a TV with Crosstune, or shows the one it's cast to. */
+    val onCast: () -> Unit = {},
     val loadArtwork: suspend (String) -> ImageBitmap? = { null },
     val covers: Covers? = null
 )
@@ -2000,6 +2002,14 @@ private fun ResultToolsRow(
         val isSong = result.type == ItemType.TRACK && result.artist.isNotBlank()
         if (isSong) {
             ToolAction(R.drawable.ic_lyrics, stringResource(R.string.lyrics_button), actions.onShowLyrics)
+        }
+        if (state.canCast) {
+            ToolAction(
+                if (state.castingTo != null) R.drawable.ic_cast_connected else R.drawable.ic_cast,
+                stringResource(R.string.cast_button),
+                actions.onCast,
+                description = castDescription(state.castingTo)
+            )
         }
         if (state.canPlayAll) {
             ToolAction(

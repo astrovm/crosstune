@@ -23,6 +23,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -56,6 +58,11 @@ import kotlinx.coroutines.sync.Mutex
 import java.text.Normalizer
 
 internal sealed interface Effect {
+    sealed interface Launch : Effect {
+        /** A Cast LOAD can be stopped or replaced while the screen is away. */
+        val castStillCurrent: (() -> Boolean)?
+    }
+
     /**
      * [packageName] is null for custom destinations, which open in whatever app handles the URL.
      * [atMs] is when it was asked, so one that waited while Crosstune was away isn't opened long after.
@@ -67,18 +74,30 @@ internal sealed interface Effect {
         val finishAfterOpen: Boolean,
         val atMs: Long = SystemClock.elapsedRealtime(),
         val asking: String? = null,
-        val qobuz: QobuzNumbers.Opening? = null
-    ) : Effect
+        val qobuz: QobuzNumbers.Opening? = null,
+        override val castStillCurrent: (() -> Boolean)? = null
+    ) : Launch
     data class Share(val url: String) : Effect
 
     /**
      * Brings [packageName] forward as it is, for a song it already plays, which opening it on the song would restart.
      * The player covers where an error would show, so it's left unsaid there.
      */
-    data class Show(val packageName: String, val finishAfterOpen: Boolean, val saysWhenItFails: Boolean = true) : Effect
+    data class Show(
+        val packageName: String,
+        val finishAfterOpen: Boolean,
+        val saysWhenItFails: Boolean = true,
+        override val castStillCurrent: (() -> Boolean)? = null
+    ) : Launch
 
     /** Shazam can't be reached, so another app that names songs, when there's one, listens instead. */
     data object RecognizeElsewhere : Effect
+
+    /** Asks which TV to cast to. */
+    data object ChooseTv : Effect
+
+    /** Shows the TV cast to, with the way to stop. */
+    data object ShowTv : Effect
 }
 
 /** Holds screen state across configuration changes and owns in-flight network work. */
@@ -163,6 +182,8 @@ internal class MainViewModel(
     private val sleepTimer: SleepTimer? = null,
     /** Tries Qobuz's other number for a song it doesn't play, see [QobuzNumbers]. */
     private val qobuzNumbers: QobuzNumbers? = null,
+    /** The TVs this phone casts songs to; none in a build without Google Play Services. */
+    private val cast: CastSender = NoCast,
     /** The songs, albums and playlists kept for offline; nullable so tests need none. */
     private val offline: OfflineSongs? = null,
     /** Makes the small YouTube player a card's line plays in when its music app can't move to it; null when a test needs none. */
@@ -171,12 +192,17 @@ internal class MainViewModel(
     /** Deletes leftover download temp files at app start, off the main thread; nullable so tests need none. */
     private val sweepStaleDownloads: (() -> Unit)? = null
 ) : ViewModel() {
+    private val phonePlayback = playback
+
+    /** Playback with the TV in the place of the app, for a song cast to it. */
+    private val casting: CastPlayback? = playback?.let { CastPlayback(it, cast, viewModelScope, now) }
+
     /**
      * An app opened on a song is covered rather than left, once Android lets Crosstune show over other
      * apps: on a TV, where brought in front of it, YouTube stops playing, and on a phone, when the app
      * only plays in front, as YouTube Music without Premium, which stops as soon as it's left.
      */
-    private val playback: PlaybackSource? = playback?.let { source ->
+    private val playback: PlaybackSource? = casting?.let { source ->
         object : PlaybackSource by source {
             // Covered as it's opened, while Crosstune's still in sight, which Android wants for the cover to listen along.
             override fun openSong(app: String, link: String): Boolean {
@@ -191,10 +217,7 @@ internal class MainViewModel(
 
             // Played on from behind where it can be; one that only plays in front is brought there for it, covered the same way.
             override fun playPause(song: MusicMetadata, play: Boolean, app: String?, session: Int?) {
-                qobuzNumbers?.off()
-                leftJob?.cancel()
-                if (!play) return source.playPause(song, false, app, session)
-                viewModelScope.launch { playOn(source, song, app, session) }
+                control(source, song, play, app, session)
             }
 
             // Already in front of it, the words of the song just played show there.
@@ -202,7 +225,20 @@ internal class MainViewModel(
         }
     }
 
-    private suspend fun playOn(source: PlaybackSource, song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean = { true }) {
+    /** The bar acts on the phone, even when a TV has the same song. Both must stop any earlier resume. */
+    private fun control(source: PlaybackSource, song: MusicMetadata, play: Boolean, app: String?, session: Int?) {
+        stopResume()
+        if (!play) return source.playPause(song, false, app, session)
+        viewModelScope.launchKept({ resumeJob = it }) { playOn(source, song, app, session, mayPlay = { isActive }) }
+    }
+
+    private fun stopResume() {
+        qobuzNumbers?.off()
+        leftJob?.cancel()
+        resumeJob?.cancel()
+    }
+
+    private suspend fun playOn(source: PlaybackSource, song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean) {
         if (!mayPlay() || source.resume(song, app, session) || !mayPlay()) return
         if (uiState.canFloatOverApps) {
             hearUnderCover()
@@ -366,6 +402,8 @@ internal class MainViewModel(
         sleepTimer?.let { timer -> viewModelScope.launch { timer.set.collect { uiState = uiState.copy(sleep = it) } } }
         // A force stop takes the alarm with it, until now.
         reminders?.arm()
+        viewModelScope.launch { cast.around.collect { uiState = uiState.copy(castAround = it) } }
+        viewModelScope.launch { cast.target.collect(::castTargetChanged) }
         // Drop temp files left by a killed download or unpack, even if the user never opens that feature again.
         sweepStaleDownloads?.let { sweep -> viewModelScope.launch(systemDispatcher) { sweep() } }
     }
@@ -408,6 +446,7 @@ internal class MainViewModel(
     }.also(preferences::registerOnSharedPreferenceChangeListener)
 
     override fun onCleared() {
+        castReceiver?.stop()
         cards.release()
         playback?.close()
         coverSound?.letGo()
@@ -458,7 +497,11 @@ internal class MainViewModel(
                 OneTapFix.FLOAT -> Need.Float
                 OneTapFix.EXACT -> Need.Exact
             }
-            uiState = uiState.copy(fixingInOneTap = null, fixes = if (worked) uiState.fixes else Fixes(list = uiState.fixes?.list == true, steps = listOf(need), failed = true))
+            uiState = uiState.copy(
+                fixingInOneTap = null,
+                fixes = if (worked) uiState.fixes else Fixes(list = uiState.fixes?.list == true, steps = listOf(need), failed = true),
+                canFloatOverApps = uiState.canFloatOverApps || worked && fix == OneTapFix.FLOAT
+            )
             refreshSystemState()
             refreshFollowing()
             // Allowed, the alarm is set again for the exact minute at once, and the problem goes.
@@ -527,7 +570,9 @@ internal class MainViewModel(
     }
 
     private val effectChannel = Channel<Effect>(Channel.BUFFERED)
-    val effects: Flow<Effect> = effectChannel.receiveAsFlow()
+    val effects: Flow<Effect> = effectChannel.receiveAsFlow().mapNotNull { effect ->
+        if (effect is Effect.Launch && effect.castStillCurrent?.invoke() == false) null else effect
+    }
 
     init {
         // A fresh install opens every source's links from the start, rather than in a setup first.
@@ -689,7 +734,16 @@ internal class MainViewModel(
     private var pendingPlay = false
 
     /** What was last looked up, and how, for Try again. */
-    private class Request(val input: LinkInput, val openWhenReady: Boolean, val destination: Destination?, val here: Boolean)
+    private data class Request(
+        val input: LinkInput, val openWhenReady: Boolean, val destination: Destination?, val here: Boolean,
+        /** A Cast command overrides the TV's setting. A normal lookup leaves it alone. */
+        val castPlay: Boolean?,
+        /** The app has the song. Pause waits for its first clock and Play must not start it again. */
+        var starting: MusicMetadata?
+    )
+
+    /** Set for the next [resolve] alone. */
+    private var playOnArrival: Boolean? = null
 
     /**
      * The user's choices and which sources Crosstune opens, which are quick to read, so anything
@@ -1057,6 +1111,7 @@ internal class MainViewModel(
 
     fun retry() {
         val request = lastRequest ?: return
+        playOnArrival = request.castPlay
         val fromAnotherApp = uiState.fromAnotherApp
         resolve(request.input, request.openWhenReady, request.destination, here = request.here)
         // Tried again, a link from another app still goes back there with Back.
@@ -1207,7 +1262,7 @@ internal class MainViewModel(
         if (shownUnnamed != null && shownUnnamed.playing.app == RadioGarden.PACKAGE) {
             uiState = uiState.copy(playingUnnamed = shownUnnamed.copy(heard = null, confirmedQueueSong = null))
         }
-        val source = playback?.takeIf { it.hasAccess() }
+        val source = phonePlayback?.takeIf { it.hasAccess() }
         if (source == null) {
             uiState = uiState.copy(playingNow = null, playingUnnamed = null)
             return
@@ -1788,13 +1843,15 @@ internal class MainViewModel(
 
     /** Pauses the song playing now, or plays it again: as its button shows, playing when its app doesn't say where it is. */
     fun playingNowPlayPause() {
+        val source = phonePlayback ?: return
         val bar = onTheBar() ?: return
-        playback?.playPause(bar.song, bar.following?.clock?.playing == false, bar.app, bar.session)
+        control(source, bar.song, bar.following?.let { it.clock.playing } == false, bar.app, bar.session)
     }
 
     fun playingNowSkip() {
+        val source = phonePlayback ?: return
         val bar = onTheBar() ?: return
-        playback?.skip(bar.song, true, bar.app, bar.session)
+        source.skip(bar.song, true, bar.app, bar.session)
         movedOn(bar.app)
     }
 
@@ -1851,10 +1908,12 @@ internal class MainViewModel(
         input: LinkInput, openWhenReady: Boolean, destination: Destination? = null, copied: Boolean = false,
         here: Boolean = false, underPlayer: Boolean = false, keepsWords: Boolean = false, checked: CheckedPlayerSong? = null
     ) {
+        val play = playOnArrival
+        playOnArrival = null
         cancelContentWork(closesPlayer = !underPlayer, keepsWords = keepsWords)
-        lastRequest = Request(input, openWhenReady, destination, here)
+        lastRequest = Request(input, openWhenReady, destination, here, play, starting = null)
         pendingOpen = openWhenReady
-        pendingPlay = here && uiState.playsRightAway
+        pendingPlay = here && (play ?: uiState.playsRightAway)
         // A newer request always wins; the older call is cancelled rather than left to overwrite it.
         fun showLoading() {
             uiState = uiState.copy(
@@ -1886,6 +1945,7 @@ internal class MainViewModel(
             }
             if (!lookupGoesOn(video, copied, lookup, ::showLoading)) return@launchKept
             val (resolution, entry) = lookup.await()
+            ensureActive()
             lookedUp(resolution, entry, checked)
         }
     }
@@ -1896,6 +1956,7 @@ internal class MainViewModel(
      */
     private suspend fun lookupGoesOn(video: MusicLink?, copied: Boolean, lookup: Job, showLoading: () -> Unit): Boolean {
         val music = video?.let { matcher.isMusicVideo(it.id) }
+        currentCoroutineContext().ensureActive()
         if (copied) {
             if (video == null || music != true || !readyForCopy) {
                 lookup.cancel()
@@ -2086,6 +2147,7 @@ internal class MainViewModel(
         // Meanwhile it's a Play on its way, which a search stops.
         handingOver = currentCoroutineContext()[Job]
         snapshotFlow { uiState.systemStateKnown }.first { it }
+        currentCoroutineContext().ensureActive()
         if (uiState.canPlayResult) {
             playResult(tapped = false)
             return true
@@ -2249,23 +2311,36 @@ internal class MainViewModel(
         adoptDefault(destination)
         if (uiState.result == null) return
         pendingPlay = false
-        // On a TV the song's words cover the app it plays in, which Android has to let them first.
-        if (uiState.phone == Phone.TV && !uiState.canFloatOverApps) {
-            // Allowed now, which only the activity looks up again when it resumes, so play goes on knowing it.
-            if (!fixInOneTap(OneTapFix.FLOAT) { setCanFloatOverApps(true); playResult(tapped) }) fixSteps(listOf(Need.Float))
-            return
-        }
+        val request = lastRequest
         job?.cancel()
         viewModelScope.launchKept({ job = it; handingOver = it }) {
+            if (!prepareCoverForPlayback()) return@launchKept
             uiState = uiState.copy(playingResult = true)
             try {
                 val link = prepareDestination(destination) ?: return@launchKept
                 val song = uiState.result ?: return@launchKept
                 playPreparedSong(song, destination, link, tapped)
             } finally {
-                uiState = uiState.copy(playingResult = false)
+                playResultEnded(request)
             }
         }
+    }
+
+    /** However playing [request]'s result ends, it's no longer on its way, unless another request took over meanwhile. */
+    private fun playResultEnded(request: Request?) {
+        if (lastRequest === request) uiState = uiState.copy(playingResult = false)
+    }
+
+    /** On a TV the song's words cover the app it plays in, which Android has to allow first. */
+    private suspend fun prepareCoverForPlayback(): Boolean {
+        if (uiState.phone != Phone.TV || uiState.canFloatOverApps) return true
+        if (!fixInOneTap(OneTapFix.FLOAT)) {
+            fixSteps(listOf(Need.Float))
+            return false
+        }
+        snapshotFlow { uiState.fixingInOneTap }.first { it != OneTapFix.FLOAT }
+        currentCoroutineContext().ensureActive()
+        return uiState.canFloatOverApps
     }
 
     private suspend fun playPreparedSong(song: MusicMetadata, destination: Destination.Service, link: String, tapped: Boolean) {
@@ -2273,8 +2348,10 @@ internal class MainViewModel(
         val app = destination.packageName
         // Already in that app, playing or paused, it carries on from where it is.
         val there = source?.takeIf { it.hasAccess() }?.let { followResultSession(it, song, app, link).first() }
+        currentCoroutineContext().ensureActive()
         if (there != null) {
             openPlayer(song, there.appPackage, link, session = there.session)
+            castStarting(song)
             if (!there.clock.playing) source.playPause(song, true, there.appPackage, there.session)
             return
         }
@@ -2286,6 +2363,8 @@ internal class MainViewModel(
             return
         }
         openPlayer(song, app, link)
+        // playSong sends the command before it waits for the app to start. Pause can arrive during that wait.
+        castStarting(song)
         // Other apps can be asked by name. YouTube Music needs its own exact link, and Spotify is opened on it.
         val asked = service.playsAskedSongs && (exact || service != MusicService.YOUTUBE_MUSIC) &&
             source?.playSong(song, app, link, mustStart = true) == true
@@ -2300,16 +2379,19 @@ internal class MainViewModel(
      * the player closed, and the rest of a [list] isn't played on. False, with the player closed, when it could be neither.
      */
     private suspend fun playThere(song: MusicMetadata, app: String?, link: String, asked: Boolean, exact: Boolean, list: Boolean = false): Boolean {
+        currentCoroutineContext().ensureActive()
         leftJob?.cancel()
         adJob?.cancel()
         val source = playback?.takeIf { it.hasAccess() }
         if (asked && (source == null || playsAsAsked(source, song, app, link, exact))) return true
+        currentCoroutineContext().ensureActive()
         if (source == null || !exact || app == null) return false.also { closePlayer() }
         val mayComeBack = source.unlockGuard()
         if (!openWatched(source, song, app, link)) return false.also { closePlayer() }
         val holdStart = HoldStart(now)
         // Kept as the wait after the ads is, so closing the player meanwhile, with Back or another link, ends this one too.
         val (seen, busy) = coroutineScope { asyncKept({ adJob = it }) { seenPlayingOrBusy(source, song, app, link, holdStart) }.await() }
+        currentCoroutineContext().ensureActive()
         if (!busy) return true.also { leftOrNot(source, seen, song, app, list, mayComeBack) }
         // Still on something else, as the ads YouTube without Premium plays first, it's left there, or covered, until the
         // song's on: left during an ad, it might stop, and that's no song to see stop and bring it back for.
@@ -2497,6 +2579,7 @@ internal class MainViewModel(
     private val playedAs = mutableMapOf<Pair<String, String>, MusicMetadata>()
 
     private var leftJob: Job? = null
+    private var resumeJob: Job? = null
 
     /**
      * An app that stops as Crosstune comes back over it may only play in front. Play it on once, covered if
@@ -2528,6 +2611,176 @@ internal class MainViewModel(
             }
         }
     }
+
+    // --- Casting ---
+
+    private var castReceiver: CastReceiver? = null
+
+    /** A TV keeps answering the same Cast session while Android makes its screen again. */
+    fun startCastReceiver(receiver: CastReceiver) {
+        if (castReceiver != null) return
+        castReceiver = receiver
+        receiver.start(::castLoad, ::castCommand)
+        viewModelScope.launch { snapshotFlow { castTv }.collect(receiver::publish) }
+    }
+
+    /** The song the user asked to cast before a TV was picked, handed over once one is. */
+    private var castWhenConnected: MusicMetadata? = null
+
+    private var castJob: Job? = null
+
+    /**
+     * The Cast button: the song the screen is about goes to the TV, which asks first which one when none is cast
+     * to. Pressed on the song already there, it shows the TV, with the way to stop.
+     */
+    fun cast() {
+        val song = uiState.songToCast ?: return
+        val tv = cast.target.value
+        if (tv == null) {
+            castWhenConnected = song
+            effectChannel.trySend(Effect.ChooseTv)
+        } else if (casting?.isCasting(song) == true) {
+            effectChannel.trySend(Effect.ShowTv)
+        } else {
+            castTo(song, tv.name)
+        }
+    }
+
+    private fun castTargetChanged(target: CastTarget?) {
+        uiState = uiState.copy(castingTo = target?.name)
+        if (target == null) {
+            castJob?.cancel()
+            return
+        }
+        castWhenConnected?.let { song ->
+            castWhenConnected = null
+            castTo(song, target.name)
+        }
+    }
+
+    /** Hands [song] to [tv], and stops it in the phone's app: from now on the phone's player is the TV's remote. */
+    private fun castTo(song: MusicMetadata, tv: String) {
+        val link = uiState.linkToCast(song)
+        castJob?.cancel()
+        viewModelScope.launchKept({ castJob = it }) {
+            // The phone's app, when it was playing the song as it was asked.
+            val playingHere = phonePlayback?.takeIf { it.hasAccess() }?.takeIf { phone ->
+                withTimeoutOrNull(APP_ASKED_MS) { phone.follow(song).firstOrNull() }?.let { it.clock.playing } == true
+            }
+            // Another TV was picked meanwhile, or none.
+            if (uiState.castingTo != tv) return@launchKept
+            stopResume()
+            adJob?.cancel()
+            playingHere?.playPause(song, false)
+            casting?.casting(song)
+            cast.load(CastSong(song.title, song.artist, link, song.artworkUrl, song.lengthMs))
+            openPlayer(song, app = null, link = link, played = true)
+            // The TV can supply a clock even when Android has not allowed notification access.
+            uiState.lyricsFor?.takeIf { sameSong(song, it) }?.let { shown ->
+                if (followJob == null && !uiState.isLoadingLyrics) follow(shown)
+                if (nextJob == null) watchNext(shown)
+            }
+        }
+    }
+
+    /** A phone cast [song] to this TV: it opens as a link opened here does, and plays. */
+    fun castLoad(song: CastSong) {
+        // The link field shows what was sent, as it would a pasted link, also while a short link is looked up.
+        val sent = song.link?.let { link -> MusicLinks.parse(link)?.let { link to it } }
+        val (text, input) = sent ?: MusicLinks.recognizedSong(song.toMetadata()).let { it.text to it }
+        // resolve() drops whatever was on the screen before, as it does for any other song.
+        uiState = uiState.copy(linkText = text, handlingIncomingLink = true, handingOff = false, afterLookup = AfterLookup.OPEN, leaveSettings = true)
+        playOnArrival = true
+        resolve(input, openWhenReady = false, here = true)
+    }
+
+    /** Something a phone casting to this TV asks of it. */
+    fun castCommand(command: CastCommand) {
+        when (command) {
+            CastCommand.Play -> setCastPlaying(true)
+            CastCommand.Pause -> setCastPlaying(false)
+            CastCommand.Stop -> {
+                val song = uiState.player?.song
+                if (lastRequest?.castPlay != null) clear() else cancelContentWork()
+                song?.let { playback?.playPause(it, false) }
+            }
+            is CastCommand.Seek -> playerSeek(command.positionMs)
+            CastCommand.Next -> playerSkip(true)
+            CastCommand.Previous -> playerSkip(false)
+            is CastCommand.Translation -> setTranslation(command.on)
+            is CastCommand.Readings -> setReadings(command.on)
+        }
+    }
+
+    /** An ad or a buffering report says nothing about whether the song is paused. */
+    private val Following.castPlaying: Boolean?
+        get() = if (loading || ad) null else clock.playing
+
+    private fun setCastPlaying(play: Boolean) {
+        val playing = uiState.player?.following?.castPlaying ?: return startCast(play)
+        // When the listener pauses during the start check, don't retry by opening the app in front.
+        if (!play && lastRequest?.castPlay != null) stopCastStart()
+        if (playing != play) playerPlayPause() else if (!play) stopResume()
+    }
+
+    /** Before the TV's app reports a clock, Pause still stops the opening, and Play can ask for it again. */
+    private fun startCast(play: Boolean) {
+        val request = lastRequest ?: return
+        if (request.castPlay == null) return
+        // The app can buffer or play an ad again later, after the first clock has already arrived.
+        val player = uiState.player
+        if (player?.following != null) request.starting = player.song
+        if (request.castPlay == play) return
+        // A queued Open belongs to the old request even if another Play arrives before the activity sees it.
+        lastRequest = request.copy(castPlay = play)
+        pendingPlay = play && request.starting == null
+        if (!play) {
+            stopResume()
+            stopCastStart()
+        } else if (uiState.result != null) {
+            viewModelScope.launch { handlePendingPlay() }
+        }
+    }
+
+    private fun stopCastStart() {
+        handingOver?.cancel()
+        adJob?.cancel()
+        uiState = uiState.copy(playingResult = false)
+    }
+
+    /**
+     * [song] was just asked of its app, which hasn't reported a clock for it yet. Until it does, a Pause from the phone
+     * waits for that clock, and its first one says whether the song still has to be paused.
+     */
+    private fun castStarting(song: MusicMetadata) {
+        val request = lastRequest ?: return
+        if (request.castPlay == true) request.starting = song
+    }
+
+    private fun firstCastClock(song: MusicMetadata, following: Following?) {
+        val request = lastRequest ?: return
+        if (request.starting != song) return
+        val playing = following?.castPlaying ?: return
+        request.starting = null
+        if (request.castPlay == false && playing) playerPlayPause()
+    }
+
+    /** What this TV plays, for the phones casting to it; null while it plays nothing. */
+    val castTv: CastTvState?
+        get() = uiState.player?.let { player ->
+            val following = player.following
+            val clock = following?.clock
+            CastTvState(
+                player.song.title,
+                player.song.artist,
+                clock?.playing == true,
+                clock?.positionAt(now()) ?: 0,
+                following?.durationMs ?: player.song.lengthMs,
+                following?.canSeek == true,
+                following?.canSkipNext == true,
+                following?.canSkipPrevious == true
+            )
+        }
 
     private var playerJob: Job? = null
 
@@ -2585,14 +2838,14 @@ internal class MainViewModel(
         playerJob?.cancel()
         playerJob = null
         val opened = uiState.player ?: return
-        val source = playback?.takeIf { it.hasAccess() } ?: return
+        val source = casting?.takeIf { it.hasAccess() } ?: return
         if (opened.stationOnly) {
             viewModelScope.launchKept({ playerJob = it }) { followStationDisplay(source) }
             return
         }
         val song = opened.song
         viewModelScope.launchKept({ playerJob = it }) {
-            combine(source.follow(song, opened.followApp, opened.session), source.nowPlayingUpdates(), source.unnamedUpdates(), ::Triple).collect { (following, playing, unnamed) ->
+            source.track(song, opened.followApp, opened.session).observation().collect { (following, playing, unnamed) ->
                 val player = uiState.player ?: return@collect
                 val played = player.played || following?.clock?.playing == true
                 // Paused, the app still has the song, maybe by another name, e.g. in its own language; only once it's on another is it the next.
@@ -2603,6 +2856,7 @@ internal class MainViewModel(
                 if (next != null) return@collect openNext(player, next)
                 if (tookUpUnnamed(unnamed, playing, following, played, song)) return@collect
                 uiState = uiState.copy(player = player.withCurrentCover(playing, unnamed, following).copy(following = following, played = played))
+                firstCastClock(song, following)
             }
         }
     }
@@ -2702,8 +2956,10 @@ internal class MainViewModel(
             (over == null || !sameSong(playing.metadata, over) || link?.let { playedAs[app to it] }?.let { sameSong(playing.metadata, it) } == true)
 
     fun closePlayer() {
+        lastRequest?.starting = null
         // Nor brought back to it, or Crosstune to the app, once an ad's over.
         leftJob?.cancel()
+        resumeJob?.cancel()
         adJob?.cancel()
         // A list plays on, but isn't come back to either.
         playQueue?.leaveBe()
@@ -2872,7 +3128,9 @@ internal class MainViewModel(
     private suspend fun open(destination: Destination, finishAfterOpen: Boolean, tapped: Boolean = false, preparedUrl: String? = null) {
         handingOver = currentCoroutineContext()[Job]
         val url = preparedUrl ?: prepareDestination(destination) ?: return
-        val original = uiState.link?.takeIf { it.service != null }
+        val castStillCurrent = castEffectGuard()
+        // The link that came in, and the app it belongs to, when a service has one.
+        val original = originalApp()
         if (uiState.resultMissing) {
             when (uiState.notFoundAction) {
                 // It stays here, saying it isn't there, with both ways on. With nowhere else to open,
@@ -2884,7 +3142,7 @@ internal class MainViewModel(
                     return
                 }
                 NotFoundAction.ORIGINAL -> if (original != null) {
-                    effectChannel.send(opening(original.url, original.service?.packageName, finishAfterOpen))
+                    effectChannel.send(opening(original.first, original.second, finishAfterOpen).copy(castStillCurrent = castStillCurrent))
                     return
                 }
                 NotFoundAction.SEARCH -> Unit
@@ -2895,8 +3153,19 @@ internal class MainViewModel(
         val there = uiState.result?.takeIf { tapped && it.type == ItemType.TRACK }?.let { song ->
             playback?.takeIf { it.hasAccess() }?.follow(song)?.first()?.takeIf { it.canContinueIn(destination.packageName, url) }
         }
-        if (there?.appPackage != null) return effectChannel.send(Effect.Show(there.appPackage, finishAfterOpen))
-        effectChannel.send(opening(url, destination.packageName, finishAfterOpen))
+        currentCoroutineContext().ensureActive()
+        if (there?.appPackage != null) return effectChannel.send(Effect.Show(there.appPackage, finishAfterOpen, castStillCurrent = castStillCurrent))
+        effectChannel.send(opening(url, destination.packageName, finishAfterOpen).copy(castStillCurrent = castStillCurrent))
+    }
+
+    private fun castEffectGuard(): (() -> Boolean)? {
+        val request = lastRequest?.takeIf { it.castPlay != null } ?: return null
+        // Another LOAD of the same link replaces this request too.
+        return {
+            val current = lastRequest === request
+            if (current) request.starting = uiState.result
+            current
+        }
     }
 
     /**
@@ -3129,6 +3398,9 @@ internal class MainViewModel(
     /** Set while Crosstune is out of sight with no words floating, when the words don't go on to the next song. */
     private var nextPaused = false
 
+    /** Kept while the words are out of sight, so they can catch up with their TV when shown again. */
+    private var lyricsTrack: CastPlayback.Track? = null
+
     /**
      * Fetches the shown song's words and shows them. A song with no words of its own says so
      * rather than showing nothing, so it isn't read as a lookup that hasn't answered. Timed words
@@ -3198,6 +3470,7 @@ internal class MainViewModel(
         val sendAfterLeaving = leaveWords()
         keepShown()
         resetLyricsSession()
+        lyricsTrack = casting?.track(song)
         if (showKept(song)) {
             follow(song)
         } else {
@@ -3499,10 +3772,6 @@ internal class MainViewModel(
 
     /** Whether [song]'s words are the ones shown. */
     private fun shown(song: MusicMetadata) = uiState.lyricsFor?.let { sameSong(it, song) } == true
-
-    private fun sameSong(one: MusicMetadata, other: MusicMetadata) =
-        SongNames.titleNames(one.title).any { title -> SongNames.titleNames(other.title).any { SongNames.same(title, it) } } && SongNames.sameArtist(one.artist, other.artist) &&
-            (one.recordingId == null || other.recordingId == null || one.recordingId == other.recordingId)
 
     /**
      * Where [song] is, as Crosstune last heard it, when that's the song it heard. Not past the end of what the phone
@@ -4910,9 +5179,9 @@ internal class MainViewModel(
         gapMatch = null
         placeHeard()
         uiState = uiState.copy(following = heardFollowing(song))
-        val source = playback?.takeIf { it.hasAccess() } ?: return
+        val track = lyricsTrack?.takeIf { it.hasAccess() } ?: return
         viewModelScope.launchKept({ followJob = it }) {
-            source.follow(song).collect { playing -> handleFollowing(song, playing) }
+            track.following().collect { playing -> handleFollowing(song, playing) }
         }
     }
 
@@ -5006,13 +5275,13 @@ internal class MainViewModel(
     private fun watchNext(song: MusicMetadata) {
         nextJob?.cancel()
         nextJob = null
-        val source = playback?.takeIf { it.hasAccess() && !nextPaused } ?: return
+        val track = lyricsTrack?.takeIf { it.hasAccess() && !nextPaused } ?: return
         val queue = if (followingRadioLyrics) snapshotFlow { uiState.playingUnnamed?.confirmedQueueSong } else flowOf(null)
         viewModelScope.launchKept({ nextJob = it }) {
             // The app the song shown plays in, as seen here: following it for its words may not have started yet, as it
             // waits for them to be found.
             var playedIn = playedPackage
-            combine(source.follow(song), source.nowPlayingUpdates(), source.unnamedUpdates(), queue, ::Next).collectLatest { next ->
+            combine(track.observation(), queue) { seen, queued -> Next(seen.following, seen.playing, seen.unnamed, queued) }.collectLatest { next ->
                 val app = next.app
                 app?.appPackage?.let { playedIn = it }
                 if (app?.clock?.playing == true) shownPlayed = true
@@ -5920,6 +6189,7 @@ internal class MainViewModel(
         lyricsJob = null
         nextJob?.cancel()
         nextJob = null
+        lyricsTrack = null
         shownPlayed = false
         uiState = uiState.copy(canSkipNext = false, canSkipPrevious = false)
         stopLearning()
@@ -6602,6 +6872,7 @@ internal class MainViewModel(
     }
 
     fun setReadings(on: Boolean) {
+        if (cast.target.value != null) cast.send(CastCommand.Readings(on))
         putLearningBool(KEY_READINGS, on) { copy(readings = on) }
         readingLayersChanged()
     }
@@ -6633,6 +6904,7 @@ internal class MainViewModel(
     }
 
     fun setTranslation(on: Boolean) {
+        if (cast.target.value != null) cast.send(CastCommand.Translation(on))
         putLearningBool(KEY_TRANSLATION, on) { copy(translation = on) }
         learn()
     }
@@ -6719,7 +6991,10 @@ internal class MainViewModel(
         saved?.takeIf(PreparedLink::lasting)?.let { return it.url.forSharing() }
         val lookup = if (uiState.exactMatch && service != null) {
             uiState = uiState.copy(isMatching = true)
-            lookupDestination(service, metadata, saved, uiState.link).also { uiState = uiState.copy(isMatching = false) }
+            val found = lookupDestination(service, metadata, saved, uiState.link)
+            currentCoroutineContext().ensureActive()
+            uiState = uiState.copy(isMatching = false)
+            found
         } else {
             null
         }
@@ -6950,23 +7225,29 @@ internal class MainViewModel(
 
     /** A new song or an empty screen replaces every operation owned by the previous content. */
     private fun cancelContentWork(closesPlayer: Boolean = true, keepsWords: Boolean = false) {
+        forgetHeld()
+        castWhenConnected = null
+        castJob?.cancel()
+        castJob = null
+        lastRequest = null
+        linkWaits = false
         job?.cancel()
         job = null
         recentDetailsJob?.cancel()
         recentDetailsJob = null
-        forgetHeld()
-        lastRequest = null
         pendingOpen = false
         pendingPlay = false
         retryListens = false
         dismissSongSearch()
         if (!keepsWords) dismissLyrics()
         if (!keepsWords) alongByPhone = false
-        if (closesPlayer && !keepsWords) closePlayer()
+        if (closesPlayer && !keepsWords) {
+            closePlayer()
+        }
         cancelTrackWork()
         coverJob?.cancel()
         coverJob = null
-        uiState = uiState.copy(isLoading = false, isMatching = false, listening = false, canRetry = false, fromAnotherApp = false)
+        uiState = uiState.copy(isLoading = false, isMatching = false, playingResult = false, listening = false, canRetry = false, fromAnotherApp = false)
     }
 
     private fun cancelTrackWork() {
@@ -7108,8 +7389,11 @@ internal class MainViewModel(
     private suspend fun openAsIs(video: MusicLink) {
         pendingOpen = false
         val packageName = if (video.frontendUrl == null) MusicService.YOUTUBE.packageName else null
-        effectChannel.send(Effect.Open(video.frontendUrl ?: video.url, packageName, finishAfterOpen = true))
+        effectChannel.send(Effect.Open(video.frontendUrl ?: video.url, packageName, finishAfterOpen = true, castStillCurrent = castEffectGuard()))
     }
+
+    /** The link that came in and the app of the service it belongs to; null for a song by name, or for none. */
+    private fun originalApp(): Pair<String, String>? = uiState.link?.let { link -> link.service?.let { link.url to it.packageName } }
 
     fun setOnlyMusicVideos(enabled: Boolean) {
         uiState = uiState.copy(onlyMusicVideos = enabled)

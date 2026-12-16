@@ -12,6 +12,23 @@ import mutants
 GATHERING = "8:45:58 AM PIT >> INFO : MINION : 8:45:58 AM PIT >> FINE : Gathering coverage for test Description [testClass={}, name=fits[de](x)]"
 
 
+class ChangedLines(unittest.TestCase):
+    def test_play_and_main_sources_keep_the_package_path(self):
+        diff = '''+++ b/app/src/main/java/com/example/Main.kt
+@@ -1 +2,2 @@
++++ b/app/src/play/java/com/example/Cast.kt
+@@ -0,0 +1 @@
+'''
+        with mock.patch.object(mutants.subprocess, 'run', side_effect=[
+            subprocess.CompletedProcess([], 0, stdout='abc\n'),
+            subprocess.CompletedProcess([], 0, stdout=diff),
+        ]) as run:
+            self.assertEqual(mutants.changed_lines('origin/main'), [
+                'com/example/Main.kt:2', 'com/example/Main.kt:3', 'com/example/Cast.kt:1',
+            ])
+        self.assertIn('app/src/play/java/', run.call_args.args[0])
+
+
 class Parameterized(unittest.TestCase):
     def test_each_class_run_once_for_each_case_is_named_with_its_package(self):
         with tempfile.TemporaryDirectory() as root:
@@ -38,7 +55,7 @@ class Parameterized(unittest.TestCase):
 
 class Gradle(unittest.TestCase):
     def test_it_passes_the_output_on_and_names_the_classes_pit_ran(self):
-        lines = ["> Task :app:pitestDebug", GATHERING.format("com.astrovm.crosstune.FitTest"), GATHERING.format("com.astrovm.crosstune.Fit$Inner")]
+        lines = ["> Task :app:pitestPlayDebug", GATHERING.format("com.astrovm.crosstune.FitTest"), GATHERING.format("com.astrovm.crosstune.Fit$Inner")]
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             ran = mutants.gradle([sys.executable, "-c", f"print({chr(10).join(lines)!r})"])
@@ -60,7 +77,7 @@ class Gradle(unittest.TestCase):
 
     def test_a_cached_or_up_to_date_pit_task_is_reported_as_cached(self):
         for outcome in ("FROM-CACHE", "UP-TO-DATE"):
-            lines = [f"> Task :app:pitestDebug {outcome}"]
+            lines = [f"> Task :app:pitestPlayDebug {outcome}"]
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 ran = mutants.gradle([sys.executable, "-c", f"print({lines[0]!r})"])
