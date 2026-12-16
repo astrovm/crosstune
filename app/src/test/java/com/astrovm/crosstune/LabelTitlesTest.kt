@@ -356,11 +356,15 @@ class LabelTitlesTest {
 
     @Test
     fun anOrdinaryCreditCannotBeReplacedWithASoundtrackArtist() {
+        assertEquals("First fake line\nSecond fake line", channelWords(title = upload.replace("Song With Hindi Lyrics", "song with hindi lyrics")))
         assertNull(channelWords(channel = "First Actor"))
         assertNull(channelWords(title = upload.replace(", Second Actor", "")))
         assertNull(channelWords(title = upload.replace(" Song With Hindi Lyrics", "")))
         assertNull(channelWords(title = upload.replace("Song With Hindi Lyrics", "Full Video")))
-        assertTrue(asked.none { it.second == "Mira Vale" })
+        assertNull(channelWords(title = upload.replace("Song With Hindi Lyrics", "With Hindi Lyrics")))
+        assertNull(channelWords(title = upload.replace("Song With Hindi Lyrics", "Song With Hindi Lyrics 4K")))
+        assertNull(channelWords(title = upload.replace("Song With Hindi Lyrics", "Song With 2 Lyrics")))
+        assertEquals(1, asked.count { it.second == "Mira Vale" })
     }
 
     @Test

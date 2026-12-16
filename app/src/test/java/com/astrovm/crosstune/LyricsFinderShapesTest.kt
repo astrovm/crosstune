@@ -238,10 +238,24 @@ class LyricsFinderShapesTest {
 
     @Test
     fun aMasterNeedsBothScriptsAndTheSameYearBeforeAskingForItsOtherTitle() {
+        assertEquals(
+            "A silver pine",
+            masterWords(
+                played = MusicMetadata("Copper Carousel (2009 Master)", "銅色の回転木馬 (2009 Master)"),
+                search = us.replace("2021", "2009"),
+                home = """{"results":[${japan.replace("2021", "2009")}]}""",
+                song = master.copy(title = "Copper Carousel (2009 Master)")
+            )
+        )
         for (played in listOf(
             translated.copy(artist = translated.artist.replace("2021", "2022")),
             translated.copy(artist = "Silver Harbor (2021 Master)"),
-            translated.copy(title = "七色の街 (2021 Master)")
+            translated.copy(title = "七色の街 (2021 Master)"),
+            MusicMetadata("Copper Carousel (2021 Master) Extra", "銅色の回転木馬 (2021 Master) Extra"),
+            MusicMetadata("Copper Carousel (12021 Master)", "銅色の回転木馬 (12021 Master)"),
+            MusicMetadata("Copper Carousel (20/9 Master)", "銅色の回転木馬 (20/9 Master)"),
+            MusicMetadata("Copper Carousel (20:9 Master)", "銅色の回転木馬 (20:9 Master)"),
+            MusicMetadata("Copper Carousel (202a Master)", "銅色の回転木馬 (202a Master)")
         )) {
             fake.requestedUrls.clear()
             assertEquals(null, masterWords(played, search = us.replace(master.title, played.title)))

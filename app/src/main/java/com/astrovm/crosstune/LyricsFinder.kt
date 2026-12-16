@@ -1408,7 +1408,7 @@ internal class LyricsFinder(
         val parts = LabelTitles.parts(metadata.title)
         if (parts.size != FILM_UPLOAD_PARTS || parts.last() != metadata.artist || ',' !in parts[2]) return null
         val song = LabelTitles.song(parts) ?: return null
-        if (!languageLyrics.matches(parts.first().removePrefix(song))) return null
+        if (!isLanguageLyrics(parts.first().removePrefix(song))) return null
         val film = parts[1]
         val album = "$film (Original Motion Picture Soundtrack)"
         val releases = setOf(album, "$album - EP", "$album - Single")
@@ -1419,8 +1419,7 @@ internal class LyricsFinder(
 
     /** The artist field may be the Japanese title. Require the same master, track and artist in both stores. */
     private suspend fun translatedMaster(metadata: MusicMetadata, lookup: Answers): JSONObject? {
-        val match = masterTag.find(metadata.title) ?: return null
-        val tag = match.value
+        val tag = masterTag(metadata.title) ?: return null
         if (!metadata.artist.endsWith(tag) || !metadata.artist.hasJapanese() || !metadata.title.removeSuffix(tag).hasLatin()) return null
         val track = songsNamed(metadata.title, lookup).singleOrNull { it.optString("trackName") == metadata.title } ?: return null
         val id = track.positiveLong("trackId") ?: return null
@@ -2538,8 +2537,20 @@ internal class LyricsFinder(
         private const val MIN_LINE_LETTERS = 10
         private const val MIN_LINE_WORDS = 3
         private const val FILM_UPLOAD_PARTS = 4
-        private val languageLyrics = phoneRegex(""" Song With \p{L}+ Lyrics""", RegexOption.IGNORE_CASE)
-        private val masterTag = phoneRegex(""" \([0-9]{4} Master\)$""")
+        private const val SONG_WITH = " Song With "
+        private const val LYRICS_WORD = " Lyrics"
+        private const val MASTER_TAG_LENGTH = 14
+        private const val MASTER_YEAR_END = 6
+
+        private fun isLanguageLyrics(tail: String): Boolean {
+            if (!tail.startsWith(SONG_WITH, ignoreCase = true) || !tail.endsWith(LYRICS_WORD, ignoreCase = true)) return false
+            return tail.substring(SONG_WITH.length, tail.length - LYRICS_WORD.length).all(Char::isLetter)
+        }
+
+        private fun masterTag(title: String): String? =
+            title.takeLast(MASTER_TAG_LENGTH).takeIf {
+                it.startsWith(" (") && it.endsWith(" Master)") && it.substring(2, MASTER_YEAR_END).all { c -> c in '0'..'9' }
+            }
 
         const val ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
         const val ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"
