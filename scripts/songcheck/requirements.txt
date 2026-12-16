@@ -4,17 +4,17 @@ anyascii==0.3.3
     # via scripts/songcheck/songcheck.py
 anyio==4.16.0
     # via httpx2
-av==19.0.2
+av==19.1.0
     # via faster-whisper
 click==8.5.1
     # via huggingface-hub
-ctranslate2==4.9.2
+ctranslate2==4.9.3
     # via faster-whisper
 faster-whisper==1.2.1
     # via -r /tmp/crosstune-smart/requirements.txt
-filelock==4.4.2
+filelock==4.5.3
     # via huggingface-hub
-flatbuffers==25.12.19
+flatbuffers==26.12.11
     # via onnxruntime
 fsspec==2026.9.0
     # via huggingface-hub
@@ -26,11 +26,11 @@ httpcore2==2.18.1
     # via httpx2
 httpx2==2.18.1
     # via huggingface-hub
-huggingface-hub==2.6.0
+huggingface-hub==2.7.0
     # via
     #   faster-whisper
     #   tokenizers
-idna==3.21
+idna==3.22
     # via
     #   anyio
     #   httpx2

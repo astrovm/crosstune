@@ -51,19 +51,19 @@ runs:
 
     # Old per-job dependencies can restore until main saves new entries; those exclude them.
     - if: inputs.gradle == 'read-write'
-      uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       with:
         gradle-home-cache-excludes: caches/modules-2
 
     - if: inputs.gradle == 'read-only'
-      uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       with:
         cache-read-only: true
         gradle-home-cache-excludes: caches/modules-2
 
     # The enhanced provider can restore old mirror entries even when excluded from new saves.
     - if: inputs.gradle == 'central'
-      uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       with:
         cache-provider: external
 
@@ -94,7 +94,7 @@ runs:
           ${{ github.event_name == 'pull_request' && format('gradle-{0}-dependencies-v3-{1}-{2}-', inputs.gradle == 'central' && 'central' || 'mirror', runner.os, steps.cache-period.outputs.last-month) || '' }}
 
     - if: inputs.gradle == 'disabled'
-      uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       with:
         cache-disabled: true
 
