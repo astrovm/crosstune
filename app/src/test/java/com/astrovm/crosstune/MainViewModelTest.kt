@@ -7819,6 +7819,18 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aReportOwedAtStartupGoesWithItsOriginalIdAndPayload() {
+        val auto = AutoReports(prefs())
+        auto.allowed = true
+        val report = Report("1", song, problem = SongProblem.NO_TIMING, id = "original").json()
+        auto.owe(song, SongProblem.NO_TIMING, report)
+        fake.handler = { request -> FakeSpotify.html(request, "", code = 204) }
+        model(reports = ReportSender(fake.client(), "2", Dispatchers.Unconfined))
+        until("the report went") { auto.reported(song, SongProblem.NO_TIMING) }
+        assertEquals(listOf(report), fake.requestBodies)
+    }
+
+    @Test
     fun wordsNoServiceHasOfferToReportAndAreReportedOnceTheUserAllows() {
         val sender = ReportSender(fake.client(), "9.9.9", Dispatchers.Unconfined)
         val model = lyricsModel(FakePlayback(), answer = "[]", reports = sender, words = false)
@@ -7890,6 +7902,27 @@ class MainViewModelTest {
 
     private fun heardNow(of: MusicMetadata = song, at: Long = 12_000, match: String? = "m1", appleMusicId: String? = null) =
         Heard.Song(of, appleMusicId, offsetMs = at, startedAtMs = android.os.SystemClock.elapsedRealtime(), matchId = match)
+
+    @Test
+    fun closingTheWordsReportsTheGapWithTheLogFromWhenItMoved() {
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") timed else "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val sender = ReportSender(fake.client(), "9.9.9", Dispatchers.Unconfined)
+        val model = model(lyricsFinder = finder, listener = ScriptedEars(heardNow()), reports = sender)
+        model.allowAutoReports(true)
+        model.listen(lyrics = true)
+        until("found the words") { model.uiState.lyrics.isNotEmpty() }
+        model.nudgeSync(500)
+        val kept = AutoReports(prefs()).owed().single()
+        assertEquals(-500L, ShazamGapStore(prefs()).load(60_000, "m1"))
+        TimingLog.note("after moving the gap")
+        model.dismissLyrics()
+        until("sent the gap") { ReportSender.URL in fake.requestedUrls }
+        val sent = JSONObject(fake.requestBodies[fake.requestedUrls.indexOf(ReportSender.URL)])
+        assertEquals(kept.id, sent.getString("id"))
+        assertEquals(SongProblem.TIMED_BY_HAND.key, sent.getString("problem"))
+        assertEquals(JSONObject(kept.json).getJSONObject("song").getString("log"), sent.getJSONObject("song").getString("log"))
+    }
 
     @Test
     fun aListenThatHearsNothingLeavesWhereTheSongBeforeWasHeardOutOfTheWordsPutInTimeByHand() {

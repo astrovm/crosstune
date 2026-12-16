@@ -141,9 +141,9 @@ internal class MainViewModel(
     /** Hears the words sung in what the phone plays, to line the timed words up to them; nullable so tests need none. */
     private val singing: SingingHearing? = null,
     /** Where reports on the words go, kept private; nullable so tests need none. */
-    private val reports: ReportSender? = null,
+    reports: ReportSender? = null,
     /** How long between reports owed, sent one after another. */
-    private val reportPaceMs: Long = REPORT_PACE_MS,
+    reportPaceMs: Long = REPORT_PACE_MS,
     /** Whether the microphone may be used, which Android says; asked again whenever Crosstune comes back. */
     private val microphoneAccess: () -> MicAccess = { MicAccess.ALLOWED },
     /** The kind of phone, whose settings pages the steps to fix things show. */
@@ -384,6 +384,11 @@ internal class MainViewModel(
 
     /** What's asked about the words, of ChatGPT or the translator. */
     val tutoring = Tutoring(screen, viewModelScope, tutor, translator, savedLinesStore, ::translateInto, ::shown) { line, index -> line.timedAt(index) }
+
+    private val reporting = Reporting(
+        screen, viewModelScope, reports, autoReports, reportPaceMs, this.playback, systemDispatcher,
+        { found }, { sungStore.heard(it, foundLines) }, { playedIn }, ::currentPlayerTiming, ::handTiming, { timedByHand }
+    )
 
     /** Shizuku can start or stop at any time, which takes setting up in one tap with it. */
     private val stopWatchingOneTap = oneTap?.watch { uiState = uiState.withOneTap() }
@@ -3141,8 +3146,6 @@ internal class MainViewModel(
     private var pendingBeforePlay: PendingShift? = null
     /** Whether the lines shown were moved this time by a while found further off than near lines are looked at, and nothing agreed yet. */
     private var movedFar = false
-    /** A whole while moved the words far this time; report only once later whiles can no longer put them back. */
-    private var farReportPending = false
     /** Whether the words are being lined up to the singing, through the song, with the app's clock sure; lines heard so far stay till it's done. */
     private var liningUp = false
     /** Whether the speech model, offered to be fetched by hand, was turned down; it isn't offered again till Crosstune opens again. */
@@ -3232,9 +3235,9 @@ internal class MainViewModel(
         } else {
             loadFreshLyrics(finder, song)
         }
-        if (autoReports.allowed == null && autoReports.owes(song, SongProblem.SUNG_OFF)) offerToReport(SongProblem.SUNG_OFF)
+        reporting.offerOwed(song)
         watchNext(song)
-        if (sendAfterLeaving) sendOwed()
+        if (sendAfterLeaving) reporting.sendOwed()
         // A song Crosstune just heard is still playing nearby, so it keeps listening, to stay in time with it.
         if (isHeard(song)) listenAlong()
     }
@@ -3284,7 +3287,7 @@ internal class MainViewModel(
             noWords?.let { noWordsFound(song, likelyInstrumental = it) }
             follow(song)
             first.takeIf { !it.final }?.let { retime(song, it.lyrics) }
-            reportUntimed()
+            reporting.reportUntimed()
         }
     }
 
@@ -3344,14 +3347,6 @@ internal class MainViewModel(
         syncPoints = syncStore.load(song, foundLines, ownTimes)
         wordsPace = syncStore.pace(song, foundLines, ownTimes)
         keptByHand = syncStore.byHand(song, foundLines, ownTimes)
-    }
-
-    /**
-     * The words shown not timed even after looking further. A cover's words taken from the original are untimed as
-     * they should be, as it's sung in its own time.
-     */
-    private fun reportUntimed() {
-        if (found?.lines?.isEmpty() == true && found?.ofTheOriginal != true) problemFound(SongProblem.NO_TIMING)
     }
 
     /**
@@ -4276,7 +4271,7 @@ internal class MainViewModel(
             unsung = Unsung(song, likelyInstrumental)
             hearVoice()
         } else if (!likelyInstrumental) {
-            problemFound(SongProblem.NO_LYRICS)
+            reporting.problemFound(SongProblem.NO_LYRICS)
         }
     }
 
@@ -4353,7 +4348,7 @@ internal class MainViewModel(
         val words = heard.held ?: return
         if (!settle(heard, listen)) return
         if (!heard.final) retime(heard.song, words)
-        reportUntimed()
+        reporting.reportUntimed()
     }
 
     /**
@@ -4463,7 +4458,7 @@ internal class MainViewModel(
     /** [heard] was heard sung, or [sung] false, couldn't be heard at all: its missing words are a problem, as they always were. */
     private fun voiceHeard(heard: Unsung, sung: Boolean) {
         if (sung && heard.likelyInstrumental) uiState = uiState.copy(lyricsInstrumental = false)
-        if (sung || !heard.likelyInstrumental) problemFound(SongProblem.NO_LYRICS)
+        if (sung || !heard.likelyInstrumental) reporting.problemFound(SongProblem.NO_LYRICS)
     }
 
     /** Hears the singing a while at a time, through the song, and puts the words where it's heard. */
@@ -4767,7 +4762,7 @@ internal class MainViewModel(
                 movedFar = false
                 clearPending(song)
             }
-            farReportPending = false
+            reporting.clearFarReport()
             farOffMs = null
             heardPoints = heardAt(sung, clock, kept, keptShift, syncPoints).second
             showPoints(song)
@@ -4793,7 +4788,7 @@ internal class MainViewModel(
                 }
                 if (abs(shift) <= SungAlignment.MAX_SHIFT_MS) return showWhereTimed()
                 movedFar = true
-                if (whole) reportFarIfLeftMoved()
+                if (whole) reporting.reportFarIfLeftMoved(syncPoints)
             }
             // Near where they're shown, moved there this time by a while found far off: this one says so too,
             // even after its first seconds put them back for now, so the problem waits to be found again.
@@ -4825,7 +4820,7 @@ internal class MainViewModel(
     private fun heardNear(song: MusicMetadata, offMs: Long) {
         if (!movedFar) clearPending(song)
         farOffMs = offMs.takeIf { movedFar }
-        if (movedFar) reportFarIfLeftMoved()
+        if (movedFar) reporting.reportFarIfLeftMoved(syncPoints)
     }
 
     private fun pendingAgrees(current: PendingShift, whole: Boolean): Boolean {
@@ -4878,7 +4873,7 @@ internal class MainViewModel(
         val first = syncPoints.isEmpty()
         farOffMs = null
         setSync(song, heard)
-        if (first) problemFound(SongProblem.SUNG_OFF)
+        if (first) reporting.problemFound(SongProblem.SUNG_OFF)
     }
 
     /**
@@ -4894,7 +4889,7 @@ internal class MainViewModel(
     private fun placeForGood(song: MusicMetadata, lines: List<LyricLine>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long, first: Boolean) {
         val wholeMs = shift.takeIf { abs(it) >= SINGING_NUDGE_MS } ?: 0L
         placeSung(song, SungAlignment.linesMs(sung, clock::positionAt, shown, wholeMs))
-        if (first && abs(shift) >= SUNG_OFF_MS) problemFound(SongProblem.SUNG_OFF)
+        if (first && abs(shift) >= SUNG_OFF_MS) reporting.problemFound(SongProblem.SUNG_OFF)
         val end = clock.positionAt(sung.startedAtMs + SingingListener.SECONDS * 1000L)
         val done = untilSung(LyricsSync.adjust(lines, shownPoints, pace), clock, end) == null
         liningUp = !done
@@ -4940,7 +4935,7 @@ internal class MainViewModel(
         if (heardPoints.isEmpty()) return
         heardPoints = emptyList()
         movedFar = false
-        farReportPending = false
+        reporting.clearFarReport()
         showPoints(song)
     }
 
@@ -4963,7 +4958,7 @@ internal class MainViewModel(
             }
             clockSure = true
             // The play that ended may have left the words moved far by a while alone.
-            reportFarIfStillMoved()
+            reporting.reportFarIfStillMoved(movedFar, syncPoints)
             forgetHeard()
         } else if (last == null || abs(clock.positionAt(at) - last.positionAt(at)) > SAME_CLOCK_MS) {
             clockSure = false
@@ -5338,7 +5333,7 @@ internal class MainViewModel(
 
     /** Crosstune went out of sight with no words floating: the words stay on the song they show until it's back. */
     fun pauseFollowingNext() {
-        reportFarIfStillMoved()
+        reporting.reportFarIfStillMoved(movedFar, syncPoints)
         nextPaused = true
         nextJob?.cancel()
         nextJob = null
@@ -5664,7 +5659,7 @@ internal class MainViewModel(
         // Put in time by hand, the singing isn't heard to put them in time too.
         liningUp = false
         singingJob?.cancel()
-        if (autoReports.allowed == null) problemFound(SongProblem.TIMED_BY_HAND)
+        reporting.offerHandTiming()
     }
 
     private fun nudge(deltaMs: Long) {
@@ -5674,23 +5669,15 @@ internal class MainViewModel(
         setSync(song, if (syncPoints.isEmpty()) listOf(SyncPoint(first.timeMs, first.timeMs + deltaMs)) else syncPoints.map { it.copy(songMs = it.songMs + deltaMs) })
     }
 
-    /** A report on the words shown, [song]'s: how they're timed, and each line put in time by hand. */
-    private fun reportOn(sender: ReportSender, song: MusicMetadata?, comment: String = "", problem: SongProblem? = null): Report {
-        // Corrections heard by ear belong in the timing log, without the text of the lines.
-        val byHand = if (problem == SongProblem.SUNG_OFF) emptyList() else handTiming()
-        return Report(
-            sender.version, song, timed = uiState.lyricLines.isNotEmpty() && !uiState.lyricsTimedByEar, synced = uiState.lyricsSynced, app = timingAtCorrection?.takeIf { timedByHand }?.first ?: playedIn, comment = comment,
-            sung = song != null && sungStore.heard(song, foundLines), lengthMs = found?.lengthMs, timing = byHand, problem = problem, source = found?.source,
-            player = if (byHand.isNotEmpty() || problem?.aboutTiming == true) playerTiming() else null
-        )
-    }
+    fun sendReport(comment: String) = reporting.sendReport(comment)
 
-    /**
-     * Why the words may be off, for a report about their timing: the app that was followed, how fast it
-     * played, how far ahead the words were shown, and the timing log. Put in time by hand, the log is
-     * as it was at the last line moved, since the words are often left, and reported, a song later.
-     */
-    private fun playerTiming(): PlayerTiming = timingAtCorrection?.takeIf { timedByHand }?.second ?: currentPlayerTiming()
+    fun reportReading(word: Word, index: Int, right: String) = reporting.reportReading(word, index, right)
+
+    fun closeReport() = reporting.closeReport()
+
+    fun allowAutoReports(allowed: Boolean) = reporting.allowAutoReports(allowed)
+
+    fun closeAutoReportOffer() = reporting.closeAutoReportOffer()
 
     /**
      * The player's timing now, with the lead [leadTaken] goes by: none (zero) for an app followed on its
@@ -5709,209 +5696,19 @@ internal class MainViewModel(
         return PlayerTiming(playedPackage, playedSpeed, lead, uiState.linesEarlyMs, if (reason == null) log else "lead unavailable: $reason\n$log")
     }
 
-    /** The timing log as it was when the words were last put in time by hand. */
-    private var timingAtCorrection: Pair<String?, PlayerTiming>? = null
-
-    private sealed interface ManualReportDraft {
-        data class Song(val target: String?, val comment: String, val report: Report) : ManualReportDraft
-        data class Reading(val input: ReadingReport, val report: ReadingReport) : ManualReportDraft
-    }
-
-    private var manualReport: ManualReportDraft? = null
-    private var manualReportJob: Job? = null
-
-    /** Sends a report on the words shown, with what the user says is wrong. [UiState.report] says how it goes. */
-    fun sendReport(comment: String) {
-        val sender = reports ?: return
-        if (uiState.report == ReportStatus.SENDING) return
-        val target = uiState.lyricsFor?.let(RecordingKey::of)
-        val draft = (manualReport as? ManualReportDraft.Song)?.takeIf { it.target == target && it.comment == comment }
-            ?: ManualReportDraft.Song(target, comment, reportOn(sender, uiState.lyricsFor, comment).copy(id = java.util.UUID.randomUUID().toString()))
-        sendManual(draft) { sender.send(draft.report) }
-    }
-
-    /** Sends [draft] with [send], after the one sent before it. Only the last one sent says how it went. */
-    private fun sendManual(draft: ManualReportDraft, send: suspend () -> Delivery) {
-        manualReport = draft
-        uiState = uiState.copy(report = ReportStatus.SENDING)
-        val previous = manualReportJob
-        viewModelScope.launchKept({ manualReportJob = it }) {
-            previous?.join()
-            val delivery = send()
-            if (manualReport === draft) uiState = uiState.copy(report = delivery.manualStatus)
-        }
-    }
-
-    /**
-     * Sends that the reading shown for [word], in line [index], is wrong, with the [right] one when the
-     * user says it: only that, the line and the song. [UiState.report] says how it goes.
-     */
-    fun reportReading(word: Word, index: Int, right: String) {
-        val sender = reports ?: return
-        if (uiState.report == ReportStatus.SENDING) return
-        val song = uiState.lyricsFor ?: return
-        val script = uiState.learning.script ?: return
-        val line = wordLines().getOrNull(index) ?: return
-        val input = ReadingReport(sender.version, song, found?.source, line, word, word.shown(uiState.learning.romajiTyped), script, right)
-        val draft = (manualReport as? ManualReportDraft.Reading)?.takeIf { it.input == input }
-            ?: ManualReportDraft.Reading(input, input.copy(id = java.util.UUID.randomUUID().toString()))
-        sendManual(draft) { sender.send(draft.report) }
-    }
-
-    fun closeReport() {
-        manualReport = null
-        uiState = uiState.copy(report = null)
-    }
-
     /** Whether the words shown were put in time by hand, rather than moved to the singing heard. */
     private var timedByHand = false
 
     /** Whether the timing kept for the words shown was put in time by hand, this time or before; one while alone never undoes it. */
     private var keptByHand = false
 
-    /**
-     * [problem] found with the words shown: reported by itself, once a song, when the user lets it;
-     * offered to be from now on, while they haven't said.
-     */
-    private fun problemFound(problem: SongProblem) {
-        val song = uiState.lyricsFor ?: return
-        when (autoReports.allowed) {
-            true -> reportProblem(song, problem)
-            null -> {
-                if (problem == SongProblem.SUNG_OFF && !autoReports.reported(song, problem)) keepFarReport(song)
-                offerToReport(problem)
-            }
-            false -> Unit
-        }
-    }
-
-    /**
-     * The user is asked once an app session, so a problem found when it was asked already waits for the
-     * next. Another found while the offer is on screen goes with it, and Yes sends every one it's for.
-     */
-    private fun offerToReport(problem: SongProblem) {
-        if (uiState.reportOffer) {
-            uiState = uiState.copy(reportOfferFor = uiState.reportOfferFor + problem)
-            return
-        }
-        if (!autoReports.mayAsk()) return
-        autoReports.asked()
-        uiState = uiState.copy(reportOfferFor = setOf(problem))
-    }
-
-    private fun reportProblem(song: MusicMetadata, problem: SongProblem) {
-        val sender = reports ?: return
-        if (autoReports.reported(song, problem)) return
-        val report = reportOn(sender, song, problem = problem).copy(id = autoReports.idFor(song, problem))
-        // On the phone at once, as it is so far, so nothing that ends the work below loses it: it goes at the next start.
-        autoReports.owe(song, problem, report.json())
-        viewModelScope.launch {
-            // Found before it's followed, or before following it said anything, as a song with no words always is.
-            val playing = if (report.app == null) playback?.takeIf { it.hasAccess() }?.follow(song)?.first() else null
-            val player = report.player?.let { it.copy(appPackage = it.appPackage ?: playing?.appPackage, speed = it.speed ?: playing?.clock?.speed) }
-            val json = withContext(systemDispatcher) { report.copy(app = report.app ?: playing?.app, player = player).json() }
-            // In place of the one kept above, with its id, then sent from there.
-            deliver(sender, autoReports.owe(song, problem, json))
-        }
-    }
-
-    /**
-     * [owed], kept on the phone, goes now, and how it went is null where it didn't go: past the day's share, it waits
-     * for a later day, and one gone another way, or on its way already, isn't sent twice. Once on its way, it's seen
-     * through, whatever cancels the rest: a report the box got is never kept to go again, and one that didn't go
-     * takes no place of the day.
-     */
-    private suspend fun deliver(sender: ReportSender, owed: AutoReports.Owed): Delivery? {
-        val going = autoReports.take(owed) ?: return null
-        return withContext(NonCancellable) {
-            var delivery: Delivery? = null
-            try {
-                sender.send(owed.json).also { delivery = it }
-            } finally {
-                autoReports.went(going, delivery)
-            }
-        }
-    }
-
-    /**
-     * The words shown are left: put in time by hand, they're reported, so with the timing settled;
-     * an offer made for them goes. Returns whether to check owed reports after the screen changes.
-     */
     private fun leaveWords(): Boolean {
-        val sendAfterLeaving = !timedByHand && autoReports.allowed == true && uiState.lyricsFor != null
-        // An offer for words being closed would vanish unseen, using up this session's one offer.
-        reportFarIfStillMoved()
-        if (autoReports.allowed == null && SongProblem.SUNG_OFF in uiState.reportOfferFor &&
-            uiState.lyricsFor?.let { autoReports.owes(it, SongProblem.SUNG_OFF) } == true
-        ) autoReports.offerInterrupted()
-        closeReport()
-        val hasTiming = syncPoints.isNotEmpty() || handGap != null
-        if (timedByHand && hasTiming && autoReports.allowed == true) {
-            uiState.lyricsFor?.let { reportProblem(it, SongProblem.TIMED_BY_HAND) }
-        }
+        val sendAfterLeaving = reporting.leaveWords(movedFar, syncPoints, handGap != null)
         timedByHand = false
         modelFetch?.offerNeeded = false
         autoModelFetch?.offerNeeded = false
         uiState = uiState.copy(reportOfferFor = emptySet(), singingModel = null)
         return sendAfterLeaving
-    }
-
-    /** A whole while found the words far off: with no correction saved, it's a problem if they're left moved. */
-    private fun reportFarIfLeftMoved() {
-        if (syncPoints.isEmpty()) farReportPending = true
-    }
-
-    /** No more of this play will be heard: a lone far match is reported only if nothing put the words back. */
-    private fun reportFarIfStillMoved() {
-        if (farReportIsDue()) problemFound(SongProblem.SUNG_OFF)
-        farReportPending = false
-    }
-
-    /** Keep the original report until consent is decided, even if the screen later closes. */
-    private fun keepFarReport(song: MusicMetadata) {
-        val sender = reports ?: return
-        val report = reportOn(sender, song, problem = SongProblem.SUNG_OFF).copy(id = autoReports.idFor(song, SongProblem.SUNG_OFF))
-        autoReports.owe(song, SongProblem.SUNG_OFF, report.json())
-    }
-
-    private fun farReportIsDue() = farReportPending && movedFar && syncPoints.isEmpty()
-
-    /**
-     * Words put in time by hand are reported once they're left, so a report on them is kept owed, whatever the
-     * user said about reports: it stays on the phone. Android may end the app before the words are left, and
-     * the yes may come after.
-     */
-    private fun keepOwed() {
-        val song = uiState.lyricsFor ?: return
-        val sender = reports ?: return
-        if (!timedByHand) return
-        val report = reportOn(sender, song, problem = SongProblem.TIMED_BY_HAND).copy(id = autoReports.idFor(song, SongProblem.TIMED_BY_HAND))
-        autoReports.owe(song, SongProblem.TIMED_BY_HAND, report.json())
-    }
-
-    /**
-     * Each report owed goes, once a song, and is dropped when it got there or the box turned it away; one that
-     * didn't get there waits for the next time, and a problem found past the day's share for a later day.
-     * Words still in front of the user are left out: they may be put in time some more, and go once they're left.
-     */
-    private fun sendOwed() {
-        val sender = reports ?: return
-        if (autoReports.allowed != true) return
-        viewModelScope.launch {
-            autoReports.sending.withLock {
-                for (owed in autoReports.owed()) {
-                    // Lyrics can open or reopen while another report is sent or paced.
-                    val inFront = uiState.lyricsFor?.let(autoReports::owedKeys).orEmpty()
-                    if (owed.key in inFront) continue
-                    // Past the day's share, or gone another way meanwhile, as the words it's for were left: it's skipped.
-                    val delivery = deliver(sender, owed) ?: continue
-                    // One that doesn't get there stops the rest, which wait for the next time, as they would fail too.
-                    if (delivery == Delivery.FAILED || delivery == Delivery.RATE_LIMITED) break
-                    // Paced under the box's 5 a minute from one phone, with room left for what's found meanwhile.
-                    delay(reportPaceMs)
-                }
-            }
-        }
     }
 
     private var singingModelJob: Deferred<Boolean>? = null
@@ -5997,28 +5794,6 @@ internal class MainViewModel(
         uiState = uiState.copy(singingModel = null)
     }
 
-    /** Problems found from now on are reported by itself, or never, and those offered for go too. */
-    fun allowAutoReports(allowed: Boolean) {
-        autoReports.allowed = allowed
-        val offered = uiState.reportOfferFor
-        uiState = uiState.copy(autoReports = allowed, reportOfferFor = emptySet())
-        if (!allowed) return
-        // The words put in time by hand go once they're left; those of other songs, put in time before, go now.
-        (offered - SongProblem.TIMED_BY_HAND).filterNot { problem ->
-            uiState.lyricsFor?.let { autoReports.owes(it, problem) } == true
-        }.forEach(::problemFound)
-        sendOwed()
-    }
-
-    /**
-     * The offer closed for now, not as a no: it isn't made again this app session, and the third close
-     * is a no for good. Settings still has the switch.
-     */
-    fun closeAutoReportOffer() {
-        autoReports.closed()
-        uiState = uiState.copy(autoReports = autoReports.allowed, reportOfferFor = emptySet())
-    }
-
     /**
      * Each line put in time by hand, and where it's heard: those the words moved from, and the one
      * that moved Shazam's gap, by as much as it moved.
@@ -6036,7 +5811,7 @@ internal class MainViewModel(
     fun resetSync() {
         val song = uiState.lyricsFor ?: return
         timedByHand = false
-        autoReports.owedNothing(song)
+        reporting.resetSync(song)
         // Undone while the singing was being heard through the song, it isn't heard on.
         if (liningUp) {
             liningUp = false
@@ -6072,12 +5847,12 @@ internal class MainViewModel(
         handGap = hand.copy(leads = hand.leads + listOfNotNull(lead))
         gapStore.save(song, words, match, gap)
         TimingLog.note("gap moved by hand to $gap")
-        timingAtCorrection = playedIn to currentPlayerTiming()
+        reporting.noteCorrection()
         app?.let { played -> appLeadMs?.let { moveLead(song, played, it + shiftMs) } }
         placeHeard()
         uiState = uiState.copy(lyricsSynced = true, lyricsOffTake = false)
         keepInTime()
-        keepOwed()
+        reporting.keepOwed()
         return true
     }
 
@@ -6106,12 +5881,12 @@ internal class MainViewModel(
         clearPending(song)
         syncPoints = points
         TimingLog.note("lines in time ${points.takeLast(MAX_NOTED_POINTS).joinToString(" ") { "${it.lineMs}>${it.songMs}" }}")
-        if (timedByHand) timingAtCorrection = playedIn to currentPlayerTiming()
+        if (timedByHand) reporting.noteCorrection()
         // Put in time by hand or for good, what was heard this time only gives way.
         heardPoints = emptyList()
         sungWhereTimed = false
         movedFar = false
-        farReportPending = false
+        reporting.clearFarReport()
         // Kept for the words as found, which is how they're found next time. Put in time by the singing, they no longer are by hand.
         keptByHand = timedByHand
         syncStore.save(song, foundLines, withGuess(points), wordsPace, keptByHand, ownTimes)
@@ -6120,7 +5895,7 @@ internal class MainViewModel(
         keepInTime()
         // Lines kept to practise play from where they're heard now.
         timeSavedLines(song, again = true, before = before)
-        keepOwed()
+        reporting.keepOwed()
     }
 
     /** [points] put in time from a video's guessed lead, as they are without it: where they're kept, as next time nothing's heard yet. */
@@ -6230,7 +6005,7 @@ internal class MainViewModel(
             lyricsFor = null, lyricsPlaybackCover = null, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
             learning = uiState.learning.fresh(), chords = uiState.chords.fresh()
         )
-        if (sendAfterLeaving) sendOwed()
+        if (sendAfterLeaving) reporting.sendOwed()
     }
 
     /** Refresh the player's preview from the lyrics shown when the user returns to it. */
@@ -6905,7 +6680,7 @@ internal class MainViewModel(
                 )
             )
             // Many songs in one have no one sheet to miss.
-            if (answer == ChordFinder.Chords.None && !SongNames.manySongs(song)) problemFound(SongProblem.NO_CHORDS)
+            if (answer == ChordFinder.Chords.None && !SongNames.manySongs(song)) reporting.problemFound(SongProblem.NO_CHORDS)
         }
     }
 
@@ -7520,8 +7295,7 @@ internal class MainViewModel(
 
     init {
         // Last, once everything it reads is there: a report owed from before the app was ended goes at each start the user lets reports go.
-        reports?.let { autoReports.keepEarlier(it.version, Report(it.version).android) }
-        sendOwed()
+        reporting.start()
     }
 
     companion object {

@@ -1710,6 +1710,25 @@ class LyricsReportTest {
     }
 
     @Test
+    fun missingChordsForAMedleyAreNotOfferedAsAProblem() {
+        prefs().edit().putBoolean("lyrics_chords", true).commit()
+        fake.handler = { request ->
+            val answer = if (request.url.host == "lrclib.net") {
+                """[{"trackName":"Demo Medley","artistName":"Band","duration":60,"syncedLyrics":"[00:00.00] Demo one\n[00:10.00] Demo two"}]"""
+            } else """{"title":"Demo Medley","author_name":"Band"}"""
+            FakeSpotify.html(request, answer)
+        }
+        openLyrics()
+        waitUntil { model().uiState.chords.tried }
+        val state = model().uiState
+        assertEquals("Demo Medley", state.lyricsFor?.title)
+        assertNull(state.chords.sheet)
+        assertFalse(state.chords.failed)
+        assertFalse(state.reportOffer)
+        assertTrue(problems().isEmpty())
+    }
+
+    @Test
     fun noChordsForTheWordsAreReportedWhenAllowed() {
         prefs().edit().putBoolean("auto_reports", true).putBoolean("lyrics_chords", true).commit()
         openLyrics()

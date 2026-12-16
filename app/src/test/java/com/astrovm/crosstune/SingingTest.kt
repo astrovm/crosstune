@@ -2416,6 +2416,36 @@ class SingingTest {
     }
 
     @Test
+    fun resetBeforeAnotherEarlyMatchDropsTheEarlierFarReport() = earlyFarMatchInAnotherPlayer(reset = true)
+
+    @Test
+    fun anotherPlayerDoesNotInheritTheEarlierFarReport() = earlyFarMatchInAnotherPlayer(reset = false)
+
+    private fun earlyFarMatchInAnotherPlayer(reset: Boolean) {
+        playback.onThePhone = Heard.Song(MusicMetadata("Demo", "Band", recordingId = "player:recording"), null)
+        val times = listOf(2, 4, 6, 30, 32, 34)
+        lyricsTimedFor(null, times)
+        singing.early = { sungAt(times, times.map { -25_000L }, SingingListener.FIRST_SECONDS) }
+        singing.answer = { sungAt(times, times.map { -25_000L }) }
+        openLyrics()
+        plays(positionMs = 4_000)
+        passes(500)
+        assertEquals(TimingLog.lastMinute(), 1, singing.hears)
+        assertEquals(5_000L, model().uiState.lyricLines[3].timeMs)
+        assertTrue(prefs().contains("lyrics_sync_pending"))
+        // The second player has only given the first seconds. The whole answer belonged to the first player.
+        if (reset) composeRule.runOnIdle { model().resetSync() }
+        singing.answer = { awaitCancellation() }
+        plays(positionMs = 4_000, appPackage = "org.schabi.newpipe")
+        passes(500)
+        assertEquals(TimingLog.lastMinute(), 2, singing.hears)
+        assertEquals(TimingLog.lastMinute(), 5_000L, model().uiState.lyricLines[3].timeMs)
+        composeRule.runOnIdle { model().pauseFollowingNext() }
+        assertFalse(model().uiState.reportOffer)
+        assertTrue(AutoReports(prefs()).owed().isEmpty())
+    }
+
+    @Test
     fun aFarWhilesFirstSecondsAloneArentReportedWhenTheAppStops() {
         val times = listOf(2, 4, 6, 30, 32, 34)
         lyricsTimedFor(null, times)
@@ -2612,7 +2642,14 @@ class SingingTest {
     }
 
     @Test
-    fun aFarWhileHeardAgainPastFirstSecondsThatPutTheWordsBackIsReportedOnLeaving() {
+    fun firstSecondsThatPutTheWordsBackCancelThePendingReport() {
+        putBackInFirstSeconds()
+        composeRule.runOnIdle { model().pauseFollowingNext() }
+        assertTrue(AutoReports(prefs()).owed().isEmpty())
+        assertFalse(fake.requestedUrls.contains(ReportSender.URL))
+    }
+
+    private fun putBackInFirstSeconds(): Pair<List<Int>, CompletableDeferred<Sung?>> {
         // Lines every 3 s, each with words of its own. The first while hears every line 25 s early, so they move
         // there. The next while's first seconds hear lines where they're kept, which puts them back for now, but the
         // whole while hears them 25 s early again, where they were shown: the same far move, so it's still reported.
@@ -2631,6 +2668,12 @@ class SingingTest {
         while (whiles < 2) passes(1_000)
         // Its first seconds heard where the words are timed: back there for now.
         waitUntil { model().uiState.lyricLines[10].timeMs == 32_000L }
+        return times to second
+    }
+
+    @Test
+    fun aFarWhileHeardAgainPastFirstSecondsThatPutTheWordsBackIsReportedOnLeaving() {
+        val (times, second) = putBackInFirstSeconds()
         second.complete(sungAt(times, times.map { -25_000L }))
         waitUntil { model().uiState.lyricLines[10].timeMs == 7_000L }
         assertFalse(prefs().contains("lyrics_sync"))
@@ -2732,6 +2775,25 @@ class SingingTest {
         LyricsSyncStore(prefs()).save(MusicMetadata("Demo", "Band"), lines.zip(times) { line, at -> LyricLine(at * 1_000L, line) }, listOf(SyncPoint(times.first() * 1_000L, times.first() * 1_000L + offMs)))
         openLyrics()
         waitUntil { model().uiState.lyricsSynced }
+    }
+
+    @Test
+    fun twoHearingsThatMoveAlreadyKeptLinesDoNotOfferAnotherReport() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        lyricsTimedFor(null, times)
+        keptOff(times, 1_000)
+        val reports = AutoReports(prefs())
+        val earlier = reports.owed()
+        singing.answer = { sungAt(times, times.map { 1_000 + FAR_MS }) }
+        plays(positionMs = 4_000)
+        passes(2_000)
+        assertEquals(1, singing.hears)
+        assertEquals(31_000L, model().uiState.lyricLines[3].timeMs)
+        passes(30_000)
+        assertEquals(2, singing.hears)
+        assertEquals(31_000L + FAR_MS, model().uiState.lyricLines[3].timeMs)
+        assertFalse(model().uiState.reportOffer)
+        assertEquals(earlier, reports.owed())
     }
 
     @Test
