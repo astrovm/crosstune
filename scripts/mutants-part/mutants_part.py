@@ -55,11 +55,36 @@ def all_lines(sources=SOURCES):
 # can dominate a run. On 29ba629ad, nine held 148 of the 216 changes left in part 0.
 # This is a cost estimate in ordinary lines. A missed header only changes which job runs it.
 HEADER = re.compile(
-    r"(?ms)^[ \t]*(?:@NonRestartableComposable\s+)?@Composable\s+"
-    r"(?:(?:private|internal)\s+)?fun (?:<[^>]+>\s+)?[\w.]+\(([^)]*(?:\([^)]*\)[^)]*)*)\)"
-    r"(?:\s*:\s*[^={]+?)?\s*(?:\{|=\s*\S)"
+    r"(?m)^[ \t]*(?:@NonRestartableComposable\s+)?@Composable\s+"
+    r"(?:(?:private|internal)\s+)?fun (?:<[^>]+>\s+)?[\w.]+\("
 )
 KEYS = re.compile(r"\b(?:remember|LaunchedEffect|rememberSaveable)\(([^()]*)\)")
+
+
+def _header_end(source, start):
+    """Index of the `{` or `=` expression starting a composable body after its `(`, or None."""
+    depth, index, length = 1, start, len(source)
+    while index < length and depth > 0:
+        char = source[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        index += 1
+    if depth != 0:
+        return None
+    close = index - 1
+    while index < length and source[index] not in "{=};":
+        index += 1
+    if index >= length or source[index] in "};":
+        return None
+    if source[index] == "=":
+        index += 1
+        while index < length and source[index].isspace():
+            index += 1
+        if index >= length:
+            return None
+    return close, index
 
 
 def weights(sources):
@@ -70,11 +95,15 @@ def weights(sources):
         source = file.read_bytes().decode()
         last, number = 0, 1
         for match in HEADER.finditer(source):
-            number += source.count("\n", last, match.end())
-            last = match.end()
+            bounds = _header_end(source, match.end())
+            if bounds is None:
+                continue
+            close, body = bounds
+            number += source.count("\n", last, body + 1)
+            last = body + 1
             if "NonRestartableComposable" in match[0]:
                 continue
-            arguments = match[1]
+            arguments = source[match.end():close]
             found[f"{name}:{number}"] = 62 + 50 * arguments.count(":") + 20 * arguments.count("=")
         for number, line in enumerate(source.splitlines(), 1):
             for keys in KEYS.findall(line):

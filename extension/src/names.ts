@@ -208,12 +208,15 @@ function isExcusedMix(list: string[]): boolean {
   return allExcused(list, "mix", (before) => before !== undefined && (MIX_QUALIFIERS.has(before) || isMixYear(before)));
 }
 
-function hasOtherLiveCut(name: string): boolean {
-  return tagsOf(withoutFeaturing(name).normalize("NFKC")).some((tag) => {
-    if (otherTakesOf(tag).has("short")) return true;
+function liveCutKinds(name: string): Set<string> {
+  const cuts = new Set<string>();
+  for (const tag of tagsOf(withoutPlainGuests(name, true).normalize("NFKC"))) {
+    if (otherTakesOf(tag).has("short")) cuts.add("short");
     const list = writtenWords(tag).flatMap(scriptRuns);
-    return !isExcusedVer(list) || !isExcusedMix(list);
-  });
+    if (!isExcusedVer(list)) cuts.add("ver");
+    if (!isExcusedMix(list)) cuts.add("mix");
+  }
+  return cuts;
 }
 
 function saysAnotherVersionThanLive(name: string): boolean {
@@ -377,7 +380,10 @@ export function anotherAlbumTake(album: string, title: string, sourceAlbum?: str
 export function sameRecording(title: string, candidate: string, album: string, sourceAlbum?: string): boolean {
   if (anotherAlbumTake(album, title, sourceAlbum, candidate)) return false;
   const liveRequested = titleNotes(title).has("live") || albumNotes(str(sourceAlbum), title).has("live");
-  if (liveRequested && !hasOtherLiveCut(title) && hasOtherLiveCut(candidate)) return false;
+  if (liveRequested) {
+    const sourceCuts = liveCutKinds(title);
+    if ([...liveCutKinds(candidate)].some((cut) => !sourceCuts.has(cut))) return false;
+  }
   const release = (name: string, song: string) => albumNotes(name, song).has("live") ? name + " Live Unplugged" : name;
   return sameVersion(title, candidate, release(album, candidate)) ||
     (albumNotes(str(sourceAlbum), title).size > 0 && sameVersion(candidate, title, release(str(sourceAlbum), title)));

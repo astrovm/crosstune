@@ -682,6 +682,10 @@ test("a live recording keeps live presentations and reissue mixes while rejectin
   assert.equal(sameRecording("Song (Live)", "Song (Live) (feat. Little Mix)", "Live at X"), true);
   assert.equal(sameRecording("Song (Live) (feat. Little Mix)", "Song (Live) (Club Mix)", "Live at X"), false);
   assert.equal(sameRecording("Song (Live) (Short Version)", "Song (Live) (Short Version)", "Live at X"), true);
+  assert.equal(sameRecording("Song (Live) (Short Version)", "Song (Live) (Club Mix)", "Live at X"), false);
+  assert.equal(sameRecording("Song (Live) (Short Version)", "Song (Live) (Movie ver.)", "Live at X"), false);
+  assert.equal(sameRecording("Song (Live) (Club Mix)", "Song (Live) (Short Version)", "Live at X"), false);
+  assert.equal(sameRecording("Song (Live)", "Song (Live) feat. Guest（Club Mix）", "Live at X"), false);
   assert.equal(sameRecording("Song (Live) (Club Mix)", "Song (Live) (Club Mix)", "Live at X"), true);
   assert.equal(sameRecording("Song", "Song (Live)", "Live at X", "Live at X"), true);
   assert.equal(sameRecording("Song", "Song (Live) (Club Mix)", "Live at X", "Live at X"), false);
@@ -713,4 +717,12 @@ test("live YouTube Music lookups ignore guest credits containing mix and reject 
   for (const shortTitle of ["Song (Live) (Short Version)", "Song (Live) (Short Edit)"]) {
     assert.deepEqual(await opens("Song (Live)", row("Live at X", "short000000", shortTitle)), { kind: "missing" }, shortTitle);
   }
+  assert.deepEqual(
+    await opens("Song (Live) (Short Version)", row("Live at X", "clubmix0000", "Song (Live) (Club Mix)")),
+    { kind: "missing" },
+  );
+  assert.deepEqual(
+    await opens("Song (Live)", row("Live at X", "wideclub000", "Song (Live) feat. Guest（Club Mix）")),
+    { kind: "missing" },
+  );
 });
