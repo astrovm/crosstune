@@ -4,11 +4,11 @@
 # the newest release, even one that is younger than Renovate's minimumReleaseAge.
 source "https://rubygems.org"
 
-gem "fastlane", "2.242.0"
+gem "fastlane", "2.243.0"
 gem "google-apis-androidpublisher_v3", "0.113.0"
 
 # Only for test/play_test.rb, which runs play.sh against a fake Google Play.
 group :test do
   gem "minitest", "6.1.0"
-  gem "webmock", "5.0.0"
+  gem "webmock", "5.1.0"
 end
