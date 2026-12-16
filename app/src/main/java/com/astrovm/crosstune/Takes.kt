@@ -139,10 +139,27 @@ internal object Takes {
     /**
      * As [saysAnotherVersionBesidesLive], with live written in Japanese or Korean as live too: "偽の歌 (ライブ)" is no other
      * version. Nor are the words that say how or where a live take was played: "(Live ver.)", "(En Vivo)", "[MTV Unplugged]",
-     * "(Live Session)", "(Live at Wembley, World Tour 2019)". A remix, cover, karaoke, instrumental or acoustic take still is.
+     * "(Acústico MTV)", "(Live) - 2023 Mix", "(Live Session)", "(Live at Wembley, World Tour 2019)". Another cut like
+     * "(Short ver.)", "(TV ver.)", "(Movie ver.)" or "(TV Size)", or another arrangement like remix, cover, karaoke,
+     * instrumental, piano or standalone acoustic, still is.
      */
-    fun saysAnotherVersionThanLive(title: String): Boolean =
-        SongNames.saysAnotherVersion(title, LIVE_PRESENTATION_WORDS, "", includeLive = false)
+    fun saysAnotherVersionThanLive(title: String): Boolean {
+        if (Take.SHORT in takesInTags(title)) return true
+        val words = SongNames.writtenWords(SongNames.narrow(title)).flatMap(::scriptRuns)
+        val excused = buildString {
+            append(LIVE_PRESENTATION_WORDS)
+            if (allExcused(words, "ver") { before, _ -> before != null && (before in LIVE_VER_PREDECESSORS || SongNames.liveMarks.any(before::endsWith)) }) append(" ver")
+            if (allExcused(words, "acustico") { before, after -> before == "mtv" || after == "mtv" }) append(" acustico")
+            if (allExcused(words, "mix") { before, _ -> before != null && (before in MIX_QUALIFIERS || isMixYear(before)) }) append(" mix")
+        }
+        return SongNames.saysAnotherVersion(title, excused, "", includeLive = false)
+    }
+
+    private fun allExcused(words: List<String>, target: String, ok: (String?, String?) -> Boolean): Boolean =
+        words.indices.all { i -> words[i] != target || ok(words.getOrNull(i - 1), words.getOrNull(i + 1)) }
+
+    private fun isMixYear(word: String): Boolean =
+        word.length == 4 && (word.startsWith("19") || word.startsWith("20")) && word.all(Char::isDigit)
 
     /**
      * [album] is named for an unplugged concert, so it's the live take's. By a tag, whatever show's name comes before the word,
@@ -161,9 +178,10 @@ internal object Takes {
         return tags.any(::tagNamesUnpluggedShow) || namedForUnpluggedShow(SongNames.wordList(SongNames.bareTitle(written)), artist)
     }
 
-    /** A tag's own words end in "Unplugged", or go on with where the show was. A tag inside it, "(Deluxe)", is read on its own. */
+    /** A tag's own words end in "Unplugged", or go on with where the show was, or name "Acústico MTV". A tag inside it, "(Deluxe)", is read on its own. */
     private fun tagNamesUnpluggedShow(tag: String): Boolean {
         val words = SongNames.wordList(tag.takeWhile { it !in TAG_BRACKET_OPENS })
+        if (words.zipWithNext().any { (a, b) -> setOf(a, b) == ACUSTICO_MTV }) return true
         val at = words.indexOf("unplugged")
         return at >= 0 && words.getOrNull(at + 1).let { it == null || it in SHOW_PLACES }
     }
@@ -183,6 +201,7 @@ internal object Takes {
 
     private val SHOW_PLACES = setOf("in", "at", "from", "live")
     private val MTV_UNPLUGGED = listOf("mtv", "unplugged")
+    private val ACUSTICO_MTV = setOf("acustico", "mtv")
     private val UNPLUGGED_IN = listOf("unplugged", "in")
 
     /** Read only a disco note on a normalized copy. The matcher still needs the original title or album. */
@@ -301,7 +320,9 @@ internal object Takes {
         "THE FIRST TAKE", "Christmas Version", "クリスマスバージョン", "Ballad Version", "バラードバージョン"
     ).map(SongNames::normalize).toSet()
     /** How or where the live take was played is not another arrangement. */
-    private const val LIVE_PRESENTATION_WORDS = "ver unplugged mtv session sessions concert tour"
+    private const val LIVE_PRESENTATION_WORDS = "unplugged mtv session sessions concert tour"
+    private val LIVE_VER_PREDECESSORS = SongNames.liveWords + LIVE_PRESENTATION_WORDS.split(' ')
+    private val MIX_QUALIFIERS = setOf("stereo", "mono")
     private const val ASCII_WORD = "abcdefghijklmnopqrstuvwxyz0123456789"
     private const val UNPLUGGED = "unplugged"
     private val UNPLUGGED_MARKS = listOf(UNPLUGGED, "アンプラグド", "언플러그드").map(SongNames::normalize)
