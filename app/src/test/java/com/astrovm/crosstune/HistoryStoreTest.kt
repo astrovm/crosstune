@@ -127,13 +127,16 @@ class HistoryStoreTest {
         store.replace(listOf(album, song))
         val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         val kept = stored.getJSONObject(0).getJSONObject("destinations")
-        assertEquals(listOf(35, 35, 32), answers.keys.map { kept.getJSONObject(it).getInt("matcher") })
+        assertEquals(listOf(36, 36, 32), answers.keys.map { kept.getJSONObject(it).getInt("matcher") })
         assertEquals(32, stored.getJSONObject(1).getJSONObject("destinations").getJSONObject("TIDAL").getInt("matcher"))
-        answers.keys.forEach { kept.getJSONObject(it).put("matcher", 32) }
-        preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
-        val loaded = HistoryStore(preferences).load()
-        assertEquals(mapOf("DEEZER" to 32, "TIDAL" to 32, "YOUTUBE_MUSIC" to null), loaded.first().destinationLinks.mapValues { it.value.olderMatcher })
-        assertEquals(answers, loaded.last().destinationLinks)
+        for (version in listOf(32, 35)) {
+            listOf("DEEZER", "TIDAL").forEach { kept.getJSONObject(it).put("matcher", version) }
+            preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
+            val loaded = HistoryStore(preferences).load()
+            val expected = mapOf("DEEZER" to version, "TIDAL" to version, "YOUTUBE_MUSIC" to null)
+            assertEquals(expected, loaded.first().destinationLinks.mapValues { it.value.olderMatcher })
+            assertEquals(answers, loaded.last().destinationLinks)
+        }
     }
 
     @Test

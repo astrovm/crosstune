@@ -2610,6 +2610,26 @@ class MainActivityTest {
     }
 
     @Test
+    fun misfitsLinksOpenDifferentAlbumsOnDeezer() =
+        openMisfits("DEEZER", "https://www.deezer.com/album/882427662", "https://www.deezer.com/album/881980942")
+
+    @Test
+    fun misfitsLinksOpenDifferentAlbumsOnTidal() =
+        openMisfits("TIDAL", "https://tidal.com/browse/album/483996215", "https://tidal.com/browse/album/483838869")
+
+    private fun openMisfits(target: String, standard: String, deluxe: String) {
+        prefs().edit().putString("default_target", target).putBoolean("play_right_away", true).commit()
+        val replies = org.json.JSONObject(tidalFixture("misfits"))
+        fake.handler = { request -> FakeSpotify.html(request, misfitsAnswer(replies, request)) }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        for ((id, destination) in listOf("1642495688" to standard, "1530142463" to deluxe)) {
+            resolveTyped("https://music.apple.com/us/album/misfits/$id")
+            waitForDestinationReady()
+            assertEquals(destination, model.destinationUrl())
+        }
+    }
+
+    @Test
     fun twoAppleAlbumsOfOneNameAreEachLookedUpOnTidal() = assertTwoAppleAlbumsOfOneNameAreLookedUpApart("TIDAL", "https://tidal.com/browse/album/8")
 
     @Test
@@ -2657,7 +2677,7 @@ class MainActivityTest {
     fun aRecentTidalAlbumSavedAt21IsLookedUpAgain() {
         val expected = "https://tidal.com/browse/album/8"
         assertRecentAlbumOpens(storedAt = 21, opened = expected, searches = 1)
-        assertEquals(BARCODE_ALBUM_MATCH_VERSION, recentRecordsVersion())
+        assertEquals(APPLE_ALBUM_MATCH_VERSION, recentRecordsVersion())
         assertEquals(expected, openRecentRecord())
         assertEquals(1, recordSearches())
     }
@@ -2718,7 +2738,7 @@ class MainActivityTest {
         fake.handler = ::recordOnTidal
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
-        assertEquals(BARCODE_ALBUM_MATCH_VERSION, recentRecordsVersion())
+        assertEquals(APPLE_ALBUM_MATCH_VERSION, recentRecordsVersion())
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
     }

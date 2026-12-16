@@ -14,15 +14,18 @@ function oEmbed(endpoint: string, link: MusicLink): string {
   return `${endpoint}?${new URLSearchParams({ format: "json", url: link.url })}`;
 }
 
-function metadataUrl(link: MusicLink): string {
+function metadataUrl(link: MusicLink, target: Service): string {
   switch (link.service) {
     case "youtube":
     case "youtubemusic":
       return oEmbed("https://www.youtube.com/oembed", link);
     case "soundcloud":
       return oEmbed("https://soundcloud.com/oembed", link);
-    case "applemusic":
-      return `https://itunes.apple.com/lookup?${new URLSearchParams({ id: link.id, country: link.region ?? "us" })}`;
+    case "applemusic": {
+      const query = new URLSearchParams({ id: link.id, country: link.region ?? "us" });
+      if (link.type === "album" && (target === "tidal" || target === "deezer")) query.set("entity", "song");
+      return `https://itunes.apple.com/lookup?${query}`;
+    }
     case "deezer":
       return `https://api.deezer.com/${link.type}/${link.id}`;
     case "spotify":
@@ -63,7 +66,7 @@ export async function resolveMetadata(link: MusicLink, fetcher: Fetcher, apis: A
     if (link.service === "youtubemusic" && (link.type === "album" || link.type === "artist")) {
       return parse.youtubeMusicPage(await apis.youtubeMusic(YOUTUBE_MUSIC_BROWSE_URL, "browseId", link.id), link.type);
     }
-    const reply = await fetcher(metadataUrl(link));
+    const reply = await fetcher(metadataUrl(link, target));
     // The owner keeps it from being embedded elsewhere, as many labels' videos are, or on SoundCloud.
     if ((reply.status === 401 || reply.status === 403) && isYouTubeVideo(link)) {
       const named = await youtubeMusicVideo(apis, link.id);

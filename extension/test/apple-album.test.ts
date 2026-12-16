@@ -1,8 +1,11 @@
 // Coldplay's two Clocks singles on 2026-12-13. Apple's lookup by ID and by barcode gave
 // the same collection for each. Deezer lists the three-song release before the two-song one.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Apis } from "../src/apis.ts";
+import { appleMusic } from "../src/parsers.ts";
+import { resolveMetadata } from "../src/resolver.ts";
 import { lookFor } from "../src/matcher.ts";
 import { sameVersion } from "../src/names.ts";
 import { decide } from "../src/destination.ts";
@@ -350,4 +353,90 @@ test("only numeric barcodes of a supported length go to Apple, with leading zero
     assert.deepEqual(await open("deezer", net), found("deezer", three));
     assert.deepEqual(reverse(net), []);
   }
+});
+
+// Apple returned the same three collections for each of the three US barcodes on 2026-12-16.
+const misfits = JSON.parse(readFileSync(new URL("../../app/src/test/resources/tidal/misfits.json", import.meta.url), "utf8"));
+const standard = "1642495688";
+const deluxe = "1530142463";
+function kinks(routes: Parameters<typeof internet>[0] = []) {
+  return internet([
+    ...routes,
+    [`${apple}?id=${standard}&`, JSON.stringify(misfits[standard])],
+    [`${apple}?id=${deluxe}&`, JSON.stringify(misfits[deluxe])],
+    [`${deezer}/search/album`, JSON.stringify(misfits.search)],
+    [`${deezer}/album/`, (url) => JSON.stringify(misfits[url.split("/").at(-1) ?? ""])],
+    [`${apple}?upc=`, JSON.stringify(misfits.reverse)],
+    [`${tidal}?upc=`, (url) => JSON.stringify(misfits[new URL(url).searchParams.get("upc") ?? ""])],
+  ]);
+}
+
+function openMisfits(id: string, target: Target, net: ReturnType<typeof kinks>) {
+  return decide(`https://music.apple.com/us/album/misfits/${id}`, target, { fetch: net.fetch, country: "US" });
+}
+
+for (const target of services) {
+  for (const [id, dz, tid] of [[standard, 882427662, 483996215], [deluxe, 881980942, 483838869]] as const) {
+    test(`Apple's Misfits ${id} opens its own edition on ${target}`, async () => {
+      const net = kinks();
+      const url = target === "deezer" ? `https://www.deezer.com/album/${dz}` : `https://tidal.com/browse/album/${tid}`;
+      assert.deepEqual(await openMisfits(id, target, net), { kind: "go", how: "exact", url });
+      assert.equal(net.asked[0], `${apple}?id=${id}&country=us&entity=song`);
+      assert.equal(details(net).length, 3);
+      assert.equal(new Set(net.asked).size, net.asked.length);
+    });
+  }
+}
+
+test("a shared Apple barcode needs one complete list in order, with both services agreeing on its size", async () => {
+  const album = misfits["881980942"];
+  const copy = misfits["882427662"];
+  const tracks = album.tracks.data;
+  const [, row] = misfits.reverse.results;
+  const other = misfits.reverse.results[0];
+  const variants: Parameters<typeof internet>[0] = [
+    [`${apple}?id=${deluxe}&`, JSON.stringify({ results: misfits[deluxe].results.slice(0, -1) })],
+    [`${apple}?upc=`, JSON.stringify({ results: [other, { ...row, wrapperType: "track" }] })],
+    [`${apple}?upc=`, JSON.stringify({ results: [other, { ...row, trackCount: 10 }] })],
+    [`${apple}?upc=`, JSON.stringify({ results: [row] })],
+    [`${apple}?upc=886444600934`, JSON.stringify({ results: [] })],
+    [`${deezer}/album/881980942`, JSON.stringify({ ...album, tracks: { data: tracks.toReversed() } })],
+    [`${deezer}/album/881980942`, JSON.stringify({ ...album, tracks: { data: tracks.slice(0, -1) } })],
+    [`${deezer}/album/881980942`, JSON.stringify({ ...album, nb_tracks: 12 })],
+    [`${deezer}/album/881980942`, JSON.stringify({ ...album, upc: "bad" })],
+    [`${deezer}/album/881980942`, JSON.stringify({ error: { code: 800 } })],
+    [`${deezer}/album/881980942`, "null"],
+    [`${deezer}/album/882427662`, JSON.stringify({ ...copy, nb_tracks: 11, tracks: album.tracks })],
+    search([...misfits.search.data.slice(0, 2), { ...album, artist: { name: "The Other Band" } }]),
+    search([...misfits.search.data.slice(0, 2), { ...album, link: "https://example.org" }]),
+    search([...misfits.search.data.slice(0, 2), { ...album, title: "Misfits (Live)" }]),
+  ];
+  for (const route of variants) {
+    for (const target of services) {
+      const net = kinks([route]);
+      const url = target === "deezer" ? "https://www.deezer.com/album/902078362" : "https://tidal.com/browse/album/491551256";
+      assert.deepEqual(await openMisfits(deluxe, target, net), { kind: "go", how: "exact", url }, String(route[0]));
+    }
+  }
+});
+
+test("only track rows supply album titles and only supported destinations ask for them", async () => {
+  assert.equal(appleMusic(null, "album"), null);
+  const collection = misfits[deluxe].results[0];
+  const track = misfits[deluxe].results[1];
+  assert.deepEqual(appleMusic({ results: [collection, collection, track] }, "album")?.appleTracks, ["Misfits"]);
+  const net = kinks();
+  const link = { service: "applemusic", type: "album", id: standard, url: `https://music.apple.com/album/${standard}` } as const;
+  await resolveMetadata(link, net.fetch, new Apis(net.fetch, "AR"), "spotify");
+  assert.deepEqual(net.asked, [`${apple}?id=${standard}&country=us`]);
+});
+
+test("a Deluxe Edition label needs proof and never becomes a fallback", async () => {
+  const [remaster, original, extra] = misfits.search.data;
+  const title = "Misfits (Deluxe Edition)";
+  const net = kinks([search([remaster, original, { ...extra, title }])]);
+  assert.deepEqual(await openMisfits(deluxe, "deezer", net), { kind: "go", how: "exact", url: extra.link });
+  const missing = kinks([[`${apple}?id=${deluxe}&`, JSON.stringify({ results: [misfits[deluxe].results[0]] })]]);
+  assert.deepEqual(await openMisfits(deluxe, "deezer", missing), { kind: "go", how: "exact", url: remaster.link });
+  assert.equal(details(missing).length, 2);
 });

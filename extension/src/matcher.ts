@@ -186,7 +186,8 @@ async function findOnAppleMusic(metadata: Metadata, apis: Apis): Promise<string 
 
 async function findOnDeezer(metadata: Metadata, apis: Apis): Promise<string | undefined> {
   const kind = metadata.type === "track" ? "track" : metadata.type === "album" ? "album" : "artist";
-  const named = (await apis.deezerSearch(kind, searchQuery(metadata))).filter((result) => {
+  const rows = await apis.deezerSearch(kind, searchQuery(metadata));
+  const named = rows.filter((result) => {
     const name = str(result["title"]) || str(result["name"]);
     const artist = str(obj(result["artist"])?.["name"]) || name;
     return matches(metadata, name, artist);
@@ -197,7 +198,7 @@ async function findOnDeezer(metadata: Metadata, apis: Apis): Promise<string | un
   const candidates = releaseKindFirst(available.slice(0, TIDAL_CODES), metadata);
   const ranked = editionFirst(candidates, metadata.type === "album" ? metadata.explicit : undefined).concat(available.slice(TIDAL_CODES));
   const codes: AlbumCodes = new Map();
-  const found = await appleEdition(metadata, ranked, apis, codes) ?? ranked.find((row) => codes.get(num(row["id"])) !== null);
+  const found = await appleEdition(metadata, ranked, rows, apis, codes) ?? ranked.find((row) => codes.get(num(row["id"])) !== null);
   return found === undefined ? undefined : (linkTo(str(found["link"]), "deezer") ?? undefined);
 }
 
@@ -420,26 +421,28 @@ async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string 
  * [failed] is a lookup that failed before, as of the link's own barcode.
  */
 async function tidalAlbumByName(metadata: Metadata, apis: Apis, failed: Unreachable | undefined): Promise<Obj | undefined> {
-  const named = (await apis.deezerSearch("album", searchQuery(metadata))).filter((row) => deezerCandidate(metadata, row));
+  const results = await apis.deezerSearch("album", searchQuery(metadata));
+  const named = results.filter((row) => deezerCandidate(metadata, row));
   const whole = wholeArtist(metadata.artist);
   const together = metadata.upc !== undefined || bandName(metadata.artist) !== undefined || named.some((row) => wholeArtist(deezerArtist(row)) === whole);
   const first = (row: Obj) => !together || creditsArtist(deezerArtist(row), whole);
   const asked = new Map<string, Promise<Obj | undefined>>();
-  const under = async (album: Obj, codes: AlbumCodes) => {
+  const under = async (album: Obj, codes: AlbumCodes, wanted = metadata) => {
     const id = num(album["id"]);
     const saved = codes.get(id);
     const upc = saved === undefined ? await barcode(id, apis) : saved;
     if (!upc) return undefined;
-    const answer = asked.get(upc) ?? albumOnTidal(metadata, upc, apis, together);
+    const answer = asked.get(upc) ?? albumOnTidal(wanted, upc, apis, together);
     asked.set(upc, answer);
     return answer;
   };
   const search = async (rows: Obj[]) => {
     const candidates = editionFirst(releaseKindFirst(rows, metadata), metadata.explicit).slice(0, TIDAL_CODES);
     const codes: AlbumCodes = new Map();
-    const preferred = await appleEdition(metadata, candidates, apis, codes);
+    const preferred = await appleEdition(metadata, candidates, results, apis, codes);
     if (preferred !== undefined) {
-      const release = await under(preferred, codes);
+      const wanted = candidates.includes(preferred) ? metadata : { ...metadata, title: str(preferred["title"]) };
+      const release = await under(preferred, codes, wanted);
       if (release !== undefined && editionRank(metadata, release) === 0) return release;
     }
     return firstFound<Obj, Obj>(candidates, albumShape, (album) => editionRank(metadata, album), failed, (row) => under(row, codes));
@@ -455,24 +458,29 @@ async function barcode(id: number, apis: Apis): Promise<string> {
 }
 
 /**
- * Apple names both Clocks singles alike. Check only releases tied with the first for kind and explicitness.
- * A barcode can name several Apple collections, and several barcodes can name the same collection.
- * Keep the order in either case. TIDAL reuses the barcodes, including missing ones.
+ * Check only releases tied with the first for kind and explicitness. A deluxe title outside
+ * the normal matches can win with proof, but never participates in the fallback ranking.
  */
-async function appleEdition(metadata: Metadata, rows: Obj[], apis: Apis, codes: AlbumCodes): Promise<Obj | undefined> {
+async function appleEdition(metadata: Metadata, rows: Obj[], results: Obj[], apis: Apis, codes: AlbumCodes): Promise<Obj | undefined> {
   const source = metadata.appleAlbum;
   const first = rows[0];
   if (source === undefined || metadata.explicit === undefined || first === undefined) return undefined;
   const kind = first["record_type"];
   if (typeof kind !== "string" || kind.trim() === "") return undefined;
-  const tied = rows.slice(0, TIDAL_CODES).filter((row) =>
+  const titles = [`${metadata.title} (Deluxe)`, `${metadata.title} (Deluxe Edition)`];
+  const deluxe = results.filter((row) => metadata.appleTracks !== undefined &&
+    titles.includes(str(row["title"])) && deezerArtist(row) === metadata.artist && linkTo(str(row["link"]), "deezer") !== null);
+  const tied = rows.concat(deluxe).slice(0, TIDAL_CODES).filter((row) =>
     row["record_type"] === kind && row["explicit_lyrics"] === metadata.explicit && num(row["id"]) > 0);
   const ids = [...new Set(tied.map((row) => num(row["id"])))];
   if (tied[0] !== first || ids.length < 2) return undefined;
 
+  const details = new Map<number, Obj>();
   await Promise.all(ids.map(async (id) => {
     try {
-      codes.set(id, await barcode(id, apis));
+      const album = await apis.deezer(`album/${id}`) ?? {};
+      details.set(id, album);
+      codes.set(id, code(album["upc"]));
     } catch (error) {
       if (!(error instanceof DeezerError && error.noData)) throw error;
       codes.set(id, null);
@@ -484,14 +492,28 @@ async function appleEdition(metadata: Metadata, rows: Obj[], apis: Apis, codes: 
     const query = new URLSearchParams({ upc, country: source.country ?? "us" });
     const answer = obj(await apis.getJson(`https://itunes.apple.com/lookup?${query}`));
     if (answer === undefined) throw new Unreachable("Invalid Apple lookup response");
-    const results = list(answer["results"]);
+    return list(answer["results"]);
+  }));
+  // Every Misfits barcode returns the whole family, including the remaster. Only a
+  // complete ordered track list that identifies one release can break that tie.
+  const tracks = metadata.appleTracks;
+  if (tracks !== undefined && answers.every((group) => group.length > 1 && objects(group).some((row) =>
+    row["wrapperType"] === "collection" && str(row["collectionId"]) === source.id && row["trackCount"] === tracks.length))) {
+    const matching = [...details].filter(([, album]) => {
+      const songs = objects(obj(album["tracks"])?.["data"]);
+      return barcodes.includes(code(album["upc"])) && album["nb_tracks"] === tracks.length && songs.length === tracks.length &&
+        songs.every((song, i) => song["title"] === tracks[i]);
+    }).map(([id]) => id);
+    return matching.length === 1 ? tied.find((row) => num(row["id"]) === matching[0]) : undefined;
+  }
+  const collections = answers.map((results) => {
     const only = obj(results[0]);
     if (results.length !== 1 || only?.["wrapperType"] !== "collection") return "";
     const id = str(only["collectionId"]);
     return /^[1-9][0-9]*$/.test(id) ? id : "";
-  }));
-  if (answers.includes("")) return undefined;
-  const matches = barcodes.filter((_, index) => answers[index] === source.id);
+  });
+  if (collections.includes("")) return undefined;
+  const matches = barcodes.filter((_, index) => collections[index] === source.id);
   return matches.length === 1 ? tied.find((row) => codes.get(num(row["id"])) === matches[0]) : undefined;
 }
 
