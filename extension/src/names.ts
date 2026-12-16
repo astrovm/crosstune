@@ -209,7 +209,8 @@ function isExcusedMix(list: string[]): boolean {
 }
 
 function hasOtherLiveCut(name: string): boolean {
-  return tagsOf(name.normalize("NFKC")).some((tag) => {
+  return tagsOf(withoutFeaturing(name).normalize("NFKC")).some((tag) => {
+    if (otherTakesOf(tag).has("short")) return true;
     const list = writtenWords(tag).flatMap(scriptRuns);
     return !isExcusedVer(list) || !isExcusedMix(list);
   });
