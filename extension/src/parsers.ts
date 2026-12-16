@@ -1,6 +1,6 @@
 // Turns each service's page, oEmbed or API answer into what the extension needs to know of an
 // item. Ported from the app's MetadataParsers.kt; null when the answer is unusable. Left out:
-// what only the app shows (covers, track lists, playlists) and loanword sounds, which need a
+// what only the app shows (covers, playlists) and loanword sounds, which need a
 // romaji table.
 
 import { findObject, list, num, obj, objects, runsText, str, musicVideoTypeIn, type Obj } from "./json.ts";
@@ -280,7 +280,7 @@ export function youtubeMusicPage(answer: unknown, type: ItemType): Metadata | nu
 const APPLE_EXPLICITNESS: Partial<Record<string, boolean>> = { explicit: true, cleaned: false, notExplicit: false };
 
 export function appleMusic(answer: unknown, type: ItemType): Metadata | null {
-  const result = objects(obj(answer)?.["results"])[0];
+  const [result, ...songs] = objects(obj(answer)?.["results"]);
   if (result === undefined) return null;
   const artist = str(result["artistName"]);
   let found: Metadata;
@@ -294,6 +294,8 @@ export function appleMusic(answer: unknown, type: ItemType): Metadata | null {
     found = { title: removeSuffix(removeSuffix(name, " - Single"), " - EP"), artist, type };
     if (name.endsWith(" - Single")) found.releaseType = "single";
     if (name.endsWith(" - EP")) found.releaseType = "ep";
+    const tracks = songs.filter((row) => row["wrapperType"] === "track").map((row) => str(row["trackName"]));
+    if (tracks.length > 0) found.appleTracks = tracks;
     const explicit = APPLE_EXPLICITNESS[str(result["collectionExplicitness"])];
     if (explicit !== undefined) found.explicit = explicit;
   } else {

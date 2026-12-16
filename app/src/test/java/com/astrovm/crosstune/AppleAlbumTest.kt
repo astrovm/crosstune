@@ -379,7 +379,76 @@ class AppleAlbumTest {
         }
     }
 
+    private fun misfits(target: MusicService, id: String, replies: JSONObject): ExactMatcher.Match = runBlocking {
+        fake.handler = { request -> FakeSpotify.html(request, misfitsAnswer(replies, request)) }
+        val input = checkNotNull(MusicLinks.parse("https://music.apple.com/us/album/misfits/$id"))
+        val album = LinkResolver(client, Dispatchers.Unconfined).resolve(input) as Resolution.Resolved
+        matcher.lookup(target, album.metadata, link = album.link).match
+    }
+
+    @Test
+    fun aSharedBarcodeNeedsOneCompleteListOfTracksInOrder() {
+        val original = tidalFixture("misfits")
+        fun checkFallback(change: (JSONObject) -> Unit) {
+            val replies = JSONObject(original).apply(change)
+            assertEquals(ExactMatcher.Match.Found("https://www.deezer.com/album/902078362"), misfits(MusicService.DEEZER, DELUXE, replies))
+            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/491551256"), misfits(MusicService.TIDAL, DELUXE, replies))
+        }
+        fun JSONObject.deluxe() = getJSONObject("881980942")
+        fun JSONObject.tracks() = deluxe().getJSONObject("tracks").getJSONArray("data")
+        fun JSONObject.collections() = getJSONObject("reverse").getJSONArray("results")
+        fun JSONObject.row() = getJSONObject("search").getJSONArray("data").getJSONObject(2)
+
+        // The shorter list is a prefix of the longer one. A truncated reply cannot identify the standard edition.
+        checkFallback { it.getJSONObject(DELUXE).getJSONArray("results").remove(11) }
+        checkFallback { it.collections().getJSONObject(1).put("wrapperType", "track") }
+        checkFallback { it.collections().getJSONObject(1).put("trackCount", 10) }
+        checkFallback { it.collections().remove(1) }
+        checkFallback { it.getJSONObject("reverse").put("results", JSONArray().put(it.collections().getJSONObject(1))) }
+        checkFallback { it.tracks().put(it.tracks().remove(0)) }
+        checkFallback { it.tracks().remove(10) }
+        checkFallback { it.deluxe().remove("tracks") }
+        checkFallback { it.deluxe().put("nb_tracks", 12) }
+        checkFallback { it.deluxe().put("upc", "bad") }
+        checkFallback { it.put("881980942", JSONObject("""{"error":{"code":800}}""")) }
+        checkFallback { it.getJSONObject("882427662").put("nb_tracks", 11).put("tracks", it.deluxe().getJSONObject("tracks")) }
+        checkFallback { it.row().put("artist", JSONObject().put("name", "Another Band")) }
+        checkFallback { it.row().remove("artist") }
+        checkFallback { it.row().put("link", "https://example.org") }
+        checkFallback { it.row().put("title", "Misfits (Live)") }
+    }
+
+    @Test
+    fun aDeluxeEditionLabelIsCheckedWithoutRepeatingTheAlbumLookups() {
+        val replies = JSONObject(tidalFixture("misfits").replace("(Deluxe)", "(Deluxe Edition)"))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/483838869"), misfits(MusicService.TIDAL, DELUXE, replies))
+        assertEquals(3, lookups().size)
+        assertEquals(1, fake.requestedUrls.count { it.toHttpUrl().host == "api.tidal.com" })
+        assertEquals(fake.requestedUrls.distinct().size, fake.requestedUrls.size)
+    }
+
+    @Test
+    fun aPartialCreditStillSuppliesTheBarcodeWhenTidalHasNoMatchForTheBand() {
+        // Give the recorded albums a split credit. Only TIDAL credits the standard release to the whole band.
+        val replies = JSONObject(tidalFixture("misfits").replace("The Kinks", "Ann/Bea"))
+        val rows = replies.getJSONObject("search").getJSONArray("data")
+        rows.remove(2)
+        rows.getJSONObject(1).getJSONObject("artist").put("name", "Ann")
+        replies.getJSONObject("4099964062380").put("items", JSONArray())
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/483996215"), misfits(MusicService.TIDAL, "1642495688", replies))
+    }
+
+    @Test
+    fun onlyAppleAlbumAnswersOnDeezerAndTidalNeedTheTrackListCheck() {
+        val link = checkNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/misfits/$DELUXE"))
+        for (target in targets) assertEquals(36, matchVersion(target, ItemType.ALBUM, link))
+        assertEquals(32, matchVersion(MusicService.YOUTUBE_MUSIC, ItemType.ALBUM, link))
+        assertEquals(35, matchVersion(MusicService.TIDAL, ItemType.ALBUM))
+        assertEquals(32, matchVersion(MusicService.DEEZER, ItemType.ALBUM))
+    }
+
     private companion object {
+        const val DELUXE = "1530142463"
         const val THREE = "726126509"
         const val TWO = "700050905"
         const val FIRST = "724355209153"

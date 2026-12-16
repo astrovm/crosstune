@@ -22,6 +22,8 @@ export interface Metadata {
   spotifyTrackUrl?: string;
   /** A link to an Apple collection, for checking which release a barcode names in that store. */
   appleAlbum?: { id: string; country: string | undefined };
+  /** Ordered titles from an Apple album lookup, to check a barcode shared by several releases. */
+  appleTracks?: string[];
   /** The release kind Apple writes at the end of a collection name. */
   releaseType?: "single" | "ep";
   /** A Deezer link's own item, as TIDAL finds a Deezer artist by it. */

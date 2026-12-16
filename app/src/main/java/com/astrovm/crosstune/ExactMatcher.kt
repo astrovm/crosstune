@@ -91,6 +91,7 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 33 prefers the audio recording to a video on Spotify.
  * Version 34 checks Apple's romanized credit and rules out an added part or a much longer namesake on YouTube.
  * Version 35 checks tied Deezer and TIDAL releases against the Apple album link (Issue #1509).
+ * Version 36 checks the ordered tracks when Apple returns several editions for every barcode.
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
 // FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
@@ -128,6 +129,7 @@ internal const val FIRST_TIDAL_ARTIST_MATCH_VERSION = 22
 
 // Apple albums check the storefront. All albums going to TIDAL now check the barcode it returns.
 internal const val BARCODE_ALBUM_MATCH_VERSION = 35
+internal const val APPLE_ALBUM_MATCH_VERSION = 36
 
 private fun MusicLink?.checksAppleAlbum(target: MusicService?): Boolean =
     this?.service == MusicService.APPLE_MUSIC && type == ItemType.ALBUM && (target == MusicService.DEEZER || target == MusicService.TIDAL)
@@ -135,7 +137,8 @@ private fun MusicLink?.checksAppleAlbum(target: MusicService?): Boolean =
 /** The latest rule that applies to what was found for an item of [type] on [service]. */
 internal fun matchVersion(service: MusicService?, type: ItemType, link: MusicLink? = null): Int {
     val scoped = when {
-        isTidalAlbum(service, type) || link.checksAppleAlbum(service) -> BARCODE_ALBUM_MATCH_VERSION
+        link.checksAppleAlbum(service) -> APPLE_ALBUM_MATCH_VERSION
+        isTidalAlbum(service, type) -> BARCODE_ALBUM_MATCH_VERSION
         isSpotifySong(service, type) -> SPOTIFY_AUDIO_MATCH_VERSION
         isYouTubeSearchSong(service, type) -> YOUTUBE_SEARCH_MATCH_VERSION
         isTidalSong(service, type) -> MATCH_VERSION
@@ -704,7 +707,8 @@ internal class ExactMatcher(
 
     private suspend fun findOnDeezer(metadata: MusicMetadata, apple: MusicLink?): String? {
         fun artist(result: JSONObject) = result.optJSONObject("artist")?.optString("name") ?: result.optString("title").ifEmpty { result.optString("name") }
-        val named = byWholeCredit(metadata, searchDeezer(metadata).filter { result ->
+        val search = searchDeezer(metadata)
+        val named = byWholeCredit(metadata, search.filter { result ->
             matches(metadata, result.optString("title").ifEmpty { result.optString("name") }, artist(result))
         }, opens = { asLong(metadata, it, ::durationMs) && it.optString("link").linkTo(MusicService.DEEZER) != null }, artist = ::artist)
         // Rank only the releases we can check. A later row can still open if all three have been removed.
@@ -712,7 +716,8 @@ internal class ExactMatcher(
             else rankedReleases(named.take(TIDAL_CODES), metadata) + named.drop(TIDAL_CODES)
         val codes = mutableMapOf<Long, String?>()
         val preferred = apple?.let { source ->
-            appleEdition(source, metadata, ranked.take(TIDAL_CODES).filter { it.optString("link").linkTo(MusicService.DEEZER) != null }, codes)?.album
+            val playable = ranked.take(TIDAL_CODES).filter { it.optString("link").linkTo(MusicService.DEEZER) != null }
+            appleEdition(source, metadata, playable, search, codes)?.album
         }
         // Only a confirmed removal rules out a search hit. Deezer can still open an album without a barcode.
         val found = preferred ?: ranked.firstOrNull { codes.getOrDefault(it.optLong("id"), "") != null }
@@ -963,13 +968,14 @@ internal class ExactMatcher(
      * Deezer's songs or albums by the link's name and artist: [named], as [byWholeCredit] has them, with the evidence of
      * those that open; [others], those it ruled out; and [whole], the credit as one name, where Deezer says it is.
      */
-    private class DeezerFound(val named: List<JSONObject>, val others: List<JSONObject>, val whole: String?)
+    private class DeezerFound(val search: List<JSONObject>, val named: List<JSONObject>, val others: List<JSONObject>, val whole: String?)
 
     private suspend fun deezerByName(metadata: MusicMetadata, lead: String?, opens: (JSONObject) -> Boolean): DeezerFound {
         fun artist(result: JSONObject) = result.optJSONObject("artist")?.optString("name").orEmpty()
         // A solo listing can still supply the band's code. Only TIDAL can confirm it belongs to the band.
         val parts = SongNames.bandName(metadata.artist)?.let { SongNames.narrowName(it).split('/', '&').map { part -> SongNames.wholeArtist(part.trim()) } }.orEmpty()
-        val found = searchDeezer(metadata).filter {
+        val search = searchDeezer(metadata)
+        val found = search.filter {
             val explicit = it.opt("explicit_lyrics") as? Boolean
             val otherEdition = metadata.type == ItemType.TRACK && explicit != null && metadata.explicit != null && explicit != metadata.explicit
             val title = it.optString("title")
@@ -978,7 +984,7 @@ internal class ExactMatcher(
         }
         val whole = lead ?: wholeCredit(metadata, found.filter(opens).map(::artist))
         val named = byWholeCredit(found, whole, opens, ::artist)
-        return DeezerFound(named, found.filterNot(named::contains), whole)
+        return DeezerFound(search, named, found.filterNot(named::contains), whole)
     }
 
     /**
@@ -1014,21 +1020,22 @@ internal class ExactMatcher(
         val deezer = deezerByName(metadata, metadata.upc?.let { SongNames.withoutGuests(metadata.artist) }) { true }
         // The last album can answer first. Share its lookup, so the first album still competes at its own rank.
         val asked = ConcurrentHashMap<String, Deferred<JSONObject?>>()
-        suspend fun edition(upc: String): JSONObject? {
-            val found = albumsOnTidal(metadata, upc)
+        suspend fun edition(upc: String, wanted: MusicMetadata): JSONObject? {
+            val found = albumsOnTidal(wanted, upc)
             val whole = deezer.whole ?: wholeCredit(metadata, found.map(::tidalArtists))
             return ofEdition(metadata, byWholeCredit(found, whole, ::tidalArtists))
         }
         // firstFound handles each failure. Start the request outside the map's lock, with its candidate's lifetime.
-        suspend fun under(upc: String) = supervisorScope {
-            asked.computeIfAbsent(upc) { async(start = CoroutineStart.LAZY) { edition(upc) } }.await()
+        suspend fun under(upc: String, wanted: MusicMetadata = metadata) = supervisorScope {
+            asked.computeIfAbsent(upc) { async(start = CoroutineStart.LAZY) { edition(upc, wanted) } }.await()
         }
         suspend fun onTidal(albums: List<JSONObject>): JSONObject? {
             val candidates = tidalCandidates(albums, metadata)
             val codes = mutableMapOf<Long, String?>()
-            val preferred = appleEdition(apple, metadata, candidates, codes)
+            val preferred = appleEdition(apple, metadata, candidates, deezer.search, codes)
             if (preferred != null) {
-                val release = under(preferred.upc)
+                val wanted = if (preferred.album in candidates) metadata else metadata.copy(title = preferred.album.getString("title"))
+                val release = under(preferred.upc, wanted)
                 if (release != null && editionRank(metadata, release) == 0) return release
             }
             return firstFound(candidates, ::albumShape, { editionRank(metadata, it) }, failed) { album ->
@@ -1045,41 +1052,76 @@ internal class ExactMatcher(
 
     private class AppleRelease(val album: JSONObject, val upc: String)
 
-    /**
-     * Apple names both Clocks singles alike. Check only releases tied with the first for kind and explicitness.
-     * A barcode can name several collections, and several barcodes can name the same collection.
-     * Keep the order in either case. TIDAL reuses the barcodes, including missing ones.
-     */
-    private suspend fun appleEdition(
-        apple: MusicLink?, metadata: MusicMetadata, rows: List<JSONObject>, codes: MutableMap<Long, String?>
-    ): AppleRelease? {
-        if (apple == null || metadata.explicit == null) return null
-        val first = rows.firstOrNull() ?: return null
-        val kind = first.nonBlankString("record_type") ?: return null
-        val tied = rows.take(TIDAL_CODES).filter {
+    private fun deluxeAlbums(metadata: MusicMetadata, search: List<JSONObject>): List<JSONObject> {
+        if (metadata.tracks.isEmpty()) return emptyList()
+        val titles = setOf("${metadata.title} (Deluxe)", "${metadata.title} (Deluxe Edition)")
+        return search.filter {
+            it.optString("title") in titles && it.optJSONObject("artist")?.optString("name") == metadata.artist &&
+                it.optString("link").linkTo(MusicService.DEEZER) != null
+        }
+    }
+
+    private fun tiedReleases(metadata: MusicMetadata, rows: List<JSONObject>, search: List<JSONObject>): List<JSONObject> {
+        val first = rows.firstOrNull() ?: return emptyList()
+        val kind = first.nonBlankString("record_type") ?: return emptyList()
+        val tied = (rows + deluxeAlbums(metadata, search)).take(TIDAL_CODES).filter {
             it.opt("record_type") == kind && it.opt("explicit_lyrics") == metadata.explicit && it.optLong("id") > 0
         }
+        return if (tied.firstOrNull() == first) tied else emptyList()
+    }
+
+    /**
+     * A deluxe title outside the normal matches can win with proof, but never enters the fallback ranking.
+     * Keep the same limit on how many releases to check and reuse their details for TIDAL.
+     */
+    private suspend fun appleEdition(
+        apple: MusicLink?, metadata: MusicMetadata, rows: List<JSONObject>, search: List<JSONObject>, codes: MutableMap<Long, String?>
+    ): AppleRelease? {
+        if (apple == null || metadata.explicit == null) return null
+        val tied = tiedReleases(metadata, rows, search)
         val ids = tied.map { it.optLong("id") }.distinct()
-        if (tied.firstOrNull() != first || ids.size < 2) return null
-        coroutineScope {
-            ids.map { id -> async { id to tried { barcode(id) }.getOrThrow() } }.awaitAll().toMap(codes)
+        if (ids.size < 2) return null
+        val details = coroutineScope {
+            ids.map { id -> async { id to tried { deezer("album/$id") }.getOrThrow() } }.awaitAll().toMap()
         }
+        details.mapValuesTo(codes) { (_, album) -> album?.let { it.code("upc").orEmpty() } }
         val barcodes = codes.values.filterNotNull().distinct().filter(BARCODE::matches)
         if (barcodes.size < 2) return null
         val answers = coroutineScope {
             barcodes.map { upc -> async { upc to appleCollection(apple, upc) } }.awaitAll()
         }
-        if (answers.any { it.second == null }) return null
-        val (code) = answers.singleOrNull { it.second == apple.id } ?: return null
+        val tracks = metadata.tracks.map { it.title }
+        if (tracks.isNotEmpty() && answers.all { sharedCollection(it.second, apple.id, tracks.size) }) {
+            val (id, code) = details.mapNotNull { (id, album) ->
+                if (album == null || !sameTracks(album, tracks)) return@mapNotNull null
+                barcodes.firstOrNull { it == codes[id] }?.let { id to it }
+            }.singleOrNull() ?: return null
+            return AppleRelease(tied.first { it.optLong("id") == id }, code)
+        }
+        val collections = answers.map { (upc, results) -> upc to (singleCollection(results) ?: return null) }
+        val (code) = collections.singleOrNull { it.second == apple.id } ?: return null
         return AppleRelease(tied.first { codes[it.optLong("id")] == code }, code)
     }
 
-    private suspend fun appleCollection(apple: MusicLink, upc: String): String? {
+    private suspend fun appleCollection(apple: MusicLink, upc: String): JSONArray {
         val url = "https://itunes.apple.com/lookup".toHttpUrl().newBuilder()
             .addQueryParameter("upc", upc)
             .addQueryParameter("country", apple.region ?: "us")
             .build()
-        val results = fetchJson(url.toString()).optJSONArray("results") ?: return null
+        return fetchJson(url.toString()).optJSONArray("results") ?: JSONArray()
+    }
+
+    // Each Misfits barcode returns the whole family, including the remaster. A partial list
+    // could make the deluxe edition look like the standard one, so check both services' totals.
+    private fun sharedCollection(results: JSONArray, id: String, count: Int): Boolean =
+        results.length() > 1 && results.objects().any {
+            it.opt("wrapperType") == "collection" && it.optString("collectionId") == id && it.opt("trackCount") == count
+        }
+
+    private fun sameTracks(album: JSONObject, tracks: List<String>): Boolean =
+        album.opt("nb_tracks") == tracks.size && album.optJSONObject("tracks")?.optJSONArray("data").objects().map { it.opt("title") } == tracks
+
+    private fun singleCollection(results: JSONArray): String? {
         if (results.length() != 1) return null
         val only = results.optJSONObject(0) ?: return null
         if (only.optString("wrapperType") != "collection") return null

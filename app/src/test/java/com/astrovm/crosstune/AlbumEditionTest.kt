@@ -88,6 +88,26 @@ class AlbumEditionTest {
     private fun onTidal(link: String, matcher: ExactMatcher = ExactMatcher(fake.client(), "US")): ExactMatcher.Match =
         runBlocking { matcher.lookFor(MusicService.TIDAL, metadata(link)) }
 
+    // US storefront, 2026-12-16. Every barcode returned the same three Apple collections.
+    // Only the deluxe edition adds Live Life (US Album Edit) after Get Up.
+    @Test
+    fun misfitsStandardAndDeluxeOpenTheirOwnAlbumsOnBothServices() = runBlocking {
+        val replies = JSONObject(tidalFixture("misfits"))
+        val client = fake.inlineClient()
+        val matcher = ExactMatcher(client, "US", Dispatchers.Unconfined, cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
+        val resolver = LinkResolver(client, Dispatchers.Unconfined)
+        fake.handler = { request -> FakeSpotify.html(request, misfitsAnswer(replies, request)) }
+        val editions = listOf(Triple("1642495688", 882427662, 483996215), Triple("1530142463", 881980942, 483838869))
+        val results = editions.flatMap { (id, _, _) ->
+            val link = checkNotNull(MusicLinks.parse("https://music.apple.com/us/album/misfits/$id"))
+            val resolved = resolver.resolve(link) as Resolution.Resolved
+            listOf(MusicService.DEEZER, MusicService.TIDAL).map { matcher.lookup(it, resolved.metadata, link = resolved.link).match }
+        }
+        assertEquals(editions.flatMap { (_, deezer, tidal) ->
+            listOf(ExactMatcher.Match.Found("https://www.deezer.com/album/$deezer"), ExactMatcher.Match.Found("https://tidal.com/browse/album/$tidal"))
+        }, results)
+    }
+
     @Test
     fun aCleanAppleAlbumOpensItsCleanDeezerEditionWhenExplicitComesFirst() = runBlocking {
         val matcher = ExactMatcher(fake.client(), "US", cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
@@ -724,4 +744,16 @@ class AlbumEditionTest {
         val CLEAN = ExactMatcher.Match.Found("https://tidal.com/browse/album/72694621")
         val EXPLICIT = ExactMatcher.Match.Found("https://tidal.com/browse/album/72694579")
     }
+}
+
+// The three UPC lookups in the US storefront returned identical collections, in the same order.
+internal fun misfitsAnswer(replies: JSONObject, request: Request): String {
+    val url = request.url
+    val key = when (url.host) {
+        "itunes.apple.com" -> url.queryParameter("id") ?: "reverse"
+        "api.deezer.com" -> if (url.encodedPath == "/search/album") "search" else url.encodedPath.removePrefix("/album/")
+        "api.tidal.com" -> requireNotNull(url.queryParameter("upc"))
+        else -> error("Unexpected request $url")
+    }
+    return replies.getJSONObject(key).toString()
 }
