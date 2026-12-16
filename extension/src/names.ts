@@ -109,7 +109,9 @@ const OTHER_LAST_WORDS = new Set(["remix", "cover", "karaoke", "instrumental"]);
 const TAKE_QUALIFIERS = new Set(["version", "ver", "edit", "edition"]);
 const TAKE_ENDINGS = new Set([...OTHER_LAST_WORDS, "remixes", "covers", "instrumentals", "inst"]);
 const SHOW_PLACES = new Set(["in", "at", "from", "live"]);
-const LIVE_PRESENTATION_WORDS = "live vivo directo ver unplugged mtv session sessions concert tour ライブ 라이브";
+const LIVE_PRESENTATION_WORDS = "live vivo directo unplugged mtv session sessions concert tour ライブ 라이브";
+const LIVE_VER_PREDECESSORS = new Set(["live", "vivo", "directo", "unplugged", "mtv", "session", "sessions", "concert", "tour"]);
+const MIX_QUALIFIERS = new Set(["stereo", "mono"]);
 
 const OTHER_MARKS: ReadonlyArray<readonly [string, string]> = [...kinds([
   ["karaoke", "カラオケ 伴唱 卡拉ok 노래방"],
@@ -190,8 +192,40 @@ function unpluggedTag(tag: string): boolean {
   return !endsInTake(withoutQualifiers(list, VERSION_ENDINGS));
 }
 
-function saysAnotherVersionThanLive(tag: string): boolean {
-  return saysAnotherVersion(tag, LIVE_PRESENTATION_WORDS, "");
+function allExcused(list: string[], target: string, ok: (before: string | undefined, after: string | undefined) => boolean): boolean {
+  return list.every((word, i) => word !== target || ok(list[i - 1], list[i + 1]));
+}
+
+function isMixYear(word: string): boolean {
+  return /^(?:19|20)\d\d$/.test(word);
+}
+
+function isExcusedVer(list: string[]): boolean {
+  return allExcused(list, "ver", (before) => before !== undefined && (LIVE_VER_PREDECESSORS.has(before) || LIVE_MARKS.some((mark) => before.endsWith(mark))));
+}
+
+function isExcusedMix(list: string[]): boolean {
+  return allExcused(list, "mix", (before) => before !== undefined && (MIX_QUALIFIERS.has(before) || isMixYear(before)));
+}
+
+function hasOtherLiveCut(name: string): boolean {
+  return tagsOf(name.normalize("NFKC")).some((tag) => {
+    const list = writtenWords(tag).flatMap(scriptRuns);
+    return !isExcusedVer(list) || !isExcusedMix(list);
+  });
+}
+
+function saysAnotherVersionThanLive(name: string): boolean {
+  const narrow = name.normalize("NFKC");
+  if (otherTakesOf(narrow).has("short")) return true;
+  const list = writtenWords(narrow).flatMap(scriptRuns);
+  const excused = [
+    LIVE_PRESENTATION_WORDS,
+    isExcusedVer(list) ? "ver" : "",
+    allExcused(list, "acustico", (before, after) => before === "mtv" || after === "mtv") ? "acustico" : "",
+    isExcusedMix(list) ? "mix" : "",
+  ].join(" ");
+  return saysAnotherVersion(name, excused, "");
 }
 
 function tagNamesUnpluggedShow(tag: string): boolean {
@@ -205,6 +239,7 @@ function tagNamesUnpluggedShow(tag: string): boolean {
   }
   const head = open >= 0 ? tag.slice(0, open) : tag;
   const list = wordList(head);
+  if (list.some((word, i) => (word === "acustico" && list[i + 1] === "mtv") || (word === "mtv" && list[i + 1] === "acustico"))) return true;
   const at = list.indexOf("unplugged");
   if (at < 0) return false;
   const before = list.slice(0, at);
@@ -340,6 +375,8 @@ export function anotherAlbumTake(album: string, title: string, sourceAlbum?: str
 /** A recording label can move from the album to the title, or from the title to the album. */
 export function sameRecording(title: string, candidate: string, album: string, sourceAlbum?: string): boolean {
   if (anotherAlbumTake(album, title, sourceAlbum, candidate)) return false;
+  const liveRequested = titleNotes(title).has("live") || albumNotes(str(sourceAlbum), title).has("live");
+  if (liveRequested && !hasOtherLiveCut(title) && hasOtherLiveCut(candidate)) return false;
   const release = (name: string, song: string) => albumNotes(name, song).has("live") ? name + " Live Unplugged" : name;
   return sameVersion(title, candidate, release(album, candidate)) ||
     (albumNotes(str(sourceAlbum), title).size > 0 && sameVersion(candidate, title, release(str(sourceAlbum), title)));
