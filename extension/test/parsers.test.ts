@@ -69,6 +69,12 @@ test("a dash inside a recording note does not name the artist", () => {
   assert.equal(musicVideo("Concert (公式)", "Label")?.title, "Concert");
 });
 
+test("a musical symbol before nested brackets leaves the artist separator in place", () => {
+  const artist = "𝄞 Band 【Mix （A - B） – C】";
+  const title = "Song 【Live - 2024】";
+  assert.deepEqual(musicVideo(`${artist} - ${title}`, "Label"), { title, artist, type: "track" });
+});
+
 test("a dash typed right after the artist splits however the song is spaced or quoted", () => {
   const song = { title: "Song", artist: "Band 182", type: "track" };
   // The artist can end in a number, and the song can follow more than one space.

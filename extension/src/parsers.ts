@@ -119,7 +119,7 @@ const gluedDash = /(?<=[\p{L}\p{N}.])[-–—]\s+(?=\S)/gu;
 
 function creditDashes(title: string, openAscii: boolean): string {
   const opens: number[][] = Array.from({ length: TAG_OPENS.length }, () => []);
-  const covered = new Int32Array(title.length + 1);
+  const covered = new Int32Array(title.length);
   for (let at = 0; at < title.length; at++) {
     const ch = title.charAt(at);
     const open = TAG_OPENS.indexOf(ch);
@@ -136,8 +136,9 @@ function creditDashes(title: string, openAscii: boolean): string {
   }
   let depth = 0;
   let asciiDepth = 0;
-  return title.split("").map((letter, at) => {
-    depth += covered[at] ?? 0;
+  return Array.from(covered, (change, at) => {
+    const letter = title.charAt(at);
+    depth += change;
     if (openAscii) {
       if (letter === "[" || letter === "(") asciiDepth++;
       else if (letter === "]" || letter === ")") asciiDepth = Math.max(0, asciiDepth - 1);

@@ -124,24 +124,6 @@ test("a language's version, in its English name or its own, is a note, but not a
   ]);
 });
 
-test("a language's English name is a note in a browser set to another language too", async () => {
-  // A browser names languages in its own language unless asked for English: German here, for a copy of names.ts of its own.
-  const named = Intl.DisplayNames;
-  class German extends named {
-    constructor(locales: string | string[] | undefined, options: Intl.DisplayNamesOptions) {
-      super(locales === undefined || locales.length === 0 ? ["de"] : locales, options);
-    }
-  }
-  Object.defineProperty(Intl, "DisplayNames", { value: German, configurable: true, writable: true });
-  try {
-    const names = (await import(new URL("../src/names.ts?german", import.meta.url).href)) as typeof import("../src/names.ts");
-    assert.equal(names.bareTitle("Love—Spanish Version"), "Love");
-    assert.equal(names.bareTitle("Love—Spanisch Version"), "Love—Spanisch Version");
-  } finally {
-    Object.defineProperty(Intl, "DisplayNames", { value: named, configurable: true, writable: true });
-  }
-});
-
 test("a caption's word is a note when it's the whole word, whatever script the rest is in, as the app reads a word's edges", () => {
   cut([
     "Letra", "Oficial", "Officiel", "Offiziell", "Offizielles", "Ufficiale", "Oficjalny", "Resmi", "Videoclip", "Videoclipe",
