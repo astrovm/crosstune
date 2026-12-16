@@ -19,7 +19,6 @@ A broken run still fails after writing any results it could recover.
 """
 import argparse
 import contextlib
-import heapq
 import os
 import re
 import shlex
@@ -83,25 +82,59 @@ def weights(sources):
     return found
 
 
-def part(lines, k, n, extra=None):
-    """The kth of n parts. A week's jobs share that quarter of the lines, heaviest first."""
+# A line of a file with Compose code costs this much more than an ordinary line: its changes run
+# the Robolectric screen tests, often 100 to 300 of them for one that lives. On 0e71153f8, part 0 had
+# 185 lines of CrosstuneScreen.kt and stopped at its time limit after 276 changes. Each part still
+# gets its share of these lines in turn. The estimate decides only which parts take one line more.
+UI_LINE = 3
+
+
+def ui_files(sources):
+    """The files with Compose code, whose lines the slow Robolectric screen tests run."""
+    return {
+        file.relative_to(sources).as_posix()
+        for file in sources.rglob("*.kt")
+        if "@Composable" in file.read_bytes().decode()
+    }
+
+
+def parts(lines, n, extra=None, ui=frozenset()):
+    """All n parts. Every part takes lines from every file, so all 64 jobs share each slow screen.
+
+    First the costly lines, heaviest first, each to the job with the lowest cost so far. Then the other
+    lines of [ui] files, then all the rest, each in order: one line to each job in turn, so neighbouring
+    lines go to different jobs. Each turn starts with the job with the lowest cost, then fewer lines,
+    then the lower number. Each runner makes the same assignment.
+    """
+    costs = extra or {}
+
+    def cost(line):
+        return 1 + costs.get(line, 0) + (UI_LINE if str(line).rpartition(":")[0] in ui else 0)
+
+    jobs = [[0, 0, number] for number in range(n)]
+    chosen = [[] for _ in range(n)]
+
+    def give(job, index):
+        job[0] += cost(lines[index])
+        job[1] += 1
+        chosen[job[2]].append(index)
+
+    heavy = sorted((index for index, line in enumerate(lines) if costs.get(line)), key=lambda index: -cost(lines[index]))
+    for index in heavy:
+        give(min(jobs), index)
+    rest = [index for index, line in enumerate(lines) if not costs.get(line)]
+    for group in ([i for i in rest if cost(lines[i]) > 1], [i for i in rest if cost(lines[i]) == 1]):
+        order = sorted(jobs)
+        for turn, index in enumerate(group):
+            give(order[turn % n], index)
+    return [[lines[index] for index in sorted(job)] for job in chosen]
+
+
+def part(lines, k, n, extra=None, ui=frozenset()):
+    """The kth of n parts, in the order of [lines]."""
     if not 0 <= k < n:
         raise ValueError(f"part {k} isn't one of 0 to {n - 1}")
-    per_week = n // 4 if n % 4 == 0 else 1
-    week, slot = divmod(k, per_week)
-    start = len(lines) * week * per_week // n
-    end = len(lines) * (week + 1) * per_week // n
-    # Ties go to the job with fewer lines, then the lower number. With equal weights
-    # the jobs still take neighbouring lines in turn. Each runner makes the same assignment.
-    costs = extra or {}
-    jobs = [(0, 0, number) for number in range(per_week)]
-    chosen = []
-    for line in sorted(lines[start:end], key=lambda item: -costs.get(item, 0)):
-        cost, count, number = jobs[0]
-        heapq.heapreplace(jobs, (cost + 1 + costs.get(line, 0), count + 1, number))
-        if number == slot:
-            chosen.append(line)
-    return chosen
+    return parts(lines, n, extra, ui)[k]
 
 
 def plugin_lines(file, stopped):
@@ -305,7 +338,7 @@ def main(argv=None):
     parser.add_argument("--unfinished", type=Path, help="where to say if the part timed out or failed (empty when it finished)")
     args = parser.parse_args(argv)
 
-    lines = part(all_lines(SOURCES), args.k, args.n, weights(SOURCES))
+    lines = part(all_lines(SOURCES), args.k, args.n, weights(SOURCES), ui_files(SOURCES))
     print(f"Part {args.k} of {args.n}: {len(lines)} lines, first {lines[0]}, last {lines[-1]}." if lines else f"Part {args.k} of {args.n} is empty.")
     # The workflow uploads results even on failure. Never upload the previous attempt's files.
     for file in (REPORT, SHAPES, FAILING, args.lived, args.failing, args.unfinished):

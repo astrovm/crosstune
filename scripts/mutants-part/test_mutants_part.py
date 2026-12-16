@@ -42,26 +42,29 @@ class Parts(unittest.TestCase):
         )
         for n in (1, 4, 6, 9):
             parts = [mutants_part.part(lines, k, n) for k in range(n)]
-            self.assertEqual(list(itertools.chain.from_iterable(parts)), lines, n)
+            self.assertEqual(sorted(itertools.chain.from_iterable(parts), key=lines.index), lines, n)
             self.assertLessEqual(max(map(len, parts)) - min(map(len, parts)), 1, n)
+            for job in parts:
+                self.assertEqual(job, sorted(job, key=lines.index), n)
 
-    def test_each_week_spreads_neighbouring_lines_across_its_sixteen_jobs(self):
-        # The code in a quarter stays put even when the quarter ends in the middle of a file.
-        # A few lines of one Compose screen took up most of the time in three adjacent jobs.
+    def test_every_job_takes_each_nth_line_of_all_the_code_when_no_line_costs_more(self):
+        # A few lines of one Compose screen took up most of the time in three adjacent jobs, and later
+        # one week's 16 jobs held both of the largest screens. Now each of the 64 takes from all of the code.
         for size in (0, 1, 63, 64, 65, 1077, 68001):
             lines = list(range(size))
-            for week in range(4):
-                quarter = lines[size * week // 4 : size * (week + 1) // 4]
-                jobs = [mutants_part.part(lines, k, 64) for k in range(16 * week, 16 * (week + 1))]
-                self.assertEqual(sorted(itertools.chain.from_iterable(jobs)), quarter)
-                for index, job in enumerate(jobs):
-                    self.assertEqual(job, quarter[index::16], (week, index, size))
+            jobs = mutants_part.parts(lines, 64)
+            self.assertEqual(len(jobs), 64)
+            for index, job in enumerate(jobs):
+                self.assertEqual(job, lines[index::64], (index, size))
+                self.assertEqual(job, mutants_part.part(lines, index, 64))
 
-    def test_each_part_uses_its_quarters_actual_size(self):
-        lines = list(range(19))
-        self.assertEqual(mutants_part.part(lines, 4, 8), [9, 11, 13])
-        self.assertEqual(mutants_part.part(lines, 5, 8), [10, 12])
-        self.assertEqual(mutants_part.part(lines, 7, 8), [15, 17])
+    def test_a_week_samples_all_of_the_code_not_one_quarter(self):
+        lines = list(range(6400))
+        for week in range(4):
+            jobs = [mutants_part.part(lines, k, 64) for k in range(16 * week, 16 * (week + 1))]
+            taken = sorted(itertools.chain.from_iterable(jobs))
+            for quarter in range(4):
+                self.assertEqual(sum(1 for line in taken if quarter * 1600 <= line < (quarter + 1) * 1600), 400, (week, quarter))
 
     def test_a_part_out_of_range_is_refused(self):
         for k in (-1, 4):
@@ -91,24 +94,80 @@ class Parts(unittest.TestCase):
                 "ui/A.kt:15": 25, "ui/A.kt:16": 50, "ui/A.kt:17": 50, "ui/A.kt:18": 137,
             })
 
-    def test_heavy_lines_stay_in_their_week_and_each_gets_the_lightest_job(self):
+    def test_heavy_lines_go_to_the_lightest_job_of_all_weeks_and_the_rest_follow_in_turn(self):
         lines = list(range(40))
         weights = {1: 9, 22: 2, 24: 5, 26: 3, 30: 100}
-        jobs = [mutants_part.part(lines, k, 8, weights) for k in range(8)]
-        # All three costly lines in week 2 used to go to the same part. Two now balance the third.
-        self.assertEqual(jobs[4], [24, 20, 21, 25, 28])
-        self.assertEqual(jobs[5], [26, 22, 23, 27, 29])
-        for week in range(4):
-            self.assertEqual(sorted(jobs[2 * week] + jobs[2 * week + 1]), lines[week * 10 : (week + 1) * 10])
-        self.assertEqual(jobs[0], [1])
-        self.assertEqual(jobs[2], [10, 12, 14, 16, 18])
-        self.assertEqual(jobs[6], [30])
+        jobs = mutants_part.parts(lines, 8, weights)
+        # Heaviest first, each to the job with the lowest cost so far: 30, 1, 24, 26 and 22 go to jobs 0 to 4.
+        # The other lines go in turn, starting with the jobs that took none, then the cheapest.
+        self.assertEqual(jobs[0], [8, 16, 27, 30, 36])
+        self.assertEqual(jobs[1], [1, 7, 15, 25, 35])
+        self.assertEqual(jobs[2], [6, 14, 23, 24, 34])
+        self.assertEqual(jobs[3], [5, 13, 21, 26, 33])
+        self.assertEqual(jobs[4], [4, 12, 20, 22, 32])
+        self.assertEqual(jobs[5], [0, 9, 17, 28, 37])
+        self.assertEqual(jobs[7], [3, 11, 19, 31, 39])
+        self.assertEqual(sorted(itertools.chain.from_iterable(jobs)), lines)
 
     def test_at_equal_cost_the_job_with_fewer_lines_gets_the_next_one(self):
         lines = list(range(24))
-        # The first job gets one line costing two, then the other gets two costing one.
-        self.assertEqual(mutants_part.part(lines, 0, 8, {1: 1}), [1, 3, 5])
-        self.assertEqual(mutants_part.part(lines, 1, 8, {1: 1}), [0, 2, 4])
+        # The first job gets one line costing two. The rest start with the other jobs, which cost nothing yet.
+        jobs = mutants_part.parts(lines, 8, {1: 1})
+        self.assertEqual(jobs[0], [1, 8, 16])
+        self.assertEqual(jobs[1], [0, 9, 17])
+        self.assertEqual(jobs[7], [7, 15, 23])
+
+    def test_every_job_takes_its_share_of_each_compose_file_wherever_it_is_in_the_code(self):
+        # All the screens sit in the first quarter, as A..F did, and one file has costly headers.
+        lines = [f"Screen{s}.kt:{n}" for s in range(3) for n in range(1, 401)] + [f"Z{z}.kt:{n}" for z in range(4) for n in range(1, 901)]
+        ui = {"Screen0.kt", "Screen1.kt", "Screen2.kt"}
+        weights = {f"Screen0.kt:{n}": 62 + 50 * (n % 5) for n in range(1, 401, 9)}
+        jobs = mutants_part.parts(lines, 64, weights, ui)
+        self.assertEqual(sorted(itertools.chain.from_iterable(jobs), key=lines.index), lines)
+        screen = [sum(line.startswith("Screen") for line in job) for job in jobs]
+        self.assertLessEqual(max(screen) - min(screen), 1)
+        for name in ui:
+            per_file = [sum(line.startswith(name + ":") for line in job) for job in jobs]
+            self.assertLessEqual(max(per_file), -(-400 // 64) + 1, name)
+        headers = [sum(weights.get(line, 0) for line in job) for job in jobs]
+        self.assertLessEqual(max(headers) - min(headers), max(weights.values()))
+        # Each week holds a quarter of the screen lines, give or take one a job, where the old weekly quarters
+        # put them all in week 0.
+        for week in range(4):
+            self.assertLessEqual(abs(sum(screen[16 * week : 16 * (week + 1)]) - 1200 / 4), 16, week)
+        costs = [sum(1 + weights.get(line, 0) + mutants_part.UI_LINE * (line.split(":")[0] in ui) for line in job) for job in jobs]
+        self.assertLessEqual(max(costs) - min(costs), max(weights.values()) + 1 + mutants_part.UI_LINE)
+
+    def test_a_compose_file_line_counts_more_so_the_other_job_takes_the_next_plain_line(self):
+        lines = ["S.kt:1", "P.kt:1", "P.kt:2", "P.kt:3", "P.kt:4"]
+        weights = {"S.kt:1": 2, "P.kt:1": 4}
+        # In a Compose file the header costs 1 + 2 + UI_LINE, more than the plain header's 1 + 4.
+        self.assertEqual(mutants_part.parts(lines, 2, weights, {"S.kt"}), [["S.kt:1", "P.kt:3"], ["P.kt:1", "P.kt:2", "P.kt:4"]])
+        # With no Compose file the plain header costs more, and its job takes the next plain line last.
+        self.assertEqual(mutants_part.parts(lines, 2, weights), [["P.kt:1", "P.kt:3"], ["S.kt:1", "P.kt:2", "P.kt:4"]])
+
+    def test_the_lines_of_compose_files_are_dealt_in_turn_before_the_rest(self):
+        lines = ["P.kt:1", "S.kt:1", "S.kt:2", "S.kt:3", "P.kt:2", "P.kt:3", "P.kt:4"]
+        # The three screen lines go to three jobs, and the fourth job takes the first plain line.
+        self.assertEqual(mutants_part.parts(lines, 4, None, {"S.kt"}),
+                         [["S.kt:1", "P.kt:2"], ["S.kt:2", "P.kt:3"], ["S.kt:3", "P.kt:4"], ["P.kt:1"]])
+        self.assertEqual(mutants_part.parts(lines, 4), [["P.kt:1", "P.kt:2"], ["S.kt:1", "P.kt:3"], ["S.kt:2", "P.kt:4"], ["S.kt:3"]])
+
+    def test_files_with_compose_code_are_the_ui_files(self):
+        with tempfile.TemporaryDirectory() as root:
+            src = Path(root)
+            (src / "ui").mkdir()
+            (src / "ui/Screen.kt").write_text("// 音楽\n@Composable\nfun Screen() {}\n", encoding="utf-8")
+            (src / "Plain.kt").write_text("fun plain() = 1\n")
+            (src / "Java.java").write_text("// @Composable\n")
+            self.assertEqual(mutants_part.ui_files(src), {"ui/Screen.kt"})
+
+    def test_the_same_lines_give_the_same_parts_whatever_order_the_costs_were_found_in(self):
+        lines = [f"F{f}.kt:{n}" for f in range(5) for n in range(1, 300)]
+        weights = {line: 25 * (i % 4 + 1) for i, line in enumerate(lines) if i % 7 == 0}
+        backwards = dict(reversed(list(weights.items())))
+        ui = {"F1.kt", "F3.kt"}
+        self.assertEqual(mutants_part.parts(lines, 64, weights, ui), mutants_part.parts(lines, 64, backwards, frozenset(ui)))
 
     def test_a_runner_with_an_ascii_locale_counts_non_ascii_headers_too(self):
         with tempfile.TemporaryDirectory() as root:
@@ -122,15 +181,39 @@ class Parts(unittest.TestCase):
 
     def test_the_64_jobs_cover_every_line_once_with_unequal_weeks_and_duplicate_costs(self):
         lines = list(range(801))
-        weights = {k: 62 + 50 * (k % 11) for k in range(1, len(lines), 5)}
-        for week in range(4):
-            jobs = [mutants_part.part(lines, week * 16 + i, 64, weights) for i in range(16)]
-            self.assertEqual(sorted(itertools.chain.from_iterable(jobs)), lines[week * 801 // 4 : (week + 1) * 801 // 4])
-            costs = [sum(1 + weights.get(n, 0) for n in job) for job in jobs]
-            old = [lines[week * 801 // 4 + i : (week + 1) * 801 // 4 : 16] for i in range(16)]
-            previous = [sum(1 + weights.get(n, 0) for n in job) for job in old]
-            self.assertLess(max(costs), max(previous))
-            self.assertEqual(sum(costs), sum(previous))
+        # The costly lines sit in the first half, as the screens do.
+        weights = {k: 62 + 50 * (k % 11) for k in range(1, 400, 5)}
+        jobs = mutants_part.parts(lines, 64, weights)
+        self.assertEqual(sorted(itertools.chain.from_iterable(jobs)), lines)
+        costs = [sum(1 + weights.get(n, 0) for n in job) for job in jobs]
+        old = [lines[len(lines) * k // 64 : len(lines) * (k + 1) // 64] for k in range(64)]
+        previous = [sum(1 + weights.get(n, 0) for n in job) for job in old]
+        self.assertLess(max(costs), max(previous) / 2)
+        self.assertEqual(sum(costs), sum(previous))
+        self.assertLessEqual(max(costs) - min(costs), max(weights.values()))
+
+    def test_the_apps_own_code_gives_every_job_the_same_share_of_compose_work(self):
+        # 0e71153f8 put the two largest screens' weeks at 34,677 and 38,909 header weight, and weeks 2 and 3 at
+        # 15,510 and 18,232: part 0 got 185 lines of CrosstuneScreen.kt and ran out of time.
+        sources = mutants_part.SOURCES
+        lines = mutants_part.all_lines(sources)
+        weights = mutants_part.weights(sources)
+        ui = mutants_part.ui_files(sources)
+        jobs = mutants_part.parts(lines, 64, weights, ui)
+        self.assertEqual(sorted(itertools.chain.from_iterable(jobs)), sorted(lines))
+        self.assertEqual(sum(map(len, jobs)), len(lines))
+        heaviest = max(weights.values())
+        headers = [sum(weights.get(line, 0) for line in job) for job in jobs]
+        # 0e71153f8 ranged from 948 to 2,440. Giving each costly line to the cheapest job keeps them within one line.
+        self.assertLessEqual(max(headers) - min(headers), heaviest)
+        screen = [sum(line.rpartition(":")[0] in ui for line in job) for job in jobs]
+        self.assertLessEqual(max(screen) - min(screen), 4)
+        sizes = list(map(len, jobs))
+        self.assertLessEqual(max(sizes) - min(sizes), 8)
+        # A job can take a few of a file's costly lines on top of its share of the others.
+        for name in ui:
+            total = sum(line.rpartition(":")[0] == name for line in lines)
+            self.assertLessEqual(max(sum(line.rpartition(":")[0] == name for line in job) for job in jobs), -(-total // 64) + 3, name)
 
 
 class Lived(unittest.TestCase):
@@ -347,7 +430,8 @@ class Run(unittest.TestCase):
 
     def test_two_slow_screens_go_to_different_pit_runs_even_if_they_were_the_same_distance_apart(self):
         code = "@Composable\nfun One() {}\n@Composable\nfun Two() {}\n" + "a\n" * 12
-        for k, expected in enumerate([[2, 1], [4, 3]]):
+        # Both headers cost more than the rest, so the two jobs that take them get the other lines last.
+        for k, expected in enumerate([[2, 9], [4, 10]]):
             root, status, _ = self.run_part(writes_failing=True, part=(str(k), "8"), code=code)
             self.assertEqual(status, 0)
             self.assertEqual((root / "lines.txt").read_text().splitlines(), [f"com/astrovm/crosstune/A.kt:{i}" for i in expected])
@@ -355,16 +439,16 @@ class Run(unittest.TestCase):
     def test_the_log_names_the_ends_of_the_lines_actually_sent_to_pit(self):
         root, status, out = self.run_part(writes_failing=True, part=("4", "8"), size=22)
         self.assertEqual(status, 0)
-        lines = [f"com/astrovm/crosstune/A.kt:{n}" for n in (12, 14, 16)]
+        lines = [f"com/astrovm/crosstune/A.kt:{n}" for n in (5, 13, 21)]
         self.assertEqual((root / "lines.txt").read_text().splitlines(), lines)
         self.assertIn(f"Part 4 of 8: 3 lines, first {lines[0]}, last {lines[-1]}.", out.splitlines())
 
     def test_an_empty_part_runs_nothing_and_says_so(self):
-        # Two lines in three parts: the first is empty.
-        root, status, out = self.run_part(writes_failing=True, part=("0", "3"))
+        # Two lines in three parts: the last is empty.
+        root, status, out = self.run_part(writes_failing=True, part=("2", "3"))
         self.assertEqual(status, 0)
         self.assertFalse((root / "args").exists())
-        self.assertIn("Part 0 of 3 is empty.", out.splitlines())
+        self.assertIn("Part 2 of 3 is empty.", out.splitlines())
         self.assertIn("0 of 0 changes caught by a test.", out.splitlines())
         # Nothing lived, and no test from an earlier run's file is named.
         self.assertEqual((root / "lived.txt").read_text(), "")
