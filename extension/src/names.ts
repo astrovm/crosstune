@@ -547,6 +547,15 @@ function opensGuest(read: string, from: number): boolean {
 /** The most letters [opensGuest] reads: "featuring" and the one after it. */
 const LONGEST_WORD = 10;
 
+const NON_LATIN_END = /(?=\p{L})\P{Script=Latin}$/u;
+
+function isWideLiveCut(read: string, open: number, inner: string): boolean {
+  if (isRecordingNote(inner)) return true;
+  const list = writtenWords(inner.normalize("NFKC")).flatMap(scriptRuns);
+  if (!isExcusedVer(list)) return true;
+  return !isExcusedMix(list) && !NON_LATIN_END.test(read.slice(0, open).trimEnd());
+}
+
 /** Whether the wide bracket at [open], of [kind], holds a take or an edition up to its own close, with no bracket between. */
 function namesRecordingIn(read: string, open: number, kind: number, recordingNotes = false): boolean {
   let close = open + 1;
@@ -554,7 +563,7 @@ function namesRecordingIn(read: string, open: number, kind: number, recordingNot
   if (read.charAt(close) !== WIDE_CLOSES.charAt(kind)) return false;
   const inner = read.slice(open + 1, close);
   const tag = `(${inner})`;
-  return saysTake(tag) || editionTag.exec(tag)?.index === 0 || (recordingNotes && isRecordingNote(inner));
+  return saysTake(tag) || editionTag.exec(tag)?.index === 0 || (recordingNotes && isWideLiveCut(read, open, inner));
 }
 
 /** Like Android's NarrowText, read "﹙" as "(" but keep "⑴" whole. Expanding it would invent a pair of brackets. */
