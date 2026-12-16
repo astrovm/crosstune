@@ -1226,24 +1226,36 @@ class SungTimingTest {
         assertEquals(listOf(0), sure(point(2, 14_500, 6.0)))
         // Further than two whiles agree, it's another singing; one while finding it there says nothing either.
         assertEquals(listOf(0, 1), sure(point(2, 13_400, 5.9)))
+        assertEquals(listOf(0, 1), sure(point(2, 14_501, 6.0)))
         assertEquals(listOf(0, 1), sure(point(2, 14_000, 6.0, again = false)))
-        // A line written after it and heard by fewer words doesn't count, though one word apart: it would skip more lines.
+        // A line written after it and heard by fewer words doesn't count: it would skip more lines.
         assertEquals(listOf(0, 1), sure(point(2, 14_000, 6.0, words = 2)))
-        // A line written before it with one word changed counts, however many words are heard: in both plays, the
-        // model can mishear the one word they don't share as this line's, and the line before skips fewer lines.
-        fun after(second: List<String>) = SungTiming.sure(
-            listOf(point(0, 10_000, 5.0), point(2, 14_000, 6.0), point(1, 14_000, 5.9, words = 2)), 4, durations, listOf(lineWords[0], second, lineWords[2], lineWords[3]),
+        // An earlier skipped line counts when too little time has passed since the previous placed line to sing the
+        // lines before this one at an everyday pace (Issue #1396). With an empty line (no duration entry) between them:
+        // (700 + 1_400) * 120 / 70 = 3_600 ms.
+        val paced = mapOf(0 to 700L, 1 to 1_400L, 3 to 1_400L)
+        val spacedWords = listOf(lineWords[0], lineWords[1], emptyList(), lineWords[2], lineWords[3])
+        fun afterGap(atMs: Long) = SungTiming.sure(
+            listOf(point(0, 10_000, 5.0), point(3, atMs, 6.0), point(1, atMs, 5.9, words = 2)), 5, paced, spacedWords,
         ).map { it.line }
-        assertEquals(listOf(0), after(listOf("copper", "rivers", "bend")))
-        // Two words changed, or a word fewer, as a short line sung inside it, it's another line.
-        assertEquals(listOf(0, 2), after(listOf("copper", "lakes", "bend")))
-        assertEquals(listOf(0, 2), after(listOf("copper", "rivers")))
+        assertEquals(listOf(0), afterGap(13_599))
+        assertEquals(listOf(0, 3), afterGap(13_600))
+        // Without a previous placed line, no elapsed time rules out the earlier line.
+        val withoutPrevious = SungTiming.sure(
+            listOf(point(3, 14_000, 6.0), point(1, 14_000, 5.9, words = 2)), 5, paced, spacedWords,
+        ).map { it.line }
+        assertEquals(emptyList<Int>(), withoutPrevious)
+        // A line at or before the previous placed line was not skipped, so fewer words cannot doubt this one even soon after.
+        val notSkipped = SungTiming.sure(
+            listOf(point(1, 10_000, 5.0), point(3, 12_000, 6.0), point(1, 12_000, 9.0, words = 2)), 5, paced, spacedWords,
+        ).map { it.line }
+        assertEquals(listOf(1, 3), notSkipped)
         // A copy with the same words is the line sung again, not another line.
         assertEquals(listOf(0, 1), sure(point(2, 14_000, 6.0), words = lineWords.take(2) + listOf(lineWords[1], listOf("rain"))))
     }
 
     @Test
-    fun aLineMisheardAsALaterOneWithAWordChangedIsNotPutForIt() {
+    fun aLineMisheardAsALaterOneIsNotPutTooSoonAndAGenuineLaterLineIsPutAfterEnoughTime() {
         val text = listOf(
             "Lanterns rise above the harbor", "Carry me home along the river road", "Pebbles tumble down the hill",
             "Carry me home along the mountain road", "Bells ring out across the bay",
@@ -1254,9 +1266,28 @@ class SungTimingTest {
         val misheard = heardAs(30_000, text[1], "Carry me home along the mountain road")
         assertEquals(mapOf(0 to 24_000L), SungTiming.linesMs(text, twice(sungAt(24_000, text[0]), misheard), 120_000))
         // Heard as sung, the second line is put, though the fourth has all its words but one: written after it, the
-        // fourth would skip a line. The fourth heard as sung is put only once the second is put, or the third heard
-        // (Issue #1396).
+        // fourth would skip a line.
         assertEquals(mapOf(0 to 24_000L, 1 to 30_000L), SungTiming.linesMs(text, twice(sungAt(24_000, text[0]), sungAt(30_000, text[1])), 120_000))
+        // Cost case (Issue #1396): the second and third lines go unheard, and the fourth is sung once enough time has
+        // passed since the first line (78 letters * 120 ms = 9.36 s <= 11 s).
+        assertEquals(mapOf(0 to 24_000L, 3 to 35_000L), SungTiming.linesMs(text, twice(sungAt(24_000, text[0]), sungAt(35_000, text[3])), 120_000))
+        // Two words changed (enough shared words to reach half the later line's weight): misheard too soon stays dark.
+        val twoChanged = listOf(
+            "Lanterns rise above the harbor", "Carry me home along the quiet river road", "Pebbles tumble down the hill",
+            "Carry me home across the quiet mountain road", "Bells ring out across the bay",
+        )
+        val misheardTwo = heardAs(30_000, twoChanged[1], twoChanged[3])
+        assertEquals(mapOf(0 to 24_000L), SungTiming.linesMs(twoChanged, twice(sungAt(24_000, twoChanged[0]), misheardTwo), 120_000))
+        // One word added: misheard too soon after the first line stays dark.
+        val wordAdded = text.toMutableList().apply { this[1] = "Carry me home along river road"; this[3] = "Carry me home along the river road" }
+        assertEquals(mapOf(0 to 24_000L), SungTiming.linesMs(wordAdded, twice(sungAt(24_000, wordAdded[0]), sungAt(30_000, wordAdded[3])), 120_000))
+        // Japanese two-character word changed: misheard too soon stays dark; sung after enough time is put.
+        val japanese = listOf("夜明けの空に光る", "君の名前を呼んだ風よ", "静かな波が寄せる", "君の笑顔を呼んだ風よ", "遠い鐘が鳴り響く")
+        val jaFirst = japanese[0] to 24_000L + SungTiming.HEARD_LATE_MS
+        val jaMisheard = japanese[3] to 30_000L + SungTiming.HEARD_LATE_MS
+        val jaLate = japanese[3] to 37_000L + SungTiming.HEARD_LATE_MS
+        assertEquals(mapOf(0 to 24_000L), SungTiming.linesMs(japanese, twice(listOf(jaFirst, jaMisheard)), 120_000))
+        assertEquals(mapOf(0 to 24_000L, 3 to 37_000L), SungTiming.linesMs(japanese, twice(listOf(jaFirst, jaLate)), 120_000))
         // Sung after the third line, the fourth is put where it's sung, though the second has all its words but one.
         val inOrder = twice(sungAt(24_000, text[0]), sungAt(28_000, text[1]), sungAt(32_000, text[2]), sungAt(35_000, text[3]))
         assertEquals(mapOf(0 to 24_000L, 1 to 28_000L, 2 to 32_000L, 3 to 35_000L), SungTiming.linesMs(text, inOrder, 120_000))
