@@ -1999,7 +1999,7 @@ class SingingTest {
     }
 
     @Test
-    fun twoWhilesAgreeingLessThanTwoSecondsOffOrAfterManualNudgeAreNotKept() {
+    fun twoWhilesAgreeingLessThanTwoSecondsOffAreNotKept() {
         // Under WORDS_OFF_MS: two weak whiles agreeing 1.5 s off do not trigger corroborated sync.
         lines = takeLines
         lyricsTimedFor(null, takeTimes)
@@ -2020,7 +2020,10 @@ class SingingTest {
         composeRule.waitForIdle()
         assertFalse(model().uiState.lyricsSynced)
         assertFalse(prefs().contains("lyrics_sync"))
+    }
 
+    @Test
+    fun twoWhilesAgreeingAfterAManualNudgeWhileWorkedOutAreNotKept() {
         // If the user nudges sync while the off-thread corroboration is in flight, mayKeepPending() rejects it on return.
         val holding = AtomicBoolean(false)
         val held = CopyOnWriteArrayList<Runnable>()
@@ -2028,8 +2031,6 @@ class SingingTest {
             override fun isDispatchNeeded(context: CoroutineContext) = holding.get()
             override fun dispatch(context: CoroutineContext, block: Runnable) = if (holding.get()) held.add(block).let {} else block.run()
         }
-        composeRule.runOnIdle { model().dismissLyrics() }
-        singing.hears = 0
         twoWeakWhiles()
         val answer = singing.answer
         singing.answer = { answer().also { if (singing.hears == 2) holding.set(true) } }

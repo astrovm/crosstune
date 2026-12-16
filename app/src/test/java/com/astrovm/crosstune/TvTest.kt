@@ -1726,7 +1726,7 @@ class TvTest {
         for (initial in listOf(
             UiState(phone = Phone.TV, error = AppError.NOT_FOUND, history = listOf(second)),
             UiState(phone = Phone.TV, link = first.link, result = first.metadata, history = listOf(second)),
-            UiState(phone = Phone.PHONE, link = first.link, result = first.metadata, history = listOf(first)),
+            UiState(link = first.link, result = first.metadata, history = listOf(first)),
         )) {
             val state = mutableStateOf(initial)
             val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
