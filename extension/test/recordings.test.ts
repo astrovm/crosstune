@@ -686,10 +686,13 @@ test("a live recording keeps live presentations and reissue mixes while rejectin
   assert.equal(sameRecording("Song (Live) (Short Version)", "Song (Live) (Movie ver.)", "Live at X"), false);
   assert.equal(sameRecording("Song (Live) (Club Mix)", "Song (Live) (Short Version)", "Live at X"), false);
   assert.equal(sameRecording("Song (Live)", "Song (Live) feat. Guest（Club Mix）", "Live at X"), false);
+  assert.equal(sameRecording("Song (Live)", "Song (Live) feat. ゲスト（Club Mix）", "Live at X"), false);
   assert.equal(sameRecording("Song (Live)", "Song (Live) feat. Guest（Movie ver.）", "Live at X"), false);
-  assert.equal(sameRecording("Song (Live)", "Song (Live) feat. Guest（Dance Mix）", "Live at X"), false);
-  assert.equal(sameRecording("Song (Live)", "Song (Live) feat. Guest（Festival Mix）", "Live at X"), false);
+  assert.equal(sameRecording("Song (Live)", "Song (Live) feat. ゲスト（Movie ver.）", "Live at X"), false);
+  assert.equal(sameRecording("Song (Live)", "Song (Live) feat. Guest (Dance Mix)", "Live at X"), false);
+  assert.equal(sameRecording("Song (Live)", "Song (Live) feat. Guest (Festival Mix)", "Live at X"), false);
   assert.equal(sameRecording("Song (Live)", "Song (Live) feat. Guest（Alias）", "Live at X"), true);
+  assert.equal(sameRecording("Song (Live)", "Song (Live) feat. LM（Little Mix）", "Live at X"), true);
   assert.equal(sameRecording("Song (Live)", "Song (Live) feat. リトル・ミックス（Little Mix）", "Live at X"), true);
   assert.equal(sameRecording("Song (Live) (Club Mix)", "Song (Live) (Club Mix)", "Live at X"), true);
   assert.equal(sameRecording("Song", "Song (Live)", "Live at X", "Live at X"), true);
@@ -728,14 +731,21 @@ test("live YouTube Music lookups ignore guest credits containing mix and reject 
   );
   for (const wideCut of [
     "Song (Live) feat. Guest（Club Mix）",
+    "Song (Live) feat. ゲスト（Club Mix）",
     "Song (Live) feat. Guest（Movie ver.）",
-    "Song (Live) feat. Guest（Dance Mix）",
-    "Song (Live) feat. Guest（Festival Mix）",
+    "Song (Live) feat. ゲスト（Movie ver.）",
+    "Song (Live) feat. Guest (Dance Mix)",
   ]) {
     assert.deepEqual(await opens("Song (Live)", row("Live at X", "widecut0000", wideCut)), { kind: "missing" }, wideCut);
   }
-  assert.deepEqual(
-    await opens("Song (Live)", row("Live at X", "widealias00", "Song (Live) feat. リトル・ミックス（Little Mix）")),
-    { kind: "found", url: "https://music.youtube.com/watch?v=widealias00" },
-  );
+  for (const alias of [
+    "Song (Live) feat. リトル・ミックス（Little Mix）",
+    "Song (Live) feat. LM（Little Mix）",
+  ]) {
+    assert.deepEqual(
+      await opens("Song (Live)", row("Live at X", "widealias00", alias)),
+      { kind: "found", url: "https://music.youtube.com/watch?v=widealias00" },
+      alias,
+    );
+  }
 });
