@@ -1940,12 +1940,10 @@ class ReadingsTest {
                 listOf("ありきたり", "な", "喜び", "きっと", "二人", "なら", "見つけられる")),
             Triple("抱きしめた温もりで溶かすから", "dakishimeta nukumori de tokasu kara", listOf("抱きしめた", "温もり", "で", "溶かす", "から"))
         )
-        // IPADIC takes 笑 alone for the name えみ; UniDic reads the plain noun わらい there.
-        val uniDicReads = mapOf("(笑)から" to "(warai) kara", "(笑)からだ" to "(warai) kara da")
         for ((line, romaji, words) in cases) {
             fun read() = Readings.of(listOf(line), Script.JAPANESE).single().romanized to Readings.words(line, Script.JAPANESE).map { it.text }
             assertEquals(line, romaji to words, read())
-            assertEquals(line, (uniDicReads[line] ?: romaji) to words, TestUniDic.reading { read() })
+            assertEquals(line, romaji to words, TestUniDic.reading { read() })
         }
     }
 
@@ -3047,28 +3045,6 @@ class ReadingsTest {
         fun words() = Readings.words("溺れ死には", Script.JAPANESE).map { Triple(it.text, it.reading, it.lookup) }
         val split = listOf(Triple("溺れ死に", "おぼれじに", "溺れ死に"), Triple("は", null, "は"))
         assertEquals(listOf(split, split), listOf(words(), TestUniDic.reading { words() }))
-    }
-
-    @Test
-    fun tsukuAfterANounIsSaidAsTheNounOfBothSaysIt() {
-        // IPADIC reads 名付 as the noun なづけ and then いる, and splits 名付く into 名 and 付く, つく. A い after 付 is 付く's,
-        // said as the noun 名付 says it: なづ. 付け stays 付け, and a noun before another word stays that noun.
-        val cases = mapOf(
-            "今君と名付いてる全て欲しい" to "いまきみとなづいてるすべてほしい", "名付いて" to "なづいて", "名付いた" to "なづいた",
-            "名付いちゃった" to "なづいちゃった", "名付く" to "なづく",
-            "名付ける" to "なづける", "名付けた" to "なづけた", "番付" to "ばんづけ", "番付いい" to "ばんづけいい",
-            "日付いる？" to "ひづけいる？", "日付いれて" to "ひづけいれて", "色付いて" to "いろづいて", "火付く" to "ひつく", "傷付く" to "きずつく"
-        )
-        fun readings() = Readings.of(cases.keys.toList(), Script.JAPANESE).map { it.reading }
-        val expected = cases.values.toList()
-        assertEquals(listOf(expected, expected), listOf(readings(), TestUniDic.reading { readings() }))
-        // One verb, looked up as 名付く, and the ruby over 名付 alone.
-        fun words() = Readings.words("名付いてる全て", Script.JAPANESE).map { Triple(it.text, it.reading, it.lookup) }
-        val split = listOf(Triple("名付いてる", "なづいてる", "名付く"), Triple("全て", "すべて", "全て"))
-        assertEquals(listOf(split, split), listOf(words(), TestUniDic.reading { words() }))
-        fun parts() = Readings.of(listOf("名付いて"), Script.JAPANESE).single().parts
-        val ruby = listOf(Ruby("名付", "なづ"), Ruby("いて"))
-        assertEquals(listOf(ruby, ruby), listOf(parts(), TestUniDic.reading { parts() }))
     }
 
     @Test

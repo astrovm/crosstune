@@ -664,22 +664,34 @@ class ReadingsContextTest {
     }
 
     @Test
-    fun uniDicReadsAPlainNounWhereIpadicHasANameByTheWordsAroundIt() {
-        // IPADIC takes 河原 and 白石 for surnames wherever they stand. UniDic reads the riverbed and a white stone by the
-        // words around them, and keeps the names: 高木の家, 白石の上, and a name with its suffix or given name after it.
-        val plain = listOf(
-            "河原の道を 自転車で" to "かわらのみちを じてんしゃで", "河原の石" to "かわらのいし", "夕暮れの河原" to "ゆうぐれのかわら",
-            "河原に座る" to "かわらにすわる", "白石を拾う" to "しろいしをひろう"
+    fun aSurnameStaysANameWhereUniDicReadsAPlainNounByItsParticle() {
+        // UniDic reads 河原 and 白石 as plain nouns after の, に or を, and 笑 as わらい after a surname, people or not.
+        // IPADIC's names stay: these are people.
+        assertBothRead(
+            listOf(
+                "河原に会いたい" to ("kawahara ni aitai" to "河原=河原|に=に|会いたい=会う"),
+                "白石を呼んで" to ("shiraishi o yonde" to "白石=白石|を=を|呼んで=呼ぶ"),
+                "山田笑です" to ("yamada emi desu" to "山田=山田|笑=笑|です=です")
+            )
         )
-        val names = listOf(
-            "高木の家" to "たかぎのいえ", "高木が好き" to "たかぎがすき", "白石の上" to "しらいしのうえ", "中島の家" to "なかじまのいえ",
-            "河原君と" to "かわはらくんと", "河原さんと" to "かわはらさんと", "河原太郎" to "かわはらたろう",
-            "高木君と" to "たかぎくんと", "太郎君と" to "たろうくんと", "上野で会おう" to "うえのであおう", "河原" to "かわはら"
+    }
+
+    @Test
+    fun aNounBeforeTsukuStaysItsOwnWord() {
+        // No dictionary has 受付く, 手付く, 目付く or 名付く: a noun then いる or 付く stays two words, read as each is.
+        assertBothRead(
+            listOf(
+                "受付いてくれる？" to ("uketsuke ite kureru？" to "受付=受付|いて=いる|くれる=くれる"),
+                "床に手付いて" to ("yuka ni te tsuite" to "床=床|に=に|手=手|付いて=付く"),
+                "どこに目付いてんだ" to ("doko ni me tsuite nda" to "どこ=どこ|に=に|目=目|付いて=付く|んだ=ん")
+            )
         )
-        fun kana(lines: List<Pair<String, String>>) = lines.map { (line, _) -> kanaOf(line) }
-        assertEquals((plain + names).map { it.second }, TestUniDic.reading { kana(plain + names) })
-        assertEquals(names.map { it.second }, kana(names))
-        // IPADIC alone has the same name and の before 石 as before 家: 河原の石 stays the surname, and 河原で is the riverbed.
-        assertEquals(listOf("かわはらのいし", "かわらであそぶ"), kana(listOf("河原の石" to "", "河原で遊ぶ" to "")))
+        // So the lyric's 名付いてる keeps IPADIC's noun 名付, なづけ, though it is sung なづいてる.
+        val kana = listOf("誰か受付いた？" to "だれかうけつけいた？", "今君と名付いてる全て欲しい" to "いまきみとなづけいてるすべてほしい")
+        fun check() {
+            for ((line, read) in kana) assertEquals(line, read, kanaOf(line))
+        }
+        check()
+        TestUniDic.reading(::check)
     }
 }
