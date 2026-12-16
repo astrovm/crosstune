@@ -144,7 +144,8 @@ class ScreenRecompositionTest {
         var state by mutableStateOf(UiState(word = WordMeaning(word, looking = true)))
         var send by mutableStateOf<(String) -> Unit>({ calls += "old $it" })
         reportFromSheet { opener ->
-            WrongReadingDialog(word, word.shown(state.learning.romajiTyped), state.report, onSend = send, onDismiss = { open = false }, opener = opener)
+            val shown = remember(state.learning.romajiTyped) { word.shown(state.learning.romajiTyped) }
+            WrongReadingDialog(word, shown, state.report, onSend = send, onDismiss = { open = false }, opener = opener)
         }
         compose.onNodeWithText("今日  きょう  kyoo  kyou").assertExists()
         compose.onNode(hasSetTextAction()).performTextInput("こんにち")

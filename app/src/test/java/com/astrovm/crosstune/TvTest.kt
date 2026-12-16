@@ -1720,6 +1720,36 @@ class TvTest {
     }
 
     @Test
+    fun closingATvCardWithoutARecentRowStillClearsCleanly() {
+        val first = recentSong(1)
+        val second = recentSong(2)
+        for (initial in listOf(
+            UiState(phone = Phone.TV, error = AppError.NOT_FOUND, history = listOf(second)),
+            UiState(phone = Phone.TV, link = first.link, result = first.metadata, history = listOf(second)),
+            UiState(phone = Phone.PHONE, link = first.link, result = first.metadata, history = listOf(first)),
+        )) {
+            val state = mutableStateOf(initial)
+            val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+            try {
+                val activity = screen.get()
+                activity.setContent {
+                    CrosstuneTheme {
+                        CrosstuneScreen(state.value, ScreenActions(onClear = {
+                            state.value = state.value.copy(link = null, result = null, error = null)
+                        }))
+                    }
+                }
+                composeRule.waitForIdle()
+                activity.onBackPressedDispatcher.onBackPressed()
+                composeRule.waitForIdle()
+                assertTrue(state.value.idle)
+            } finally {
+                screen.pause().stop().destroy()
+            }
+        }
+    }
+
+    @Test
     fun playingTheFirstSongUsesItsLatestDetailsWhenThePlaylistCardFillsIn() {
         val first = MusicMetadata("First", "Band")
         val filled = first.copy(album = "Its Album")

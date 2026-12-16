@@ -1999,6 +1999,54 @@ class SingingTest {
     }
 
     @Test
+    fun twoWhilesAgreeingLessThanTwoSecondsOffOrAfterManualNudgeAreNotKept() {
+        // Under WORDS_OFF_MS: two weak whiles agreeing 1.5 s off do not trigger corroborated sync.
+        lines = takeLines
+        lyricsTimedFor(null, takeTimes)
+        singing.answer = {
+            val now = SystemClock.elapsedRealtime()
+            when (singing.hears) {
+                1 -> Sung(now, listOf(2, 3).flatMap { takeWords(it, 1..3, MainViewModel.WORDS_OFF_MS - 500L, now) })
+                2 -> Sung(now, listOf(6, 7).flatMap { takeWords(it, 1..3, MainViewModel.WORDS_OFF_MS - 500L, now) })
+                else -> awaitCancellation()
+            }
+        }
+        openLyrics()
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertFalse(model().uiState.lyricsSynced)
+        assertFalse(prefs().contains("lyrics_sync"))
+
+        // If the user nudges sync while the off-thread corroboration is in flight, mayKeepPending() rejects it on return.
+        val holding = AtomicBoolean(false)
+        val held = CopyOnWriteArrayList<Runnable>()
+        MainActivity.systemDispatcher = object : CoroutineDispatcher() {
+            override fun isDispatchNeeded(context: CoroutineContext) = holding.get()
+            override fun dispatch(context: CoroutineContext, block: Runnable) = if (holding.get()) held.add(block).let {} else block.run()
+        }
+        composeRule.runOnIdle { model().dismissLyrics() }
+        singing.hears = 0
+        twoWeakWhiles()
+        val answer = singing.answer
+        singing.answer = { answer().also { if (singing.hears == 2) holding.set(true) } }
+        openLyrics()
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        passes(20_000)
+        waitUntil { held.isNotEmpty() }
+        holding.set(false)
+        composeRule.runOnIdle { model().nudgeSync(500) }
+        held.forEach { it.run() }
+        passes(1_000)
+        assertEquals(takeTimes.map { it * 1_000L + 500L }, model().uiState.lyricLines.map { it.timeMs })
+    }
+
+    @Test
     fun pickedUpLateOneWhileHeardFarEarlierIsReportedWithoutKeepingIt() {
         val times = listOf(60, 63, 66, 90, 93, 96)
         lyricsTimedFor(null, times)

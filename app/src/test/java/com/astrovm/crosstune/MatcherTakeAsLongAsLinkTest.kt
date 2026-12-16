@@ -40,7 +40,8 @@ class MatcherTakeAsLongAsLinkTest {
         linkMs: Long = lengthMs,
         appleDown: Boolean = false,
         artistId: Long? = ARTIST_ID,
-        artistLookupFails: Boolean = false
+        artistLookupFails: Boolean = false,
+        krSearch: String = ""
     ): ExactMatcher.Lookup {
         val idField = artistId?.let { ""","artistId":$it""" }.orEmpty()
         val us = """{"trackId":7$idField,"trackName":"$TITLE","artistName":"$LATIN_SINGER","collectionName":"Album","trackTimeMillis":$lengthMs}"""
@@ -52,7 +53,14 @@ class MatcherTakeAsLongAsLinkTest {
             val id = url.queryParameter("id")
             when {
                 url.host == "itunes.apple.com" && appleDown -> throw IOException("Apple is down")
-                url.host == "itunes.apple.com" && url.encodedPath == "/search" -> FakeSpotify.html(request, """{"results":[${if (store == "US") us else ""}]}""")
+                url.host == "itunes.apple.com" && url.encodedPath == "/search" -> {
+                    val body = when (store) {
+                        "US" -> us
+                        "KR" -> krSearch
+                        else -> ""
+                    }
+                    FakeSpotify.html(request, """{"results":[$body]}""")
+                }
                 url.host == "itunes.apple.com" && url.encodedPath == "/lookup" && id == ARTIST_ID.toString() -> {
                     if (artistLookupFails) throw IOException("KR artist lookup failed")
                     FakeSpotify.html(request, """{"results":[${if (store == "KR") krArtist else ""}]}""")
@@ -72,8 +80,9 @@ class MatcherTakeAsLongAsLinkTest {
         linkMs: Long = lengthMs,
         appleDown: Boolean = false,
         artistId: Long? = ARTIST_ID,
-        artistLookupFails: Boolean = false
-    ): String? = (lookup(songs, lengthMs, linkMs, appleDown, artistId, artistLookupFails).match as? ExactMatcher.Match.Found)?.url
+        artistLookupFails: Boolean = false,
+        krSearch: String = ""
+    ): String? = (lookup(songs, lengthMs, linkMs, appleDown, artistId, artistLookupFails, krSearch).match as? ExactMatcher.Match.Found)?.url
 
     private val prayer = song("A fake prayer (가짜 기도)", "prayer00000", "3:45", album = "Destiny")
     private val pray = song("A fake pray (가짜 기도)", "pray0000000", "3:44", album = "Love")
@@ -116,8 +125,10 @@ class MatcherTakeAsLongAsLinkTest {
         val failed = lookup(listOf(prayer, original), artistLookupFails = true)
         assertEquals(WATCH + "prayer00000", (failed.match as? ExactMatcher.Match.Found)?.url)
         assertNotNull(failed.retry)
-        // Unplayable rows or different takes with the right length are skipped too.
+        // Unplayable rows, rejected conflicting takes, or different takes with the right length are skipped too.
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("가짜 기도", "", "3:47", artist = SINGER))))
+        val conflictingKr = """{"trackId":999,"trackName":"가짜 기도","artistName":"$SINGER","collectionName":"Album (Live)","trackTimeMillis":227000}"""
+        assertEquals(WATCH + "prayer00000", find(listOf(prayer, original), krSearch = conflictingKr))
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("가짜 기도 (Live)", "live0000000", "3:47", artist = SINGER))))
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("가짜 기도 (From The First Take)", "rerec000000", "3:47", artist = SINGER))))
     }

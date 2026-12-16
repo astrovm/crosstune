@@ -2745,7 +2745,7 @@ internal class ExactMatcher(
     private inner class DiscoRequest(metadata: MusicMetadata) {
         val named = metadata.requestsDisco()
         val title = metadata.title.takeIf { metadata.type == ItemType.TRACK && Takes.requestsDisco(it) }
-            ?.let { albumKey(it, disco = true) }?.takeIf(String::isNotEmpty)
+            ?.let { albumKey(it, disco = true).takeIf(String::isNotEmpty) }
         val album = metadata.album?.takeIf(Takes::requestsDisco)?.let { albumKey(it, disco = true) }
         private val length = metadata.linkLengthMs
 

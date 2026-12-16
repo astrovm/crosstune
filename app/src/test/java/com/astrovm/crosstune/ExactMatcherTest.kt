@@ -1616,6 +1616,7 @@ class ExactMatcherTest {
             assertNull(find(link.copy(album = "黄昏のBAY CITY (Deluxe Live)"), single, mix))
             assertEquals(singleUrl, find(link.copy(album = link.title), single, mix))
             assertEquals(singleUrl, find(link.copy(album = null), single, mix))
+            assertEquals(singleUrl, find(link.copy(album = "   "), single, mix))
             assertEquals(singleUrl, find(link.copy(lengthMs = 250_373), single, mix))
         }
     }
@@ -6209,6 +6210,9 @@ class ExactMatcherTest {
         assertNull(matcher.find(MusicService.YOUTUBE_MUSIC, song.copy(lengthMs = null)))
         namesAndTabs(songs = listOf(youTubeMusicRow(disco, "八神純子 • Full Moon • 7:27", videoId = id)))
         assertEquals("https://music.youtube.com/watch?v=$id", matcher("US").find(MusicService.YOUTUBE_MUSIC, song.copy(title = disco, lengthMs = null)))
+        // A title consisting only of a disco tag or an album-type lookup still leaves DiscoRequest.title null.
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("(Disco Version)", "Band", lengthMs = null)))
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Album (Disco Version)", "Band", type = ItemType.ALBUM)))
     }
 
     @Test

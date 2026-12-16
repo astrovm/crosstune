@@ -4079,7 +4079,7 @@ internal class MainViewModel(
      */
     private fun keepInTime() {
         val shown = uiState.lyricsFor ?: return
-        uiState = uiState.copy(following = appFollowing?.let(::inSong) ?: heardFollowing(shown), lyricsOffTake = timedForAnother(shown))
+        uiState = uiState.copy(following = appFollowing.let { if (it != null) inSong(it) else heardFollowing(shown) }, lyricsOffTake = timedForAnother(shown))
         hearSinging()
     }
 
@@ -4817,7 +4817,7 @@ internal class MainViewModel(
 
     /** What the app plays followed again as [inSong] has it now, as whether the lines are known to be in time changed. */
     private fun followAgain() {
-        uiState = uiState.copy(following = appFollowing?.let(::inSong) ?: uiState.following)
+        uiState = uiState.copy(following = appFollowing.let { if (it != null) inSong(it) else uiState.following })
     }
 
     private fun mayKeepPending() = syncPoints.isEmpty() && !keptByHand && !timedByHand
@@ -5149,7 +5149,7 @@ internal class MainViewModel(
         if (playing?.let(::mayGuessLead) == true && guessedLeadMs == null) guessLead(playing, song)
         calibrateIfNeeded(playing)
         // What the app plays tells whether the words are timed for it.
-        uiState = uiState.copy(following = playing?.let(::inSong) ?: heardFollowing(song) ?: left?.let { Following(it, app = null, canSeek = false) }, lyricsOffTake = timedForAnother(song), lyricLines = if (shownPoints.isEmpty()) uiState.lyricLines else linesFrom(song, shownPoints))
+        uiState = uiState.copy(following = if (playing != null) inSong(playing) else heardFollowing(song) ?: left?.let { Following(it, app = null, canSeek = false) }, lyricsOffTake = timedForAnother(song), lyricLines = if (shownPoints.isEmpty()) uiState.lyricLines else linesFrom(song, shownPoints))
         hearSinging()
     }
 
