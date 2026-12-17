@@ -7262,25 +7262,43 @@ class MainActivityTest {
             assertEquals("Status bar icons", dark, bars.isAppearanceLightStatusBars)
             assertEquals("Navigation bar icons", dark, bars.isAppearanceLightNavigationBars)
         }
-        launch()
-        assertDarkIcons(true)
-        resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
-        click(string(R.string.lyrics_button))
-        waitForText("Only plain")
-        assertDarkIcons(false)
-        // Turning visuals off restores light lyrics and dark system bar icons.
-        composeRule.onNodeWithContentDescription(string(R.string.visuals_options)).performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(string(R.string.visuals_hide)).performClick()
-        composeRule.waitForIdle()
-        assertDarkIcons(true)
-        // Turning visuals back on switches the bars back to light icons; dismissing lyrics restores dark icons.
-        composeRule.onNodeWithContentDescription(string(R.string.visuals_show)).performClick()
-        composeRule.waitForIdle()
-        assertDarkIcons(false)
-        composeRule.onAllNodesWithContentDescription(string(R.string.dismiss_button)).onFirst().performClick()
-        composeRule.waitForIdle()
-        assertDarkIcons(true)
+        val heard = MusicMetadata("Dakare Ni Kita Onna", "Kingo Hamada")
+        MainActivity.hearingFactory = { SongHearing { Heard.Song(heard, null, 5_000, android.os.SystemClock.elapsedRealtime()) } }
+        try {
+            launch()
+            assertDarkIcons(true)
+            resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
+            click(string(R.string.lyrics_button))
+            waitForText("Only plain")
+            assertDarkIcons(false)
+            // Turning visuals off restores light lyrics and dark system bar icons.
+            composeRule.onNodeWithContentDescription(string(R.string.visuals_options)).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(string(R.string.visuals_hide)).performClick()
+            composeRule.waitForIdle()
+            assertDarkIcons(true)
+            // Turning visuals back on switches the bars back to light icons; dismissing lyrics restores dark icons.
+            composeRule.onNodeWithContentDescription(string(R.string.visuals_show)).performClick()
+            composeRule.waitForIdle()
+            assertDarkIcons(false)
+            composeRule.onAllNodesWithContentDescription(string(R.string.dismiss_button)).onFirst().performClick()
+            composeRule.waitForIdle()
+            assertDarkIcons(true)
+            // If Settings stays open when the lyrics shortcut finds a song, Settings keeps dark icons until closed.
+            openSettings()
+            assertDarkIcons(true)
+            checkNotNull(controller).newIntent(MainActivity.lyricsIntent(app))
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                model().uiState.lyricsFor != null && !model().uiState.listening
+            }
+            composeRule.waitForIdle()
+            assertDarkIcons(true)
+            composeRule.onNodeWithContentDescription(string(R.string.back_button)).performClick()
+            composeRule.waitForIdle()
+            assertDarkIcons(false)
+        } finally {
+            MainActivity.hearingFactory = null
+        }
     }
 
     @Test
