@@ -7,12 +7,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.lang.ref.Cleaner
 import java.lang.reflect.Method
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.util.Arrays
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.zip.CRC32
 import java.util.zip.CRC32C
 import java.util.zip.Deflater
@@ -130,22 +134,62 @@ class GrowthTest {
         // Work on another thread isn't counted: a reading that has another do it fails, by its text's name, however it
         // hands the work over, as long as it waits for it. A pool's thread and each worker are started before, and wait.
         val pool = Executors.newSingleThreadExecutor()
+        val refHandlerPool = Executors.newSingleThreadExecutor { task -> Thread(task, "Reference Handler") }
+        val cleanerPool = Executors.newSingleThreadExecutor { task -> Thread(task, "Common-Cleaner") }
         pool.submit { }.get()
-        val handed = mapOf<String, (String) -> Any?>(
-            "a thread it starts" to { text -> thread { squared(text) }.join() },
-            "a thread named Reference Handler" to { text -> thread(name = "Reference Handler") { squared(text) }.join() },
-            "a thread named Common-Cleaner" to { text -> thread(name = "Common-Cleaner") { squared(text) }.join() },
-            "a pool it wakes" to { text -> pool.submit<Int> { squared(text) }.get() },
-            // Its carrier thread does a virtual thread's work. Started by name, as Android has no virtual threads.
-            "a virtual thread" to { text -> (VIRTUAL.invoke(null, Runnable { squared(text) }) as Thread).join() },
-            "a coroutine elsewhere" to { text -> runBlocking { withContext(Dispatchers.Default) { squared(text) } } },
-        )
-        val failed = handed.filter { (name, read) -> failsByName(name, read) }.keys
-        pool.shutdown()
-        val woken = Worker.Woken.entries.map(::named).filterIndexed { each, name ->
-            Worker(Worker.Woken.entries[each]) { squared(it) }.use { worker -> failsByName(name, worker::read) }
+        refHandlerPool.submit { }.get()
+        cleanerPool.submit { }.get()
+        val cleanerTasks = LinkedBlockingQueue<() -> Unit>()
+        val stopCleaner: () -> Unit = {}
+        val cleanerStarted = CountDownLatch(1)
+        val userCleaner = Cleaner.create()
+        fun registerOnFreshObject() {
+            userCleaner.register(Any()) {
+                Thread.currentThread().name = "Common-Cleaner"
+                cleanerStarted.countDown()
+                while (true) {
+                    val task = cleanerTasks.take()
+                    if (task === stopCleaner) break
+                    task()
+                }
+            }
         }
-        assertEquals(handed.keys + Worker.Woken.entries.map(::named), failed + woken)
+        registerOnFreshObject()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!cleanerStarted.await(20, TimeUnit.MILLISECONDS) && System.nanoTime() < deadline) {
+            System.gc()
+        }
+        assertEquals("Cleaner.create() thread did not start", 0L, cleanerStarted.count)
+        try {
+            val handed = mapOf<String, (String) -> Any?>(
+                "a thread it starts" to { text -> thread { squared(text) }.join() },
+                "a Thread named Reference Handler" to { text -> Thread({ squared(text) }, "Reference Handler").apply { start(); join() } },
+                "a pool named Reference Handler" to { text -> refHandlerPool.submit<Int> { squared(text) }.get() },
+                "a pool named Common-Cleaner" to { text -> cleanerPool.submit<Int> { squared(text) }.get() },
+                "a Cleaner thread renamed Common-Cleaner" to { text ->
+                    val done = CountDownLatch(1)
+                    cleanerTasks.put {
+                        squared(text)
+                        done.countDown()
+                    }
+                    done.await()
+                },
+                "a pool it wakes" to { text -> pool.submit<Int> { squared(text) }.get() },
+                // Its carrier thread does a virtual thread's work. Started by name, as Android has no virtual threads.
+                "a virtual thread" to { text -> (VIRTUAL.invoke(null, Runnable { squared(text) }) as Thread).join() },
+                "a coroutine elsewhere" to { text -> runBlocking { withContext(Dispatchers.Default) { squared(text) } } },
+            )
+            val failed = handed.filter { (name, read) -> failsByName(name, read) }.keys
+            val woken = Worker.Woken.entries.map(::named).filterIndexed { each, name ->
+                Worker(Worker.Woken.entries[each]) { squared(it) }.use { worker -> failsByName(name, worker::read) }
+            }
+            assertEquals(handed.keys + Worker.Woken.entries.map(::named), failed + woken)
+        } finally {
+            cleanerTasks.put(stopCleaner)
+            pool.shutdown()
+            refHandlerPool.shutdown()
+            cleanerPool.shutdown()
+        }
     }
 
     @Test

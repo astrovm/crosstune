@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.Deflater;
 
 /**
  * The work one thread does, in steps: each call, each time a loop goes round, each element an array copy moves, a new
@@ -34,6 +35,14 @@ public final class Work {
 
     private static long beside;
     private static String busiest = "";
+
+    /**
+     * Thread IDs of OpenJDK's singleton Reference Handler and Common-Cleaner threads, captured once when the agent
+     * loads this class before any application or test code runs. Neither thread can run application or test code, and
+     * capturing their IDs at startup ensures a user-created thread (including a {@code Cleaner.create()} thread renamed
+     * to {@code Common-Cleaner}) is never ignored.
+     */
+    private static final Set<Long> JVM_CLEANUP_THREAD_IDS = captureJvmCleanupThreadIds();
 
     private Work() {
     }
@@ -95,7 +104,7 @@ public final class Work {
         // It runs first in Thread.exit: a throw here would skip the rest of it, so nothing leaves.
         try {
             Thread thread = Thread.currentThread();
-            if (!measured || thread == counted || isJvmCleanupThread(thread)) return;
+            if (!measured || thread == counted || JVM_CLEANUP_THREAD_IDS.contains(thread.getId())) return;
             ended.put(thread.getId(), threads().getCurrentThreadCpuTime());
             endedNames.put(thread.getId(), thread.getName());
         } catch (Throwable lost) {
@@ -202,23 +211,21 @@ public final class Work {
 
     /** The processor time each thread but this one and JVM internal GC cleanup threads has taken, in nanoseconds, by its id. */
     private static Map<Long, Long> times(ThreadMXBean threads) {
-        Set<Long> ignored = jvmCleanupThreadIds();
         Map<Long, Long> times = new HashMap<>();
         long self = Thread.currentThread().getId();
         for (long id : threads.getAllThreadIds()) {
-            if (id == self || ignored.contains(id)) continue;
+            if (id == self || JVM_CLEANUP_THREAD_IDS.contains(id)) continue;
             long time = threads.getThreadCpuTime(id);
             if (time >= 0) times.put(id, time);
         }
         return times;
     }
 
-    /**
-     * JVM-internal GC reference bookkeeping threads that cannot run application or test code
-     * (checked by bootstrap class and exact name so user threads with the same name still count).
-     */
-    private static Set<Long> jvmCleanupThreadIds() {
+    private static Set<Long> captureJvmCleanupThreadIds() {
+        // Ensure OpenJDK's internal Common-Cleaner thread has started before snapshotting thread IDs.
+        new Deflater().end();
         ThreadGroup root = Thread.currentThread().getThreadGroup();
+        if (root == null) return Set.of();
         while (root.getParent() != null) root = root.getParent();
         Thread[] list = new Thread[Math.max(16, root.activeCount() * 2)];
         int count;
@@ -230,7 +237,7 @@ public final class Work {
             Thread thread = list[i];
             if (thread != null && isJvmCleanupThread(thread)) ids.add(thread.getId());
         }
-        return ids;
+        return Set.copyOf(ids);
     }
 
     private static boolean isJvmCleanupThread(Thread thread) {
