@@ -1,7 +1,9 @@
 package com.astrovm.crosstune
 
 import com.astrovm.crosstune.LyricsFinder.Lyrics
+import kotlin.coroutines.CoroutineContext
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -25,6 +27,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Runs under Robolectric for the real org.json implementation. */
 @RunWith(RobolectricTestRunner::class)
@@ -3333,6 +3336,50 @@ class LyricsFinderTest {
         assertEquals(listOf("A - B - C", "A"), fake.requestedUrls.filter { it.startsWith("https://lrclib.net/") }.mapNotNull { it.toHttpUrl().queryParameter("track_name") })
     }
 
+
+    @Test
+    fun wordsThatReadAsRomajiAndAsKoreanAreRomajiAndEitherScriptWrittenInsteadIsNeither() {
+        // Lines made up for the test: every word reads as both, with three of each language's little words.
+        val both = "nae geu uri wa ga ni"
+        assertEquals(true, isRomaji(both))
+        assertEquals(true, isRomanizedKorean(both))
+        assertEquals(Script.JAPANESE, romanizedScript(both))
+        val korean = "nae geu uri neomu dasi saranghae"
+        assertEquals(Script.KOREAN, romanizedScript(korean))
+        assertEquals(Script.KOREAN, romanizedScript(korean.uppercase()))
+        // With Hangul in it, it's Korean already; with kana, Japanese, which is neither in Latin letters.
+        assertNull(romanizedScript("$korean 사랑"))
+        assertEquals(Script.JAPANESE, romanizedScript("$both 사랑"))
+        assertNull(romanizedScript("$both の"))
+        assertNull(romanizedScript("I walked along the river tonight"))
+        assertNull(romanizedScript(""))
+    }
+
+    @Test
+    fun wordsKeptAreReadAndCleanedAwayFromTheCaller() {
+        val file = File.createTempFile("lyrics-away", ".json").apply { delete(); deleteOnExit() }
+        val cache = LookupCache(file, Dispatchers.Unconfined)
+        runBlocking { cache.keep("${LyricsFinder.CACHE_VERSION}\u0000song\u0000band\u0000", """{"words":"Saved sheet (x2)","lines":[],"provisional":false}""") }
+        val matching = CountingDispatcher()
+        val finder = LyricsFinder(fake.client(), "test", cache = LookupCache(file, Dispatchers.Unconfined), busyPauseMs = 0, matching = matching)
+        val result = runBlocking { finder.firstLook(MusicMetadata("Song", "Band", recordingId = "")) }
+        // Cleaned of the note on how it's played, as shown.
+        assertEquals("Saved sheet", (result.lyrics as Lyrics.Found).words)
+        assertTrue(result.final)
+        // Read from the cache once, and cleaned once, both on the matching dispatcher.
+        assertEquals(2, matching.dispatched.get())
+        file.delete()
+    }
+
+    /** Runs each block where it's sent, counting how many were. */
+    private class CountingDispatcher : CoroutineDispatcher() {
+        val dispatched = AtomicInteger()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            dispatched.incrementAndGet()
+            block.run()
+        }
+    }
 
     @Test
     fun romajiIsJapaneseInLatinLettersNotEnglish() {

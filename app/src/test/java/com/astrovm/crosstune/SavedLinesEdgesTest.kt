@@ -11,7 +11,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -361,5 +363,32 @@ class SavedLinesEdgesTest {
         assertEquals(1, lineNow("a", null, listOf("b", "a!"), null))
         assertEquals(-1, lineNow("a", null, listOf("b", "ab"), null))
         assertEquals(-1, lineNow("ab", null, listOf("b", "c"), null))
+    }
+
+    @Test
+    fun linesAreReadOnceUntilWhatsKeptChangesHereOrElsewhere() {
+        val store = SavedLinesStore(prefs)
+        assertTrue(store.load().isEmpty())
+        // Written as a Chinese site writes it, the line is read as Japan writes it, once.
+        prefs.edit().putString("saved_lines", """[{"text":"这夜の","title":"Demo","artist":"Band"}]""").commit()
+        val first = store.load()
+        assertEquals("這夜の", first.single().text)
+        assertSame(first, store.load())
+
+        // Graded here, what's kept now is read.
+        val graded = store.practised(first.single(), Grade.GOOD, 1_000L)
+        val again = store.load()
+        assertNotSame(first, again)
+        assertEquals(graded, again)
+        assertTrue(again.single().due > 0)
+        assertSame(again, store.load())
+
+        // Changed by another store, or straight in the preferences, it's read again too.
+        SavedLinesStore(prefs).toggle(night)
+        assertEquals(listOf(night.text, "這夜の"), store.load().map { it.text })
+        prefs.edit().putString("saved_lines", """[{"text":"朝","title":"Demo","artist":"Band"}]""").commit()
+        assertEquals(listOf("朝"), store.load().map { it.text })
+        prefs.edit().remove("saved_lines").commit()
+        assertTrue(store.load().isEmpty())
     }
 }

@@ -2748,17 +2748,29 @@ internal fun lineStyle(headline: TextStyle, look: WordsLook, page: Boolean, scal
     ).writing(text)
 }
 
-/** Each of [lines] as drawn, with [chords] and what helps read them as [learning] has it, and its style, for [FitAhead] to fit. */
+/**
+ * Each of [lines] as drawn, with [chords] and what helps read them as [learning] has it, and its style, for [FitAhead] to fit. Drawn again only
+ * when what draws them changes, see [shownInLines], not as ChatGPT writes what a line or the song means.
+ */
+@VisibleForTesting
 @Composable
-private fun rememberLinesAhead(lines: List<String>, chords: List<LineChords>, learning: Learning, look: WordsLook, page: Boolean, centered: Boolean): List<FitLine> {
+internal fun rememberLinesAhead(lines: List<String>, chords: List<LineChords>, learning: Learning, look: WordsLook, page: Boolean, centered: Boolean): List<FitLine> {
     val headline = MaterialTheme.typography.headlineSmall
-    return remember(lines, chords, learning, look, page, centered, headline) {
+    val shown = learning.shownInLines()
+    return remember(lines, chords, shown, look, page, centered, headline) {
         lines.mapIndexed { index, line ->
-            val help = learning.helpFor(index)
-            drawnLine(line, help?.instead, help, chords.getOrNull(index), lineStyle(headline, look, page, learning.wordsScale, centered, line))
+            val help = shown.helpFor(index)
+            drawnLine(line, help?.instead, help, chords.getOrNull(index), lineStyle(headline, look, page, shown.wordsScale, centered, line))
         }
     }
 }
+
+/** Only what [helpFor] and the words' size read of it: the same while ChatGPT explains a line, the song or its artist, or answers about them. */
+internal fun Learning.shownInLines() = Learning(
+    readings = readings, romanized = romanized, translation = translation, readingScale = readingScale, wordsScale = wordsScale,
+    translationScale = translationScale, script = script, lines = lines, translations = translations, wordsAs = wordsAs,
+    romajiTyped = romajiTyped, katakanaAsHiragana = katakanaAsHiragana
+)
 
 /**
  * The brightest any color of the visuals gets under words, however bright they're set or a preset goes,

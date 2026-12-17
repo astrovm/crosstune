@@ -367,7 +367,7 @@ internal class ArtworkLoader(
     }
 
     private fun fileName(url: String): String =
-        MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+        MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).hex()
 
     /** Covers are shown at most ~100dp, so large ones (Deezer's are 1000px) are sampled down to save memory. */
     private fun decode(bytes: ByteArray): Bitmap? {

@@ -258,4 +258,48 @@ class LookupCacheTest {
         assertEquals("found later", cache.getOrAsk("song") { "found later" })
         assertEquals("found later", cache().peek("song"))
     }
+
+    @Test
+    fun aSaveWritesWhatWasKeptWhenItWasSavedInOrderOnceTheDiskIsFree() = runBlocking {
+        val io = Gate()
+        val pinned = File(dir, "kept/lookups.json")
+        val answers = LookupCache(file, io, pinnedFile = pinned)
+        answers.put("a", "1")
+        withContext(Pinning("song")) { answers.put("pinned", "p") }
+        answers.put("b", "2")
+        io.held = true
+        // The caller only copies what's kept: nothing is written while the disk is busy.
+        answers.save()
+        assertEquals(false, file.exists())
+        // Found after that save, it waits for the next one.
+        answers.put("c", "3")
+        io.letGo()
+        assertEquals(listOf("a", "b"), keys(file))
+        assertEquals(listOf("pinned"), keys(pinned))
+
+        answers.flush()
+        assertEquals(listOf("a", "b", "c"), keys(file))
+        val entry = JSONArray(pinned.readText()).getJSONArray(0)
+        assertEquals("p", entry.getString(1))
+        assertEquals(1, entry.getInt(2))
+        assertEquals(listOf("song"), entry.getJSONArray(4).let { pins -> (0 until pins.length()).map(pins::getString) })
+    }
+
+    @Test
+    fun asManyAsMayBeKeptAreAllKeptAndOneMoreDropsTheOldestLoose() = runBlocking {
+        val cache = LookupCache(file, Dispatchers.Unconfined, maxEntries = 3)
+        withContext(Pinning("song")) { cache.put("pinned", "p") }
+        cache.put("a", "1")
+        cache.put("b", "2")
+        // Three kept, as many as may be: none goes.
+        assertEquals(listOf("pinned", "a", "b"), cache.entries().map { it.first })
+        cache.put("c", "3")
+        // Four: the pinned one doesn't count, so three loose are still as many as may be.
+        assertEquals(listOf("pinned", "a", "b", "c"), cache.entries().map { it.first })
+        cache.put("d", "4")
+        assertEquals(listOf("pinned", "b", "c", "d"), cache.entries().map { it.first })
+    }
+
+    /** The keys written to [file], in order. */
+    private fun keys(file: File) = JSONArray(file.readText()).let { list -> (0 until list.length()).map { list.getJSONArray(it).getString(0) } }
 }
