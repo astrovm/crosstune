@@ -491,6 +491,9 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     // A link from another app on its way out shows just that, the fixes waiting till after.
     val fixes = state.fixes?.takeIf { !state.handingOff }
     val screen = screenOf(state, fixes, showSettings, showPracticeList)
+    val darkScreen = LocalDarkScreen.current
+    val darkBars = darkSystemBars(screen, state)
+    SideEffect { darkScreen?.value = darkBars }
     val tv = state.phone == Phone.TV
     // On a TV, Back from the player can return to the words that opened it (Issue #1523).
     val playerFromWords = rememberSaveable { mutableStateOf(false) }
@@ -2989,3 +2992,10 @@ private fun PlaylistEnd(list: MusicMetadata, state: UiState, actions: ScreenActi
         if (!floats) PlayButton(list, state, actions, visible)
     }
 }
+
+/** Updated by [CrosstuneScreen] when the resolved screen paints dark over light mode. */
+internal val LocalDarkScreen = staticCompositionLocalOf<MutableState<Boolean>?> { null }
+
+/** Whether [screen] paints dark over light mode, so the system bars need light icons. */
+internal fun darkSystemBars(screen: Screen, state: UiState): Boolean =
+    screen == Screen.LYRICS && state.visuals && state.practice == null

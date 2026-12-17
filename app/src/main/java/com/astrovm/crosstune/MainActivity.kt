@@ -35,9 +35,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.annotation.VisibleForTesting
@@ -782,18 +784,21 @@ class MainActivity : ComponentActivity() {
         setContent {
             val theme = viewModel.uiState.theme
             val dark = if (theme == ThemeMode.DARK) true else if (theme == ThemeMode.LIGHT) false else isSystemInDarkTheme()
-            // The bars' icons follow the app's look, which may not be the phone's.
-            LaunchedEffect(dark) {
+            val darkScreen = remember { mutableStateOf(false) }
+            val darkBars = dark || darkScreen.value // Light icons follow dark look and dark visuals.
+            LaunchedEffect(darkBars) {
                 enableEdgeToEdge(
-                    statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
-                    navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark }
+                    statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { darkBars },
+                    navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { darkBars }
                 )
             }
-            CrosstuneTheme(darkTheme = dark, palette = viewModel.uiState.palette, pureBlack = viewModel.uiState.pureBlack) {
-                CrosstuneScreen(
-                    state = viewModel.uiState,
-                    actions = screenActions()
-                )
+            CompositionLocalProvider(LocalDarkScreen provides darkScreen) {
+                CrosstuneTheme(darkTheme = dark, palette = viewModel.uiState.palette, pureBlack = viewModel.uiState.pureBlack) {
+                    CrosstuneScreen(
+                        state = viewModel.uiState,
+                        actions = screenActions()
+                    )
+                }
             }
         }
     }

@@ -156,7 +156,10 @@ function belongsTo(row: Obj, song: Song): boolean {
 
 // Read all the tags, so a remaster or single tag cannot hide a live take or remix.
 // An album can itself be called "En Vivo". A song called "Live Forever" has no version tag.
-const albumLabels = new Set(["live", "envivo", "aovivo", "endirecto", "unplugged", "remix"]);
+const albumLabels = new Set([
+  "live", "envivo", "aovivo", "endirecto", "unplugged", "remix",
+  "acoustic", "acustico", "acustica", "karaoke", "instrumental", "demo",
+]);
 const venues = ["live at ", "live in ", "live from "];
 
 function takeLabels(name: string, album: boolean): Set<string> {
@@ -170,7 +173,8 @@ function takeLabels(name: string, album: boolean): Set<string> {
   const labels = new Set<string>();
   for (const word of words(notes)) {
     if (word === "live" || word === "vivo" || word === "directo") labels.add("live");
-    if (word === "remix" || word === "unplugged") labels.add(word);
+    if (word === "acoustic" || word === "acustico" || word === "acustica") labels.add("acoustic");
+    if (word === "remix" || word === "unplugged" || word === "karaoke" || word === "instrumental" || word === "demo") labels.add(word);
   }
   return labels;
 }

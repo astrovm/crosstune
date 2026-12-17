@@ -618,4 +618,14 @@ class MainScreenTest {
         // Green to its edge, where the service's logo would sit on a white tile with a margin.
         listOf(icon.width / 2, 3).forEach { x -> assertEquals(android.graphics.Color.GREEN, icon.getPixel(x, icon.height / 2)) }
     }
+
+    @Test
+    fun darkSystemBarsOnlyAppliesToLyricsWithVisualsAndNoPracticeOverlay() {
+        val visualsOn = UiState(visuals = true)
+        assertTrue(darkSystemBars(Screen.LYRICS, visualsOn))
+        assertFalse(darkSystemBars(Screen.MAIN, visualsOn))
+        assertFalse(darkSystemBars(Screen.SETTINGS, visualsOn))
+        assertFalse(darkSystemBars(Screen.LYRICS, UiState(visuals = false)))
+        assertFalse(darkSystemBars(Screen.LYRICS, visualsOn.copy(practice = Practice())))
+    }
 }

@@ -98,17 +98,17 @@ Chords.kt:412-414 ChordSheets::letterAt	414	changed conditional boundary	1
 Chords.kt:883-883 ChordSheets::estimatedOffsets	883	changed conditional boundary	1
 Chords.kt:933-933 ChordSheets$Letters::key	933	changed conditional boundary	2
 ClipboardTileService.kt:19-19 ClipboardTileService::onClick	19	removed call to android/service/quicksettings/TileService::onClick	1
-CrosstuneScreen.kt:1502-1502 CrosstuneScreenKt::Handoff$lambda$0$0$1	1502	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
-CrosstuneScreen.kt:1555-1555 CrosstuneScreenKt::NoticeStrip$lambda$0	1555	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1779-1779 ComposableSingletons$CrosstuneScreenKt::lambda_603765026$lambda$0	1779	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1851-1851 CrosstuneScreenKt::ErrorCard$lambda$1	1851	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2052-2052 CrosstuneScreenKt::ResultMissingBanner$lambda$0	2052	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
-CrosstuneScreen.kt:2559-2559 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2559	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1505-1505 CrosstuneScreenKt::Handoff$lambda$0$0$1	1505	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
+CrosstuneScreen.kt:1558-1558 CrosstuneScreenKt::NoticeStrip$lambda$0	1558	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1782-1782 ComposableSingletons$CrosstuneScreenKt::lambda_603765026$lambda$0	1782	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1854-1854 CrosstuneScreenKt::ErrorCard$lambda$1	1854	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2055-2055 CrosstuneScreenKt::ResultMissingBanner$lambda$0	2055	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
+CrosstuneScreen.kt:2562-2562 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2562	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:263-263 ScreenActions::_init_$lambda$37	263	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$37	1
 CrosstuneScreen.kt:265-265 ScreenActions::_init_$lambda$39	265	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$39	1
-CrosstuneScreen.kt:2717-2717 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2717	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2805-2805 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2805	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2886-2886 CrosstuneScreenKt::DestinationPicker$lambda$1	2886	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2720-2720 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2720	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2808-2808 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2808	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2889-2889 CrosstuneScreenKt::DestinationPicker$lambda$1	2889	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneWidget.kt:310-310 CrosstuneWidgetKt::WidgetContent$lambda$0$0	310	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:323-323 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0$0	323	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	340	removed call to androidx/glance/layout/SpacerKt::Spacer	1
@@ -315,22 +315,22 @@ LyricsScreen.kt:823-823 LyricsScreenKt::LyricsHeader$lambda$9$2$0	823	Replaced f
 LyricsScreen.kt:823-823 LyricsScreenKt::LyricsHeader$lambda$9$2$0	823	Replaced float subtraction with addition	1
 LyricsScreen.kt:823-823 LyricsScreenKt::LyricsHeader$lambda$9$2$0	823	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha	1
 LyricsTileService.kt:17-17 LyricsTileService::onClick	17	removed call to android/service/quicksettings/TileService::onClick	1
-MainActivity.kt:1252-1252 MainActivity::onDestroy	1252	removed call to androidx/activity/ComponentActivity::onDestroy	1
-MainActivity.kt:1294-1294 MainActivity::onNewIntent	1294	removed call to androidx/activity/ComponentActivity::onNewIntent	1
-MainActivity.kt:1342-1342 MainActivity::onWindowFocusChanged	1342	removed call to androidx/activity/ComponentActivity::onWindowFocusChanged	1
-MainActivity.kt:1449-1449 MainActivity::onUserInteraction	1449	removed call to androidx/activity/ComponentActivity::onUserInteraction	1
-MainActivity.kt:444-444 MainActivity$Companion::getLyricsMatchingDispatcher$app	444	replaced return value with null for com/astrovm/crosstune/MainActivity$Companion::getLyricsMatchingDispatcher$app	1
-MainActivity.kt:562-562 MainActivity$Companion::getLookAheadLyrics$app	562	replaced boolean return with false for com/astrovm/crosstune/MainActivity$Companion::getLookAheadLyrics$app	1
-MainActivity.kt:562-562 MainActivity$Companion::getLookAheadLyrics$app	562	replaced boolean return with true for com/astrovm/crosstune/MainActivity$Companion::getLookAheadLyrics$app	1
-MainActivity.kt:566-566 MainActivity$Companion::getMusicBrainzGapMs$app	566	replaced long return with 0 for com/astrovm/crosstune/MainActivity$Companion::getMusicBrainzGapMs$app	1
-MainActivity.kt:570-570 MainActivity$Companion::getLyricsBusyPauseMs$app	570	replaced long return with 0 for com/astrovm/crosstune/MainActivity$Companion::getLyricsBusyPauseMs$app	1
-MainActivity.kt:570-570 MainActivity$Companion::setLyricsBusyPauseMs$app	570	removed call to com/astrovm/crosstune/MainActivity::access$setLyricsBusyPauseMs$cp	1
-MainActivity.kt:574-574 MainActivity$Companion::getReportPaceMs$app	574	replaced long return with 0 for com/astrovm/crosstune/MainActivity$Companion::getReportPaceMs$app	1
-MainActivity.kt:578-578 MainActivity$Companion::getListenAlongPauseMs$app	578	replaced long return with 0 for com/astrovm/crosstune/MainActivity$Companion::getListenAlongPauseMs$app	1
-MainActivity.kt:582-582 MainActivity$Companion::getQuietPauseMs$app	582	replaced long return with 0 for com/astrovm/crosstune/MainActivity$Companion::getQuietPauseMs$app	1
-MainActivity.kt:594-594 MainActivity$Companion::getHearingFactory$app	594	replaced return value with null for com/astrovm/crosstune/MainActivity$Companion::getHearingFactory$app	1
-MainActivity.kt:681-681 MainActivity$Companion::getLyricsLanguageFactory$app	681	replaced return value with null for com/astrovm/crosstune/MainActivity$Companion::getLyricsLanguageFactory$app	1
-MainActivity.kt:702-702 MainActivity::onCreate	702	removed call to androidx/activity/EdgeToEdge::enable$default	1
+MainActivity.kt:1257-1257 MainActivity::onDestroy	1257	removed call to androidx/activity/ComponentActivity::onDestroy	1
+MainActivity.kt:1299-1299 MainActivity::onNewIntent	1299	removed call to androidx/activity/ComponentActivity::onNewIntent	1
+MainActivity.kt:1347-1347 MainActivity::onWindowFocusChanged	1347	removed call to androidx/activity/ComponentActivity::onWindowFocusChanged	1
+MainActivity.kt:1454-1454 MainActivity::onUserInteraction	1454	removed call to androidx/activity/ComponentActivity::onUserInteraction	1
+MainActivity.kt:446-446 MainActivity$Companion::getLyricsMatchingDispatcher$app	446	replaced return value with null for com/astrovm/crosstune/MainActivity$Companion::getLyricsMatchingDispatcher$app	1
+MainActivity.kt:564-564 MainActivity$Companion::getLookAheadLyrics$app	564	replaced boolean return with false for com/astrovm/crosstune/MainActivity$Companion::getLookAheadLyrics$app	1
+MainActivity.kt:564-564 MainActivity$Companion::getLookAheadLyrics$app	564	replaced boolean return with true for com/astrovm/crosstune/MainActivity$Companion::getLookAheadLyrics$app	1
+MainActivity.kt:568-568 MainActivity$Companion::getMusicBrainzGapMs$app	568	replaced long return with 0 for com/astrovm/crosstune/MainActivity$Companion::getMusicBrainzGapMs$app	1
+MainActivity.kt:572-572 MainActivity$Companion::getLyricsBusyPauseMs$app	572	replaced long return with 0 for com/astrovm/crosstune/MainActivity$Companion::getLyricsBusyPauseMs$app	1
+MainActivity.kt:572-572 MainActivity$Companion::setLyricsBusyPauseMs$app	572	removed call to com/astrovm/crosstune/MainActivity::access$setLyricsBusyPauseMs$cp	1
+MainActivity.kt:576-576 MainActivity$Companion::getReportPaceMs$app	576	replaced long return with 0 for com/astrovm/crosstune/MainActivity$Companion::getReportPaceMs$app	1
+MainActivity.kt:580-580 MainActivity$Companion::getListenAlongPauseMs$app	580	replaced long return with 0 for com/astrovm/crosstune/MainActivity$Companion::getListenAlongPauseMs$app	1
+MainActivity.kt:584-584 MainActivity$Companion::getQuietPauseMs$app	584	replaced long return with 0 for com/astrovm/crosstune/MainActivity$Companion::getQuietPauseMs$app	1
+MainActivity.kt:596-596 MainActivity$Companion::getHearingFactory$app	596	replaced return value with null for com/astrovm/crosstune/MainActivity$Companion::getHearingFactory$app	1
+MainActivity.kt:683-683 MainActivity$Companion::getLyricsLanguageFactory$app	683	replaced return value with null for com/astrovm/crosstune/MainActivity$Companion::getLyricsLanguageFactory$app	1
+MainActivity.kt:704-704 MainActivity::onCreate	704	removed call to androidx/activity/EdgeToEdge::enable$default	1
 MainViewModel.kt:1248-1248 MainViewModel$watchPlayingNow$2::invokeSuspend	1248	replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend	1
 MainViewModel.kt:373-373 MainViewModel::getUiState$delegate	373	replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate	1
 MetadataParsers.kt:522-522 MetadataParsers::beforeDescription	522	changed conditional boundary	2
