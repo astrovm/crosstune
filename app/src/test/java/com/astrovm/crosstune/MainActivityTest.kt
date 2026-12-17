@@ -7288,7 +7288,7 @@ class MainActivityTest {
             openSettings()
             assertDarkIcons(true)
             checkNotNull(controller).newIntent(MainActivity.lyricsIntent(app))
-            composeRule.waitUntil(timeoutMillis = 5_000) {
+            waitUntil {
                 model().uiState.lyricsFor != null && !model().uiState.listening
             }
             composeRule.waitForIdle()
