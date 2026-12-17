@@ -203,7 +203,11 @@ async function translateWords(): Promise<void> {
   if (mine.signal.aborted || drawn !== key) return;
   const rows = await translate(sending, target, realFetcher(REQUEST_TIMEOUT_MS, mine.signal), kept);
   if (mine.signal.aborted || drawn !== key) return;
-  translations = rows === null ? null : texts.map((line) => rows[sending.indexOf(line)] ?? null);
+  if (rows === null) translations = null;
+  else {
+    const byLine = new Map(sending.map((line, at) => [line, rows[at]]));
+    translations = texts.map((line) => byLine.get(line) ?? null);
+  }
   // The network can go while it's asked: that's said as it is, and asked again once back.
   translating = rows !== null ? "idle" : navigator.onLine ? "failed" : "offline";
   drawLayers();

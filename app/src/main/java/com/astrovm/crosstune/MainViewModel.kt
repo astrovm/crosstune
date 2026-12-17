@@ -6095,15 +6095,16 @@ internal class MainViewModel(
     private fun SavedLine.timedAt(index: Int): SavedLine {
         val lines = uiState.lyricLines
         val kept = atOccurrence(wordLines(), index)
-        val start = lines.getOrNull(index)?.takeIf { it.heard }?.timeMs ?: return kept.copy(artworkUrl = uiState.lyricsFor?.artworkUrl)
+        val line = lines.getOrNull(index)?.takeIf { it.heard } ?: return kept.copy(artworkUrl = uiState.lyricsFor?.artworkUrl)
         // A correction can put the opening before zero. Save only the part the player can reach.
-        val from = start.coerceAtLeast(0L)
+        val from = line.timeMs.coerceAtLeast(0L)
+        val next = nextStart(lines, index)
         // Timed again, it stays with the app it was kept from, when none follows the words now.
         val app = appFollowing
         val (lengthMs, videoLength) = recordingLength(app)
         return kept.copy(
-            startMs = from, endMs = endOf(lines, index).coerceAtLeast(from + 1),
-            nextMs = nextStart(lines, index)?.takeIf { it > from }, lengthMs = lengthMs, videoLength = videoLength,
+            startMs = from, endMs = endOf(line, next).coerceAtLeast(from + 1),
+            nextMs = next?.takeIf { it > from }, lengthMs = lengthMs, videoLength = videoLength,
             heardFor = timedHearing.takeIf { uiState.lyricsTimedByEar },
             leadMs = appLeadMs?.takeIf { app?.video == true } ?: leadMs.takeIf { app == null } ?: 0L,
             app = app?.appPackage ?: this.app, artworkUrl = uiState.lyricsFor?.artworkUrl ?: artworkUrl
@@ -6111,18 +6112,19 @@ internal class MainViewModel(
     }
 
     /**
-     * Where line [index] of [lines] ends: where the words say, when they're timed that closely, or
+     * Where [line] ends: where the words say, when they're timed that closely, or
      * else where the next line starts; the last line, with no next one, is given a few seconds.
      */
-    private fun endOf(lines: List<LyricLine>, index: Int): Long {
-        val line = lines[index]
-        return line.endMs ?: nextStart(lines, index) ?: (line.timeMs + LAST_LINE_MS)
-    }
+    private fun endOf(line: LyricLine, next: Long?) = line.endMs ?: next ?: (line.timeMs + LAST_LINE_MS)
 
     /** Where the line after [index] starts, when one starts later than this one. */
     private fun nextStart(lines: List<LyricLine>, index: Int): Long? {
         val line = lines[index]
-        return lines.drop(index + 1).firstOrNull { it.heard && it.timeMs > line.timeMs }?.timeMs
+        for (at in index + 1 until lines.size) {
+            val next = lines[at]
+            if (next.heard && next.timeMs > line.timeMs) return next.timeMs
+        }
+        return null
     }
 
     /**
@@ -6370,9 +6372,10 @@ internal class MainViewModel(
 
     private var repeatJob: Job? = null
 
-    private fun repeatWindow(lines: List<LyricLine>, index: Int): LineWindow? {
-        val start = lines.getOrNull(index)?.takeIf { it.heard }?.timeMs ?: return null
-        return LineWindow(start, LineWindow.playedUntil(start, endOf(lines, index), nextStart(lines, index)))
+    internal fun repeatWindow(lines: List<LyricLine>, index: Int): LineWindow? {
+        val line = lines.getOrNull(index)?.takeIf { it.heard } ?: return null
+        val next = nextStart(lines, index)
+        return LineWindow(line.timeMs, LineWindow.playedUntil(line.timeMs, endOf(line, next), next))
     }
 
     /**

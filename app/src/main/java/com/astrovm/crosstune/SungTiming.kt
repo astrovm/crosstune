@@ -174,7 +174,7 @@ internal object SungTiming {
     }
 
     /** Where a line is found in a while: where it starts, how sure, by how many words heard, and when the first and last of them start. */
-    private data class Found(val ms: Long, val score: Double, val words: Int, val heardMs: ClosedRange<HeardAt>, val owned: Set<HeardAt>)
+    internal data class Found(val ms: Long, val score: Double, val words: Int, val heardMs: ClosedRange<HeardAt>, val owned: Set<HeardAt>)
 
     /**
      * The lines of the best chain of [candidates] that it can't do about as well without: with one gone,
@@ -477,20 +477,24 @@ internal object SungTiming {
      * Each place in [heard] a line's [pieces] are sung, as far as they can be told: where the line
      * starts there, and how sure. Local matches, so one line can be found where each chorus is.
      */
-    private fun found(heard: List<HeardPiece>, pieces: List<Written>): List<Found> {
+    internal fun found(heard: List<HeardPiece>, pieces: List<Written>): List<Found> {
         val n = heard.size
         val m = pieces.size
         val best = Array(n + 1) { DoubleArray(m + 1) }
         val score = Array(n) { i -> DoubleArray(m) { j -> matchScore(heard[i].text, pieces[j]) } }
+        val ends = mutableListOf<Pair<Int, Int>>()
         for (i in 1..n) for (j in 1..m) {
             best[i][j] = maxOf(0.0, best[i - 1][j - 1] + score[i - 1][j - 1], best[i - 1][j] - SKIP_HEARD, best[i][j - 1] - SKIP_WRITTEN)
+            if (best[i][j] >= MIN_SUPPORT) ends += i to j
         }
-        val ends = (1..n).flatMap { i -> (1..m).map { j -> i to j } }.filter { (i, j) -> best[i][j] >= MIN_SUPPORT }.sortedByDescending { (i, j) -> best[i][j] }
+        // The stable sort keeps equal scores in row-major order.
+        ends.sortByDescending { (i, j) -> best[i][j] }
         val taken = mutableSetOf<List<Pair<Int, Int>>>()
         val out = mutableListOf<Found>()
         for ((endI, endJ) in ends) {
             val pairs = traced(best, score, endI, endJ)
-            val alike = pairs.filter { (h, w) -> likeness(heard[h].text, pieces[w].text) >= ALIKE }
+            // At exactly ALIKE, matchScore gives MATCH_BASE. Only mismatches score less.
+            val alike = pairs.filter { (h, w) -> score[h][w] >= MATCH_BASE }
             // Followed back from the end, the pairs come last word first.
             for (from in 0..alike.size - MIN_WORDS) {
                 val selected = alike.dropLast(from)

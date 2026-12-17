@@ -823,7 +823,7 @@ internal object ChordSheets {
         // The letter it's played on; past the line's last, just after it.
         val on = letters.firstOrNull { theirs.char[it] >= chord.at }
         val letter = on ?: letters.last()
-        val near = letters.sortedBy { kotlin.math.abs(it - letter) }.firstOrNull { matchedAt[it] >= 0 } ?: return null
+        val near = letters.asSequence().filter { matchedAt[it] >= 0 }.minByOrNull { kotlin.math.abs(it - letter) } ?: return null
         val at = matchedAt[near]
         val line = ours.line[at]
         // As many letters on from there, within the same line.

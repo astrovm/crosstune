@@ -3222,7 +3222,7 @@ internal class ExactMatcher(
                 ("US" in failedLookups && SongNames.words(text).any { word -> word.any(Char::isLetter) })
 
         /** Apple, or Deezer, knows recordings of the song that differ in length: a live take may be one. */
-        val severalRecordings get() = lengthsMs.any { one -> lengthsMs.any { other -> one - other > SAME_RECORDING_LENGTH_MS } }
+        val severalRecordings get() = hasSeveralRecordings(lengthsMs)
 
         val wantedArtists by lazy { WantedArtists.of(artists, wholeCredit) }
 
@@ -4161,6 +4161,11 @@ internal class ExactMatcher(
 
 /** How long the link says its song is, if it says: a length of 0 is a link that didn't. */
 private val MusicMetadata.linkLengthMs: Long? get() = lengthMs?.takeIf { it > 0 }
+
+internal fun hasSeveralRecordings(lengthsMs: List<Long>): Boolean {
+    if (lengthsMs.isEmpty()) return false
+    return lengthsMs.max() - lengthsMs.min() > SAME_RECORDING_LENGTH_MS
+}
 
 private fun sameRecordingLength(time: Long?, wanted: Long): Boolean = withinMs(time, wanted, SAME_RECORDING_LENGTH_MS)
 

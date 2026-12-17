@@ -463,10 +463,12 @@ internal object SungAlignment {
     private class HeardStart(val line: Int, val ms: Long?, val words: Int)
 
     /** A distinct phrase supplies enough content without waiting for several sparse lines. */
-    fun canPlaceAlone(line: LyricLine, lines: List<LyricLine>) = distinctLine(pieces(line.text), line, lines)
+    fun canPlaceAlone(line: LyricLine, lines: List<LyricLine>): Boolean {
+        val words = pieces(line.text)
+        return distinctLine(words, line, lines, words.size)
+    }
 
-    private fun distinctLine(heard: List<String>, line: LyricLine, lines: List<LyricLine>): Boolean {
-        val support = matched(heard, pieces(line.text)).size
+    private fun distinctLine(heard: List<String>, line: LyricLine, lines: List<LyricLine>, support: Int = matched(heard, pieces(line.text)).size): Boolean {
         return support >= MIN_WORDS && lines.none { it !== line && matched(heard, pieces(it.text)).size * FAR_CLEARLY >= support }
     }
 
