@@ -835,7 +835,7 @@ internal class LyricsFinder(
         if (metadata.type != ItemType.TRACK || metadata.artist.isBlank() || metadata.title.isBlank()) return FirstLook(Lyrics.None, final = true)
         val saved = savedLook(metadata)
         // Kept for this very recording, since its length is in the key, so even words timed for another take are the best found for it.
-        return saved.current?.let { (words, provisional) -> FirstLook(shownAsKept(words, metadata), final = !provisional) }
+        return saved.current?.let { (words, provisional) -> FirstLook(asKept(words, metadata), final = !provisional) }
             ?: lookForNewWords(metadata, timeoutMs, saved)
     }
 
@@ -844,7 +844,7 @@ internal class LyricsFinder(
         // Kept under a version before, NetEase's words are checked again: for its credits, and for letters it lost. Others still do.
         val previous = saved.earlier
         val checkCredit = saved.netEaseEarlier
-        previous?.takeUnless { checkCredit }?.let { (words, provisional) -> return FirstLook(shownAsKept(words, metadata), final = !provisional) }
+        previous?.takeUnless { checkCredit }?.let { (words, provisional) -> return FirstLook(asKept(words, metadata), final = !provisional) }
         val lookup = Answers()
         val tie = ArtistTie(metadata, lookup)
         // Look up the names in the title with whatever time is left. If that runs out of time, keep what was found before it.
@@ -862,7 +862,7 @@ internal class LyricsFinder(
         } ?: before
         val available = saved.fillingMiss(picked.lyrics)
         val found = (available as? Lyrics.Found)?.let { words -> withContext(matching) { cleaned(words, metadata, lookup.copies.toList()) } } ?: available
-        if (found == Lyrics.Unavailable) keptUnderName(metadata)?.let { return FirstLook(shownAsKept(it, metadata), final = true, fallback = true) }
+        if (found == Lyrics.Unavailable) keptUnderName(metadata)?.let { return FirstLook(asKept(it, metadata), final = true, fallback = true) }
         // Once this recording is confirmed instrumental, none of NetEase's old lyrics for it may return offline, under any
         // version kept before: the one before the initials upgrade too, though NetEase's words there aren't checked again.
         if (found == Lyrics.Instrumental) discardNetEase(metadata)
@@ -906,10 +906,7 @@ internal class LyricsFinder(
     private fun keptBeforeUpgrade(version: Int, words: Lyrics.Found, metadata: MusicMetadata): Boolean =
         if (version == LEAD_ARTIST_CACHE_VERSION) timing(words) >= WELL_TIMED && fits(words, metadata) else words.lines.isNotEmpty()
 
-    private suspend fun keptAt(metadata: MusicMetadata, version: Int) = cache?.get(cacheKey(metadata, version))?.let { kept -> readKept(kept) }
-
-    /** [fromCache] [matching], away from the caller, often the main thread: a long sheet takes a while to read. */
-    private suspend fun readKept(kept: String) = withContext(matching) { fromCache(kept) }
+    private suspend fun keptAt(metadata: MusicMetadata, version: Int) = cache?.get(cacheKey(metadata, version))?.let(::fromCache)
 
     /** The sheet v2.29.2 showed for this recording, only if the same lines have just gained their accents. */
     suspend fun beforeAccents(song: MusicMetadata, lines: List<LyricLine>): String? {
@@ -928,7 +925,7 @@ internal class LyricsFinder(
 
     /** The words kept for [metadata]'s recording under the newest version before this one that has them, and whether they're still to be timed. */
     private suspend fun keptEarlier(metadata: MusicMetadata) =
-        keptBefore(metadata).firstNotNullOfOrNull { version -> cache?.get(cacheKey(metadata, version)) }?.let { kept -> readKept(kept) }
+        keptBefore(metadata).firstNotNullOfOrNull { version -> cache?.get(cacheKey(metadata, version)) }?.let(::fromCache)
 
     /** Drops NetEase's words kept for [metadata]'s recording under every version still read; another site's stay. */
     private suspend fun discardNetEase(metadata: MusicMetadata) {
@@ -1045,9 +1042,6 @@ internal class LyricsFinder(
     /** [words], timed as a well-timed copy of the song times them, when there's one in time. */
     private suspend fun timedBetter(metadata: MusicMetadata, words: Lyrics.Found, timeoutMs: Long): Lyrics.Found =
         withTimeoutOrNull(BORROW_TIMEOUT_MS) { withContext(matching) { timedWell(metadata, words, timeoutMs) } } ?: words
-
-    /** [asKept] [matching], away from the caller, often the main thread: cleaning a long sheet takes a while. */
-    private suspend fun shownAsKept(found: Lyrics.Found, song: MusicMetadata): Lyrics = withContext(matching) { asKept(found, song) }
 
     /**
      * [found] as it would be shown now. A sheet kept when a mark such as "[Instrumental]" was still

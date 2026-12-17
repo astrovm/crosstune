@@ -3356,19 +3356,18 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun wordsKeptAreReadAndCleanedAwayFromTheCaller() {
-        val file = File.createTempFile("lyrics-away", ".json").apply { delete(); deleteOnExit() }
-        val cache = LookupCache(file, Dispatchers.Unconfined)
-        runBlocking { cache.keep("${LyricsFinder.CACHE_VERSION}\u0000song\u0000band\u0000", """{"words":"Saved sheet (x2)","lines":[],"provisional":false}""") }
+    fun freshWordsAreCleanedAwayFromTheCaller() {
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") FakeSpotify.html(request, """[{"trackName":"Song","artistName":"Band","plainLyrics":"Fresh sheet (x2)"}]""")
+            else FakeSpotify.html(request, """{"results":[]}""")
+        }
         val matching = CountingDispatcher()
-        val finder = LyricsFinder(fake.client(), "test", cache = LookupCache(file, Dispatchers.Unconfined), busyPauseMs = 0, matching = matching)
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, matching = matching)
         val result = runBlocking { finder.firstLook(MusicMetadata("Song", "Band", recordingId = "")) }
         // Cleaned of the note on how it's played, as shown.
-        assertEquals("Saved sheet", (result.lyrics as Lyrics.Found).words)
-        assertTrue(result.final)
-        // Read from the cache once, and cleaned once, both on the matching dispatcher.
-        assertEquals(2, matching.dispatched.get())
-        file.delete()
+        assertEquals("Fresh sheet", (result.lyrics as Lyrics.Found).words)
+        // Looked up and cleaned on the matching dispatcher.
+        assertTrue("Expected matching dispatches for lookup and clean, got ${matching.dispatched.get()}", matching.dispatched.get() >= 2)
     }
 
     /** Runs each block where it's sent, counting how many were. */
