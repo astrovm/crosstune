@@ -4073,13 +4073,29 @@ internal object Readings {
 
     /** [parts] with each plain part split at every start or end of a fix's kanji in [line]. */
     private fun splitPlain(parts: List<Ruby>, line: String, fixes: List<ReadingFix>): List<Ruby> {
-        val cuts = fixes.asSequence().flatMap { fix -> findKanji(line, fix.kanji).flatMap { sequenceOf(it, it + fix.kanji.length) } }.toSet()
+        val cuts = fixes.asSequence().map(ReadingFix::kanji).filter(String::isNotEmpty).distinct()
+            .flatMap { kanji -> findKanji(line, kanji).flatMap { sequenceOf(it, it + kanji.length) } }.distinct().sorted().toList()
+        if (cuts.isEmpty()) return parts
         var at = 0
-        return parts.flatMap { part ->
-            val from = at
-            at += part.text.length
-            val inside = if (part.reading == null) cuts.filter { it > from && it < at }.sorted() else emptyList()
-            if (inside.isEmpty()) listOf(part) else (listOf(from) + inside + at).zipWithNext { a, b -> Ruby(line.substring(a, b)) }
+        var next = 0
+        return buildList(parts.size) {
+            for (part in parts) {
+                val from = at
+                at += part.text.length
+                while (next < cuts.size && cuts[next] <= from) next++
+                val start = next
+                while (next < cuts.size && cuts[next] < at) next++
+                if (part.reading != null || start == next) {
+                    add(part)
+                    continue
+                }
+                var edge = from
+                for (cut in start until next) {
+                    add(Ruby(line.substring(edge, cuts[cut])))
+                    edge = cuts[cut]
+                }
+                add(Ruby(line.substring(edge, at)))
+            }
         }
     }
 }

@@ -4638,6 +4638,14 @@ class ReadingsTest {
         val (sameAdjacent, cutAdjacent) = Readings.correctedWhereKept(adjacent, listOf(ReadingFix(0, "日", "か", Reader.SUNG)))
         assertEquals(adjacent, sameAdjacent)
         assertEquals(listOf(2 to 3), cutAdjacent.map { it.start to it.end })
+        // Empty fix kanji is ignored, and fixes given out of order inside one plain part still split in order.
+        val emptyFix = Readings.corrected(listOf(line(Ruby("あの椰と逢"))), listOf(ReadingFix(0, "", "x", Reader.SUNG))).single()
+        assertEquals(listOf(Ruby("あの椰と逢")), emptyFix.parts)
+        val outOfOrder = Readings.corrected(
+            listOf(line(Ruby("あの椰と逢"))),
+            listOf(ReadingFix(0, "逢", "あ", Reader.SUNG), ReadingFix(0, "椰", "や", Reader.SUNG)),
+        ).single()
+        assertEquals(listOf(Ruby("あの"), Ruby("椰", "や", Reader.SUNG), Ruby("と"), Ruby("逢", "あ", Reader.SUNG)), outOfOrder.parts)
     }
 
     @Test
