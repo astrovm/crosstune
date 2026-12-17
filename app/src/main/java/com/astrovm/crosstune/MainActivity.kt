@@ -782,11 +782,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             val theme = viewModel.uiState.theme
             val dark = if (theme == ThemeMode.DARK) true else if (theme == ThemeMode.LIGHT) false else isSystemInDarkTheme()
-            // The bars' icons follow the app's look, which may not be the phone's.
-            LaunchedEffect(dark) {
+            val darkBars = darkSystemBars(dark, viewModel.uiState) // Light icons follow dark look and dark visuals.
+            LaunchedEffect(darkBars) {
                 enableEdgeToEdge(
-                    statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
-                    navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark }
+                    statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { darkBars },
+                    navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { darkBars }
                 )
             }
             CrosstuneTheme(darkTheme = dark, palette = viewModel.uiState.palette, pureBlack = viewModel.uiState.pureBlack) {
@@ -1511,4 +1511,12 @@ class MainActivity : ComponentActivity() {
         return Intent.createChooser(shareIntent, AppLanguage.words(applicationContext).getString(R.string.share_search_link))
             .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this, MainActivity::class.java)))
     }
+}
+
+/** Whether the screen shown paints dark over light mode, so the system bars need light icons. */
+internal fun darkSystemBars(darkTheme: Boolean, state: UiState): Boolean {
+    if (darkTheme) return true
+    val fixes = state.fixes
+    return state.lyricsFor != null && state.visuals && state.practice == null &&
+        !state.listening && !state.handingOff && fixes?.need == null && fixes?.list != true
 }

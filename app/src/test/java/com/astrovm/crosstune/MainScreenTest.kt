@@ -618,4 +618,20 @@ class MainScreenTest {
         // Green to its edge, where the service's logo would sit on a white tile with a margin.
         listOf(icon.width / 2, 3).forEach { x -> assertEquals(android.graphics.Color.GREEN, icon.getPixel(x, icon.height / 2)) }
     }
+
+    @Test
+    fun darkSystemBarsOnlyAppliesToDarkThemeOrLyricsWithVisuals() {
+        val song = MusicMetadata("Song", "Artist")
+        val lyrics = UiState(lyricsFor = song, visuals = true)
+        assertTrue(darkSystemBars(darkTheme = true, UiState()))
+        assertTrue(darkSystemBars(darkTheme = false, lyrics))
+        assertTrue(darkSystemBars(darkTheme = false, lyrics.copy(fixes = Fixes())))
+        assertFalse(darkSystemBars(darkTheme = false, UiState(visuals = true)))
+        assertFalse(darkSystemBars(darkTheme = false, lyrics.copy(visuals = false)))
+        assertFalse(darkSystemBars(darkTheme = false, lyrics.copy(practice = Practice())))
+        assertFalse(darkSystemBars(darkTheme = false, lyrics.copy(listening = true)))
+        assertFalse(darkSystemBars(darkTheme = false, lyrics.copy(handingOff = true)))
+        assertFalse(darkSystemBars(darkTheme = false, lyrics.copy(fixes = Fixes(steps = listOf(Need.Follow)))))
+        assertFalse(darkSystemBars(darkTheme = false, lyrics.copy(fixes = Fixes(list = true))))
+    }
 }

@@ -7248,6 +7248,42 @@ class MainActivityTest {
     }
 
     @Test
+    @Config(sdk = [31])
+    fun darkLyricsVisualsSwitchSystemBarIconsToLightInLightTheme() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        prefs().edit().putString("theme", "LIGHT").commit()
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") FakeSpotify.html(request, """[{"trackName":"Dakare Ni Kita Onna","artistName":"Kingo Hamada","plainLyrics":"Only plain"}]""")
+            else FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""")
+        }
+        fun assertDarkIcons(dark: Boolean) {
+            val window = checkNotNull(controller).get().window
+            val bars = WindowCompat.getInsetsController(window, window.decorView)
+            assertEquals("Status bar icons", dark, bars.isAppearanceLightStatusBars)
+            assertEquals("Navigation bar icons", dark, bars.isAppearanceLightNavigationBars)
+        }
+        launch()
+        assertDarkIcons(true)
+        resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
+        click(string(R.string.lyrics_button))
+        waitForText("Only plain")
+        assertDarkIcons(false)
+        // Turning visuals off restores light lyrics and dark system bar icons.
+        composeRule.onNodeWithContentDescription(string(R.string.visuals_options)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(string(R.string.visuals_hide)).performClick()
+        composeRule.waitForIdle()
+        assertDarkIcons(true)
+        // Turning visuals back on switches the bars back to light icons; dismissing lyrics restores dark icons.
+        composeRule.onNodeWithContentDescription(string(R.string.visuals_show)).performClick()
+        composeRule.waitForIdle()
+        assertDarkIcons(false)
+        composeRule.onAllNodesWithContentDescription(string(R.string.dismiss_button)).onFirst().performClick()
+        composeRule.waitForIdle()
+        assertDarkIcons(true)
+    }
+
+    @Test
     @Config(sdk = [29])
     fun beforeAndroid11AllowOpensTheListOfAppsThatMaySeeWhatPlays() {
         timedSong()

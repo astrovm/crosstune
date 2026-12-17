@@ -2488,7 +2488,10 @@ internal class LyricsFinder(
         }
 
         companion object {
-            private val albumLabels = setOf("live", "envivo", "aovivo", "endirecto", "unplugged", "remix")
+            private val albumLabels = setOf(
+                "live", "envivo", "aovivo", "endirecto", "unplugged", "remix",
+                "acoustic", "acustico", "acustica", "karaoke", "instrumental", "demo"
+            )
             private val venues = listOf("live at ", "live in ", "live from ")
 
             // Read all the tags, so a remaster or single tag cannot hide a live take or remix.
@@ -2503,7 +2506,8 @@ internal class LyricsFinder(
                 return SongNames.words(notes).mapNotNullTo(mutableSetOf()) { word ->
                     when (word) {
                         in SongNames.liveWords -> "live"
-                        "remix", "unplugged" -> word
+                        "acoustic", "acustico", "acustica" -> "acoustic"
+                        "remix", "unplugged", "karaoke", "instrumental", "demo" -> word
                         else -> null
                     }
                 }

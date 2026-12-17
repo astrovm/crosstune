@@ -4756,16 +4756,29 @@ class LyricsFinderTest {
             assertEquals("$title\nSecond line", ask(title, timed(title)))
             assertNull(ask(title, timed("Love Song"), plain = false))
         }
-        for (album in listOf("Live", "Remix")) {
-            assertNull(ask("Love Song", onAlbum(timed("Love Song"), album), plain = false))
+        for (album in listOf("Live", "Remix", "Acoustic", "Acústico", "Acústica", "Karaoke", "Instrumental", "Demo")) {
+            assertNull(album, ask("Love Song", onAlbum(timed("Love Song"), album), plain = false))
         }
-        for ((take, album) in listOf("Live" to "En Vivo", "En Vivo" to "Live", "Ao Vivo" to "En Directo", "En Vivo 2012 Remaster" to "Live")) {
+        for ((take, album) in listOf(
+            "Live" to "En Vivo",
+            "En Vivo" to "Live",
+            "Ao Vivo" to "En Directo",
+            "En Vivo 2012 Remaster" to "Live",
+            "Acoustic" to "Hits (Acústico)",
+            "Acústico" to "Hits (Acoustic)",
+            "Acústica" to "Hits (Acoustic)",
+            "Karaoke" to "Hits (Karaoke)",
+            "Instrumental" to "Hits (Instrumental)",
+            "Demo" to "Hits (Demo)"
+        )) {
             val title = "Love Song ($take)"
-            assertEquals("$title\nSecond line", ask(title, onAlbum(timed(title), album)))
+            assertEquals("$take / $album", "$title\nSecond line", ask(title, onAlbum(timed(title), album)))
         }
         assertEquals("Love Song\nSecond line", ask("Love Song", onAlbum(timed("Love Song"), "Live Forever")))
+        assertEquals("Love Song\nSecond line", ask("Love Song", onAlbum(timed("Love Song"), "Acoustic Forever")))
         val albums = listOf("Live!", "(Live)", "Concert (Live)", "Concert (Live at Wembley)", "Concert (Live) (Remastered)", "Concert (Live) - 24-bit Remaster",
-            "Love Song (Remix) - Single", "Live at Wembley", "Live (Remastered)", "Unplugged")
+            "Love Song (Remix) - Single", "Live at Wembley", "Live (Remastered)", "Unplugged",
+            "Hits (Acoustic)", "Hits (Acústico)", "Hits (Acústica)", "Hits (Karaoke)", "Hits (Instrumental)", "Hits (Demo)")
         for (album in albums) {
             assertEquals(album, "Plain full credit", ask("Love Song", onAlbum(timed("Love Song"), album)))
         }
