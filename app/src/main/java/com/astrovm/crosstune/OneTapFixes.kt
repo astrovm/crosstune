@@ -53,7 +53,7 @@ internal class OneTapFixes(
      * Fixes [fix] in one tap, through Shizuku or root, after setup as during it, rather than by hand,
      * and [then] does what it was for; what it couldn't is left to the steps. Whether there's one tap to try.
      */
-    fun fix(fix: OneTapFix, then: () -> Unit = {}): Boolean {
+    fun fix(fix: OneTapFix, then: () -> Unit): Boolean {
         val setup = oneTap ?: return false
         if (!uiState.canSetUpInOneTap) return false
         uiState.fixingInOneTap?.let { return it == fix }
