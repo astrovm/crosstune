@@ -1,8 +1,9 @@
 # JMdict 2026-11-23, by the Electronic Dictionary Research and Development Group, https://www.edrdg.org/dokuwiki/doku.php?id=wiki_index.php_jmdict-edict_dictionary_project
 # through jmdict-simplified 3.6.2. Licensed under CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
 # as the Group's licence asks, https://www.edrdg.org/edrdg/licence.html
-# Changed: only written forms with two or more common readings that are different words, each reading with
-# the first gloss of each of its first 3 senses, tab-separated. For a word's meaning by the reading shown.
+# Changed: written forms with two or more common readings that are different words, plus 上手 and
+# 一枚上手 for comparisons. Each reading has the first gloss of each of its first 3 senses,
+# tab-separated. A few lone nouns have an added article to keep a translator from reading them as verbs.
 # Made by scripts/readingsaudit/readingsaudit.py oldkana.
 〇	ぜろ	zero	nothing
 〇	まる	circle	"correct"	*
@@ -27,6 +28,7 @@
 一月	いちがつ	January	first month of the lunar calendar
 一月	いちげつ	one month
 一月	ひとつき	one month
+一枚上手	いちまいうわて	one step higher
 一行	いちぎょう	(one) line
 一行	いっこう	party	one act
 一足	いっそく	a pair (of shoes or socks)
@@ -45,6 +47,9 @@
 上下	しょうか	top and bottom	upper and lower classes
 上下	じょうか	top and bottom
 上下	じょうげ	top and bottom	going up and down	going and coming back
+上手	うわて	upper part	skillful (in comparisons)	over-arm grip on opponent's belt
+上手	かみて	upper part	upper stream	right side of the stage (audience's or camera's POV)
+上手	じょうず	skillful	flattery
 下	か	under (influence, control, conditions, etc. of)
 下	げ	lowness (of degree, value, etc.)	second volume (of two)
 下	さがる	below
@@ -187,7 +192,7 @@
 家	や	shop	someone who sells (something) or works as (something)	someone with a (certain) personality trait
 家	んち	's house
 寒気	かんき	cold
-寒気	さむけ	chill
+寒気	さむけ	a chill
 対	たい	versus	to (e.g. score of 4 to 2, ratio of 3 to 1, vote of 320 to 180)	toward ...
 対	つい	pair	antithesis	counter for items that come in pairs
 小	お	small	familiar prefix	slightly
@@ -215,8 +220,8 @@
 床	とこ	bed	sickbed	alcove
 床	ゆか	floor	stage (for the narrator and the shamisen player)	dining platform built across a river
 店	たな	merchant's home	rented home	store
-店	てん	store
-店	みせ	store
+店	てん	a store
+店	みせ	a store
 度	たび	time (three times, each time, etc.)
 度	ど	degree (angle, temperature, scale, etc.)	counter for occurrences	strength (of glasses)
 弾く	はじく	to flip	to repel	to use (an abacus)

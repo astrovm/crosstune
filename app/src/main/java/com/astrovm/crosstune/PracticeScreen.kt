@@ -353,10 +353,10 @@ private fun CardSideContent(line: SavedLine, side: CardSide, lyrics: Learning, b
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (side.words) SideWords(line, side, shows, lyrics, back)
         if (side.latin && (!side.words || shows != WordsAs.LATIN)) {
-            line.latin(lyrics.romajiTyped)?.let { Text(it, style = MaterialTheme.typography.bodyLarge.scaled(side.wordsScale), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            line.latin(lyrics.romajiTyped)?.let { SongLineText(it, style = MaterialTheme.typography.bodyLarge.scaled(side.wordsScale), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (side.translation) line.translation?.let {
-            Text(it, style = MaterialTheme.typography.titleLarge.scaled(side.translationScale), color = MaterialTheme.colorScheme.primary)
+            SongLineText(it, style = MaterialTheme.typography.titleLarge.scaled(side.translationScale), color = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -368,8 +368,8 @@ private fun SideWords(line: SavedLine, side: CardSide, shows: WordsAs, lyrics: L
     val style = base.scaled(side.wordsScale).copy(fontWeight = FontWeight.Bold).writing(line.text)
     val ruby = line.ruby ?: line.reading?.let { Readings.rubyOf(line.text, it) }
     if (shows == WordsAs.WRITTEN && side.readings && ruby != null) RubyLine(ruby, style, scale = side.readingScale)
-    else Text(line.shownAs(shows, lyrics), style = style)
-    line.line?.let { Text(it, style = MaterialTheme.typography.bodyLarge.writing(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    else SongLineText(line.shownAs(shows, lyrics), style = style)
+    line.line?.let { SongLineText(it, style = MaterialTheme.typography.bodyLarge.writing(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 /** Each kanji of [line] with its reading, to put right as it's sung; saved only when each is kana. */

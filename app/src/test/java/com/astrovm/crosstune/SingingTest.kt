@@ -70,6 +70,7 @@ import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 
@@ -168,8 +169,9 @@ class SingingTest {
         noSungReadings: Boolean = false,
         lrcLines: List<String> = lines,
         song: MusicMetadata = MusicMetadata("Demo", "Band"),
+        timesMs: List<Long> = times.map { it * 1_000L },
     ) {
-        val synced = lrcLines.zip(times) { line, at -> "[%02d:%02d.00] %s".format(at / 60, at % 60, line) }.joinToString("\n")
+        val synced = lrcLines.zip(timesMs) { line, at -> "[%02d:%02d.%02d] %s".format(at / 60_000, at / 1_000 % 60, at % 1_000 / 10, line) }.joinToString("\n")
         val duration = seconds?.let { "\"duration\":$it," }.orEmpty()
         fake.handler = { request ->
             FakeSpotify.html(
@@ -544,6 +546,55 @@ class SingingTest {
         // So it's heard from a little later, still before the first line, not from the second.
         passes(1_500)
         waitUntil { singing.hears == 1 && model().uiState.lyricLines[0].timeMs == 3_000L }
+    }
+
+    /** The opening is timed 3.55 s late. Only [clear] lines can be made out in the recording. */
+    private fun delayedOpening(clear: IntRange): List<Long> {
+        lines = listOf(
+            "The lantern by the gate", "Two bells", "Almost home", "Down the hill",
+            "Every river winds through the valley to the sea", "Morning comes",
+        )
+        val times = listOf(19_500L, 27_500, 32_500, 38_500, 43_450, 49_450)
+        lyricsTimedFor(null, timesMs = times)
+        val starts = mutableListOf<Long>()
+        val window = SingingListener.SECONDS * 1_000L
+        // Words outside the recording cannot help place a line.
+        singing.answer = {
+            val now = SystemClock.elapsedRealtime()
+            val from = now - startedAt
+            starts += from
+            val words = clear.flatMap { line ->
+                lines[line].split(' ').mapIndexedNotNull { i, word ->
+                    val at = times[line] - 3_550 + i * 600 - from
+                    if (at in 0 until window) HeardWord(word, at + SungAlignment.HEARD_LATE_MS) else null
+                }
+            }
+            kotlinx.coroutines.delay(window + 5_801)
+            Sung(now, words)
+        }
+        openLyrics()
+        plays()
+        return starts
+    }
+
+    @Test
+    fun aClearOpeningPutsTheNextLineInTimeBeforeItIsSung() {
+        val starts = delayedOpening(0..2)
+        passes(39_800)
+        assertEquals("Capture starts $starts", 39_900L, model().uiState.lyricLines[4].timeMs)
+        assertEquals(2, starts.size)
+        assertTrue(starts[1] + READING_TIMING_MS <= 39_900)
+    }
+
+    @Test
+    fun aLineTimedLateIsHeardWholeWhileTheFirstCaptureTakesSecondsToDecode() {
+        val starts = delayedOpening(4..4)
+        val window = SingingListener.SECONDS * 1_000L
+        passes(70_000)
+        assertEquals("Capture starts $starts", 39_900L, model().uiState.lyricLines[4].timeMs)
+        assertEquals(2, starts.size)
+        assertEquals(window + 5_801, starts[1] - starts[0])
+        assertTrue("Capture starts $starts", starts[1] + READING_TIMING_MS <= 39_900 && starts[1] + window - READING_TIMING_MS >= 45_900)
     }
 
     @Test
@@ -1802,6 +1853,200 @@ class SingingTest {
         assertFalse(prefs().contains("lyrics_sync"))
     }
 
+    /** Twelve lines five seconds apart from 4 s, no word in two of them, as for [twoWeakWhiles]. */
+    private val takeLines = listOf(
+        "amber lanterns drift slowly home", "brave sailors whistle under clouds", "crimson rivers carry fallen leaves",
+        "dusty roads remember quiet footsteps", "eager sparrows gather near windows", "frozen meadows sparkle beneath moonlight",
+        "gentle thunder rolls across valleys", "hollow bells echo through canyons", "ivory towers lean toward oceans",
+        "jagged cliffs guard sleeping harbors", "kindred spirits wander lonely streets", "lucky stars shine above deserts",
+    )
+    private val takeTimes = takeLines.indices.map { 4 + it * 5 }
+
+    /**
+     * The [words] of the [index]th of [takeLines], heard [shiftMs] later than they're timed, each about where it is in its
+     * line by its letters, as a line timed as a whole is guessed to be sung: told from where the song is [now].
+     */
+    private fun takeWords(index: Int, words: IntRange, shiftMs: Long, now: Long): List<HeardWord> {
+        val text = takeLines[index].split(' ')
+        val letters = text.sumOf { it.length }
+        val position = startedFromMs + now - startedAt
+        return words.map { at ->
+            HeardWord(text[at], takeTimes[index] * 1_000L + shiftMs + SungAlignment.HEARD_LATE_MS + 4_000L * text.take(at).sumOf { it.length } / letters - position)
+        }
+    }
+
+    /**
+     * Words timed for another take, 23.6 s later than they're timed, picked up 3 s in: the first while makes out only the
+     * first words of two lines, the next only words inside two more, heard 1.2 s later than their letters guess.
+     * Neither tells how far off alone. Then nothing more.
+     */
+    private fun twoWeakWhiles() {
+        lines = takeLines
+        lyricsTimedFor(null, takeTimes)
+        singing.answer = {
+            val now = SystemClock.elapsedRealtime()
+            when (singing.hears) {
+                1 -> Sung(now, listOf(2, 3).flatMap { takeWords(it, 0..2, 23_600, now) })
+                2 -> Sung(now, listOf(6, 7).flatMap { takeWords(it, 1..3, 24_800, now) })
+                else -> awaitCancellation()
+            }
+        }
+    }
+
+    @Test
+    fun twoWhilesThatEachHeardTooLittleKeepTheWordsWhereTheLinesHeardStart() {
+        // As a city pop song went on YouTube Music, its words timed for another take (issue 1184).
+        twoWeakWhiles()
+        openLyrics()
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        // The first while heard nothing to place, so the next is heard straight on, once the first is over.
+        assertFalse(model().uiState.lyricsSynced)
+        passes(20_000)
+        waitUntil { singing.hears == 2 && model().uiState.lyricsSynced }
+        // Where the two lines heard from their starts say, not where the words guessed inside the others do.
+        assertEquals(takeTimes.map { it * 1_000L + 23_600L }, model().uiState.lyricLines.map { it.timeMs })
+        assertTrue(prefs().contains("lyrics_sync"))
+        // Opened again, they start where they're sung.
+        plays(positionMs = 30_000, playing = false)
+        composeRule.runOnIdle { model().dismissLyrics(); model().showLyrics() }
+        waitUntil { model().uiState.lyricLines.size == lines.size && model().uiState.lyricsSynced }
+        assertEquals(takeTimes.map { it * 1_000L + 23_600L }, model().uiState.lyricLines.map { it.timeMs })
+    }
+
+    @Test
+    fun twoWhilesThatEachHeardTooLittleDontMoveWordsPutInTimeByHand() {
+        twoWeakWhiles()
+        openLyrics()
+        composeRule.runOnIdle { model().nudgeSync(500) }
+        val byHand = prefs().getString("lyrics_sync", null)
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertEquals(takeTimes.map { it * 1_000L + 500L }, model().uiState.lyricLines.map { it.timeMs })
+        assertEquals(byHand, prefs().getString("lyrics_sync", null))
+    }
+
+    @Test
+    fun twoWhilesThatEachHeardTooLittleDontMoveWordsKeptFromBefore() {
+        // A play before kept them 1.5 s later than timed. Two whiles that each heard little don't undo that.
+        twoWeakWhiles()
+        LyricsSyncStore(prefs()).save(MusicMetadata("Demo", "Band"), takeLines.zip(takeTimes) { line, at -> LyricLine(at * 1_000L, line) }, listOf(SyncPoint(takeTimes.first() * 1_000L, takeTimes.first() * 1_000L + 1_500L)))
+        openLyrics()
+        waitUntil { model().uiState.lyricsSynced }
+        val kept = prefs().getString("lyrics_sync", null)
+        plays(positionMs = 3_000)
+        passes(3_000)
+        waitUntil { singing.hears == 1 }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertEquals(takeTimes.map { it * 1_000L + 1_500L }, model().uiState.lyricLines.map { it.timeMs })
+        assertEquals(kept, prefs().getString("lyrics_sync", null))
+    }
+
+    @Test
+    fun twoWhilesThatEachHeardTooLittleAgreeOnNothingOnceTheSongMovesWhileItsWorkedOut() {
+        // The second while is worked out off the main thread, held there till the song's moved on.
+        val holding = AtomicBoolean(false)
+        val held = CopyOnWriteArrayList<Runnable>()
+        MainActivity.systemDispatcher = object : CoroutineDispatcher() {
+            override fun isDispatchNeeded(context: CoroutineContext) = holding.get()
+            override fun dispatch(context: CoroutineContext, block: Runnable) = if (holding.get()) held.add(block).let {} else block.run()
+        }
+        twoWeakWhiles()
+        val answer = singing.answer
+        singing.answer = { answer().also { if (singing.hears == 2) holding.set(true) } }
+        openLyrics()
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        passes(20_000)
+        waitUntil { held.isNotEmpty() }
+        holding.set(false)
+        plays(positionMs = 90_000)
+        held.forEach { it.run() }
+        passes(1_000)
+        assertFalse(model().uiState.lyricsSynced)
+        assertFalse(prefs().contains("lyrics_sync"))
+        assertEquals(takeTimes.map { it * 1_000L }, model().uiState.lyricLines.map { it.timeMs })
+    }
+
+    @Test
+    fun twoWhilesAgreeingExactlyTwoSecondsOffStillKeepTheWordsInTime() {
+        lines = takeLines
+        lyricsTimedFor(null, takeTimes)
+        singing.answer = {
+            val now = SystemClock.elapsedRealtime()
+            when (singing.hears) {
+                1 -> Sung(now, listOf(2, 3).flatMap { takeWords(it, 1..3, MainViewModel.WORDS_OFF_MS, now) })
+                2 -> Sung(now, listOf(6, 7).flatMap { takeWords(it, 1..3, MainViewModel.WORDS_OFF_MS, now) })
+                else -> awaitCancellation()
+            }
+        }
+        openLyrics()
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        assertFalse(model().uiState.lyricsSynced)
+        passes(20_000)
+        waitUntil { singing.hears == 2 && model().uiState.lyricsSynced }
+        assertEquals(takeTimes.map { it * 1_000L + MainViewModel.WORDS_OFF_MS }, model().uiState.lyricLines.map { it.timeMs })
+    }
+
+    @Test
+    fun twoWhilesAgreeingLessThanTwoSecondsOffAreNotKept() {
+        // Under WORDS_OFF_MS: two weak whiles agreeing 1.5 s off do not trigger corroborated sync.
+        lines = takeLines
+        lyricsTimedFor(null, takeTimes)
+        singing.answer = {
+            val now = SystemClock.elapsedRealtime()
+            when (singing.hears) {
+                1 -> Sung(now, listOf(2, 3).flatMap { takeWords(it, 1..3, MainViewModel.WORDS_OFF_MS - 500L, now) })
+                2 -> Sung(now, listOf(6, 7).flatMap { takeWords(it, 1..3, MainViewModel.WORDS_OFF_MS - 500L, now) })
+                else -> awaitCancellation()
+            }
+        }
+        openLyrics()
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertFalse(model().uiState.lyricsSynced)
+        assertFalse(prefs().contains("lyrics_sync"))
+    }
+
+    @Test
+    fun twoWhilesAgreeingAfterAManualNudgeWhileWorkedOutAreNotKept() {
+        // If the user nudges sync while the off-thread corroboration is in flight, mayKeepPending() rejects it on return.
+        val holding = AtomicBoolean(false)
+        val held = CopyOnWriteArrayList<Runnable>()
+        MainActivity.systemDispatcher = object : CoroutineDispatcher() {
+            override fun isDispatchNeeded(context: CoroutineContext) = holding.get()
+            override fun dispatch(context: CoroutineContext, block: Runnable) = if (holding.get()) held.add(block).let {} else block.run()
+        }
+        twoWeakWhiles()
+        val answer = singing.answer
+        singing.answer = { answer().also { if (singing.hears == 2) holding.set(true) } }
+        openLyrics()
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        passes(20_000)
+        waitUntil { held.isNotEmpty() }
+        holding.set(false)
+        composeRule.runOnIdle { model().nudgeSync(500) }
+        held.forEach { it.run() }
+        passes(1_000)
+        assertEquals(takeTimes.map { it * 1_000L + 500L }, model().uiState.lyricLines.map { it.timeMs })
+    }
+
     @Test
     fun pickedUpLateOneWhileHeardFarEarlierIsReportedWithoutKeepingIt() {
         val times = listOf(60, 63, 66, 90, 93, 96)
@@ -2171,6 +2416,36 @@ class SingingTest {
     }
 
     @Test
+    fun resetBeforeAnotherEarlyMatchDropsTheEarlierFarReport() = earlyFarMatchInAnotherPlayer(reset = true)
+
+    @Test
+    fun anotherPlayerDoesNotInheritTheEarlierFarReport() = earlyFarMatchInAnotherPlayer(reset = false)
+
+    private fun earlyFarMatchInAnotherPlayer(reset: Boolean) {
+        playback.onThePhone = Heard.Song(MusicMetadata("Demo", "Band", recordingId = "player:recording"), null)
+        val times = listOf(2, 4, 6, 30, 32, 34)
+        lyricsTimedFor(null, times)
+        singing.early = { sungAt(times, times.map { -25_000L }, SingingListener.FIRST_SECONDS) }
+        singing.answer = { sungAt(times, times.map { -25_000L }) }
+        openLyrics()
+        plays(positionMs = 4_000)
+        passes(500)
+        assertEquals(TimingLog.lastMinute(), 1, singing.hears)
+        assertEquals(5_000L, model().uiState.lyricLines[3].timeMs)
+        assertTrue(prefs().contains("lyrics_sync_pending"))
+        // The second player has only given the first seconds. The whole answer belonged to the first player.
+        if (reset) composeRule.runOnIdle { model().resetSync() }
+        singing.answer = { awaitCancellation() }
+        plays(positionMs = 4_000, appPackage = "org.schabi.newpipe")
+        passes(500)
+        assertEquals(TimingLog.lastMinute(), 2, singing.hears)
+        assertEquals(TimingLog.lastMinute(), 5_000L, model().uiState.lyricLines[3].timeMs)
+        composeRule.runOnIdle { model().pauseFollowingNext() }
+        assertFalse(model().uiState.reportOffer)
+        assertTrue(AutoReports(prefs()).owed().isEmpty())
+    }
+
+    @Test
     fun aFarWhilesFirstSecondsAloneArentReportedWhenTheAppStops() {
         val times = listOf(2, 4, 6, 30, 32, 34)
         lyricsTimedFor(null, times)
@@ -2367,7 +2642,14 @@ class SingingTest {
     }
 
     @Test
-    fun aFarWhileHeardAgainPastFirstSecondsThatPutTheWordsBackIsReportedOnLeaving() {
+    fun firstSecondsThatPutTheWordsBackCancelThePendingReport() {
+        putBackInFirstSeconds()
+        composeRule.runOnIdle { model().pauseFollowingNext() }
+        assertTrue(AutoReports(prefs()).owed().isEmpty())
+        assertFalse(fake.requestedUrls.contains(ReportSender.URL))
+    }
+
+    private fun putBackInFirstSeconds(): Pair<List<Int>, CompletableDeferred<Sung?>> {
         // Lines every 3 s, each with words of its own. The first while hears every line 25 s early, so they move
         // there. The next while's first seconds hear lines where they're kept, which puts them back for now, but the
         // whole while hears them 25 s early again, where they were shown: the same far move, so it's still reported.
@@ -2386,6 +2668,12 @@ class SingingTest {
         while (whiles < 2) passes(1_000)
         // Its first seconds heard where the words are timed: back there for now.
         waitUntil { model().uiState.lyricLines[10].timeMs == 32_000L }
+        return times to second
+    }
+
+    @Test
+    fun aFarWhileHeardAgainPastFirstSecondsThatPutTheWordsBackIsReportedOnLeaving() {
+        val (times, second) = putBackInFirstSeconds()
         second.complete(sungAt(times, times.map { -25_000L }))
         waitUntil { model().uiState.lyricLines[10].timeMs == 7_000L }
         assertFalse(prefs().contains("lyrics_sync"))
@@ -2487,6 +2775,25 @@ class SingingTest {
         LyricsSyncStore(prefs()).save(MusicMetadata("Demo", "Band"), lines.zip(times) { line, at -> LyricLine(at * 1_000L, line) }, listOf(SyncPoint(times.first() * 1_000L, times.first() * 1_000L + offMs)))
         openLyrics()
         waitUntil { model().uiState.lyricsSynced }
+    }
+
+    @Test
+    fun twoHearingsThatMoveAlreadyKeptLinesDoNotOfferAnotherReport() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        lyricsTimedFor(null, times)
+        keptOff(times, 1_000)
+        val reports = AutoReports(prefs())
+        val earlier = reports.owed()
+        singing.answer = { sungAt(times, times.map { 1_000 + FAR_MS }) }
+        plays(positionMs = 4_000)
+        passes(2_000)
+        assertEquals(1, singing.hears)
+        assertEquals(31_000L, model().uiState.lyricLines[3].timeMs)
+        passes(30_000)
+        assertEquals(2, singing.hears)
+        assertEquals(31_000L + FAR_MS, model().uiState.lyricLines[3].timeMs)
+        assertFalse(model().uiState.reportOffer)
+        assertEquals(earlier, reports.owed())
     }
 
     @Test
@@ -4236,6 +4543,25 @@ class SingingTest {
         plays(positionMs = 500)
         passes(2_000)
         assertEquals(finished, singing.hears)
+    }
+
+    @Test
+    fun aReadingOnlyPassStillStartsJustBeforeTheFirstLine() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る", "花を持って帰る")
+        lyricsTimedFor(null, times = listOf(20, 28, 32, 44, 50), noSungReadings = true)
+        singing.answer = { Sung(SystemClock.elapsedRealtime(), emptyList()) }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        val sheet = model().uiState.lyricLines
+        assertTrue(SungAlignment.canPlaceAlone(sheet.first(), sheet))
+        SungStore(prefs()).save(checkNotNull(model().uiState.lyricsFor), sheet)
+        plays()
+        passes(18_400)
+        assertEquals(0, singing.hears)
+        passes(200)
+        assertEquals(1, singing.hears)
+        assertEquals(sheet, model().uiState.lyricLines)
     }
 
     @Test

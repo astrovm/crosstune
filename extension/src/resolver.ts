@@ -8,21 +8,24 @@ import { Unreachable, parseJson } from "./http.ts";
 import { str } from "./json.ts";
 import type { MusicLink } from "./links.ts";
 import * as parse from "./parsers.ts";
-import type { Metadata } from "./services.ts";
+import type { Metadata, Service } from "./services.ts";
 
 function oEmbed(endpoint: string, link: MusicLink): string {
   return `${endpoint}?${new URLSearchParams({ format: "json", url: link.url })}`;
 }
 
-function metadataUrl(link: MusicLink): string {
+function metadataUrl(link: MusicLink, target: Service): string {
   switch (link.service) {
     case "youtube":
     case "youtubemusic":
       return oEmbed("https://www.youtube.com/oembed", link);
     case "soundcloud":
       return oEmbed("https://soundcloud.com/oembed", link);
-    case "applemusic":
-      return `https://itunes.apple.com/lookup?${new URLSearchParams({ id: link.id, country: link.region ?? "us" })}`;
+    case "applemusic": {
+      const query = new URLSearchParams({ id: link.id, country: link.region ?? "us" });
+      if (link.type === "album" && (target === "tidal" || target === "deezer")) query.set("entity", "song");
+      return `https://itunes.apple.com/lookup?${query}`;
+    }
     case "deezer":
       return `https://api.deezer.com/${link.type}/${link.id}`;
     case "spotify":
@@ -58,12 +61,12 @@ async function soundCloudUpload(apis: Apis, url: string): Promise<Metadata | nul
 }
 
 /** What [link] is, by its service; null when the service doesn't say. */
-export async function resolveMetadata(link: MusicLink, fetcher: Fetcher, apis: Apis): Promise<Metadata | null> {
+export async function resolveMetadata(link: MusicLink, fetcher: Fetcher, apis: Apis, target: Service): Promise<Metadata | null> {
   try {
     if (link.service === "youtubemusic" && (link.type === "album" || link.type === "artist")) {
       return parse.youtubeMusicPage(await apis.youtubeMusic(YOUTUBE_MUSIC_BROWSE_URL, "browseId", link.id), link.type);
     }
-    const reply = await fetcher(metadataUrl(link));
+    const reply = await fetcher(metadataUrl(link, target));
     // The owner keeps it from being embedded elsewhere, as many labels' videos are, or on SoundCloud.
     if ((reply.status === 401 || reply.status === 403) && isYouTubeVideo(link)) {
       const named = await youtubeMusicVideo(apis, link.id);
@@ -75,8 +78,10 @@ export async function resolveMetadata(link: MusicLink, fetcher: Fetcher, apis: A
     }
     if (!reply.ok) return null;
     switch (link.service) {
-      case "spotify":
-        return parse.spotify(reply.text, link.type);
+      case "spotify": {
+        const item = parse.spotify(reply.text, link.type);
+        return item?.type === "track" && (target === "youtube" || target === "youtubemusic") ? { ...item, spotifyTrackUrl: link.url } : item;
+      }
       case "youtube":
       case "youtubemusic":
         return parse.youtube(parseJson(reply));

@@ -36,6 +36,23 @@ class LookupCacheTest {
     }
 
     @Test
+    fun flushWritesTheLatestAnswerEvenWhenSavesAreStillQueued() = runBlocking {
+        val io = Gate()
+        val answers = LookupCache(file, io)
+        answers.put("song", "first")
+        io.held = true
+        answers.save()
+        answers.keep("song", "latest")
+        assertNull(cache().get("song"))
+
+        io.held = false // Let flush run ahead of both queued saves.
+        answers.flush()
+        assertEquals("latest", cache().get("song"))
+        io.letGo()
+        assertEquals("latest", cache().get("song"))
+    }
+
+    @Test
     fun discardingAnAnswerThatWasReplacedKeepsTheReplacement() = runBlocking {
         val cache = cache()
         cache.put("song", "old sheet")

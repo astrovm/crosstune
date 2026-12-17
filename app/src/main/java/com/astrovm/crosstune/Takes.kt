@@ -58,8 +58,30 @@ internal object Takes {
      * elsewhere is no take: "(Unplugged at the Mix Lounge)" and "(アンプラグド・ピアノ・セッション)" are the live take's.
      * "(MTV Unplugged)" starts with no such word; [namesUnpluggedShow] reads it as a live album directly.
      */
-    fun saysLiveOnAlbum(album: String): Boolean =
-        tagsOf(album).any { isLiveTag(it, includeUnclearLive = true) } || tagsOf(SongNames.narrow(album)).any(::unpluggedTag)
+    fun saysLiveOnAlbum(album: String): Boolean {
+        val tags = tagsOf(SongNames.narrow(album))
+        // A live remix belongs to the remix, whether the notes share brackets or have their own.
+        return tags.any { unpluggedTag(it) || isLiveTag(it, includeUnclearLive = true) } && albumVersions(album).isEmpty()
+    }
+
+    /** Non-live notes on the release. An unplugged concert is a live recording, not a competing arrangement. */
+    fun albumVersions(album: String): Set<Take> {
+        val tags = tagsOf(SongNames.withoutEditionTag(SongNames.narrow(album)))
+        return tags.filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) }
+            .flatMap { otherTakesOf(it, VERSION_WORDS) }.toSet()
+    }
+
+    /** Where a title leaves a take outside its brackets, read the same words and marks as in a tag. */
+    fun looseTakes(title: String): Set<Take> {
+        val text = SongNames.narrow(SongNames.withoutFeaturing(title))
+        val words = SongNames.wordList(text)
+        val letters = SongNames.normalize(text)
+        return buildSet {
+            words.mapNotNullTo(this, VERSION_WORDS::get)
+            words.zipWithNext().mapNotNullTo(this) { (first, second) -> OTHER_PAIRS[first + second] }
+            OTHER_MARKS.forEach { (mark, take) -> if (mark in letters) add(take) }
+        }
+    }
 
     private fun unpluggedTag(tag: String): Boolean {
         // Words in any script, and apart where the script changes, so "アンプラグドRemix" is two words, as "Unplugged Remix" is.
@@ -117,10 +139,27 @@ internal object Takes {
     /**
      * As [saysAnotherVersionBesidesLive], with live written in Japanese or Korean as live too: "偽の歌 (ライブ)" is no other
      * version. Nor are the words that say how or where a live take was played: "(Live ver.)", "(En Vivo)", "[MTV Unplugged]",
-     * "(Live Session)", "(Live at Wembley, World Tour 2019)". A remix, cover, karaoke, instrumental or acoustic take still is.
+     * "(Acústico MTV)", "(Live) - 2023 Mix", "(Live Session)", "(Live at Wembley, World Tour 2019)". Another cut like
+     * "(Short ver.)", "(TV ver.)", "(Movie ver.)" or "(TV Size)", or another arrangement like remix, cover, karaoke,
+     * instrumental, piano or standalone acoustic, still is.
      */
-    fun saysAnotherVersionThanLive(title: String): Boolean =
-        SongNames.saysAnotherVersion(title, LIVE_PRESENTATION_WORDS, "", includeLive = false)
+    fun saysAnotherVersionThanLive(title: String): Boolean {
+        if (Take.SHORT in takesInTags(title)) return true
+        val words = SongNames.writtenWords(SongNames.narrow(title)).flatMap(::scriptRuns)
+        val excused = buildString {
+            append(LIVE_PRESENTATION_WORDS)
+            if (allExcused(words, "ver") { before, _ -> before != null && (before in LIVE_VER_PREDECESSORS || SongNames.liveMarks.any(before::endsWith)) }) append(" ver")
+            if (allExcused(words, "acustico") { before, after -> before == "mtv" || after == "mtv" }) append(" acustico")
+            if (allExcused(words, "mix") { before, _ -> before != null && (before in MIX_QUALIFIERS || isMixYear(before)) }) append(" mix")
+        }
+        return SongNames.saysAnotherVersion(title, excused, "", includeLive = false)
+    }
+
+    private fun allExcused(words: List<String>, target: String, ok: (String?, String?) -> Boolean): Boolean =
+        words.indices.all { i -> words[i] != target || ok(words.getOrNull(i - 1), words.getOrNull(i + 1)) }
+
+    private fun isMixYear(word: String): Boolean =
+        word.length == 4 && (word.startsWith("19") || word.startsWith("20")) && word.all(Char::isDigit)
 
     /**
      * [album] is named for an unplugged concert, so it's the live take's. By a tag, whatever show's name comes before the word,
@@ -139,9 +178,10 @@ internal object Takes {
         return tags.any(::tagNamesUnpluggedShow) || namedForUnpluggedShow(SongNames.wordList(SongNames.bareTitle(written)), artist)
     }
 
-    /** A tag's own words end in "Unplugged", or go on with where the show was. A tag inside it, "(Deluxe)", is read on its own. */
+    /** A tag's own words end in "Unplugged", or go on with where the show was, or name "Acústico MTV". A tag inside it, "(Deluxe)", is read on its own. */
     private fun tagNamesUnpluggedShow(tag: String): Boolean {
         val words = SongNames.wordList(tag.takeWhile { it !in TAG_BRACKET_OPENS })
+        if (words.zipWithNext().any { (a, b) -> setOf(a, b) == ACUSTICO_MTV }) return true
         val at = words.indexOf("unplugged")
         return at >= 0 && words.getOrNull(at + 1).let { it == null || it in SHOW_PLACES }
     }
@@ -161,6 +201,7 @@ internal object Takes {
 
     private val SHOW_PLACES = setOf("in", "at", "from", "live")
     private val MTV_UNPLUGGED = listOf("mtv", "unplugged")
+    private val ACUSTICO_MTV = setOf("acustico", "mtv")
     private val UNPLUGGED_IN = listOf("unplugged", "in")
 
     /** Read only a disco note on a normalized copy. The matcher still needs the original title or album. */
@@ -225,7 +266,7 @@ internal object Takes {
             SongNames.liveMarks.any(SongNames.normalize(tag).trimStart(Char::isDigit)::startsWith)
     }
 
-    private fun otherTakesOf(tag: String): Set<Take> {
+    private fun otherTakesOf(tag: String, firstWords: Map<String, Take> = OTHER_FIRST_WORDS): Set<Take> {
         val words = SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }
         val first = words.firstOrNull()
         val pair = words.take(2).joinToString("")
@@ -238,12 +279,12 @@ internal object Takes {
         val letters = SongNames.normalize(tag).trimStart(Char::isDigit)
         val afterLive = SongNames.liveMarks.firstOrNull(letters::startsWith)?.let(letters::removePrefix) ?: letters
         val start = OTHER_MARKS.entries.firstOrNull { afterLive.startsWith(it.key) }?.value
-            ?: other.firstOrNull()?.let(OTHER_FIRST_WORDS::get)
+            ?: other.firstOrNull()?.let(firstWords::get)
             ?: OTHER_PAIRS[other.take(2).joinToString("")]
         // The last take word names the take the words before it describe: "(Piano Karaoke Version)" is karaoke,
         // "(Acoustic Cover by Artist)" a cover.
         val direct = lastTakeOf(other, start != null) ?: start
-        return setOfNotNull(direct) + tagsOf(tag).flatMap(::otherTakesOf)
+        return setOfNotNull(direct) + tagsOf(tag).flatMap { otherTakesOf(it, firstWords) }
     }
 
     private fun lastTakeOf(words: List<String>, alreadyTake: Boolean): Take? {
@@ -279,7 +320,9 @@ internal object Takes {
         "THE FIRST TAKE", "Christmas Version", "クリスマスバージョン", "Ballad Version", "バラードバージョン"
     ).map(SongNames::normalize).toSet()
     /** How or where the live take was played is not another arrangement. */
-    private const val LIVE_PRESENTATION_WORDS = "ver unplugged mtv session sessions concert tour"
+    private const val LIVE_PRESENTATION_WORDS = "unplugged mtv session sessions concert tour"
+    private val LIVE_VER_PREDECESSORS = SongNames.liveWords + LIVE_PRESENTATION_WORDS.split(' ')
+    private val MIX_QUALIFIERS = setOf("stereo", "mono")
     private const val ASCII_WORD = "abcdefghijklmnopqrstuvwxyz0123456789"
     private const val UNPLUGGED = "unplugged"
     private val UNPLUGGED_MARKS = listOf(UNPLUGGED, "アンプラグド", "언플러그드").map(SongNames::normalize)
@@ -298,6 +341,10 @@ internal object Takes {
         Take.COVER to "cover", Take.PIANO to "piano", Take.GUITAR to "guitar", Take.REMIX to "remix", Take.MUSIC_BOX to "orgel musicbox",
         Take.A_CAPPELLA to "acapella acappella cappella", Take.SHORT to "short"
     )
+
+    // The album or the song's known name can tell which arrangement it is. A translated label alone
+    // must not let the picker take an unrelated title by an unknown artist for the song.
+    private val VERSION_WORDS = OTHER_FIRST_WORDS + kinds(Take.ACOUSTIC to "acustico acustica")
 
     /** "Off Vocal", "TV Size": no word of its own says it, but both together do. */
     private val OTHER_PAIRS = kinds(Take.INSTRUMENTAL to "offvocal offvoice", Take.SHORT to "tvsize tvedit tvver opsize edsize")

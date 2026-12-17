@@ -14,6 +14,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -21,7 +22,9 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
@@ -463,6 +466,21 @@ class FollowsTheSongTest {
     private val peekLines = listOf(LyricLine(1_000, "One"), LyricLine(20_000, "Two"), LyricLine(40_000, "Three"))
 
     @Test
+    fun thePlayersPeekDoesNotTakeTheStreamsPlaceForTheSongs() {
+        following = pausedAt(64_000).copy(appPackage = "com.ilv.vradio", app = "VRadio", canSeek = false)
+        player(peekLines)
+        assertFalse(exists("Three"))
+        assertTrue(exists("One"))
+        // The same label and controls on another player say nothing about its clock.
+        following = pausedAt(64_000).copy(appPackage = "org.example.player", app = "VRadio", canSeek = false)
+        passes(FADE_MS)
+        assertTrue(exists("Three"))
+        following = null
+        passes(FADE_MS)
+        assertTrue(exists("One"))
+    }
+
+    @Test
     fun thePlayersPeekMovesToTheNextLineAsItsSung() {
         following = pausedAt(0)
         player(peekLines)
@@ -556,6 +574,8 @@ class FollowsTheSongTest {
         url = "https://tabs.ultimate-guitar.com/tab/river-1"
     )
 
+    private var lyricsSong by mutableStateOf(MusicMetadata("River Road", "The Walkers"))
+
     private var lyricLines by mutableStateOf(lines)
 
     /** Whether [lyricLines] are timed by the singing heard, the words found having no timing. */
@@ -573,7 +593,7 @@ class FollowsTheSongTest {
     private fun WordsScreen() {
         LyricsScreen(
             UiState(
-                lyricsFor = MusicMetadata("River Road", "The Walkers"),
+                lyricsFor = lyricsSong,
                 lyrics = lyricLines.joinToString("\n") { it.text },
                 lyricLines = lyricLines,
                 lyricsTimedByEar = byEar,
@@ -624,6 +644,65 @@ class FollowsTheSongTest {
     private fun lineTop(text: String): Float {
         val list = compose.onNode(hasScrollToIndexAction()).getBoundsInRoot().top
         return (compose.onNode(hasTestTag(LYRIC_LINE_TAG) and hasText(text)).getBoundsInRoot().top - list).value
+    }
+
+    @Test
+    fun pausingWhileReadingAheadKeepsTheSameVerseInView() {
+        lyricLines = (0 until 50).map { LyricLine(it * 4_000L, "Line $it") }
+        following = playingFrom(8_500)
+        words()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(32)
+        settles()
+        val top = lineTop("Line 33")
+        following = pausedAt(9_000)
+        passes(1_000)
+        assertEquals(top, lineTop("Line 33"), 1f)
+    }
+
+    @Test
+    fun closingAPausedVideoDoesNotMoveTheReaderToTheSongClock() {
+        lyricLines = (0 until 50).map { LyricLine(it * 4_000L, "Line $it") }
+        following = pausedAt(23_000).copy(video = true, reportedPositionMs = 33_000)
+        words()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(32)
+        settles()
+        val top = lineTop("Line 33")
+        following = Following(PlaybackClock(23_000, SystemClock.elapsedRealtime(), playing = false), app = null, canSeek = false)
+        passes(1_000)
+        assertEquals(top, lineTop("Line 33"), 1f)
+    }
+
+    @Test
+    fun closingAPausedPlayerAfterTheLitLineWasMovedLaterLeavesTheReaderInPlace() {
+        lyricLines = (0 until 50).map { LyricLine(it * 4_000L, "Line $it") }
+        following = pausedAt(12_050)
+        words()
+        lyricLines = lyricLines.map { if (it.text == "Line 3") it.copy(timeMs = 12_500) else it }
+        settles()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(32)
+        settles()
+        val top = lineTop("Line 33")
+        following = Following(PlaybackClock(12_050, SystemClock.elapsedRealtime(), playing = false), app = null, canSeek = false)
+        passes(1_000)
+        assertEquals(top, lineTop("Line 33"), 1f)
+    }
+
+    @Test
+    fun adjustingAPausedVideoKeepsTheReadersPlaceUntilASeek() {
+        lyricLines = (0 until 50).map { LyricLine(it * 4_000L, "Line $it") }
+        val paused = pausedAt(11_950).copy(video = true, reportedPositionMs = 21_950)
+        following = paused
+        words()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(32)
+        settles()
+        val top = lineTop("Line 33")
+        // The app has not moved. Taking 100 ms off the video's lead now lights the next line.
+        following = paused.copy(clock = paused.clock.copy(positionMs = 12_050))
+        passes(1_000)
+        assertEquals(top, lineTop("Line 33"), 1f)
+        following = pausedAt(80_000).copy(video = true)
+        passes(1_000)
+        assertEquals(184f, lineTop("Line 20"), 1f)
     }
 
     @Test
@@ -686,6 +765,29 @@ class FollowsTheSongTest {
         val chords = sheet.copy(lines = listOf(SheetLine(line.text, listOf(Chord(0, "G"), Chord(6, "C")))))
         following = pausedAt(12_279)
         words(ChordsState(on = true, sheet = chords))
+        assertEquals(0, chordLit(line.text))
+        following = pausedAt(12_280)
+        settles()
+        assertEquals(1, chordLit(line.text))
+    }
+
+    @Test
+    fun aChordInTheLastWordUsesTheNextLineOnlyWhenItsTimeIsKnown() {
+        val line = LyricLine(10_000, "君の名前を呼んだ夜のこと", listOf(TimedWord(10_000, "君の名前を"), TimedWord(12_000, "呼んだ夜のこと")))
+        val next = LyricLine(16_200, "次の行")
+        lyricLines = listOf(line, next)
+        val chords = sheet.copy(lines = listOf(SheetLine(line.text, listOf(Chord(0, "G"), Chord(6, "C")))))
+        following = pausedAt(12_599)
+        words(ChordsState(on = true, sheet = chords))
+        assertEquals(0, chordLit(line.text))
+        following = pausedAt(12_600)
+        settles()
+        assertEquals(1, chordLit(line.text))
+
+        // Without a time for the next line, fall back to the estimate of 280 ms per character.
+        lyricLines = listOf(line, next.copy(timeMs = LyricLine.NOT_HEARD))
+        following = pausedAt(12_279)
+        settles()
         assertEquals(0, chordLit(line.text))
         following = pausedAt(12_280)
         settles()
@@ -915,6 +1017,46 @@ class FollowsTheSongTest {
         passes(1_200 + ROSE_MS)
         assertFalse(exists(heardLines[0].text))
         assertTrue(exists("River Road"))
+    }
+
+    @Test
+    fun switchingToACachedSongAtTheSameLineScrollsTheNewSongToThatLine() {
+        fun verses(prefix: String) = (0 until 60).map { LyricLine(it * 1_000L, "$prefix $it") }
+        lyricsSong = MusicMetadata("Song A", "Band")
+        lyricLines = verses("Song A")
+        following = pausedAt(35_000)
+        words()
+        compose.onNodeWithText("Song A 35").assertIsDisplayed()
+        // Single-frame switch to a cached song paused at the exact same position.
+        lyricsSong = MusicMetadata("Song B", "Band")
+        lyricLines = verses("Song B")
+        settles()
+        compose.onNodeWithText("Song B 35").assertIsDisplayed()
+        // Asynchronous switch where follow() clears first and emits at the same line.
+        lyricsSong = MusicMetadata("Song C", "Band")
+        lyricLines = verses("Song C")
+        following = null
+        settles()
+        following = pausedAt(35_000)
+        settles()
+        compose.onNodeWithText("Song C 35").assertIsDisplayed()
+    }
+
+    @Test
+    fun returningToKnownTimingWhilePlayingScrollsBackToTheCurrentLine() {
+        lyricLines = (0 until 60).map { LyricLine(it * 1_000L, "Verse $it") }
+        following = pausedAt(0)
+        words()
+        playsFrom(35_500)
+        compose.onNodeWithText("Verse 35").assertIsDisplayed()
+        // Timing drops while the reader scrolls back to the top, then returns on the same verse.
+        following = following?.copy(timingKnown = false)
+        settles()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        settles()
+        compose.onNodeWithText("Verse 0").assertIsDisplayed()
+        playsFrom(35_500)
+        compose.onNodeWithText("Verse 35").assertIsDisplayed()
     }
 
     private companion object {

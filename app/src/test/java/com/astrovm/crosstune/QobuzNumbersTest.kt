@@ -43,6 +43,15 @@ class QobuzNumbersTest {
     private fun passes(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
     @Test
+    fun guestCreditDoesNotStopTryingTheOtherStore() {
+        phone.onThePhone = Heard.Song(song.copy(artist = "Lantern Band"), null, app = qobuz)
+        val wanted = song.copy(artist = "Corvo feat. Lantern")
+        numbers.prepare(wanted, qobuz, link).started(true)
+        passes(QobuzNumbers.WAIT_MS)
+        assertEquals(listOf(wanted to link), looked)
+    }
+
+    @Test
     fun aSongThatDoesntPlayIsOpenedOnTheNumberOfItsOtherStore() {
         numbers.prepare(song, qobuz, link).started(true)
         passes(QobuzNumbers.WAIT_MS - 1)

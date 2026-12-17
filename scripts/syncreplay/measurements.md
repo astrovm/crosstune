@@ -1416,3 +1416,61 @@ The same 25 songs. These scripts ran outside the repo, on what `untimed` and `pr
 
    Made for speech, it hears little singing over music. With whisper, it trades a missed stretch for a false
    one. 32 ms of CPU for each second of sound on mr; not timed on a phone, as it doesn't help.
+
+### A Chinese song for the phrase spread (Issue #1386), 2026-12-14
+
+`SpokenWords.phraseLetterMs` spreads the letters of a phrase over the time it took to sing. Whisper tiny
+often hears a whole line of 我醒著做夢 by Jacky Cheung (`mYKxODIM-Bc`, 243 s) as one word, once 31 letters.
+We used LRCLIB 7963046 from the album "Wake Up Dreaming" for the words in traditional Chinese. To measure
+when each line was sung, we ran Whisper medium on the voice Demucs separated. It identified Mandarin
+(`zh`) and timed 16 of 28 lines. Only these 16 have an independent reference time.
+
+"Head" is `a1e0ab94`, "main" `8b872a74`. "No Han" is the same `SungTiming.kt` with Han taken out of
+`phraseLetter`, so a Chinese phrase isn't spread, as Korean isn't. Columns as in the tables above.
+
+`untimed`, one play (from 0) and two (`--again 12000`). Main's lines within 1.0 s are now in `untimed-main.json` too:
+
+| Try | Plays | Heard | Within 1.0 s | Off | > 3 s | Wrong | Worst |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Main | one | 12 | 2 | 0 | 0 | 0 | +0.4 s |
+| Main, no Han | one | 12 | 2 | 0 | 0 | 0 | +0.2 s |
+| Head | one | 12 | 2 | 0 | 0 | 0 | +0.4 s |
+| Head, no Han | one | 12 | 2 | 0 | 0 | 0 | +0.2 s |
+| Main | two | 16 | 5 | 2 | 0 | 2 | -2.6 s |
+| Main, no Han | two | 16 | 5 | 2 | 1 | 2 | -3.7 s |
+| Head | two | 16 | 5 | 2 | 0 | 2 | -2.6 s |
+| Head, no Han | two | 16 | 5 | 2 | 1 | 2 | -3.7 s |
+
+Head and main put every line with a truth in the same place. Spread, the two lines off on two plays are nearer:
++1.6 s and -2.6 s, against +2.7 s and -3.7 s. The line at +0.4 s on one play is +0.2 s without, both within 0.5 s.
+Lines with no truth aren't scored. Held only to LRCLIB's times, which aren't independent, the spread puts two of
+them 1.4 s late on two plays, against 2.4 s without; on one play, head leaves one dark that main puts 0.5 s early
+and head without Han 0.7 s late.
+
+**Timed lyrics in the app.** We replayed the song through `SyncReplayTest` in Robolectric with the request
+for `all --songs mYKxODIM-Bc --from 0 --work 4500 --behind 0 --heard ''`. We used the offline Kotlin
+runner and scored the result with `score_all`. Main (`8b872a74`) and the candidate (`ab5b4da7`), each
+with and without the spread for Han, produced byte-identical results. All 16 scored lines lit. Five were
+within 0.3 s and 13 within 0.5 s. The largest error was 845 ms late. The app asked for 8 s and 20 s of
+singing at 14.03, 38.53 and 63.03 s. All six recordings were available.
+
+**Other possible starts.** We also tested `SungAlignment` alone with the player clock set correctly and
+the times from LRCLIB as input. We tried 187 windows, 8 s long every 2 s and 20 s long every 4 s.
+"Moved" counts windows where the matcher shifted the lyrics. "Lines placed" counts lines timed by their own words.
+
+| Try | Moved | Lines placed | Within 0.3 s | Within 0.5 s | > 3 s off |
+|---|---:|---:|---:|---:|---:|
+| Main | 11 | 15 | 9 | 10 | 3 |
+| Main, no Han | 11 | 15 | 9 | 10 | 4 |
+| Head | 10 | 14 | 9 | 10 | 2 |
+| Head, no Han | 10 | 14 | 9 | 10 | 3 |
+
+1. Only the 20 s windows starting at 144, 148 and 152 s changed with the spread. They placed the line sung at
+   158.5 s too early by 8.1, 2.5 and 4.2 s. Without the spread the errors were 14.3, 8.0 and 5.6 s.
+2. At 85 s the candidate also avoided a move 5.6 s early on main. That improvement held with both settings.
+3. The replay from the start never used those windows. A listener who starts later could still see a bad move.
+   This recording gives no reason to disable the spread for Han.
+
+Prep on 1 CPU in a 1880 MiB container: Demucs 458 s, truth 322 s, hearing 104 s (20 s) and 56 s (8 s). Demucs
+grew past 1880 MiB at 43% and was killed. With `MALLOC_ARENA_MAX=1 MALLOC_MMAP_THRESHOLD_=65536
+MALLOC_TRIM_THRESHOLD_=131072`, which only change how memory is handed back, it stayed between 1.3 and 1.85 GB.

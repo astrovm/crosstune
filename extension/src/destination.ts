@@ -60,10 +60,13 @@ export async function decide(rawUrl: string, preferred: Service, io: Io): Promis
 }
 
 /**
- * [metadata] with what [link] says of who it is, as TIDAL finds an artist by it: Deezer has other artists of most names,
- * as the band Low's. A Deezer link names its own; another service's artist link may name them through MusicBrainz.
+ * The collection ID separates Apple albums of one name. A Deezer link names its own artist on the way to TIDAL.
+ * Another service's artist link may name them through MusicBrainz.
  */
-function withOwnArtist(metadata: Metadata, link: MusicLink): Metadata {
+function withSource(metadata: Metadata, link: MusicLink): Metadata {
+  if (link.service === "applemusic" && link.type === "album") {
+    return { ...metadata, appleAlbum: { id: link.id, country: link.region } };
+  }
   if (link.service === "deezer") return { ...metadata, deezerId: link.id };
   const pages = musicBrainzPages(link);
   return pages.length > 0 ? { ...metadata, artistPages: pages } : metadata;
@@ -81,10 +84,10 @@ async function decideFor(link: MusicLink, preferred: Service, io: Io, apis: Apis
   const video = youtubeVideoOn(link, preferred);
   if (video !== null) return go(video, "direct");
 
-  const metadata = await resolveMetadata(link, io.fetch, apis);
+  const metadata = await resolveMetadata(link, io.fetch, apis, preferred);
   if (metadata === null) return LEAVE;
   if (canMatchExactly(preferred, metadata.type)) {
-    const match = await lookFor(preferred, withOwnArtist(metadata, link), apis);
+    const match = await lookFor(preferred, withSource(metadata, link), apis);
     if (match.kind === "found") return go(match.url, "exact");
     if (match.kind === "failed") return LEAVE;
   }

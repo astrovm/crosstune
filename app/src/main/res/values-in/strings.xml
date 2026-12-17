@@ -218,6 +218,7 @@
     <string name="player_sleep_off">Matikan</string>
     <string name="lyrics_jump">Lompat ke sini</string>
     <string name="lyrics_sync">Perbaiki waktu</string>
+    <string name="lyrics_sync_reason">Lirik ini disinkronkan dengan rekaman lain.</string>
     <string name="lyrics_sync_hint">Ketuk baris yang kamu dengar sekarang</string>
     <string name="lyrics_sync_line">Dinyanyikan sekarang</string>
     <string name="lyrics_sync_reset">Atur ulang</string>
@@ -370,6 +371,7 @@
     <string name="lyrics_stop_repeating">Berhenti mengulang</string>
     <string name="lyrics_save_line">Simpan baris</string>
     <string name="lyrics_line_saved">Tersimpan</string>
+    <string name="lyrics_use_line_time">Gunakan waktu ini</string>
     <string name="lyrics_word_failed">Tidak bisa menemukan artinya sekarang.</string>
     <string name="lyrics_word_unknown">Tidak ada entri kamus untuk kata ini.</string>
     <string name="lyrics_word_modern">Ejaan lama dari %1$s</string>

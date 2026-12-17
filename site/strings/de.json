@@ -62,7 +62,7 @@
   "privacy_link": "Datenschutzerklärung",
   "language_label": "Sprache",
   "privacy_title": "Datenschutzerklärung von Crosstune",
-  "updated": "Zuletzt aktualisiert: 6. Dezember 2026",
+  "updated": "Zuletzt aktualisiert: 14. Dezember 2026",
   "short_h2": "Kurz gesagt",
   "short_items": [
     "Kein Konto, keine Werbung, keine Analysen.",
@@ -100,11 +100,19 @@
     ],
     [
       "p",
-      "Um den Song eines Links zu benennen, liest Crosstune dessen öffentliche Seite oder API bei dem Dienst, von dem er stammt: Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam oder Google, und lädt sein Cover. Um ihn in einer anderen App zu öffnen, gehen Titel und Künstler an die Suche dieser App. Ist diese Suche nicht sicher, gehen sie auch an die Suchen von Apple und Deezer. Deezer kann auch den Künstlernamen allein erhalten, um den Künstler zu identifizieren. Für TIDAL gehen sie stattdessen an die Suche von Deezer, und TIDAL erhält den ISRC des Songs oder den Barcode des Albums. Für einen TIDAL-Künstler, den Deezer nicht eindeutig klärt, erhält MusicBrainz die Adresse des Künstler-Links und danach die MusicBrainz-ID des Künstlers, um seine Aufnahmen zu finden, und TIDAL erhält bis zu drei ISRCs dieser Aufnahmen. Bei Spotify gehen sie an ListenBrainz und der Name des Künstlers an MusicBrainz, und die öffentlichen Spotify-Seiten werden gelesen. „Alle abspielen“ und „Zufallsmix“ machen das für jeden Song, und YouTube erstellt die Playlist aus den gefundenen Videos. Ein Songname, den du eintippst, geht an die Suchen von Deezer und Apple. Ein eigenes Ziel erhält die Suchbegriffe in der Adresse, die du einrichtest. Um ein Album in Presto Music zu finden, sendet die Android-App den Albumtitel und den Künstler an die Such-API von Presto Music. Apple kann auch Titel und Künstler eines Suchergebnisses erhalten, um dieselbe Aufnahme zu prüfen. MusicBrainz kann den Künstlernamen erhalten, um andere Namen desselben Künstlers zu prüfen."
+      "Um den Song eines Links zu benennen, liest Crosstune dessen öffentliche Seite oder API bei dem Dienst, von dem er stammt: Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam oder Google, und lädt sein Cover. Um ihn in einer anderen App zu öffnen, gehen Titel und Künstler an die Suche dieser App. Ist diese Suche nicht sicher, gehen sie auch an die Suchen von Apple und Deezer. Deezer kann auch den Künstlernamen allein erhalten, um den Künstler zu identifizieren. Für TIDAL gehen sie stattdessen an die Suche von Deezer, und TIDAL erhält den ISRC des Songs oder den Barcode des Albums. Für einen TIDAL-Künstler, den Deezer nicht eindeutig klärt, erhält MusicBrainz die Adresse des Künstler-Links und danach die MusicBrainz-ID des Künstlers, um seine Aufnahmen zu finden, und TIDAL erhält bis zu drei ISRCs dieser Aufnahmen. „Alle abspielen“ und „Zufallsmix“ machen das für jeden Song, und YouTube erstellt die Playlist aus den gefundenen Videos. Ein Songname, den du eintippst, geht an die Suchen von Deezer und Apple. Ein eigenes Ziel erhält die Suchbegriffe in der Adresse, die du einrichtest. Um ein Album in Presto Music zu finden, sendet die Android-App den Albumtitel und den Künstler an die Such-API von Presto Music. Apple kann auch Titel und Künstler eines Suchergebnisses erhalten, um dieselbe Aufnahme zu prüfen. MusicBrainz kann den Künstlernamen erhalten, um andere Namen desselben Künstlers zu prüfen."
     ],
     [
       "p",
-      "Wenn die Suche im regionalen Apple-Store fehlschlägt oder keinen Treffer findet, kann Crosstune Titel und Interpret an Apples US-Store senden."
+      "Um einen Song auf Spotify zu finden, sendet die Android-App Titel und Künstler an ListenBrainz. Bei einem Song von Deezer kann die App mit der ursprünglichen Track-ID alle Namen bei Deezer abfragen. Dann kann sie Titel und beide Namen an ListenBrainz senden. Für die Spotify-Seite eines Künstlers kann sie erst seinen Namen und dann seine MusicBrainz-ID an MusicBrainz senden. Das gilt auch für einen zweiten Hauptkünstler. Um das Album zu finden, kann sie Songtitel und Künstler an MusicBrainz senden. Sie vergleicht die Aufnahmecodes (ISRCs) auf deinem Gerät und schickt die MusicBrainz-ID der passenden Aufnahme an MusicBrainz zurück, um Links zu den Veröffentlichungen zu erhalten. Die App liest öffentliche Spotify-Seiten für Songs, Künstler und Alben."
+    ],
+    [
+      "p",
+      "Wenn die Suche im regionalen Apple-Store fehlschlägt oder keinen Treffer findet, kann Crosstune Titel und Interpret an Apples US-Store senden. Passen mehrere Ausgaben eines Albums bei Deezer oder TIDAL zum Apple-Music-Link, können die App und die Browser-Erweiterung Apple die Barcodes dieser Ausgaben von Deezer und den Ländercode des Apple-Stores senden."
+    ],
+    [
+      "p",
+      "Um denselben Song auf YouTube oder YouTube Music zu finden, kann die Android-App prüfen, wie Apple den Song und den Künstler in anderen Regionen nennt. Sie sendet Apple die Apple-Music-ID des Songs und den Ländercode des Stores (JP, KR, TW, HK, CN oder US). Ist der Künstlername noch unklar, kann sie stattdessen die Apple-Music-ID des Künstlers mit dem Code eines Stores senden, der die Schrift des Namens verwendet (JP, KR, TW, HK oder CN)."
     ],
     [
       "h2",
@@ -113,6 +121,10 @@
     [
       "p",
       "Titel und Künstler eines Songs gehen für den Songtext an LRCLIB, YouTube Music, NetEase Cloud Music, Letras und Genius, für die Akkorde an Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total und ChordWiki, an Apple, um das Original eines Covers zu finden, und an UtaTen für die Lesungen eines japanischen Songs. Zeilen, die du übersetzt, gehen an Google Translate oder an MyMemory, und ein Wort, das du nachschlägst, geht an sie oder an Wiktionary. Bist du mit ChatGPT angemeldet, geht ein Wort, das du nachschlägst, mit seiner Zeile an OpenAI. Ohne ChatGPT, oder wenn seine Antwort leer ist oder fehlschlägt, geht ein japanisches Wort, das das Wörterbuch der App mit der gezeigten Lesung hat, stattdessen als die englische Bedeutung dieser Lesung an den Übersetzer, und andere Wörter gehen wie bisher. Das hängt von der Sprache ab, in die du übersetzt, nicht von der Sprache der App: Ins Englische geht für dieses Wort nichts an einen Übersetzer, ins Japanische geht es wie bisher. Songtexte, die schon in deiner Sprache sind, werden nicht gesendet. Lesungen werden auf deinem Handy berechnet. ChordWiki öffnet sich in einer versteckten Browserseite, die ihre Skripte ausführt, Cookies im Browserspeicher der App ablegen kann und Cloudflare und Google kontaktieren kann. Ein japanisches Wörterbuch von Maven Central wird einmal über ein nicht getaktetes Netzwerk heruntergeladen, und ein Sprachmodell von Hugging Face einmal über ein nicht getaktetes Netzwerk oder auf Wunsch über ein getaktetes."
+    ],
+    [
+      "p",
+      "Bei der Suche nach Liedtexten kann die App den Künstlernamen an den US-Store von Apple senden, um einzuschätzen, ob das Stück instrumental ist. Findet sie keinen Liedtext und sind bei gleichnamigen Künstlern mehrere Genres gleich häufig, kann sie Apple die Apple Music-ID des Künstlers und den Ländercode US senden, um die Genres von bis zu zehn Alben zu prüfen."
     ],
     [
       "p",
@@ -172,7 +184,7 @@
     ],
     [
       "p",
-      "Die Erweiterung für Chrome, Edge, Brave und Firefox funktioniert nur auf den unterstützten Musikseiten. Sie sendet Titel und Künstler eines Links dorthin, wohin es die App tut, und, nur solange ihre Songtext-Leiste offen ist, an LRCLIB, YouTube Music, NetEase Cloud Music, Letras und Genius. Wie die App sendet sie für einen TIDAL-Künstler, den Deezer nicht eindeutig klärt, die Adresse des Künstler-Links und die MusicBrainz-ID des Künstlers an MusicBrainz und bis zu drei ISRCs von Aufnahmen an TIDAL. Ist die Übersetzung im Panel an, gehen die Zeilen an Google Translate oder an MyMemory. Eine Zeile, die dein Browser sicher in deiner Sprache erkennt, wird nicht gesendet. Eine Zeile, die er nicht erkennt, wird gesendet, auch wenn sie in deiner Sprache ist. Lateinische Buchstaben werden in deinem Browser berechnet. Ihre Einstellungen bleiben im Browser, und sie sendet nichts an den Entwickler."
+      "Die Erweiterung für Chrome, Edge, Brave und Firefox funktioniert nur auf den unterstützten Musikseiten. Für Spotify sendet sie Titel und Künstler an ListenBrainz und liest öffentliche Songseiten von Spotify. Bei anderen Zielen sendet sie Titel und Künstler an dieselben Dienste wie die App. Nur bei geöffneter Songtext-Leiste sendet sie beides auch an LRCLIB, YouTube Music, NetEase Cloud Music, Letras und Genius. Wie die App sendet sie für einen TIDAL-Künstler, den Deezer nicht eindeutig klärt, die Adresse des Künstler-Links und die MusicBrainz-ID des Künstlers an MusicBrainz und bis zu drei ISRCs von Aufnahmen an TIDAL. Ist die Übersetzung im Panel an, gehen die Zeilen an Google Translate oder an MyMemory. Eine Zeile, die dein Browser sicher in deiner Sprache erkennt, wird nicht gesendet. Eine Zeile, die er nicht erkennt, wird gesendet, auch wenn sie in deiner Sprache ist. Lateinische Buchstaben werden in deinem Browser berechnet. Ihre Einstellungen bleiben im Browser, und sie sendet nichts an den Entwickler."
     ],
     [
       "h2",

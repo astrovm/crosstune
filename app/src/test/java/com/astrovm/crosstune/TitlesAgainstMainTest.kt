@@ -105,6 +105,45 @@ class TitlesAgainstMainTest {
 
     /** Main's readings of a title, [whole], and of the title cut at each of its lines, as [TitleFuzz.cuts] makes them. */
     @Test
+    fun keepingARecordingAfterAGuestLeavesTheOriginalBracketAlone() {
+        val rule = BETTER.single { it.name == "a recording after a guest stays" }
+        val prefix = "👍🏽\u2007［"
+        val suffix = "\u1680 – \n\nArtistの曲、歌詞、ミュージックビデオ \u000B in the style of Q :  \u3000\u0085Original\u000BAcoustic Cover"
+        val title = "$prefix\u0085feat. X\u00A0〈2〉$suffix"
+        assertEquals(prefix + suffix, SongNames.withoutFeaturing(title))
+        assertTrue(rule.applies(reading(title, here = prefix + suffix, main = prefix)))
+        assertFalse(rule.applies(reading(title, here = prefix, main = prefix)))
+        assertFalse(rule.applies(reading(title, here = prefix.dropLast(1) + suffix, main = prefix)))
+    }
+
+    @Test
+    fun aTakeInWideBracketsEndsAGuestOnlyWhereItsOwnReadingSaysSo() {
+        val rule = BETTER.single { it.name == TAKE_ENDS_GUEST }
+        assertTrue(rule.applies(reading("Song ft. X（Remix）", here = "Song（Remix）", main = "Song")))
+        assertTrue(rule.applies(reading("Song ft. X［Remastered 2011］ - Live", here = "Song［Remastered 2011］ - Live", main = "Song")))
+        // The bracket stays as it was written, and main's reading is main's loop's.
+        assertFalse(rule.applies(reading("Song ft. X（Remix）", here = "Song(Remix)", main = "Song")))
+        assertFalse(rule.applies(reading("Song ft. X（Remix）", here = "Song（Remix）", main = "Other")))
+        // Another name is the guest's, and so is one in a bracket.
+        assertFalse(rule.applies(reading("Fake Song feat. 나비（NAVi）", here = "Fake Song（NAVi）", main = "Fake Song")))
+        assertFalse(rule.applies(reading("Song (feat. X（Remix）)", here = "Song (（Remix）)", main = "Song")))
+        assertFalse(rule.applies(reading("Song ft. X（Remix", here = "Song（Remix", main = "Song")))
+    }
+
+    @Test
+    fun theGuestRuleChecksBothEndsOfTheChange() {
+        val rule = BETTER.single { it.name == "a guest ends at a subtitle or a bracket" }
+        val title = "Song ft. Guest - Part 1"
+        assertTrue(rule.applies(reading(title, here = "Song - Part 1", main = "Song")))
+        assertFalse(rule.applies(reading(title, here = "Song - Part 2", main = "Song")))
+        assertFalse(rule.applies(reading(title, here = "Song - Part 1", main = "Other")))
+        assertTrue(rule.applies(reading("Song【ft. X】", here = "Song", main = "Song【ft. X】")))
+        assertTrue(rule.applies(reading("Song ft. X【Live】", here = "Song【Live】", main = "Song")))
+        assertFalse(rule.applies(reading("Song ft. X【Live】", here = "Song", main = "Song")))
+        assertFalse(rule.applies(reading("Song【Live】", here = "Song【Live】", main = "Song【Live】")))
+    }
+
+    @Test
     fun aWideGuestIsBetterOnlyWhereMainCutItsPlainForm() {
         val rule = BETTER.single { it.name == "a guest marked in wide letters is cut" }
         // "ｆｅａｔｈｅｒ" is no marker, wide or plain: a cut of it is no cut main made, so it reads worse.
@@ -128,6 +167,21 @@ class TitlesAgainstMainTest {
         assertEquals(null, TitleFuzz.plainGuests("Song （featurıng X）"))
         assertEquals(null, TitleFuzz.plainGuests("Song （featurİng X）"))
         assertEquals("Song (\u00A0FEAT. X)", TitleFuzz.plainGuests("Song （\u00A0FEAT. X）"))
+    }
+
+    @Test
+    fun skippingADashInsideWideBracketsMovesOnlyToALaterUnbracketedDash() {
+        val rule = BETTER.single { it.name == "a dash inside wide brackets does not split artist and song" }
+        fun songReading(here: String, main: String) = Reading(
+            TitleFuzz.Title("A ［ – ］ B - C", "", ""),
+            "youtubeVideo",
+            TitleFuzz.FIELDS.map { if (it == "youtubeVideo") here else null },
+            Readings(TitleFuzz.FIELDS.map { if (it == "youtubeVideo") main else null }, emptyList()),
+            emptyMap(),
+        )
+        assertTrue(rule.applies(songReading("C${TitleFuzz.PART}A ［ – ］ B", "］ B - C${TitleFuzz.PART}A ［")))
+        assertFalse(rule.applies(songReading("D${TitleFuzz.PART}A ［ – ］ B", "］ B - C${TitleFuzz.PART}A ［")))
+        assertFalse(rule.applies(songReading("C${TitleFuzz.PART}A ［ – ］ B", "B - C${TitleFuzz.PART}A")))
     }
 
     /** A reading of [title]'s featuring field: [here], [main]'s, and main's of the title with its wide guest written [plain]. */
@@ -213,7 +267,75 @@ class TitlesAgainstMainTest {
         /** A 「」 or 『』 with only spaces in it, as `isBlank` reads them. */
         private val BLANK_PAIR = Regex("""[「『][\s\p{Zs}\x{1C}-\x{1F}\x{2028}\x{2029}]*[」』]""")
 
+        private val guestAndRecording = phoneRegex(
+            """(?<!\d)\s+((?:ft\.?|feat\.?|featuring)\s+[^()\[\]]*?)(\s+[-–—]\s+[^()\[\]]*)""", RegexOption.IGNORE_CASE
+        )
+
+        const val TAKE_ENDS_GUEST = "a take or an edition in wide brackets ends a guest"
+
+        /**
+         * [read] with each wide bracket outside every other, up to its own close with none between, read as an ASCII one where
+         * it holds a take, "（Remix）", or an edition, "（Remastered 2011）". Another name in one, "（NAVi）", stays wide.
+         */
+        private fun takesAsBrackets(read: String): String {
+            val letters = read.toCharArray()
+            var depth = 0
+            for (at in letters.indices) {
+                val kind = WIDE_OPENS.indexOf(letters[at])
+                val close = if (kind >= 0 && depth == 0) read.indexOfAny(ALL_BRACKETS, at + 1) else -1
+                if (close > at && read[close] == WIDE_CLOSES[kind] && namesRecording(read.substring(at + 1, close))) {
+                    letters[at] = ASCII_OPENS[kind]
+                    letters[close] = ASCII_CLOSES[kind]
+                }
+                when (letters[at]) {
+                    in ASCII_OPENS -> depth++
+                    in ASCII_CLOSES -> if (depth > 0) depth--
+                }
+            }
+            return String(letters)
+        }
+
+        private fun namesRecording(tag: String) = Takes.takesInTags(SongNames.narrow("($tag)"), includeUnclearLive = false).isNotEmpty() ||
+            SongNames.withoutEditionTag("Song ($tag)") == "Song"
+
+        private const val WIDE_OPENS = "（［"
+        private const val WIDE_CLOSES = "）］"
+        private const val ASCII_OPENS = "(["
+        private const val ASCII_CLOSES = ")]"
+        private val ALL_BRACKETS = (WIDE_OPENS + WIDE_CLOSES + ASCII_OPENS + ASCII_CLOSES).toCharArray()
+
+        /** "Song feat. A - Live" keeps exactly what "Song - Live" keeps. */
+        private fun keepsRecording(reading: Reading): Boolean {
+            // The plain variant has the same offsets but also narrows brackets before a guest.
+            // Cut only the credit from the original so a surviving bracket must still have its original width.
+            val title = TitleFuzz.plainGuests(reading.title) ?: reading.title
+            val cut = StringBuilder(reading.title)
+            for (match in guestAndRecording.findAll(title).toList().asReversed()) {
+                val suffix = match.groupValues[2]
+                if (Takes.takesInTags(SongNames.narrow("Song$suffix")).isNotEmpty()) {
+                    cut.delete(match.range.first, match.range.last + 1 - suffix.length)
+                }
+            }
+            if (cut.length == title.length) return false
+            val expected = if (reading.field == "featuring") SongNames.withoutFeaturing(cut.toString()) else SongNames.withoutEditionTag(cut.toString())
+            return expected == reading.here()
+        }
+
         val BETTER = listOf(
+            // Require the old pattern to reproduce main and the new pattern to reproduce the entire new title.
+            Better("a guest ends at a subtitle or a bracket", setOf("featuring", "withoutEditionTag")) { reading ->
+                fun expected(original: Boolean) = if (reading.field == "featuring") CutTitleTest.MainLoop.withoutFeaturing(reading.title, original)
+                    else CutTitleTest.MainLoop.withoutEditionTag(reading.title, original)
+                reading.here() != reading.main() && reading.main() == expected(true) && reading.here() == expected(false)
+            },
+            Better("a recording after a guest stays", setOf("featuring", "withoutEditionTag"), ::keepsRecording),
+            // "Song ft. X（Remix）" is "Song（Remix）", as "Song ft. X (Remix)" is: a wide bracket outside every other that holds a
+            // take or an edition ends a guest written out before it, where main read it as part of the guest's name. Main's loop
+            // reproduces main, and with only those brackets read as ASCII ones, the whole new reading.
+            Better(TAKE_ENDS_GUEST, setOf("featuring")) { reading ->
+                reading.here() != reading.main() && reading.main() == CutTitleTest.MainLoop.withoutFeaturing(reading.title, original = true) &&
+                    reading.here() == CutTitleTest.MainLoop.withoutFeaturing(reading.title, asBrackets = ::takesAsBrackets)
+            },
             Better("a player's empty trailing field", setOf("playerSong")) { reading ->
                 reading.here() == withoutEmptyPlayerField(reading.main.whole("playerSong"))
             },
@@ -265,6 +387,12 @@ class TitlesAgainstMainTest {
                 (asciiForm(reading.title) != reading.title || TitleDelimiters.EM_DASH in reading.title || " – " in reading.title) &&
                     (halves(reading.main(), reading.here()) || halves(reading.here(), reading.main()))
             },
+            Better("a dash inside wide brackets does not split artist and song", SONGS) { reading ->
+                val main = reading.main()?.split(TitleFuzz.PART)?.takeIf { it.size == 2 } ?: return@Better false
+                val here = reading.here()?.split(TitleFuzz.PART)?.takeIf { it.size == 2 }
+                if (here != null) splitsAfterBracketedDash(main, here)
+                else reading.field == "musicVideo" && reading.here() == null && TitleDelimiters.insideVersionBrackets(main[1], main[0])
+            },
             // Issue #1353: a multi-part label upload ("Song - Film | Actors | Singers") keeps its full title by the
             // channel instead of taking the song before the dash for the artist.
             Better("a multi-part label upload stays whole at its dash", SONGS) { reading ->
@@ -280,9 +408,9 @@ class TitlesAgainstMainTest {
             // "Band（feat. X）" is "Band", as main read "Band (feat. X)": a guest opened by a wide bracket, or marked in wide
             // letters, is cut as the plain one is (Issue #1471). Held to main's reading of the title with its wide guest
             // written plain, the same where it's read here: a word main didn't read as a marker, "ｆｅａｔｈｅｒ", stays.
-            Better("a guest marked in wide letters is cut", setOf("featuring")) { reading ->
+            Better("a guest marked in wide letters is cut", setOf("featuring", "withoutEditionTag")) { reading ->
                 val here = reading.here()
-                reading.variant(TitleFuzz.PLAIN_GUEST)?.whole("featuring")?.let { main -> main == (here?.let(TitleFuzz::plainGuests) ?: here) } == true
+                reading.variant(TitleFuzz.PLAIN_GUEST)?.whole(reading.field)?.let { main -> main == (here?.let(TitleFuzz::plainGuests) ?: here) } == true
             },
         )
 
@@ -291,6 +419,22 @@ class TitlesAgainstMainTest {
             val song = song(whole) ?: return false
             val (name, artist) = split?.split(TitleFuzz.PART) ?: return false
             return artist.isNotEmpty() && Regex("${Regex.escape(artist)}$DASH_BETWEEN${Regex.escape(name)}").matches(song)
+        }
+
+        /**
+         * Whether [main] split artist and song inside wide brackets, while [here] moved past that dash to a later dash
+         * outside them on the exact same title: `mainArtist <dash> rest` is `hereArtist`, and `rest <dash> hereSong` is `mainSong`.
+         */
+        private fun splitsAfterBracketedDash(main: List<String>, here: List<String>): Boolean {
+            val (mainSong, mainArtist) = main
+            val (hereSong, hereArtist) = here
+            if (!TitleDelimiters.insideVersionBrackets(mainArtist, mainSong) || TitleDelimiters.insideVersionBrackets(hereArtist, hereSong)) return false
+            if (!hereArtist.startsWith(mainArtist) || !mainSong.endsWith(hereSong)) return false
+            val afterMainArtist = hereArtist.substring(mainArtist.length)
+            val firstDash = Regex("^$DASH_BETWEEN").find(afterMainArtist) ?: return false
+            val rest = afterMainArtist.substring(firstDash.range.last + 1)
+            val beforeHereSong = mainSong.substring(0, mainSong.length - hereSong.length)
+            return beforeHereSong.startsWith(rest) && Regex("^$DASH_BETWEEN$").matches(beforeHereSong.substring(rest.length))
         }
 
         private const val DASH_BETWEEN = """[\s\p{Z}]*[-–—][\s\p{Z}]*"""

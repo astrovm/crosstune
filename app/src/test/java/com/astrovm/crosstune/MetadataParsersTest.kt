@@ -13,6 +13,30 @@ import java.util.Base64
 class MetadataParsersTest {
 
     @Test
+    fun thePlayerKeepsTheLineWhileTheCreditCanBeReadSeparately() {
+        val title = "A painted sky turns green"
+        val song = MusicMetadata("Paper Moss (From River Hill - New Shores) Extended", "Sky Choir, Reed Vale & Luna Grove")
+        val artist = "${song.title} - ${song.artist}"
+        assertEquals(MusicMetadata(title, artist), MetadataParsers.sessionSong(title, artist))
+        assertEquals(song, MetadataParsers.creditedSong(artist))
+    }
+
+    @Test
+    fun aDashInsideARecordingNoteDoesNotNameTheArtist() {
+        for (title in listOf("Song （Live - 2011）", "Song ［Take – 2］", "Song 〔Acoustic — 2008〕", "Song 【Live- 2011】", "Song (Live- 2011)")) {
+            assertEquals(title, MusicMetadata(title, "Band"), MetadataParsers.youtubeVideo(title, "Band"))
+            assertNull(title, MetadataParsers.musicVideo(title, "Band"))
+        }
+        for (credit in listOf("Band 【Mail - New】", "Band 【Mix [Acoustic - 2010] – May】")) {
+            assertEquals(MusicMetadata("Song", credit), MetadataParsers.musicVideo("$credit - Song", "Label"))
+        }
+        assertEquals(MusicMetadata("Song 【Live- 2020】", "Band"), MetadataParsers.youtubeVideo("Band- Song 【Live- 2020】", "Label"))
+        assertEquals(MusicMetadata("【HD】Song", "Band"), MetadataParsers.youtubeVideo("Band - 【HD】Song", "Label"))
+        assertEquals(MusicMetadata("Band- Song- Again", "Label"), MetadataParsers.youtubeVideo("Band- Song- Again", "Label"))
+        assertEquals(MusicMetadata("Artist- Song", "Band"), MetadataParsers.youtubeVideo("Artist- Song", "Band - Topic"))
+    }
+
+    @Test
     fun trackLinksKeepAlbumNamesAndDistinguishInstrumentalAlbums() {
         for ((album, instrumental) in listOf("Fixture Album" to null, "Fixture Album (Instrumentals)" to "Fixture Album (Instrumentals)")) {
             val apple = json("""{"results":[{"trackName":"Song","artistName":"Artist","collectionName":"$album"}]}""")
@@ -28,12 +52,33 @@ class MetadataParsersTest {
     }
 
     @Test
+    fun aRecordingAfterAGuestNamesNoArtist() {
+        for (title in listOf("Song feat. A - Live", "Song 𝐟𝐭. A - Remix")) {
+            assertEquals(MusicMetadata(title, "Band"), MetadataParsers.youtubeVideo(title, "Band"))
+            assertEquals(MusicMetadata(title, "Band"), MetadataParsers.youtubeVideo("Band - $title", "Label"))
+        }
+    }
+
+    @Test
+    fun spotifyNamesTheAlbumBetweenTheArtistAndSong() {
+        fun read(description: String, type: ItemType = ItemType.TRACK) =
+            MetadataParsers.spotify(FakeSpotify.trackPage("Song", description), type)?.album
+        assertEquals("Hits (Instrumental)", read("Artist · Hits (Instrumental) · Song · 2026"))
+        assertEquals("Hits & More", read("Artist · Hits &amp; More · Song · 2026"))
+        assertNull(read("Artist · Song · 2026"))
+        assertNull(read("Artist ·  · Song · 2026"))
+        assertNull(read("Artist · Album · 2026 · 14 songs"))
+        assertNull(read("Artist · Hits · Music video · 2026"))
+        assertNull(read("Artist · Hits · Song · 2026", ItemType.ALBUM))
+    }
+
+    @Test
     fun readsTagsInAnyAttributeOrderAndQuoteStyle() {
         val html = """
             <meta content='Carly Rae Jepsen · Cut To The Feeling · Song · 2017' property='og:description'>
             <META CONTENT="Cut To The Feeling" PROPERTY="og:title" />
         """
-        assertEquals(MusicMetadata("Cut To The Feeling", "Carly Rae Jepsen"), MetadataParsers.spotify(html, ItemType.TRACK))
+        assertEquals(MusicMetadata("Cut To The Feeling", "Carly Rae Jepsen", album = "Cut To The Feeling"), MetadataParsers.spotify(html, ItemType.TRACK))
     }
 
     @Test
@@ -54,7 +99,7 @@ class MetadataParsersTest {
             <meta property="og:description" content="New Order · Brotherhood · Song · 1986">
             <meta name="music:duration" content="261">
         """
-        assertEquals(MusicMetadata("Bizarre Love Triangle", "New Order", lengthMs = 261_000), MetadataParsers.spotify(html, ItemType.TRACK))
+        assertEquals(MusicMetadata("Bizarre Love Triangle", "New Order", lengthMs = 261_000, album = "Brotherhood"), MetadataParsers.spotify(html, ItemType.TRACK))
         assertNull(MetadataParsers.spotify(html, ItemType.ALBUM)?.lengthMs)
     }
 
@@ -388,6 +433,14 @@ class MetadataParsersTest {
         assertEquals(MusicMetadata("Song", "Band"), MetadataParsers.youtubeVideo("Band — Song", "Chan"))
         assertEquals(MusicMetadata("Band–Song", "Chan"), MetadataParsers.youtubeVideo("Band–Song", "Chan"))
         assertEquals(MusicMetadata("Song", "Band ) [Mix - Series]"), MetadataParsers.youtubeVideo("Band ) [Mix - Series] - Song", "Chan"))
+        // Matched wide brackets hide dashes too, while unclosed or mismatched wide brackets do not swallow a later separator.
+        assertEquals(MusicMetadata("Song", "Band 【Mix - Series】"), MetadataParsers.youtubeVideo("Band 【Mix - Series】 - Song", "Chan"))
+        assertEquals(MusicMetadata("Song", "Band :-( Live"), MetadataParsers.youtubeVideo("Band :-( Live- Song", "Chan"))
+        assertEquals(MusicMetadata("Song", "Band （Live"), MetadataParsers.youtubeVideo("Band （Live - Song", "Chan"))
+        assertEquals(MusicMetadata("】 - Song", "Band （Live"), MetadataParsers.youtubeVideo("Band （Live - 】 - Song", "Chan"))
+        // Unclosed ASCII brackets still keep spaced dashes inside them, while glued dashes only look at matched brackets.
+        assertEquals(MusicMetadata("Band (Live - Song", "Chan"), MetadataParsers.youtubeVideo("Band (Live - Song", "Chan"))
+        assertEquals(MusicMetadata("Song", "Band (Live"), MetadataParsers.youtubeVideo("Band (Live- Song", "Chan"))
     }
 
     @Test
@@ -1138,6 +1191,23 @@ class MetadataParsersTest {
         )) { "Expected MetadataParsers.applePlaylist( playlist( \"\"\"[\${song(\"A\", \"\")},\${song(\"B\", \"\"\",\"artwork\":{}\"\"\")},\$... to be non-null" }.tracks
         assertEquals(listOf("A", "B", "C", "D", "E"), songs.map { it.title })
         assertEquals(listOf(null, null, null, null, "https://img/300x300bb.jpg"), songs.map { it.artworkUrl })
+    }
+
+    @Test
+    fun aSpotifySongPageWithoutItsDescriptionLeavesTheKindToThePagesData() {
+        val id = "3n3Ppam7vgaVa1iaRUc9Lp"
+        val url = "https://open.spotify.com/track/$id"
+        fun page(kind: String?, track: String = id) = FakeSpotify.trackPage("Mr. Brightside", null) + kind?.let {
+            val state = """{"entities":{"items":{"spotify:track:$track":{"mediaType":"$it"}}}}"""
+            """<script id="initialState" type="text/plain">${Base64.getEncoder().encodeToString(state.toByteArray())}</script>"""
+        }.orEmpty()
+        val song = MetadataParsers.spotifyTrack(page(null), id, url)
+        assertEquals(MusicMetadata("Mr. Brightside", "", url = url), song?.song)
+        assertNull(song?.video)
+        assertNull(checkNotNull(MetadataParsers.spotifyTrack(page("AUDIO", "other"), id, url)).video)
+        assertNull(checkNotNull(MetadataParsers.spotifyTrack(page("UNKNOWN"), id, url)).video)
+        assertEquals(true, MetadataParsers.spotifyTrack(page("VIDEO"), id, url)?.video)
+        assertEquals(false, MetadataParsers.spotifyTrack(page("AUDIO"), id, url)?.video)
     }
 
     @Test

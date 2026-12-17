@@ -14,20 +14,27 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.LineNumberNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.pitest.bytecode.analysis.ClassTree;
 import org.pitest.classinfo.ClassByteArraySource;
+import org.pitest.classinfo.ClassName;
 import org.pitest.mutationtest.build.InterceptorParameters;
 import org.pitest.mutationtest.build.InterceptorType;
 import org.pitest.mutationtest.build.MutationInterceptor;
 import org.pitest.mutationtest.build.MutationInterceptorFactory;
+import org.pitest.mutationtest.config.ConfigurationUpdater;
+import org.pitest.mutationtest.config.ReportOptions;
 import org.pitest.mutationtest.engine.Mutater;
 import org.pitest.mutationtest.engine.MutationDetails;
 import org.pitest.plugin.Feature;
 import org.pitest.plugin.FeatureParameter;
+import org.pitest.plugin.FeatureSetting;
 import org.pitest.util.Log;
 
 /**
@@ -39,7 +46,7 @@ import org.pitest.util.Log;
  * a line each, so the mutants that live can be named with what would kill them: class, method, its
  * descriptor, mutator, instruction, shape and the names it's about, by tabs.
  */
-public final class ChangedLinesFactory implements MutationInterceptorFactory {
+public final class ChangedLinesFactory implements MutationInterceptorFactory, ConfigurationUpdater {
 
     private static final FeatureParameter FILE = FeatureParameter.named("file")
         .withDescription("The file listing the changed lines");
@@ -62,12 +69,58 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
 
     @Override
     public MutationInterceptor createInterceptor(InterceptorParameters params) {
-        Path file = Path.of(params.getString(FILE).orElseThrow(() -> new IllegalArgumentException("CHANGED needs file[...]")));
+        return new ChangedLines(readLines(params.getString(FILE)), params.source(), params.getString(LABELS).map(Path::of).orElse(null));
+    }
+
+    private static Set<String> readLines(Optional<String> name) {
+        Path file = Path.of(name.orElseThrow(() -> new IllegalArgumentException("CHANGED needs file[...]")));
         try {
-            return new ChangedLines(new HashSet<>(Files.readAllLines(file)), params.source(), params.getString(LABELS).map(Path::of).orElse(null));
+            return new HashSet<>(Files.readAllLines(file));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * PIT keeps every test on every covered block, even in classes whose mutants we'd all throw away.
+     * Read the line tables before it gathers coverage. A Kotlin file can give any number of classes,
+     * including classes named for neither the file nor the function that changed.
+     */
+    @Override
+    public void updateConfig(FeatureSetting feature, ReportOptions options) {
+        Set<String> lines = readLines(feature.getString("file"));
+        try {
+            var paths = options.getMutationClassPaths();
+            List<String> targets = new ArrayList<>();
+            for (ClassName name : paths.code()) {
+                byte[] bytes = paths.getClassPath().getClassData(name.asJavaName());
+                if (sourceLines(bytes).stream().anyMatch(lines::contains)) targets.add(name.asJavaName());
+            }
+            // With no explicit test filter PIT also uses the target classes to find tests. Keep that
+            // search exactly as it was. With no executable lines, let PIT handle the empty run as usual.
+            if (targets.isEmpty()) return;
+            options.setTargetTests(List.of(options.getTargetTestsFilter()));
+            options.setTargetClasses(targets);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    static Set<String> sourceLines(byte[] bytes) {
+        ClassNode node = new ClassNode();
+        new ClassReader(bytes).accept(node, ClassReader.SKIP_FRAMES);
+        String path = path(node.name, node.sourceFile);
+        Set<String> lines = new HashSet<>();
+        for (MethodNode method : node.methods) {
+            for (AbstractInsnNode instruction : method.instructions) {
+                if (instruction instanceof LineNumberNode line) lines.add(path + line.line);
+            }
+        }
+        return lines;
+    }
+
+    private static String path(String className, String source) {
+        return className.substring(0, className.lastIndexOf('/') + 1) + source + ":";
     }
 
     private static final class ChangedLines implements MutationInterceptor {
@@ -147,9 +200,7 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
         }
 
         private boolean changed(MutationDetails mutation) {
-            String className = mutation.getClassName().asInternalName();
-            String folder = className.substring(0, className.lastIndexOf('/') + 1);
-            return lines.contains(folder + mutation.getFilename() + ":" + mutation.getLineNumber());
+            return lines.contains(path(mutation.getClassName().asInternalName(), mutation.getFilename()) + mutation.getLineNumber());
         }
 
         /**
@@ -163,6 +214,9 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             return description.contains("kotlin/jvm/internal/Intrinsics")
                 || description.contains("kotlin/jvm/internal/InlineMarker")
                 || description.contains("kotlin/ResultKt")
+                // Kotlin's guard for an index or count past Int.MAX_VALUE. A list never holds that many items, so it never runs.
+                || description.contains("kotlin/collections/CollectionsKt::throwIndexOverflow")
+                || description.contains("kotlin/collections/CollectionsKt::throwCountOverflow")
                 || description.contains("androidx/compose/runtime/Composer")
                 || description.contains("androidx/compose/runtime/ComposerKt")
                 || AppMutationExclusions.ignore(mutation)
@@ -229,8 +283,8 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                 case "com/astrovm/crosstune/ShazamSignature" -> method.name.equals("pickPeaks") &&
                     method.desc.equals("([[D[[DIILjava/util/Map;)V") &&
                     GeneratedCode.shazamFirstPeakTie(method.instructions.get(mutation.getInstructionIndex()));
-                // At equality no silence is missing. Passing an empty array from this branch cannot add samples.
-                case "com/astrovm/crosstune/PlayedSound$open$1" -> method.name.equals("read") && method.desc.equals("([SII)I") &&
+                // At equality no silence is missing. TapRecording.take of an empty array adds no sample and makes none ready.
+                case "com/astrovm/crosstune/PlayedSound$TapRecording" -> method.name.equals("ingest") && method.desc.equals("(IJ)V") &&
                     GeneratedCode.emptyOutputMixGap(method.instructions.get(mutation.getInstructionIndex()));
                 default -> false;
             };

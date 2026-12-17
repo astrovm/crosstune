@@ -293,6 +293,23 @@ class UniDicTest {
     }
 
     @Test
+    fun eachUnpackedFileIsWrittenToTheDiskWholeBeforeTheDictionaryIsKept() = runBlocking {
+        val zip = dictionaryArchive(NAMES)
+        val synced = mutableListOf<Long>()
+        val dictionary = UniDic(
+            serving(zip).client(), dir, { true }, Dispatchers.Unconfined, "https://maven.test/unidic.jar", sha256(zip), room = 0,
+            sync = { out ->
+                assertFalse("The files were kept before each was synced", File(dir, "files").exists())
+                synced += out.channel.size()
+                out.fd.sync()
+            }
+        )
+        assertTrue(dictionary.fetched { createTempDirTracked("files.", it) })
+        assertEquals(List(NAMES.size) { 1L }, synced)
+        assertEquals(NAMES, File(dir, "files").list()?.sorted())
+    }
+
+    @Test
     fun theArchiveAndUnpackedFilesAreClosedAfterExtraction() = runBlocking {
         assumeTrue("This check reads the test process's Linux file descriptors", Files.isDirectory(descriptors))
         val incomplete = dictionaryArchive(NAMES.dropLast(1))

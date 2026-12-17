@@ -60,7 +60,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -134,7 +133,7 @@ internal const val OPEN_STATION_WORD_TAG = "open-station-word"
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-internal fun PlayerScreen(state: UiState, actions: ScreenActions) {
+internal fun PlayerScreen(state: UiState, actions: ScreenActions, onBack: () -> Unit = actions.onClosePlayer) {
     val player = state.player ?: return
     val song = player.song
     // A song the app went on to often comes without a cover, which is then the result's, when it's that song.
@@ -143,7 +142,7 @@ internal fun PlayerScreen(state: UiState, actions: ScreenActions) {
     val following = player.following
     // Named as Play named it: a build patched from the service by its own name.
     val app = following?.app ?: musicAppLabel(player.app)
-    SwipedBack(onBack = actions.onClosePlayer)
+    SwipedBack(onBack = onBack)
     val listed = rememberListedFollowing(following, player.stationOnly)
     var upNext by rememberSaveable { mutableStateOf(false) }
     // Gone with the list, it stays gone, rather than open again over the next one.
@@ -509,7 +508,11 @@ private fun PlayerTools(
             AppIcon(R.drawable.ic_queue_music, contentDescription = stringResource(R.string.player_up_next))
         }
     }
-    if (hasWords && words.isNotEmpty()) LyricsPeek(words, player.linesByEar, following?.ahead(state.linesEarlyMs), tint, actions.onPlayerLyrics, Modifier.padding(top = 8.dp))
+    if (hasWords && words.isNotEmpty()) {
+        // Until the song is heard, offer the first line as for words with no timing.
+        val song = following?.takeUnless { it.streamClock }
+        LyricsPeek(words, player.linesByEar, song?.ahead(state.linesEarlyMs), tint, actions.onPlayerLyrics, Modifier.padding(top = 8.dp))
+    }
 }
 
 /** The scopes the player's parts move in, from where they were to where they go, as what plays next opens or closes. */
@@ -577,15 +580,16 @@ private fun Modifier.moves(key: String, morph: Morph): Modifier = with(morph.lay
  */
 @Composable
 private fun PlayerMenu(ready: Boolean, actions: ScreenActions) {
+    val menuButton = remember { RemoteTarget() }
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = {
+        IconButton(modifier = Modifier.remoteTarget(menuButton), onClick = {
             expanded = true
             actions.onPlayerMenu()
         }) {
             AppIcon(R.drawable.ic_more_vert, contentDescription = stringResource(R.string.more_button))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ScreenMenu(menuButton, expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.copy_link_button)) },
                 leadingIcon = { AppIcon(R.drawable.ic_content_copy, contentDescription = null) },
@@ -974,6 +978,7 @@ private fun keysOf(rows: List<Queued>): List<String> {
  */
 @Composable
 private fun SleepButton(sleep: Sleep?, songEnds: Boolean, actions: ScreenActions) {
+    val menuButton = remember { RemoteTarget() }
     var open by remember { mutableStateOf(false) }
     val left by produceState<Long?>(null, sleep) {
         val at = sleep?.atMs ?: return@produceState run { value = null }
@@ -990,6 +995,7 @@ private fun SleepButton(sleep: Sleep?, songEnds: Boolean, actions: ScreenActions
                 .heightIn(min = 48.dp)
                 .widthIn(min = 48.dp)
                 .clip(MaterialTheme.shapes.small)
+                .remoteTarget(menuButton)
                 .clickable(interactionSource = null, indication = focusRing(MaterialTheme.shapes.small), onClickLabel = name) { open = true }
                 .padding(horizontal = 12.dp)
                 .semantics(mergeDescendants = true) { contentDescription = name }
@@ -1004,7 +1010,7 @@ private fun SleepButton(sleep: Sleep?, songEnds: Boolean, actions: ScreenActions
                 )
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ScreenMenu(menuButton, expanded = open, onDismissRequest = { open = false }) {
             SLEEP_MINUTES.forEach { minutes ->
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.player_sleep_minutes, minutes)) },
@@ -1071,7 +1077,7 @@ private fun LyricsPeek(lines: List<LyricLine>, byEar: Boolean, following: Follow
         // Named as the button it stands in for: the line changes as it's sung, which a screen reader would read out each time.
         AppIcon(R.drawable.ic_lyrics, contentDescription = name, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
         Crossfade(line to ink, label = "sung line", modifier = Modifier.weight(1f).padding(start = 12.dp)) { (text, color) ->
-            Text(text, style = MaterialTheme.typography.titleMedium, color = color, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            SongLineText(text, style = MaterialTheme.typography.titleMedium.writing(text), color = color, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

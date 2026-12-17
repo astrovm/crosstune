@@ -14,6 +14,79 @@ import java.util.zip.GZIPInputStream
 @RunWith(RobolectricTestRunner::class)
 class SongNamesEdgesTest {
 
+    @Test
+    fun guestCreditJoinsKeepInitialsAndBandNames() {
+        for (credit in listOf("Fake Duo (with Corvo Lantern)", "Fake Duo [con Corvo Lantern]", "Fake Duo (vs. Corvo Lantern)", "Fake Duo（ｗｉｔｈ Corvo Lantern）")) {
+            assertFalse(credit, SongNames.leadInside("Corvo", credit))
+            assertFalse(credit, SongNames.leadInside(credit, "Corvo"))
+            assertTrue(credit, SongNames.leadInside("Corvo Lantern", credit))
+            assertTrue(credit, SongNames.leadInside("Fake Duo", credit))
+            assertEquals("Fake Duo", SongNames.leadArtist(credit))
+        }
+        assertTrue(SongNames.leadInside("Fake Duo (with Strings)", "Fake Duo (with Strings)"))
+        assertTrue(SongNames.leadInside("Corvo V. Lantern", "Corvo V. Lantern"))
+        assertTrue(SongNames.leadInside("Corvo", "Corvo V. Lantern"))
+        assertTrue(SongNames.leadInside("Lantern", "Corvo V. Lantern"))
+    }
+
+    @Test
+    fun aKnownBandKeepsItsNameAnywhereInACredit() {
+        for ((band, piece) in listOf("AC/DC" to "DC", "Simon & Garfunkel" to "Simon")) {
+            for (credit in listOf("$band [with Guest]", "Fake Duo feat. $band", "Guest & $band", "$band / Guest", "Guest (feat. $band)")) {
+                assertFalse(credit, SongNames.sameArtist(piece, credit))
+                assertFalse(credit, SongNames.sameArtist(credit, piece))
+                assertTrue(credit, SongNames.sameArtist(band, credit))
+                assertFalse(credit, SongNames.artists(credit).contains(SongNames.normalize(piece)))
+            }
+            assertEquals(band, SongNames.leadArtist("$band [with Guest]"))
+            assertEquals(band, SongNames.firstArtist("$band [with Guest]"))
+            assertEquals(band, SongNames.firstArtist("$band / Guest"))
+            assertEquals("Fake Duo", SongNames.leadArtist("Fake Duo feat. $band"))
+        }
+        assertEquals(listOf("AC/DC", "Simon & Garfunkel"), SongNames.artistNames("AC/DC & Simon & Garfunkel"))
+        assertEquals(listOf("A", "CDC"), SongNames.artistNames("A/CDC"))
+        assertTrue(SongNames.sameArtist("Guest", "AC/DC [with Guest]"))
+        assertEquals(setOf("acdc", "guest", "acdcwithguest"), SongNames.artists("AC/DC [with Guest]", "AC/DC"))
+        assertTrue(SongNames.sameArtist("Y", "X/Y"))
+    }
+
+    @Test
+    fun aGuestNamedInAnUploadTitleMustBeTheArtistItNames() {
+        val song = MusicMetadata("Fake Song", "Corvo feat. Lantern")
+        assertFalse(SongNames.names("Lantern Band - Fake Song", "Fan", song))
+        assertFalse(SongNames.names("Fake Song - Lantern Band", "Fan", song))
+        assertTrue(SongNames.names("Lantern - Fake Song", "Fan", song))
+        assertTrue(SongNames.names("Fake Song - Lantern", "Fan", song))
+        assertTrue(SongNames.names("Corvo - Fake Song", "Fan", song))
+    }
+
+    @Test
+    fun anEmptyCreditOrAnEmptyBracketCannotNameTheArtistOfAnUpload() {
+        val empty = " 『\u3000 』"
+        assertFalse(SongNames.names(empty, "Fan", MusicMetadata(empty, "Corvo")))
+        assertFalse(SongNames.names("Fake Song", "Fan", MusicMetadata("Fake Song", "feat.")))
+    }
+
+    @Test
+    fun twoReleasesCanNameTheSameGuestButMustStillNameTheSameSong() {
+        val song = MusicMetadata("Fake Song", "Corvo feat. Lantern")
+        assertTrue(SongNames.releasesOfOneSong(song, song.copy(artist = "Lantern")))
+        assertFalse(SongNames.releasesOfOneSong(song, song.copy(artist = "Lantern Band")))
+        assertFalse(SongNames.releasesOfOneSong(song, song.copy(title = "Another")))
+    }
+
+    @Test
+    fun aKnownBandIsOneArtistEvenWhenItNamesAGuest() {
+        assertFalse(SongNames.sameArtist("Simon", "Simon & Garfunkel"))
+        assertFalse(SongNames.sameArtist("Ｇａｒｆｕｎｋｅｌ", "Simon ＆ Garfunkel"))
+        assertFalse(SongNames.sameArtist("DC", "ＡＣ／ＤＣ feat. Guest"))
+        assertTrue(SongNames.sameArtist("Guest", "AC/DC feat. Guest"))
+        assertTrue(SongNames.sameArtist("ＡＣ／ＤＣ", "AC/DC"))
+        assertEquals(null, SongNames.leadArtist("Simon & Garfunkel"))
+        assertEquals("AC/DC", SongNames.leadArtist("AC/DC feat. Guest"))
+        assertEquals("A", SongNames.firstArtist("A/CDC"))
+    }
+
     /** A sign that normalize drops and NFKC would read as letters is a space, and nothing else is: wide letters are narrow ones. */
     @Test
     fun aNameReadsASignNormalizeDropsAsASpace() {
@@ -206,11 +279,36 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun thePlayingTitleCanNameABandButNotOnePieceOfIt() {
+        val song = MusicMetadata("Fake Song", "AC/DC")
+        assertFalse(SongNames.names("DC - Fake Song", "Fan", song))
+        assertTrue(SongNames.names("AC/DC - Fake Song", "Fan", song))
+        assertTrue(SongNames.names("Fake Song", "AC/DC", song))
+        assertTrue(SongNames.names("Fake Song", "!!!", song))
+        assertFalse(SongNames.names("Fake Song", "Fan", song.copy(artist = "!!!, Band")))
+        assertTrue(SongNames.names("Band - Fake Song", "Fan", song.copy(artist = "Band")))
+        assertFalse(SongNames.names("Fake Song", "Fan", song.copy(artist = "Band")))
+    }
+
+    @Test
+    fun joiningDoesNotSplitACharacterFromItsMark() {
+        assertEquals(null, SongNames.leadArtist("Corvo×\u0301Lantern"))
+        assertEquals(null, SongNames.leadArtist("Corvo\u0600×Lantern"))
+        assertEquals("Corvo", SongNames.leadArtist("Corvo×Lantern"))
+        assertEquals("Corvo", SongNames.leadArtist("Corvo v. Lantern"))
+        assertEquals(null, SongNames.leadArtist("Corvo V. Lantern"))
+        assertFalse(SongNames.couldMatchPart("Band"))
+        assertTrue(SongNames.couldMatchPart("Corvo"))
+    }
+
+    @Test
     fun aRecordingTagCannotBecomeTheSongThroughAGuessedArtistSplit() {
         for (artist in listOf("", "<unknown>", "Fake Band")) for (askedArtist in listOf("", "Fake Band")) {
             assertFalse(SongNames.names("Live Forever - Live", artist, MusicMetadata("Live", askedArtist)))
             assertFalse(SongNames.names("Live Forever 「Live」", artist, MusicMetadata("Live", askedArtist)))
         }
+        // A video label can leave a song with no artist at all.
+        assertFalse(SongNames.names("Hello [bonus HD]", "", MusicMetadata("Hello", "Band")))
         // A real artist/title credit still names a one-word song when the artist is known.
         assertTrue(SongNames.names("Fake Band - Hello", "", MusicMetadata("Hello", "Fake Band")))
         assertTrue(SongNames.names("Fake Band - Hello", "Fake Band", MusicMetadata("Hello", "Fake Band")))
@@ -358,13 +456,13 @@ class SongNamesEdgesTest {
 
     @Test
     fun anArtistIsInsideACreditWhenOneHoldsTheOther() {
-        assertTrue(SongNames.artistInside("Randy", "Randy Nota Loca"))
-        assertTrue(SongNames.artistInside("Randy Nota Loca", "Randy"))
-        assertFalse(SongNames.artistInside("Ana", "Ana Gabriel"))
-        assertFalse(SongNames.artistInside("Anuel", "Bad Bunny"))
+        assertTrue(SongNames.leadInside("Randy", "Randy Nota Loca"))
+        assertTrue(SongNames.leadInside("Randy Nota Loca", "Randy"))
+        assertFalse(SongNames.leadInside("Ana", "Ana Gabriel"))
+        assertFalse(SongNames.leadInside("Anuel", "Bad Bunny"))
         // No name to look for is in nothing; nothing to look in has everything.
-        assertFalse(SongNames.artistInside("", "Bad Bunny"))
-        assertTrue(SongNames.artistInside("Bad Bunny", ""))
+        assertFalse(SongNames.leadInside("", "Bad Bunny"))
+        assertTrue(SongNames.leadInside("Bad Bunny", ""))
     }
 
     @Test
@@ -393,7 +491,7 @@ class SongNamesEdgesTest {
         assertEquals(setOf("acdc", "acdcacdc"), SongNames.artists("AC/DC, AC/DC", "AC/DC"))
         // A name it holds that a conjunction joins is whole too; other names are split as ever.
         assertEquals(setOf("zionylennox", "q", "zionylennoxq"), SongNames.artists("Zion y Lennox & Q", "Zion y Lennox"))
-        assertEquals(setOf("simon", "garfunkel", "simongarfunkel"), SongNames.artists("Simon & Garfunkel", "Other"))
+        assertEquals(setOf("simongarfunkel"), SongNames.artists("Simon & Garfunkel", "Other"))
         assertEquals(SongNames.artists("A & B"), SongNames.artists("A & B", null))
         assertEquals(SongNames.artists("A & B"), SongNames.artists("A & B", " "))
         assertEquals("acdc", SongNames.wholeArtist("The AC/DC"))
@@ -762,7 +860,7 @@ class SongNamesEdgesTest {
 
     @Test
     fun aGuestInsideALongerNameIsNoLeadInsideIt() {
-        // Leads, each written inside the other's, as artistInside takes them.
+        // A lead written inside the other lead counts in either direction.
         assertTrue(SongNames.leadInside("Corvo", "Corvo Lantern"))
         assertTrue(SongNames.leadInside("Corvo Lantern", "Corvo"))
         // A later name of a list counts only by its whole name, as it may be a guest: the shorter name or the longer.
@@ -808,7 +906,7 @@ class SongNamesEdgesTest {
         assertTrue(SongNames.leadInside("Corvo", "Fake Band feat. Corvo"))
         assertTrue(SongNames.leadInside("Fake Band feat. Corvo Lantern", "Fake Bandits feat. Corvo"))
         // So does a guest joined by "with", "vs.", "versus", "con" or "×", which no service splits a credit at (Issue #1390).
-        for (join in listOf(" with ", " WITH ", " vs. ", " Vs. ", " vs ", " versus ", " Versus ", " con ", " Con ", " × ")) {
+        for (join in listOf(" with ", " WITH ", " vs. ", " Vs. ", " vs ", " versus ", " Versus ", " con ", " Con ", " × ", "×", " ｗｉｔｈ ", " ｖｓ． ", " v. ")) {
             assertFalse(join, SongNames.leadInside("Corvo", "Fake Duo${join}Corvo Lantern"))
             assertFalse(join, SongNames.leadInside("Fake Duo${join}Corvo Lantern", "Corvo"))
             assertFalse(join, SongNames.leadInside("Corvo Lantern", "Fake Duo${join}Corvo"))
@@ -864,12 +962,12 @@ class SongNamesEdgesTest {
         assertTrue(SongNames.leadInside("Al & Bo feat. Corvo", "Al-Bo"))
         assertTrue(SongNames.leadInside("Al-Bo", "Al & Bo feat. Corvo"))
         // As sameArtist, a credit of signs alone has everyone, signs alone too, while signs alone are in nothing else.
-        assertTrue(SongNames.sameLead("!!!", "!!!"))
-        assertTrue(SongNames.sameLead("Corvo", "★★★"))
-        assertFalse(SongNames.sameLead("!!!", "Corvo"))
-        assertFalse(SongNames.sameLead("Corvo", "Fake Duo with Corvo Lantern"))
-        assertTrue(SongNames.sameLead("Corvo", "Corvo Lantern"))
-        // As artistInside: no name to look for is in nothing; nothing to look in has everything.
+        assertTrue(SongNames.sameArtist("!!!", "!!!"))
+        assertTrue(SongNames.sameArtist("Corvo", "★★★"))
+        assertFalse(SongNames.sameArtist("!!!", "Corvo"))
+        assertFalse(SongNames.sameArtist("Corvo", "Fake Duo with Corvo Lantern"))
+        assertTrue(SongNames.sameArtist("Corvo", "Corvo Lantern"))
+        // An empty name proves nothing. An empty credit fits any artist.
         assertFalse(SongNames.leadInside("", "Corvo"))
         assertTrue(SongNames.leadInside("Corvo", ""))
         assertFalse(SongNames.leadInside("Ana", "Ana Lantern"))
@@ -913,6 +1011,20 @@ class SongNamesEdgesTest {
         assertFalse(many("A Song About a Concert"))
         assertFalse(many("Side A / Side B"))
         assertFalse(many("AC/DC Song"))
+    }
+
+    @Test
+    fun asciiGuestMarkersWithAFullWidthDotMatchWithoutFeaturing() {
+        for (title in listOf("Song feat． A", "Song ft． A")) {
+            assertEquals(title, "Song", SongNames.withoutFeaturing(title))
+            assertEquals(title, "Song", SongNames.withoutEditionTag(title))
+        }
+    }
+
+    @Test
+    fun aWideRecordingBracketAfterAClosedAsciiBracketStillNormalizes() {
+        assertEquals("Song (Part 1)（Remix）", SongNames.withoutFeaturing("Song (Part 1) ft. X（Remix）"))
+        assertEquals("Song", SongNames.withoutFeaturing("Song (feat. X（Remix）)"))
     }
 
     private companion object {

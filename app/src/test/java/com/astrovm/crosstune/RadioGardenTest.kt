@@ -19,6 +19,13 @@ class RadioGardenTest {
         MediaSession.QueueItem(MediaDescription.Builder().setTitle(station).setSubtitle(text).build(), 0)
 
     @Test
+    fun guestCreditDoesNotIdentifyAnotherBandsBroadcast() {
+        val song = MusicMetadata("Song", "Corvo feat. Lantern")
+        assertFalse(RadioGarden.sameSong(song, song.copy(artist = "Lantern Band")))
+        assertTrue(RadioGarden.sameSong(song, song.copy(artist = "Corvo")))
+    }
+
+    @Test
     fun readsASongFromTheCapturedQueueAndKeepsASeparatedTitleWhole() {
         // Samsung SystemUI recorded item 0: title 1LIVE, this subtitle, and a null description.
         assertEquals(MusicMetadata("A PLACE TO GO", "The Kid LAROI"),

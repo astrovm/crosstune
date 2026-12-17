@@ -61,6 +61,16 @@ test("a Deezer album opens the edition of its own barcode, with no search", asyn
   assert.deepEqual(await onTidal("https://www.deezer.com/album/39949511", damn()), EXPLICIT);
 });
 
+test("the clean Apple album opens its clean Deezer edition even when the explicit one comes first", async () => {
+  for (const [source, album] of [[APPLE_CLEAN, "39941941"], ["https://music.apple.com/us/album/damn/1440881047", "39949511"]] as const) {
+    const net = damn();
+    assert.deepEqual(await decide(source, "deezer", { fetch: net.fetch, country: "US" }), {
+      kind: "go", how: "exact", url: `https://www.deezer.com/album/${album}`,
+    });
+    assert.deepEqual(barcodes(net), []);
+  }
+});
+
 test("an Apple album opens the edition Apple says it is", async () => {
   assert.deepEqual(await onTidal("https://music.apple.com/us/album/damn/1440881722", damn()), CLEAN);
   assert.deepEqual(await onTidal("https://music.apple.com/us/album/damn/1440881047", damn()), EXPLICIT);
@@ -341,9 +351,9 @@ test("a whole AC/DC credit on Deezer or TIDAL rules out a more popular Back In B
   const copy = (id: number, name: string, popularity: number) => ({ ...track(name), id, popularity });
   const band = copy(1, "AC/DC", 10);
   const other = copy(2, "DC", 90);
-  const find = (name: string, first: object[], second: object[]) => onTidal(SONG, internet([
-    ["https://api.deezer.com/track/123", JSON.stringify(track("AC/DC"))],
-    ["https://api.deezer.com/search/track", JSON.stringify({ data: [{ ...track("DC"), isrc: "A" }, { ...track(name), isrc: "B" }] })],
+  const find = (name: string, first: object[], second: object[], credit = "AC/DC", part = "DC") => onTidal(SONG, internet([
+    ["https://api.deezer.com/track/123", JSON.stringify(track(credit))],
+    ["https://api.deezer.com/search/track", JSON.stringify({ data: [{ ...track(part), isrc: "A" }, { ...track(name), isrc: "B" }] })],
     ["https://api.tidal.com/v1/tracks?isrc=A&", JSON.stringify({ items: first })],
     ["https://api.tidal.com/v1/tracks?isrc=B&", JSON.stringify({ items: second })],
   ]));
@@ -352,6 +362,7 @@ test("a whole AC/DC credit on Deezer or TIDAL rules out a more popular Back In B
   assert.deepEqual(await find("AC/DC", [other], [other, copy(3, "MAC/DC", 80), copy(1, "AC / DC & Guest", 10)]), trackOnTidal(1));
   assert.deepEqual(await find("AC/DC", [other], [other]), { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Back%20In%20Black%20AC%2FDC" });
   assert.deepEqual(await find("AC", [other], [band]), trackOnTidal(1));
-  // A longer take alone can't prove that a credit such as X/Y names one band.
-  assert.deepEqual(await find("AC", [other], [{ ...band, duration: 300 }]), trackOnTidal(2));
+  assert.deepEqual(await find("AC", [other], [{ ...band, duration: 300 }]), trackOnTidal(1));
+  // A longer take alone can't prove that a credit such as Ann/Bea names one band.
+  assert.deepEqual(await find("Ann", [copy(2, "Bea", 90)], [{ ...copy(1, "Ann/Bea", 10), duration: 300 }], "Ann/Bea", "Bea"), trackOnTidal(2));
 });

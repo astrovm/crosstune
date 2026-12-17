@@ -9,11 +9,17 @@ import kotlin.random.Random
 /**
  * Whether what's before a dash of a title is by its artist, which says the dash starts the song's name and not a tag, read
  * once along the title: here, each dash of titles made of names, separators, conjunctions, articles, marks and the letters
- * that read otherwise at the end of a word, against [SongNames.sameArtist] on the title up to it.
+ * that read otherwise at the end of a word, against [namesArtist] on the title up to it.
  */
 class ArtistBeforeTest {
+    // A video title can name any of the artists. This only tells a dash from a recording tag.
+    private fun namesArtist(prefix: String, by: String): Boolean {
+        val theirs = SongNames.artists(by)
+        return theirs.isEmpty() || SongNames.artists(prefix).any { SongNames.isOneOf(it, theirs) }
+    }
+
     @Test
-    fun whatsBeforeEachDashIsReadAsSameArtistReadsIt() {
+    fun whatsBeforeEachDashIsReadAsTheWholePrefix() {
         val random = Random(SEED)
         val seen = mutableMapOf<Boolean, Int>()
         val count = Fuzz.sampled(COUNT, COUNT / Fuzz.SAMPLED)
@@ -23,7 +29,7 @@ class ArtistBeforeTest {
             val before = SongNames.ArtistBefore(name, by)
             // The app asks only of the dashes that start a tag of an instrumental, so some are passed by.
             DASH.matchesIn(name).filter { random.nextInt(ASKED_OF) != 0 }.forEach { dash ->
-                val theirs = SongNames.sameArtist(name.substring(0, dash.range.first), by)
+                val theirs = namesArtist(name.substring(0, dash.range.first), by)
                 assertEquals("${name.escaped()} by $by at ${dash.range.first}", theirs, before.isTheirs(dash.range.first))
                 seen.merge(theirs, 1, Int::plus)
             }
@@ -43,7 +49,7 @@ class ArtistBeforeTest {
         val seen = names.flatMap { (name, by) ->
             val before = SongNames.ArtistBefore(name, by)
             DASH.matchesIn(name).map { dash ->
-                val theirs = SongNames.sameArtist(name.substring(0, dash.range.first), by)
+                val theirs = namesArtist(name.substring(0, dash.range.first), by)
                 assertEquals("${name.escaped()} by $by at ${dash.range.first}", theirs, before.isTheirs(dash.range.first))
                 theirs
             }
@@ -59,7 +65,7 @@ class ArtistBeforeTest {
         val seen = names.map { (name, by) ->
             val before = SongNames.ArtistBefore(name, by)
             val dash = DASH.matchesIn(name).first().range.first
-            val theirs = SongNames.sameArtist(name.substring(0, dash), by)
+            val theirs = namesArtist(name.substring(0, dash), by)
             assertEquals("${name.escaped()} by $by", theirs, before.isTheirs(dash))
             theirs
         }
@@ -89,11 +95,11 @@ class ArtistBeforeTest {
         assertEquals(listOf(false, true), dashes("The Banda - x Theband - y", "Theband"))
     }
 
-    /** What's before each dash of [name] by [by], as [SongNames.ArtistBefore] reads it, checked against [SongNames.sameArtist]. */
+    /** What's before each dash of [name] by [by], as [SongNames.ArtistBefore] reads it, checked against [namesArtist]. */
     private fun dashes(name: String, by: String): List<Boolean> {
         val before = SongNames.ArtistBefore(name, by)
         return DASH.matchesIn(name).map { dash ->
-            val theirs = SongNames.sameArtist(name.substring(0, dash.range.first), by)
+            val theirs = namesArtist(name.substring(0, dash.range.first), by)
             assertEquals("${name.escaped()} by $by at ${dash.range.first}", theirs, before.isTheirs(dash.range.first))
             theirs
         }.toList()
@@ -118,6 +124,28 @@ class ArtistBeforeTest {
         // A singer named where a tag starts, though a name before it ended there: "feat [" is one, "[x Instrumental" another.
         assertFalse(SongNames.saysInstrumental("Song feat [x Instrumental]", ""))
         assertTrue(SongNames.saysInstrumental("Song feat. A [Instrumental]", ""))
+        // Known bands split on joins like "(with ...)" in ArtistBefore too, matching SongNames.artists.
+        assertFalse(SongNames.saysInstrumental("AC/DC (with Guest) - Instrumental", "AC/DC"))
+        assertFalse(SongNames.saysInstrumental("AC/DC【with Guest】 - Instrumental", "AC/DC"))
+        assertFalse(SongNames.saysInstrumental("AC/DC (with Guest) & Other - Instrumental", "AC/DC"))
+        assertFalse(SongNames.saysInstrumental("AC/DC & Guest - Instrumental", "AC/DC"))
+        assertFalse(SongNames.saysInstrumental("A×AC/DC - Instrumental", "AC/DC"))
+        assertTrue(SongNames.saysInstrumental("  with AC/DC - Instrumental", "AC/DC"))
+        assertTrue(SongNames.saysInstrumental("Band (with Guest) - Instrumental", "Band"))
+        assertTrue(SongNames.saysInstrumental("Band (with Guest) - Instrumental - AC/DC", "Band"))
+        assertEquals(listOf(false, false, true), dashes("Band (with Guest) - Instrumental - AC/DC - Song", "Band"))
+        assertEquals(listOf(true), dashes("Band (with Guest) AC/DC~Song", "Band"))
+        val atBandEnd = SongNames.ArtistBefore("Band (with Guest) AC/DC", "Band")
+        assertFalse(atBandEnd.isTheirs(22))
+        assertTrue(atBandEnd.isTheirs(23))
+        assertEquals(listOf(true, true), dashes("AC/DC (with Guest) - Instrumental - Instrumental", "AC/DC"))
+        assertFalse(SongNames.saysInstrumental("ＡＣ／ＤＣ (with Guest) - Instrumental", "AC/DC"))
+        assertTrue(SongNames.saysInstrumental("AC/DC (with Guest) - Instrumental", "Other"))
+        // Once a known band is before a dash, joined credits split instead of keeping unsplit pieces or settled matches.
+        assertTrue(SongNames.saysInstrumental("AC/DC, A×B - Instrumental", "AB"))
+        assertTrue(SongNames.saysInstrumental("AC/DC, Foo with Duo - Instrumental", "Foo with Duo Band"))
+        assertTrue(SongNames.saysInstrumental("A×B, AC/DC - Instrumental", "AB"))
+        assertEquals(listOf(true, true, false), dashes("A×B, Foo - x - AC/DC - Instrumental", "AB"))
     }
 
     private fun String.escaped() = map { if (it.code in ' '.code..'~'.code) "$it" else "\\u%04X".format(it.code) }.joinToString("")

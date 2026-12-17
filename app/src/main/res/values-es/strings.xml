@@ -218,6 +218,7 @@
     <string name="player_sleep_off">Apagar</string>
     <string name="lyrics_jump">Ir acá</string>
     <string name="lyrics_sync">Ajustar el tiempo</string>
+    <string name="lyrics_sync_reason">Esta letra está sincronizada con otra grabación.</string>
     <string name="lyrics_sync_hint">Tocá la línea que escuchás ahora</string>
     <string name="lyrics_sync_line">Suena ahora</string>
     <string name="lyrics_sync_reset">Restablecer</string>
@@ -370,6 +371,7 @@
     <string name="lyrics_stop_repeating">Dejar de repetir</string>
     <string name="lyrics_save_line">Guardar línea</string>
     <string name="lyrics_line_saved">Guardada</string>
+    <string name="lyrics_use_line_time">Usá este tiempo</string>
     <string name="lyrics_word_failed">No se encontró su significado ahora.</string>
     <string name="lyrics_word_unknown">No hay entrada de diccionario para esta palabra.</string>
     <string name="lyrics_word_modern">Grafía antigua de %1$s</string>

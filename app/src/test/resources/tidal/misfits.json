@@ -1,0 +1,494 @@
+{
+  "search": {
+    "data": [
+      {
+        "id": 902078362,
+        "title": "Misfits (Remastered 2024)",
+        "record_type": "album",
+        "link": "https://www.deezer.com/album/902078362",
+        "nb_tracks": 10,
+        "explicit_lyrics": false,
+        "artist": {
+          "id": 1415,
+          "name": "The Kinks"
+        }
+      },
+      {
+        "id": 882427662,
+        "title": "Misfits",
+        "record_type": "album",
+        "link": "https://www.deezer.com/album/882427662",
+        "nb_tracks": 10,
+        "explicit_lyrics": false,
+        "artist": {
+          "id": 1415,
+          "name": "The Kinks"
+        }
+      },
+      {
+        "id": 881980942,
+        "title": "Misfits (Deluxe)",
+        "record_type": "album",
+        "link": "https://www.deezer.com/album/881980942",
+        "nb_tracks": 11,
+        "explicit_lyrics": false,
+        "artist": {
+          "id": 1415,
+          "name": "The Kinks"
+        }
+      }
+    ]
+  },
+  "1642495688": {
+    "resultCount": 11,
+    "results": [
+      {
+        "wrapperType": "collection",
+        "collectionType": "Album",
+        "collectionId": 1642495688,
+        "collectionName": "Misfits",
+        "artistName": "The Kinks",
+        "collectionExplicitness": "notExplicit",
+        "trackCount": 10,
+        "releaseDate": "1978-05-17T07:00:00Z",
+        "collectionViewUrl": "https://music.apple.com/us/album/misfits/1642495688?uo=4"
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1642495688,
+        "trackName": "Misfits",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 281692
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1642495688,
+        "trackName": "Hay Fever",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 212006
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1642495688,
+        "trackName": "Black Messiah",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 248420
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1642495688,
+        "trackName": "A Rock 'n' Roll Fantasy",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 298494
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1642495688,
+        "trackName": "In a Foreign Land",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 183512
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1642495688,
+        "trackName": "Permanent Waves",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 228706
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1642495688,
+        "trackName": "Live Life (UK Album Edit)",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 290618
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1642495688,
+        "trackName": "Out of the Wardrobe",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 216651
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1642495688,
+        "trackName": "Trust Your Heart",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 251498
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1642495688,
+        "trackName": "Get Up",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 199260
+      }
+    ]
+  },
+  "1530142463": {
+    "resultCount": 12,
+    "results": [
+      {
+        "wrapperType": "collection",
+        "collectionType": "Album",
+        "collectionId": 1530142463,
+        "collectionName": "Misfits",
+        "artistName": "The Kinks",
+        "collectionExplicitness": "notExplicit",
+        "trackCount": 11,
+        "releaseDate": "1978-05-17T07:00:00Z",
+        "collectionViewUrl": "https://music.apple.com/us/album/misfits/1530142463?uo=4"
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1530142463,
+        "trackName": "Misfits",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 281692
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1530142463,
+        "trackName": "Hay Fever",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 212006
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1530142463,
+        "trackName": "Black Messiah",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 248420
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1530142463,
+        "trackName": "A Rock 'n' Roll Fantasy",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 298494
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1530142463,
+        "trackName": "In a Foreign Land",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 183512
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1530142463,
+        "trackName": "Permanent Waves",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 228706
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1530142463,
+        "trackName": "Live Life (UK Album Edit)",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 290618
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1530142463,
+        "trackName": "Out of the Wardrobe",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 216651
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1530142463,
+        "trackName": "Trust Your Heart",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 251498
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1530142463,
+        "trackName": "Get Up",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 199260
+      },
+      {
+        "wrapperType": "track",
+        "collectionId": 1530142463,
+        "trackName": "Live Life (US Album Edit)",
+        "artistName": "The Kinks",
+        "trackTimeMillis": 227300
+      }
+    ]
+  },
+  "902078362": {
+    "id": 902078362,
+    "title": "Misfits (Remastered 2024)",
+    "record_type": "album",
+    "link": "https://www.deezer.com/album/902078362",
+    "nb_tracks": 10,
+    "explicit_lyrics": false,
+    "artist": {
+      "id": 1415,
+      "name": "The Kinks"
+    },
+    "upc": "4099964062380",
+    "release_date": "2024-10-18",
+    "tracks": {
+      "data": [
+        {
+          "title": "Misfits (2024 Remaster) (Remastered 2024)",
+          "duration": 285
+        },
+        {
+          "title": "Hay Fever (2024 Remaster) (Remastered 2024)",
+          "duration": 204
+        },
+        {
+          "title": "Live Life (UK Album Edit) (2024 Remaster) (Remastered 2024)",
+          "duration": 193
+        },
+        {
+          "title": "A Rock 'n' Roll Fantasy (2024 Remaster) (Remastered 2024)",
+          "duration": 301
+        },
+        {
+          "title": "In a Foreign Land (2024 Remaster) (Remastered 2024)",
+          "duration": 185
+        },
+        {
+          "title": "Permanent Waves (2024 Remaster) (Remastered 2024)",
+          "duration": 229
+        },
+        {
+          "title": "Black Messiah (2024 Remaster) (Remastered 2024)",
+          "duration": 206
+        },
+        {
+          "title": "Out of the Wardrobe (2024 Remaster) (Remastered 2024)",
+          "duration": 218
+        },
+        {
+          "title": "Trust Your Heart (2024 Remaster) (Remastered 2024)",
+          "duration": 253
+        },
+        {
+          "title": "Get Up (2024 Remaster) (Remastered 2024)",
+          "duration": 201
+        }
+      ]
+    }
+  },
+  "reverse": {
+    "resultCount": 3,
+    "results": [
+      {
+        "wrapperType": "collection",
+        "collectionType": "Album",
+        "collectionId": 1759393608,
+        "collectionName": "Misfits (2024 Remaster)",
+        "artistName": "The Kinks",
+        "collectionExplicitness": "notExplicit",
+        "trackCount": 10,
+        "releaseDate": "2024-10-18T07:00:00Z",
+        "collectionViewUrl": "https://music.apple.com/us/album/misfits-2024-remaster/1759393608?uo=4"
+      },
+      {
+        "wrapperType": "collection",
+        "collectionType": "Album",
+        "collectionId": 1530142463,
+        "collectionName": "Misfits",
+        "artistName": "The Kinks",
+        "collectionExplicitness": "notExplicit",
+        "trackCount": 11,
+        "releaseDate": "1978-05-17T07:00:00Z",
+        "collectionViewUrl": "https://music.apple.com/us/album/misfits/1530142463?uo=4"
+      },
+      {
+        "wrapperType": "collection",
+        "collectionType": "Album",
+        "collectionId": 1642495688,
+        "collectionName": "Misfits",
+        "artistName": "The Kinks",
+        "collectionExplicitness": "notExplicit",
+        "trackCount": 10,
+        "releaseDate": "1978-05-17T07:00:00Z",
+        "collectionViewUrl": "https://music.apple.com/us/album/misfits/1642495688?uo=4"
+      }
+    ]
+  },
+  "4099964062380": {
+    "items": [
+      {
+        "id": 491551256,
+        "title": "Misfits (Remastered 2024)",
+        "type": "ALBUM",
+        "upc": "04099964062380",
+        "numberOfTracks": 10,
+        "explicit": false,
+        "releaseDate": "1978-05-19",
+        "artists": [
+          {
+            "name": "The Kinks",
+            "id": 575
+          }
+        ]
+      }
+    ]
+  },
+  "882427662": {
+    "id": 882427662,
+    "title": "Misfits",
+    "record_type": "album",
+    "link": "https://www.deezer.com/album/882427662",
+    "nb_tracks": 10,
+    "explicit_lyrics": false,
+    "artist": {
+      "id": 1415,
+      "name": "The Kinks"
+    },
+    "upc": "4050538848830",
+    "release_date": "2022-09-09",
+    "tracks": {
+      "data": [
+        {
+          "title": "Misfits",
+          "duration": 281
+        },
+        {
+          "title": "Hay Fever",
+          "duration": 212
+        },
+        {
+          "title": "Black Messiah",
+          "duration": 248
+        },
+        {
+          "title": "A Rock 'n' Roll Fantasy",
+          "duration": 298
+        },
+        {
+          "title": "In a Foreign Land",
+          "duration": 183
+        },
+        {
+          "title": "Permanent Waves",
+          "duration": 228
+        },
+        {
+          "title": "Live Life (UK Album Edit)",
+          "duration": 290
+        },
+        {
+          "title": "Out of the Wardrobe",
+          "duration": 216
+        },
+        {
+          "title": "Trust Your Heart",
+          "duration": 251
+        },
+        {
+          "title": "Get Up",
+          "duration": 199
+        }
+      ]
+    }
+  },
+  "4050538848830": {
+    "items": [
+      {
+        "id": 483996215,
+        "title": "Misfits",
+        "type": "ALBUM",
+        "upc": "04050538848830",
+        "numberOfTracks": 10,
+        "explicit": false,
+        "releaseDate": "1978-05-19",
+        "artists": [
+          {
+            "name": "The Kinks",
+            "id": 575
+          }
+        ]
+      }
+    ]
+  },
+  "881980942": {
+    "id": 881980942,
+    "title": "Misfits (Deluxe)",
+    "record_type": "album",
+    "link": "https://www.deezer.com/album/881980942",
+    "nb_tracks": 11,
+    "explicit_lyrics": false,
+    "artist": {
+      "id": 1415,
+      "name": "The Kinks"
+    },
+    "upc": "886444600934",
+    "release_date": "1978-05-17",
+    "tracks": {
+      "data": [
+        {
+          "title": "Misfits",
+          "duration": 281
+        },
+        {
+          "title": "Hay Fever",
+          "duration": 212
+        },
+        {
+          "title": "Black Messiah",
+          "duration": 248
+        },
+        {
+          "title": "A Rock 'n' Roll Fantasy",
+          "duration": 298
+        },
+        {
+          "title": "In a Foreign Land",
+          "duration": 183
+        },
+        {
+          "title": "Permanent Waves",
+          "duration": 228
+        },
+        {
+          "title": "Live Life (UK Album Edit)",
+          "duration": 290
+        },
+        {
+          "title": "Out of the Wardrobe",
+          "duration": 216
+        },
+        {
+          "title": "Trust Your Heart",
+          "duration": 251
+        },
+        {
+          "title": "Get Up",
+          "duration": 199
+        },
+        {
+          "title": "Live Life (US Album Edit)",
+          "duration": 227
+        }
+      ]
+    }
+  },
+  "886444600934": {
+    "items": [
+      {
+        "id": 483838869,
+        "title": "Misfits (Deluxe)",
+        "type": "ALBUM",
+        "upc": "00886444600934",
+        "numberOfTracks": 11,
+        "explicit": false,
+        "releaseDate": "1978-05-19",
+        "artists": [
+          {
+            "name": "The Kinks",
+            "id": 575
+          }
+        ]
+      }
+    ]
+  }
+}

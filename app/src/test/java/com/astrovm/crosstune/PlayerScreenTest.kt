@@ -24,6 +24,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performKeyInput
@@ -38,6 +39,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -588,6 +590,14 @@ class PlayerScreenTest {
         compose.waitForIdle()
         // Off, there's nothing to turn off.
         none(hasText(context.getString(R.string.player_sleep_off)))
+        val menuWindow = (compose.onNode(isPopup()).fetchSemanticsNode().root as ViewRootForTest).view.rootView
+        compose.runOnUiThread {
+            menuWindow.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BACK))
+            menuWindow.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK))
+        }
+        compose.waitForIdle()
+        none(hasText(minutes(30)))
+        compose.onNodeWithContentDescription(name).performClick()
         compose.onNodeWithText(minutes(30)).performClick()
         compose.onNodeWithContentDescription(name).performClick()
         compose.onNodeWithText(context.getString(R.string.player_sleep_song_end)).performClick()

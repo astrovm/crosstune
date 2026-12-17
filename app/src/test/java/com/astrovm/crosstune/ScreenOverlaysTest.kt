@@ -2,10 +2,13 @@ package com.astrovm.crosstune
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -16,19 +19,20 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isNotFocusable
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -43,6 +47,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -84,17 +89,218 @@ class ScreenOverlaysTest {
     private var dismissed = 0
     private var confirmed = 0
 
-    private fun screen(inside: Boolean, touch: Boolean = false, content: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent {
+    private fun screen(inside: Boolean, touch: Boolean = false, putAway: (Boolean) -> Boolean = { false }, content: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent {
         // The remote's, as a TV is: Robolectric starts as a touch screen, where buttons take no focus.
         val keys = LocalInputModeManager.current
         remember { keys.requestInputMode(InputMode.Keyboard) }
-        CrosstuneTheme { WithOverlays(inside, rememberOverlays { false }, touch) { Box { if (contentShown) content() } } }
+        CrosstuneTheme { WithOverlays(inside, rememberOverlays(putAway), touch) { Box { if (contentShown) content() } } }
     }
 
     @After
     fun putAwayTheFixtureBeforeRemovingItsScreen() {
         compose.runOnIdle { contentShown = false }
         compose.waitForIdle()
+    }
+
+    private fun menu(inside: Boolean, touch: Boolean) {
+        screen(inside, touch) {
+            Button(onClick = { alert = true }) { Text("Show menu") }
+            ScreenMenu(null, expanded = alert, onDismissRequest = { alert = false; dismissed++ }) {
+                DropdownMenuItem(text = { Text("Copy link") }, onClick = { alert = false; confirmed++ })
+            }
+        }
+    }
+
+    @Test
+    fun backOnTheCoverMenuClosesOnlyTheMenuAndItCanBeOpenedAgain() {
+        menu(inside = true, touch = true)
+        handle.assertExists()
+        compose.onNodeWithText("Copy link").assertExists()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(1, dismissed)
+        compose.onNodeWithText("Show menu").performClick()
+        compose.onNodeWithText("Copy link").performClick()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(1, confirmed)
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun tappingAnAppInTheCoverDoesNotStartTypingInTheLinkField() {
+        compose.setContent {
+            CrosstuneTheme {
+                WithOverlays(inside = true, overlays = rememberOverlays { false }, touch = true) {
+                    TextField("Link", {})
+                    ScreenMenu(null, alert, { alert = false }) {
+                        DropdownMenuItem(text = { Text("SoundCloud") }, onClick = { alert = false })
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Link").assertIsNotFocused()
+        compose.onNodeWithText("SoundCloud").performTouchInput { click() }
+        compose.onNodeWithText("SoundCloud").assertDoesNotExist()
+        compose.onNodeWithText("Link").assertIsNotFocused()
+    }
+
+    @Test
+    fun usingKeysOnTheCoverReturnsFocusFromTheMenu() {
+        alert = false
+        screen(inside = true, touch = true) {
+            Column {
+                TextField("Link", {})
+                val button = remember { RemoteTarget() }
+                Button(onClick = { alert = true }, modifier = Modifier.remoteTarget(button)) { Text("Show menu") }
+                ScreenMenu(button, expanded = alert, onDismissRequest = { alert = false }) {
+                    DropdownMenuItem(text = { Text("Copy link") }, onClick = { alert = false })
+                }
+            }
+        }
+        val opener = compose.onNodeWithText("Show menu")
+        opener.performSemanticsAction(SemanticsActions.RequestFocus)
+        opener.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        compose.onNodeWithText("Copy link").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        opener.assertIsFocused()
+        compose.onNodeWithText("Link").assertIsNotFocused()
+    }
+
+    @Test
+    fun theActivityMenuStaysAPopup() {
+        menu(inside = false, touch = true)
+        handle.assertDoesNotExist()
+        compose.onNodeWithText("Copy link").performClick()
+        assertEquals(1, confirmed)
+    }
+
+    @Test
+    fun theTvMenuStaysAPopup() {
+        menu(inside = true, touch = false)
+        handle.assertDoesNotExist()
+        compose.onAllNodes(hasContentDescription("Close sheet")).assertCountEquals(0)
+        compose.onNodeWithText("Copy link").performClick()
+        assertEquals(1, confirmed)
+    }
+
+    @Test
+    fun aClosedCoverMenuShowsNothingUntilOpened() {
+        alert = false
+        menu(inside = true, touch = true)
+        handle.assertDoesNotExist()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        compose.onAllNodes(hasContentDescription("Close sheet")).assertCountEquals(0)
+        compose.onNodeWithText("Show menu").performClick()
+        handle.assertExists()
+        compose.onNodeWithText("Copy link").assertExists()
+    }
+
+    @Test
+    fun aTapBesideTheCoverMenuPutsItAwayOnceAndItCanBeOpenedAgain() {
+        menu(inside = true, touch = true)
+        compose.onRoot().performTouchInput { click(Offset(2f, 2f)) }
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        handle.assertDoesNotExist()
+        assertEquals(1, dismissed)
+        compose.onNodeWithText("Show menu").performClick()
+        handle.assertExists()
+        compose.onNodeWithText("Copy link").performClick()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(1, confirmed)
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun swipingDownTheCoverMenuPutsItAwayOnceAndItCanBeOpenedAgain() {
+        menu(inside = true, touch = true)
+        handle.performTouchInput { swipeDown(startY = centerY, endY = centerY + 600f, durationMillis = 200) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(1, dismissed)
+        compose.onNodeWithText("Show menu").performClick()
+        compose.onNodeWithText("Copy link").performTouchInput { swipeDown(startY = centerY, endY = centerY + 600f, durationMillis = 200) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(2, dismissed)
+        compose.onNodeWithText("Show menu").performClick()
+        compose.onNodeWithText("Copy link").performClick()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(1, confirmed)
+        assertEquals(2, dismissed)
+    }
+
+    @Test
+    fun pickingFromTheCoverMenuClosesItWithoutDismissingAndItCanBeOpenedAgain() {
+        menu(inside = true, touch = true)
+        compose.onNodeWithText("Copy link").performClick()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        handle.assertDoesNotExist()
+        assertEquals(1, confirmed)
+        assertEquals(0, dismissed)
+        compose.onNodeWithText("Show menu").performClick()
+        handle.assertExists()
+        compose.onNodeWithText("Copy link").performClick()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(2, confirmed)
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun aLongCoverMenuScrollsToItsLastChoice() {
+        screen(inside = true, touch = true) {
+            ScreenMenu(null, expanded = alert, onDismissRequest = { alert = false; dismissed++ }) {
+                repeat(LINES) { index ->
+                    DropdownMenuItem(text = { Text("Choice $index") }, onClick = { alert = false; confirmed++ })
+                }
+            }
+        }
+        compose.onNode(hasScrollAction()).assertExists()
+        compose.onNodeWithText("Choice ${LINES - 1}").performScrollTo().performClick()
+        compose.onNodeWithText("Choice 0").assertDoesNotExist()
+        assertEquals(1, confirmed)
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun aPopupMenuFollowsAChangedDismissAndChangedChoices() {
+        var dismiss by mutableStateOf<() -> Unit>({ dismissed++ })
+        var choices by mutableStateOf<@androidx.compose.runtime.Composable ColumnScope.() -> Unit>({
+            DropdownMenuItem(text = { Text("First") }, onClick = {})
+        })
+        screen(inside = false, touch = true) {
+            ScreenMenu(null, expanded = true, onDismissRequest = dismiss, content = choices)
+        }
+        compose.onNodeWithText("First").assertExists()
+        // Only the choices change while the menu stays open.
+        choices = { DropdownMenuItem(text = { Text("Second") }, onClick = {}) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Second").assertExists()
+        compose.onNodeWithText("First").assertDoesNotExist()
+        // Only what puts it away changes, then Back on the menu's popup window calls the new one.
+        dismiss = { confirmed++ }
+        compose.waitForIdle()
+        val window = (compose.onNode(isPopup()).fetchSemanticsNode().root as ViewRootForTest).view.rootView
+        compose.runOnUiThread {
+            window.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BACK))
+            window.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK))
+        }
+        assertEquals(1, confirmed)
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun aCoverMenuFollowsAChangedDismiss() {
+        var dismiss by mutableStateOf<() -> Unit>({ dismissed++ })
+        screen(inside = true, touch = true) {
+            ScreenMenu(null, expanded = true, onDismissRequest = dismiss) {
+                DropdownMenuItem(text = { Text("Copy link") }, onClick = {})
+            }
+        }
+        dismiss = { confirmed++ }
+        compose.waitForIdle()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(1, confirmed)
+        assertEquals(0, dismissed)
     }
 
     @Test
@@ -337,12 +543,12 @@ class ScreenOverlaysTest {
 
     @Test
     fun putAwayTheRemoteGoesBackToWhatOpenedIt() {
-        val opener = FocusRequester()
+        val opener = RemoteTarget()
         screen(inside = true) {
             // Not the first thing in the screen, where the remote goes when nothing opened the alert.
             Column {
                 Button(onClick = {}) { Text("First") }
-                Button(onClick = {}, modifier = Modifier.focusRequester(opener)) { Text("Opener") }
+                Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }
             }
             if (alert) ScreenAlert({ alert = false }, { Button(onClick = { alert = false }) { Text("Ok") } }, opener = opener)
         }
@@ -352,6 +558,70 @@ class ScreenOverlaysTest {
         compose.waitForIdle()
         compose.onAllNodesWithText("Ok").assertCountEquals(0)
         compose.onNodeWithText("Opener").assertIsFocused()
+    }
+
+    @Test
+    fun aDetachedOpenerOnTheSameScreenFallsBackToTheScreen() {
+        val opener = RemoteTarget()
+        screen(inside = true, putAway = { false }) {
+            Column {
+                Button(onClick = {}) { Text("First") }
+                if (alert) {
+                    Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }
+                    ScreenAlert({ alert = false }, { Button(onClick = { alert = false }) { Text("Ok") } }, opener = opener)
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Ok").assertIsFocused()
+        compose.onNodeWithText("Ok").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Ok").assertCountEquals(0)
+        compose.onNodeWithText("First").assertIsFocused()
+    }
+
+    @Test
+    fun aDetachedOpenerInsideAnotherOverlayFallsBackToThatOverlay() {
+        var nested by mutableStateOf(true)
+        var showOpener by mutableStateOf(true)
+        val opener = RemoteTarget()
+        screen(inside = true) {
+            Button(onClick = {}) { Text("Behind") }
+            if (alert) {
+                ScreenAlert({ alert = false }, { Button(onClick = {}) { Text("Parent") } }, text = {
+                    if (showOpener) Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }
+                })
+            }
+            if (nested) {
+                ScreenAlert({ nested = false }, { Button(onClick = { nested = false }) { Text("Nested") } }, opener = opener)
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Nested").assertIsFocused()
+        showOpener = false
+        compose.waitForIdle()
+        compose.onNodeWithText("Nested").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Nested").assertCountEquals(0)
+        compose.onNodeWithText("Parent").assertIsFocused()
+    }
+
+    @Test
+    fun anOpenerGoneWithItsScreenLeavesTheRemoteToTheScreenUnderneath() {
+        val opener = RemoteTarget()
+        val back = RemoteTarget()
+        screen(inside = true, putAway = { own -> !own && back.requestFocus() }) {
+            Column {
+                Button(onClick = {}) { Text("First") }
+                Button(onClick = {}, modifier = Modifier.remoteTarget(back)) { Text("Back here") }
+                if (alert) {
+                    Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }
+                    ScreenAlert({ alert = false }, { Button(onClick = { alert = false }) { Text("Ok") } }, opener = opener)
+                }
+            }
+        }
+        compose.onNodeWithText("Ok").assertIsFocused().performClick()
+        compose.onNodeWithText("Back here").assertIsFocused()
     }
 
     @Test
@@ -1082,7 +1352,17 @@ class ScreenOverlaysTest {
     }
 
     @Test
-    fun inTheCoverAButtonThatEndsASheetPressedAsItGoesOutPutsItAwayOnce() {
+    fun inTheCoverAButtonThatEndsASheetPressedAsItGoesOutPutsItAwayOnce() = saveWhileSliding {
+        compose.onNodeWithText("Save").performTouchInput { down(center) }
+        compose.onNodeWithText("Save").performTouchInput { up() }
+    }
+
+    @Test
+    fun inTheCoverAQuickTapOnSaveAsTheSheetGoesOutSavesOnce() = saveWhileSliding {
+        compose.onNodeWithText("Save").performTouchInput { click() }
+    }
+
+    private fun saveWhileSliding(tap: () -> Unit) {
         var saved = 0
         screen(inside = true, touch = true) {
             ScreenSheet({ dismissed++ }) {
@@ -1097,9 +1377,7 @@ class ScreenOverlaysTest {
         compose.mainClock.autoAdvance = false
         flick()
         repeat(2) { compose.mainClock.advanceTimeByFrame() }
-        // A finger's tap: down, then up a moment after.
-        compose.onNodeWithText("Save").performTouchInput { down(center) }
-        compose.onNodeWithText("Save").performTouchInput { up() }
+        tap()
         assertEquals(1, saved)
         assertEquals(1, dismissed)
         // Out of sight later, it's not put away again.

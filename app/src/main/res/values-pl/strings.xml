@@ -218,6 +218,7 @@
     <string name="player_sleep_off">Wyłącz</string>
     <string name="lyrics_jump">Przejdź tutaj</string>
     <string name="lyrics_sync">Popraw synchronizację</string>
+    <string name="lyrics_sync_reason">Ten tekst jest zsynchronizowany z innym nagraniem.</string>
     <string name="lyrics_sync_hint">Dotknij linijki, którą teraz słyszysz</string>
     <string name="lyrics_sync_line">Śpiewana teraz</string>
     <string name="lyrics_sync_reset">Resetuj</string>
@@ -370,6 +371,7 @@
     <string name="lyrics_stop_repeating">Przestań powtarzać</string>
     <string name="lyrics_save_line">Zapisz wiersz</string>
     <string name="lyrics_line_saved">Zapisany</string>
+    <string name="lyrics_use_line_time">Użyj tego czasu</string>
     <string name="lyrics_word_failed">Nie udało się teraz znaleźć znaczenia.</string>
     <string name="lyrics_word_unknown">Brak hasła w słowniku dla tego słowa.</string>
     <string name="lyrics_word_modern">Dawna pisownia słowa %1$s</string>

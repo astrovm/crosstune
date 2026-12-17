@@ -100,6 +100,33 @@ class TakesTest {
     }
 
     @Test
+    fun anAlbumKeepsArrangementsApartFromLiveShowsAndEditions() {
+        assertEquals(setOf(Takes.Take.KARAOKE, Takes.Take.REMIX), Takes.albumVersions("Hits (Live) (Karaoke) [Remix]"))
+        assertEquals(setOf(Takes.Take.REMIX), Takes.albumVersions("Hits (Unplugged) (Remix)"))
+        assertEquals(setOf(Takes.Take.ACOUSTIC), Takes.albumVersions("Hits (Acústico)"))
+        assertEquals(setOf(Takes.Take.ACOUSTIC), Takes.albumVersions("Hits (Live (Acústica))"))
+        for (name in listOf("Live Forever", "Hits (Live & Unplugged)", "Hits - Radio Edit", "Hits (Short Version)", "Hits (Album Version)",
+            "Hits (Acústico MTV)", "Hits (MTV Acústico)")) {
+            assertTrue(name, Takes.albumVersions(name).isEmpty())
+        }
+    }
+
+    @Test
+    fun looseVersionWordsSayWhichTakeInAnyScript() {
+        for ((take, words) in mapOf(
+            Takes.Take.REMIX to listOf("Remix", "ＲＥＭＩＸ", "リミックス", "리믹스", "混音"),
+            Takes.Take.ACOUSTIC to listOf("Acoustic", "Acústico", "アコースティック"),
+            Takes.Take.KARAOKE to listOf("Karaoke", "カラオケ", "노래방"),
+            Takes.Take.INSTRUMENTAL to listOf("Off Vocal", "Instrumental", "伴奏")
+        )) for (word in words) {
+            assertEquals(word, setOf(take), Takes.looseTakes("Song $word Version"))
+        }
+        for (name in listOf("Song Mix", "Song Ver", "Song Session", "Live Forever", "Song (feat. Cover Band)")) {
+            assertTrue(name, Takes.looseTakes(name).isEmpty())
+        }
+    }
+
+    @Test
     fun aTagThatOnlyHoldsAWordOfATakeSaysNothing() {
         val none = listOf(
             // A show's name in quotes, a credit, a guest, a producer, another song's name and a version no list holds.
@@ -160,7 +187,7 @@ class TakesTest {
         // A word of a place's or a session's name after "Unplugged" is no take, and the word reads in any script or width.
         for (album in listOf("Album (Live)", "Album (Unplugged)", "Album (2019 Unplugged)", "Album [Unplugged]", "Album - Unplugged",
             "Album - Live at Home", "Album (MTV Unplugged) (Live)", "Album (Unplugged at the Bass Concert Hall)", "Album (Unplugged at the Mix Lounge)",
-            "Album (Unplugged Piano Session)", "Album (アンプラグド)", "Album (언플러그드)", "Album (Ｕｎｐｌｕｇｇｅｄ)", "Album (Unplugged) (Remix)",
+            "Album (Unplugged Piano Session)", "Album (アンプラグド)", "Album (언플러그드)", "Album (Ｕｎｐｌｕｇｇｅｄ)",
             "Album（Unplugged）", "Album【Unplugged】", "Album (UNPLUGGED)", "Album (Unplugged Version)", "Album (Unplugged Ver.)",
             "Album (Unplugged Session)", "Album (Unplugged Live)", "Album (Unplugged 2019)", "Album (Unplugged in New York)",
             "Album (Unplugged Remastered)", "Album (Unplugged) (Deluxe Edition)", "Album (Unplugged Edit)", "Album (Unplugged Acoustic)",
@@ -170,7 +197,8 @@ class TakesTest {
             assertTrue(album, Takes.saysLiveOnAlbum(album))
         }
         // A tag that starts with how a live take was played but says another take too is that other take: "(Session Remix)".
-        for (album in listOf("Album", "Album (Remix)", "Album (Karaoke)", "Album (Acoustic)", "Album (MTV Unplugged)", "Unplugged",
+        for (album in listOf("Album (Unplugged) (Remix)", "Album (Live Remix)", "Album (ライブ カバー)", "Album (Live) (Karaoke)",
+            "Album", "Album (Remix)", "Album (Karaoke)", "Album (Acoustic)", "Album (MTV Unplugged)", "Unplugged",
             "Album (Session Remix)", "Album (Tour Remix)", "Album (Concert Cover)", "Album (MTV Remix)", "Album (Ver. Remix)", "Album (Unplugged Remix)",
             "Album (Unplugged Karaoke)", "Album (アンプラグド カラオケ)", "Album (Ｕｎｐｌｕｇｇｅｄ Ｒｅｍｉｘ)", "Album (Unpluggedness)", "Album (Unplugged2019)",
             // A Latin take after "Unplugged" in another script, and a take before a version word or a year, plural or in two words.
@@ -187,12 +215,18 @@ class TakesTest {
         assertTrue(Takes.saysAnotherVersionThanLive("Fake Song (Live Remix)"))
         assertTrue(Takes.saysAnotherVersionThanLive("偽の歌 (ライブ・カラオケ)"))
         // How or where the live take was played is no other version (PR #1335's review); another arrangement is.
-        for (take in listOf("(Live ver.)", "(En Vivo)", "(Ao Vivo)", "(En Directo)", "(Live) [MTV Unplugged]", "(Live Session)",
+        for (take in listOf("(Live ver.)", "(En Vivo)", "(En Vivo ver.)", "(Ao Vivo)", "(En Directo)", "(Live) [MTV Unplugged]",
+            "(Acústico MTV) (Ao Vivo)", "(MTV Acústico) (En Vivo)", "(Live) - 2023 Mix", "(Live) - 1999 Mix", "(Live) (2009 Stereo Mix)",
+            "(Live) (Mono Mix)", "(ライブver.)", "(ライブ ver.)", "(Live) (Unplugged ver.)", "(Live Session)",
             "(Live in Concert)", "(Live Concert)", "(Live Sessions)", "(Live Tour)", "(Live at Wembley, World Tour 2019)")) {
             assertFalse(take, Takes.saysAnotherVersionThanLive("Fake Song $take"))
             assertFalse(take, Takes.saysAnotherVersionBesidesLive("Fake Song $take"))
         }
-        for (take in listOf("(Live Acoustic)", "(Live Cover)", "(Live Karaoke)", "(Live Instrumental)")) {
+        assertFalse(Takes.saysAnotherVersionThanLive("Fake Song (Unplugged ver.)"))
+        for (take in listOf("(Live Acoustic)", "(Live Cover)", "(Live Karaoke)", "(Live Instrumental)", "(Live Piano Session)",
+            "(Live) (Short ver.)", "(Live) (TV ver.)", "(Live) (Movie ver.)", "(Live) (Short Version)", "(Live) (TV Size)",
+            "(Live ver.) (Short ver.)", "(Acústico) (Ao Vivo)", "(Live) (Club Mix)", "(Live) (Disco Mix)", "(Live Mix)",
+            "(Live) - 1899 Mix", "(Live) - 2100 Mix", "(Live) - 202 Mix", "(Live) - 2023 Mix (Club Mix)")) {
             assertTrue(take, Takes.saysAnotherVersionThanLive("Fake Song $take"))
         }
     }
@@ -204,9 +238,11 @@ class TakesTest {
             "Quiet Rooms (MTV Unplugged)", "Quiet Rooms (Unplugged in New York)", "Quiet Rooms (Live & Unplugged)", "Quiet Rooms (Unplugged)",
             "Quiet Rooms - Unplugged (Deluxe)", "Quiet Rooms (Unplugged) [Deluxe]", "Quiet Rooms [MTV Unplugged (Deluxe Edition)]",
             "Quiet Rooms （ＭＴＶ　Ｕｎｐｌｕｇｇｅｄ）", "(MTV Unplugged) Quiet Rooms", "Quiet Rooms (Unplugged at the Roundhouse)",
-            "Quiet Rooms (Unplugged from Studio 8H)", "Quiet Rooms (Unplugged Live)"
+            "Quiet Rooms (Unplugged from Studio 8H)", "Quiet Rooms (Unplugged Live)",
+            "Quiet Rooms (Acústico MTV)", "Quiet Rooms (MTV Acústico)"
         )
         for (album in shows) assertTrue(album, Takes.namesUnpluggedShow(album, "Band"))
+        assertFalse(Takes.namesUnpluggedShow("Quiet Rooms (Acústico MTV) (Remix)", "Band"))
         // With more of a name after it the word is a name, and a tag without the word says no show.
         val names = listOf(
             "Unplugged Hearts", "Unplugged Hearts (Deluxe)", "Songs - Unplugged Hearts", "Quiet Rooms (Unplugged Hearts Edition)",

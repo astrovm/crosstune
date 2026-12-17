@@ -975,6 +975,20 @@ class UnsungTest {
     }
 
     @Test
+    fun untimedWordsShownAfterALateVoiceAreReportedOnlyWhenTheyShow() {
+        title = "Demo (Instrumental)"
+        lrclib = """[{"trackName":"$title","artistName":"Band","plainLyrics":"Hold the light"}]"""
+        singing.answers = List(MainViewModel.VOICE_TRIES) { music } + voice
+        openLyrics(shown = R.string.lyrics_instrumental)
+        waitUntil { singing.hears == 1 }
+        repeat(MainViewModel.VOICE_TRIES - 1) { passes(MainViewModel.VOICE_PAUSE_MS) }
+        assertFalse(showsWords())
+        assertTrue(problems().isEmpty())
+        passes(MainViewModel.VOICE_PAUSE_MS * 2)
+        waitUntil { showsWords() && problems() == listOf("no_timing") }
+    }
+
+    @Test
     fun aVoiceAfterTheFirstFourWindowsBringsBackTheWords() {
         hiddenAfterFourWindows()
         passes(MainViewModel.VOICE_PAUSE_MS * 2)

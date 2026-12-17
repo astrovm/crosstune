@@ -27,6 +27,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performKeyInput
@@ -112,6 +113,7 @@ class LyricsFocusOnTvTest {
             onCloseAutoReportOffer = { screen.value = screen.value.copy(reportOfferFor = emptySet()) },
             onDismissWord = { wordsPutAway++ },
             onRepeatLine = { pressedInTheCard += "repeat line $it" },
+            onUseLineTime = { saved, index, cue -> pressedInTheCard += "time ${saved.text} $index ${cue.timeMs}" },
             onLookUpWord = { word, index -> pressedInTheCard += "look up ${word.text} in line $index" }
         )
         val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -700,6 +702,58 @@ class LyricsFocusOnTvTest {
         return text.spanStyles.filter { it.item.background != Color.Unspecified }.map { text.text.substring(it.start, it.end) }
     }
 
+    /** The node the remote is on is on screen, at least a sliver of it, rather than held out of sight by the list. */
+    private fun assertTheRemoteIsInSight() {
+        val on = focused().fetchSemanticsNode().boundsInRoot
+        val screen = rule.onAllNodes(isRoot())[0].fetchSemanticsNode().boundsInRoot
+        assertTrue("The remote is on ${remoteOn()}, at $on, out of $screen", on.height > 0f && on.top >= screen.top && on.bottom <= screen.bottom)
+    }
+
+    // Issue #1524: with the tools gone, the remote follows the line being sung, rather than stay on a line the words scroll away from.
+
+    @Test
+    fun withTheToolsGoneTheRemoteFollowsTheLineBeingSungAsTheWordsScrollOn() {
+        show(following = playing().copy(clock = PlaybackClock(9_000, SystemClock.elapsedRealtime()))) {
+            it.copy(lyrics = longSong.joinToString("\n") { one -> one.text }, lyricLines = longSong)
+        }
+        focus(line("Line 03 of the long song"))
+        toolsGo()
+        // Sung on past the middle: the line the remote was put on is long out of sight.
+        change { it.copy(following = playing().copy(clock = PlaybackClock(141_000, SystemClock.elapsedRealtime()))) }
+        assertOnlyFocused(line("Line 35 of the long song"))
+        assertTheRemoteIsInSight()
+        // The next key goes on from there, to the line below it, still in sight, rather than back up to the third.
+        press(Key.DirectionDown)
+        assertOnlyFocused(line("Line 36 of the long song"))
+        assertTheRemoteIsInSight()
+    }
+
+    private val longSong = (1..40).map { LyricLine(it * 4_000L, "Line %02d of the long song".format(it)) }
+
+    /** The long song, paused at [atMs] in its app, so the tools stay. */
+    private fun pausedAt(atMs: Long) = playing(false).copy(clock = PlaybackClock(atMs, SystemClock.elapsedRealtime(), playing = false))
+
+    @Test
+    fun aLineTheRemoteWasMovedToStaysItsWhileTheWordsMoveOnWithItStillInSight() {
+        show(following = pausedAt(9_000)) { it.copy(lyrics = longSong.joinToString("\n") { one -> one.text }, lyricLines = longSong) }
+        // Paused, the tools stay; moved on a line in the app, the words move with it, and the line the remote is on is still there.
+        focus(line("Line 05 of the long song"))
+        change { it.copy(following = pausedAt(13_000)) }
+        assertOnlyFocused(line("Line 05 of the long song"))
+        assertTheRemoteIsInSight()
+    }
+
+    @Test
+    fun aLineTheRemoteWasMovedToThatTheWordsMoveFarFromHandsItToTheLineBeingSung() {
+        show(following = pausedAt(9_000)) { it.copy(lyrics = longSong.joinToString("\n") { one -> one.text }, lyricLines = longSong) }
+        focus(line("Line 03 of the long song"))
+        // Moved far on in the app while paused, the words go there, and the remote with them, with the tools still shown.
+        change { it.copy(following = pausedAt(141_000)) }
+        assertTrue("The bar went", described(R.string.lyrics_learn))
+        assertOnlyFocused(line("Line 35 of the long song"))
+        assertTheRemoteIsInSight()
+    }
+
     @Test
     fun aLineOpenedToStudyShowsTheRemoteOnItsFirstWord() {
         show()
@@ -941,6 +995,25 @@ class LyricsFocusOnTvTest {
         going.pause().stop().destroy()
         controller = null
         assertEquals("The word looked up went", 0, wordsPutAway)
+    }
+
+    @Test
+    fun theRemoteCanChooseTheSecondRepeatAndReturnsToIt() {
+        val old = SavedLine("Stars", title = song.title, artist = song.artist)
+        val cues = listOf(LyricLine(15_000, old.text), LyricLine(20_000, "Verse"), LyricLine(30_000, old.text), LyricLine(35_000, "End"))
+        show(following = null) { it.copy(lyrics = cues.joinToString("\n") { cue -> cue.text }, lyricLines = cues, savedLines = listOf(old)) }
+        val second = rule.onAllNodes(hasTestTag(LYRIC_LINE_TAG) and hasText(old.text))[1]
+        focus(second)
+        press(Key.ShiftLeft)
+        second.performSemanticsAction(SemanticsActions.OnLongClick)
+        rule.waitUntilRunningMain(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        focus(rule.onNode(hasText(string(R.string.lyrics_line_saved)) and hasClickAction()))
+        press(Key.DirectionRight)
+        assertOnlyFocused(rule.onNode(hasText(string(R.string.lyrics_use_line_time)) and hasClickAction()))
+        press(Key.DirectionCenter)
+        assertEquals(listOf("time Stars 2 30000"), pressedInTheCard)
+        assertFalse(cardOpen())
+        assertOnlyFocused(second)
     }
 
     @Test

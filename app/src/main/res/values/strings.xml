@@ -171,6 +171,7 @@
     <string name="player_sleep_off">Turn off</string>
     <string name="lyrics_jump">Jump here</string>
     <string name="lyrics_sync">Fix the timing</string>
+    <string name="lyrics_sync_reason">These lyrics were timed for another recording.</string>
     <string name="lyrics_sync_hint">Tap the line you hear now</string>
     <string name="lyrics_sync_line">Sung now</string>
     <string name="lyrics_sync_reset">Reset</string>
@@ -398,6 +399,7 @@
     <string name="lyrics_stop_repeating">Stop repeating</string>
     <string name="lyrics_save_line">Save line</string>
     <string name="lyrics_line_saved">Saved</string>
+    <string name="lyrics_use_line_time">Use this timing</string>
     <string name="lyrics_word_failed">Couldn\'t find its meaning just now.</string>
     <string name="lyrics_word_unknown">No dictionary entry for this word.</string>
     <string name="lyrics_word_modern">Old spelling of %1$s</string>

@@ -218,6 +218,7 @@
     <string name="player_sleep_off">Kapat</string>
     <string name="lyrics_jump">Buraya atla</string>
     <string name="lyrics_sync">Zamanlamayı düzelt</string>
+    <string name="lyrics_sync_reason">Bu şarkı sözleri başka bir kayıtla eşleştirildi.</string>
     <string name="lyrics_sync_hint">Şu an duyduğun satıra dokun</string>
     <string name="lyrics_sync_line">Şimdi söyleniyor</string>
     <string name="lyrics_sync_reset">Sıfırla</string>
@@ -370,6 +371,7 @@
     <string name="lyrics_stop_repeating">Tekrarı durdur</string>
     <string name="lyrics_save_line">Satırı kaydet</string>
     <string name="lyrics_line_saved">Kaydedildi</string>
+    <string name="lyrics_use_line_time">Bu zamanlamayı kullan</string>
     <string name="lyrics_word_failed">Şu an anlamı bulunamadı.</string>
     <string name="lyrics_word_unknown">Bu kelime için sözlük kaydı yok.</string>
     <string name="lyrics_word_modern">%1$s sözcüğünün eski yazımı</string>

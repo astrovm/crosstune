@@ -104,14 +104,19 @@ class ReadingsTest {
         Triple("パンだり", "pan dari", listOf("パン", "だり")),
         Triple("けんだり", "ken dari", listOf("けん", "だり")),
         Triple("ほんだり", "hon dari", listOf("ほん", "だり")),
+        Triple("♪とんだり", "♪ tondari", listOf("とんだり")),
+        // IPADIC reads these as つく, なる and いる with an ending.
+        Triple("つかんだり", "tsukandari", listOf("つかんだり")),
+        Triple("ならんだり", "narandari", listOf("ならんだり")),
+        Triple("いたんだり", "itandari", listOf("いたんだり")),
     ))
 
     @Test
     fun kanaVoicedTariLooksUpTheVerb() {
-        fun lookups() = listOf("とんだり", "すんだり", "しんだり", "かんだり", "のんだり", "えらんだり").map {
-            Readings.words(it, Script.JAPANESE).first().lookup
+        fun lookups() = listOf("とんだり", "すんだり", "しんだり", "かんだり", "のんだり", "えらんだり", "つかんだり", "ならんだり", "いたんだり", "♪とんだり").map {
+            Readings.words(it, Script.JAPANESE).last().lookup
         }
-        val expected = listOf("とぶ", "すむ", "しぬ", "かむ", "のむ", "えらぶ")
+        val expected = listOf("とぶ", "すむ", "しぬ", "かむ", "のむ", "えらぶ", "つかむ", "ならぶ", "いたむ", "とぶ")
         assertEquals(expected, lookups())
         assertEquals(expected, TestUniDic.reading(::lookups))
         fun phrase() = Readings.words("とんだりはねたり", Script.JAPANESE).map { it.lookup }
@@ -148,6 +153,7 @@ class ReadingsTest {
         Triple("新だり", "shin dari", listOf("新", "だり")),
         Triple("時たり", "toki tari", listOf("時", "たり")),
         Triple("太郎だり", "taroo dari", listOf("太郎", "だり")),
+        Triple("お母さんだり", "okaasan dari", listOf("お母さん", "だり")),
         Triple("本たり", "hon tari", listOf("本", "たり")),
     ))
 
@@ -164,6 +170,8 @@ class ReadingsTest {
             Triple("だりいぜ", "darii ze", listOf("だりい", "ぜ")),
             Triple("静かにだりい", "shizuka ni darii", listOf("静か", "に", "だりい")),
             Triple("まじでだりい", "majide darii", listOf("まじで", "だりい")),
+            // After the copula's で too, and the particle after it goes on alone.
+            Triple("まじでだりいに決まってる", "majide darii ni kimatteru", listOf("まじで", "だりい", "に", "決まってる")),
             Triple("クソだりいな", "kuso darii na", listOf("クソ", "だりい", "な")),
             Triple("飲んだりいろいろ", "nondari iroiro", listOf("飲んだり", "いろいろ")),
             Triple("読んだりいたずら", "yondari itazura", listOf("読んだり", "いたずら")),
@@ -342,6 +350,8 @@ class ReadingsTest {
             Triple("お前をやべえ奴だと思った", "やべえ", "やばい"), Triple("それをやべえって言った", "やべえ", "やばい"),
             // A subject or pronoun before a phrase-final adjective.
             Triple("体がいてえ", "いてえ", "いたい"),
+            // A subject that ends in だけ, or a clause made one by の, is no person.
+            Triple("足だけがいてえ", "いてえ", "いたい"), Triple("走るのがおせえ", "おせえ", "おそい"), Triple("歩くのがおせえな", "おせえ", "おそい"),
             Triple("人に言われてすげえ嬉しい", "すげえ", "すごい"), Triple("目に入るとすげえいてえ", "すげえ", "すごい"), Triple("まじうぜえ", "うぜえ", "うざい"),
             // の after an adjective ends its phrase.
             Triple("やべえのが来た", "やべえ", "やばい"), Triple("すげえの", "すげえ", "すごい"),
@@ -381,7 +391,7 @@ class ReadingsTest {
             for ((line, romanized) in listOf(
                 "おめえさ、何してる" to "omee sa、 nani shiteru",
                 "お前をやべえと思った" to "omae o yabee to omotta", "強え" to "tsuee", "かっけえな" to "kakkee na",
-                "うぜーな" to "uzee na"
+                "うぜーな" to "uzee na", "足だけがいてえ" to "ashi dake ga itee", "走るのがおせえ" to "hashiru no ga osee"
             )) {
                 assertEquals(line, romanized, Readings.of(listOf(line), Script.JAPANESE).single().romanized)
             }
@@ -398,6 +408,8 @@ class ReadingsTest {
             "かわええ" to "かわええ=かわいい", "かわええな" to "かわええ=かわいい|な=な", "かわええ子" to "かわええ=かわいい|子=子",
             "かわえー" to "かわえー=かわいい", "かっこええ" to "かっこええ=かっこいい",
             "こええ" to "こええ=こわい", "はええ" to "はええ=はやい", "つええ" to "つええ=つよい", "よええ" to "よええ=よわい",
+            // A verb's え is no real split, so after an adverb too it's the adjective.
+            "とてもこええ" to "とても=とても|こええ=こわい",
             "かええ" to "か=か|え=え|え=え"
         )
         fun check() {
@@ -416,7 +428,7 @@ class ReadingsTest {
         val cases = listOf(
             "頭がいてえ" to ("atama ga itee" to "頭=頭|が=が|いてえ=いたい"),
             "頭がいてえよ" to ("atama ga itee yo" to "頭=頭|が=が|いてえ=いたい|よ=よ"),
-            "頭がいたい" to ("atama ga itai" to "頭=頭|が=が|いたい=いる"),
+            "頭がいたい" to ("atama ga itai" to "頭=頭|が=が|いたい=いたい"),
             // The skull, before what a noun takes, and the word in kanji.
             "頭がい骨" to ("zugaikotsu" to "頭がい骨=頭がい骨"),
             "頭蓋骨" to ("zugaikotsu" to "頭蓋骨=頭蓋骨")
@@ -681,8 +693,8 @@ class ReadingsTest {
         "待てどいつも" to ("matedo itsumo" to "待てど=待つ|いつも=いつも"),
         // After a word's other kana, ど ends it: the window, always, and the corner, always, where か can't be a particle
         // at the start of the line.
-        "まどいつも" to ("mado itsumo" to "まど=ま|いつも=いつも"),
-        "かどいつも" to ("ka do itsumo" to "か=か|ど=ど|いつも=いつも")
+        "まどいつも" to ("mado itsumo" to "まど=まど|いつも=いつも"),
+        "かどいつも" to ("kado itsumo" to "かど=かど|いつも=いつも")
     ))
 
     @Test
@@ -1035,7 +1047,7 @@ class ReadingsTest {
             "助けてくれえ" to "助けて=助ける|くれ=くれる|え=え", "見ていてえ" to "見て=見る|いて=いる|え=え",
             // A particle after a noun, before a word: ええ, good.
             "俺よ、ええ" to "俺=俺|よ=よ|ええ=ええ",
-            "犬やええ" to "犬=犬|や=や|え=え|え=え",
+            "犬やええ" to "犬=犬|や=や|ええ=いい",
             // An interjection drawn out: huh?
             "あれえ？" to "あれ=あれ|え=え", "あれー" to "あれー=あれー",
             // A noun the dictionary read, drawn out: candy, not 甘え.
@@ -2723,6 +2735,12 @@ class ReadingsTest {
         val words = Readings.OldKana(mapOf("あい" to "愛"), setOf("あ"), mapOf("あいうえ" to "上", "あい" to "藍"))
         assertEquals(4, words.longestSearch)
         assertEquals("愛", words.search["あい"])
+        // Each list's longest word, wherever it is in the list.
+        val old = Readings.OldKana(mapOf("おもひで" to "思い出", "いふ" to "言う", "あはれ" to "哀れ"), setOf("さいふ", "ひ", "あいさつ"))
+        assertEquals(4, old.longestToday)
+        assertEquals(4, old.longest)
+        assertEquals(0, empty.longestToday)
+        assertEquals(1, empty.longest)
     }
 
     @Test
@@ -2821,6 +2839,11 @@ class ReadingsTest {
         assertEquals(0..4, crossing("あいっえお", 4))
         assertEquals(1..5, crossing("漢あいっえお", 2))
         assertNull(crossing("あいっえあか", 3))
+        // A listed word longer than what is left of the line crosses nothing there, and nothing reads past the line's end.
+        val short = "あいっえ"
+        val tokens = plain.tokenize(short)
+        assertTrue(tokens.map { it.surface }.toString(), tokens.size > 1)
+        for (index in 1 until tokens.size) assertNull(tokenizer.crossingFor(short, tokens, index))
     }
 
     @Test
@@ -2836,6 +2859,27 @@ class ReadingsTest {
         assertEquals(0 to 2, tokenizer.searchWindow(text, tokens, 2, 0, 0..4))
         assertEquals(1 to 2, tokenizer.searchWindow(text, tokens, 2, 0, 2..4))
         assertEquals(1 to 2, tokenizer.searchWindow(text, tokens, 2, 0, null))
+    }
+
+    @Test
+    fun aKnownWordThatReachesTheEndOfItsSmallKanaGetsNoMadeUpWordBesideIt() {
+        val tokenizer = SmallKanaTokenizer { Readings.oldKana }
+        // IPADIC has きゃ, said short for ければ: no unknown word of the same letters is made up to say the ゃ with the き.
+        val alone = tokenizer.searched("きゃ", 0).orEmpty()
+        assertEquals(listOf("きゃ" to true), alone.map { it.surface to it.isKnown })
+        // A made-up きゃ would end where IPADIC's does, and lead the search to a word that it has not.
+        assertEquals(listOf("りゃ", "う", "た"), tokenizer.searched("りゃうた", 0)?.map { it.surface })
+    }
+
+    @Test
+    fun smallVowelsThatOnlyDrawOutAWordKeepKuromojisSplit() {
+        val tokenizer = SmallKanaTokenizer { Readings.oldKana }
+        val plain = Tokenizer.Builder().build()
+        // ぇぁ draws out the ね, so no word there starts wrong, and Kuromoji's own split stands.
+        for (line in listOf("ねぇぁ", "ねぇぁぁー", "わたしねぇぁ")) {
+            assertEquals(line, plain.tokenize(line).map { it.surface }, tokenizer.tokenize(line).map { it.surface })
+        }
+        assertEquals(listOf("ね", "ぇぁ"), tokenizer.tokenize("ねぇぁ").map { it.surface })
     }
 
     @Test
@@ -2988,6 +3032,46 @@ class ReadingsTest {
         fun reading() = Readings.of(listOf("溺れ死にそう"), Script.JAPANESE).single().reading
         assertEquals("おぼれしにそう", reading())
         assertEquals("おぼれしにそう", TestUniDic.reading { reading() })
+    }
+
+    @Test
+    fun aNounReadWithTheKanaWrittenAfterItReadsThemOnce() {
+        // IPADIC reads 溺れ死 as おぼれじに and 番付 as ばんづけ, then the に and け written after them again: they end the word
+        // JMdict lists, 溺れ死に おぼれじに. Before する or a particle it's still that noun.
+        val cases = mapOf("溺れ死に" to "おぼれじに", "番付け" to "ばんづけ", "言伝ては" to "ことづては", "溺れ死にする" to "おぼれじにする")
+        fun readings() = Readings.of(cases.keys.toList(), Script.JAPANESE).map { it.reading }
+        val expected = cases.values.toList()
+        assertEquals(listOf(expected, expected), listOf(readings(), TestUniDic.reading { readings() }))
+        fun words() = Readings.words("溺れ死には", Script.JAPANESE).map { Triple(it.text, it.reading, it.lookup) }
+        val split = listOf(Triple("溺れ死に", "おぼれじに", "溺れ死に"), Triple("は", null, "は"))
+        assertEquals(listOf(split, split), listOf(words(), TestUniDic.reading { words() }))
+    }
+
+    @Test
+    fun anOldKanjiBeforeShiteIsReadAsItsNewForm() {
+        // 戀して is 恋して, the verb: its stem is read in the new form the dictionary knows, not left as IPADIC's unknown 戀.
+        val cases = mapOf(
+            "不器用に戀して居た事。" to "ぶきようにこいしていたこと。", "戀して" to "こいして", "戀しい" to "こいしい",
+            "愛して" to "あいして", "楽して" to "らくして"
+        )
+        fun readings() = Readings.of(cases.keys.toList(), Script.JAPANESE).map { it.reading }
+        val expected = cases.values.toList()
+        assertEquals(listOf(expected, expected), listOf(readings(), TestUniDic.reading { readings() }))
+        fun parts() = Readings.of(listOf("戀して"), Script.JAPANESE).single().parts
+        val ruby = listOf(Ruby("戀", "こい"), Ruby("して"))
+        assertEquals(listOf(ruby, ruby), listOf(parts(), TestUniDic.reading { parts() }))
+        assertEquals('桜', Readings.NEW_FORMS['櫻'])
+    }
+
+    @Test
+    fun aCompoundVerbBeforeTaiOrMasuIsTwoVerbs() {
+        // No particle comes before たい or ます, so IPADIC's noun 溺れ死 and particle に are the verbs 溺れ and 死に, as before そう.
+        val cases = mapOf("溺れ死にたい" to "おぼれしにたい", "溺れ死にます" to "おぼれしにます", "溺れ死にそう" to "おぼれしにそう")
+        fun readings() = Readings.of(cases.keys.toList(), Script.JAPANESE).map { it.reading }
+        val expected = cases.values.toList()
+        assertEquals(listOf(expected, expected), listOf(readings(), TestUniDic.reading { readings() }))
+        // たい takes a verb's stem: IPADIC's 繰上 and る don't make 繰 and 上る there, whose る is no stem.
+        assertEquals("くりがみるたい", Readings.of(listOf("繰上るたい"), Script.JAPANESE).single().reading)
     }
 
     @Test
@@ -4061,8 +4145,9 @@ class ReadingsTest {
             threads.forEach { it.join() }
             return got.toList()
         }
-        val listed = atOnce({ Readings.listed = null }) { Readings.listed }
+        val listed = atOnce({ Readings.listed = null }) { Readings.jmdict }
         assertTrue(listed.size == 8 && listed.all { it === listed.first() })
+        assertSame(listed.first(), Readings.listed)
         val oldKana = atOnce({ Readings.oldKanaRead = null }) { Readings.oldKana }
         assertTrue(oldKana.size == 8 && oldKana.all { it === oldKana.first() })
     }
@@ -4142,6 +4227,11 @@ class ReadingsTest {
             }
             // The dictionary's long vowel is still heard in a modern word that contains ほ.
             assertEquals("goohoo", Readings.words("あんごうほう", Script.JAPANESE).last().romanized)
+            // The ほ of 帆 in 得手に帆を揚げる is said ほ, though UniDic takes にほ for 鳰, said にお. And before ほう, the
+            // old verb いふ is said いう: a modern word with ほ guards only a ほ said お.
+            fun said(text: String) = Readings.of(listOf(text), Script.JAPANESE).single().romanized.replace(" ", "")
+            assertEquals("etenihooageru", said("えてにほをあげる"))
+            assertEquals("iuhoogaii", said("いふほうがいい"))
         }
         checkSpelling()
         TestUniDic.reading(::checkSpelling)
@@ -4154,6 +4244,8 @@ class ReadingsTest {
                 assertEquals(text, text, Readings.of(listOf(text), Script.JAPANESE).single().reading)
                 assertNull(text, Readings.words(text, Script.JAPANESE).firstNotNullOfOrNull(Word::modern))
             }
+            // Only a word that starts past the last changed kana counts: ほいく starts at the ほ, so とほい is still とおい.
+            assertEquals("とおい", Readings.words("とほいくおう", Script.JAPANESE).first().modern)
         }
         checkSpelling()
         TestUniDic.reading(::checkSpelling)
@@ -4584,6 +4676,36 @@ class ReadingsTest {
     }
 
     @Test
+    fun aDayOfTimeKeepsTheReadingOverEachKanji() {
+        fun check() {
+            assertEquals(listOf(Ruby("一", "いち"), Ruby("日", "にち"), Ruby("を")), reading("一日を").parts)
+            assertEquals(Ruby("一日", "ついたち"), reading("一日生まれ").parts.first())
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun theFirstOfTheMonthHasADateCueAndOneDayDoesNot() {
+        val readings = mapOf(
+            "1日付け" to "ついたちづけ", "１日生まれ" to "ついたちうまれ", "一日生まれ" to "ついたちうまれ",
+            "1日未明" to "ついたちみめい", "1日早朝" to "ついたちそうちょう", "1日午前" to "ついたちごぜん",
+            "1日正午" to "ついたちしょうご", "1日午後" to "ついたちごご",
+            "今月の1日" to "こんげつのついたち", "6月の1日" to "6がつのついたち", "毎月の1日に" to "まいつきのついたちに",
+            "1日に" to "1にちに", "1日間" to "1にちかん", "1日限り" to "1にちかぎり", "1日目" to "1にちめ",
+            "2025年の1日" to "2025ねんの1にち", "水曜日の1日" to "すいようびの1にち",
+            "1日生まれた" to "1にちうまれた", "1日付けて" to "1にちつけて", "1日間生まれ" to "1にちかんうまれ",
+            "11日生まれ" to "11にちうまれ", "1日中" to "いちにちじゅう", "1日1回" to "1にち1かい"
+        )
+        val wrong = mutableListOf<String>()
+        for (line in readings.keys) {
+            val actual = listOf(reading(line).reading, TestUniDic.reading { reading(line).reading })
+            if (actual.any { it != readings[line] }) wrong += "$line: $actual, want ${readings[line]}"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    @Test
     fun aNumberBeforeACounterIsSaidAsJapaneseSaysItThere() {
         // Issue #1569: a digit before some counters is said otherwise than alone, 4時 よじ, not よんじ. Each line's kana, then
         // its romaji as said and as typed, which are the same but for ようか.
@@ -4851,6 +4973,8 @@ class ReadingsTest {
             // A suffix said with a voice after a noun it's part of stays: ガラス玉, and 一番星.
             assertEquals("がらすだま", reading("ガラス玉").reading)
             assertEquals("いちばんぼしを", reading("一番星を").reading)
+            // Also after a plain noun in hiragana, which only a pronoun or a word like いつか keeps it from.
+            assertEquals("しゃぼんだま", reading("しゃぼん玉").reading)
             // After a number it counts.
             assertEquals("さんにんで", reading("三人で").reading)
         }
@@ -4935,7 +5059,8 @@ class ReadingsTest {
     fun wordsJmdictListsAreReadAsItReadsThem() {
         // Read from the file again, and its header is no word.
         Readings.listed = null
-        assertTrue(Readings.listed.orEmpty().keys.none { it.startsWith("#") })
+        val table = Readings.jmdict
+        assertTrue(table.isNotEmpty() && table.keys.none { it.startsWith("#") })
         for (withUniDic in listOf(false, true)) {
             val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
             // Pieces that make a word JMdict reads one way only: 体中 からだじゅう, 水車小屋 すいしゃごや.

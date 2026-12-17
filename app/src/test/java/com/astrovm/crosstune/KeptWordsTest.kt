@@ -57,6 +57,13 @@ class KeptWordsTest {
     }
 
     @Test
+    fun aSheetThatKeptTwoRowsInOneRestoredVerseIsLookedUpAgain() {
+        for (broken in listOf("晴れ\nた日に", "晴れ\rた日に")) {
+            assertEquals(null, KeptWords.from(all.copy(japanese = listOf(broken)).json()))
+        }
+    }
+
+    @Test
     fun wordsKeptOnDiskReadBackAsTheyWereLeft() {
         for (canPreview in listOf(null, false, true)) {
             val words = all.copy(canPreview = canPreview)
@@ -94,6 +101,14 @@ class KeptWordsTest {
     fun wordsWithNothingWorkedOutForThemReadBackSo() {
         val bare = KeptWords("Hello", listOf(LyricLine(0, "Hello")), false, null, emptyList(), null, emptyList(), Learning(), "[]", ChordsState())
         assertEquals(bare, KeptWords.from(bare.json()))
+    }
+
+    @Test
+    fun sourceWordsKeepTheOriginalTextBeforeRestoration() {
+        val restored = all.copy(found = all.found?.copy(words = "Hareta hi ni\nWalking down the river road"))
+        assertEquals("Hareta hi ni\nWalking down the river road", restored.sourceWords)
+        val bare = KeptWords("Hello", listOf(LyricLine(0, "Hello")), false, null, emptyList(), null, emptyList(), Learning(), "[]", ChordsState())
+        assertEquals("Hello", bare.sourceWords)
     }
 
     @Test

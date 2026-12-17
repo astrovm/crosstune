@@ -218,6 +218,7 @@
     <string name="player_sleep_off">Выключить</string>
     <string name="lyrics_jump">Перейти сюда</string>
     <string name="lyrics_sync">Исправить тайминг</string>
+    <string name="lyrics_sync_reason">Этот текст синхронизирован с другой записью.</string>
     <string name="lyrics_sync_hint">Нажмите строку, которую слышите сейчас</string>
     <string name="lyrics_sync_line">Звучит сейчас</string>
     <string name="lyrics_sync_reset">Сбросить</string>
@@ -370,6 +371,7 @@
     <string name="lyrics_stop_repeating">Больше не повторять</string>
     <string name="lyrics_save_line">Сохранить строку</string>
     <string name="lyrics_line_saved">Сохранено</string>
+    <string name="lyrics_use_line_time">Использовать это время</string>
     <string name="lyrics_word_failed">Сейчас не удалось найти значение.</string>
     <string name="lyrics_word_unknown">Для этого слова нет словарной статьи.</string>
     <string name="lyrics_word_modern">Старое написание слова %1$s</string>

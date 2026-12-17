@@ -50,7 +50,7 @@ class AppSliderTest {
         compose.setContent {
             CrosstuneTheme { AppSlider(value = 0f, onValueChange = {}, valueRange = 0f..4f, steps = 3, modifier = Modifier.width(300.dp).testTag("slider")) }
         }
-        val image = compose.onNodeWithTag("slider").captureToImage().asAndroidBitmap()
+        val image = sliderImage()
         val dp = compose.density.density
         // Along the middle of the track, from past the knob at its start to its very end, where Android
         // puts a dot for each step and one to end it.
@@ -60,17 +60,14 @@ class AppSliderTest {
         assertEquals(emptyList<Int>(), along.filter { image.getPixel(it, y) != track })
     }
 
-    /** The slider as drawn, and its pixel colors down the column through its middle, top to bottom. */
-    private fun column(): List<Int> {
-        val image = compose.onNodeWithTag("slider").captureToImage().asAndroidBitmap()
-        return (0 until image.height).map { image.getPixel(image.width / 2, it) }
-    }
+    private fun sliderImage() = compose.onNodeWithTag("slider").captureToImage().asAndroidBitmap()
 
-    /** How tall the knob in the middle is drawn, in dp: the run of its color through its own middle. */
+    /** The ripple shades pixels inside the knob. Measure its height against the surface at the corner. */
     private fun knob(): Float {
-        val down = column()
-        val middle = down[down.size / 2]
-        return down.count { it == middle } / compose.density.density
+        val image = sliderImage()
+        val surface = image.getPixel(0, 0)
+        val height = (0 until image.height).count { y -> image.getPixel(image.width / 2, y) != surface }
+        return height / compose.density.density
     }
 
     @Test
@@ -97,9 +94,9 @@ class AppSliderTest {
         compose.setContent {
             CrosstuneTheme { Surface { AppSlider(value = 0.5f, onValueChange = {}, enabled = enabled, modifier = Modifier.width(300.dp).testTag("slider")) } }
         }
-        fun knobColor() = column().let { it[it.size / 2] }
+        fun knobColor() = sliderImage().let { it.getPixel(it.width / 2, it.height / 2) }
         fun filledColor(): Int {
-            val image = compose.onNodeWithTag("slider").captureToImage().asAndroidBitmap()
+            val image = sliderImage()
             return image.getPixel(image.width / 4, image.height / 2)
         }
         val lit = knobColor()

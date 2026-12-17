@@ -7,6 +7,7 @@ import android.media.audiofx.Visualizer
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
@@ -37,8 +38,12 @@ class MilkdropTest {
     private class FakeMilkdrop(private val opens: Boolean = true, private val fails: String? = null) : Milkdrop {
         val calls = mutableListOf<String>()
         val heard = mutableListOf<List<Byte>>()
+        val opened = CountDownLatch(1)
 
-        override fun open(width: Int, height: Int) = opens.also { calls += "open" }
+        override fun open(width: Int, height: Int) = opens.also {
+            calls += "open"
+            opened.countDown()
+        }
         override fun size(width: Int, height: Int) {
             calls += "size ${width}x$height"
         }
@@ -46,6 +51,7 @@ class MilkdropTest {
         var broken = emptySet<String>()
         /** How many presets it may be asked to show: a renderer that keeps asking fails here, rather than once the memory's gone. */
         var showsLeft = Int.MAX_VALUE
+        var mayDraw = true
 
         override fun show(preset: String, smooth: Boolean): Boolean {
             check(showsLeft-- > 0) { "Asked to show more presets than the test allows" }
@@ -56,6 +62,7 @@ class MilkdropTest {
             heard += samples.take(count)
         }
         override fun draw() {
+            assertTrue("Drew a frame without a size", mayDraw)
             calls += "draw"
             if (fails == "draw") throw IllegalStateException("projectM failed to draw")
         }
@@ -69,35 +76,43 @@ class MilkdropTest {
         }
     }
 
-    /** [renderer] drawn on a GL thread of its own, sized when [sized], until it ends by itself or, when [finish], is told to; what went wrong on it, if anything. */
-    private fun drawn(renderer: MilkdropRenderer, sized: Boolean, finish: Boolean, released: () -> Unit): Throwable? {
+    /**
+     * [milkdrop] drawn on a GL thread of its own, sized when [sized], until it ends by itself or, when [finish], is told to
+     * once it's started; what went wrong on it, if anything.
+     */
+    private fun drawn(milkdrop: FakeMilkdrop, sized: Boolean, finish: Boolean, released: () -> Unit): Throwable? {
         var thrown: Throwable? = null
+        val renderer = renderer(milkdrop)
         val thread = GlThread(Any(), renderer, release = released)
         thread.setUncaughtExceptionHandler { _, e -> thrown = e }
+        if (sized) thread.resize(360, 772) else milkdrop.mayDraw = false
         thread.start()
-        if (sized) thread.resize(360, 772)
-        if (finish) thread.finish()
+        if (finish) {
+            assertTrue(milkdrop.opened.await(10, TimeUnit.SECONDS))
+            onScreen { thread.finish() }
+        }
         thread.join(10_000)
         assertFalse("the GL thread didn't end", thread.isAlive)
+        assertFalse("the next surface cannot use the renderer", renderer.threads.isLocked)
         return thrown
     }
 
-    @Test
+    @Test(timeout = 25_000)
     fun drawingDoneTheVisualsAreStoppedAndTheSurfaceLetGo() {
         val milkdrop = FakeMilkdrop()
         var released = false
-        assertNull(drawn(renderer(milkdrop), sized = false, finish = true) { released = true })
+        assertNull(drawn(milkdrop, sized = false, finish = true) { released = true })
         assertEquals("open", milkdrop.calls.first())
         assertEquals("close", milkdrop.calls.last())
         assertTrue(released)
     }
 
-    @Test
+    @Test(timeout = 15_000)
     fun visualsThatFailPartwayAreStoppedAndTheSurfaceLetGo() {
         val milkdrop = FakeMilkdrop(fails = "draw")
         var released = false
         // Never told to finish: the failed frame ends it.
-        assertNull(drawn(renderer(milkdrop), sized = true, finish = false) { released = true })
+        assertNull(drawn(milkdrop, sized = true, finish = false) { released = true })
         assertEquals(listOf("draw", "close"), milkdrop.calls.filter { it == "draw" || it == "close" })
         assertTrue(released)
     }
@@ -106,7 +121,7 @@ class MilkdropTest {
     fun visualsThatFailToStopStillLetTheSurfaceGo() {
         val milkdrop = FakeMilkdrop(fails = "close")
         var released = false
-        assertNull(drawn(renderer(milkdrop), sized = false, finish = true) { released = true })
+        assertNull(drawn(milkdrop, sized = false, finish = true) { released = true })
         assertEquals("close", milkdrop.calls.last())
         assertTrue(released)
     }
@@ -631,6 +646,16 @@ class MilkdropTest {
         assertNull(OutputMixTap.open { throw UnsupportedOperationException("No visualizer here") })
     }
 
+    // A drawing thread that keeps its lock must fail the callback, even when it has already exited.
+    private fun <T> onScreen(action: () -> T): T {
+        val screen = Executors.newSingleThreadExecutor { Thread(it, "Test screen").apply { isDaemon = true } }
+        return try {
+            screen.submit<T> { action() }.get(2, TimeUnit.SECONDS)
+        } finally {
+            screen.shutdownNow()
+        }
+    }
+
     @Test
     fun theSurfaceIsLetGoByTheThreadDrawingOnItOnceItsDone() {
         val view = MilkdropView(ApplicationProvider.getApplicationContext(), MilkdropRenderer(FakeMilkdrop(), { emptyList() }, { null }))
@@ -641,14 +666,8 @@ class MilkdropTest {
             override fun release() = released.countDown()
         }
         view.onSurfaceTextureAvailable(surface, 100, 100)
-        // Drawing, the thread does, once it's stopped, without the screen waiting for it: a thread
-        // that keeps hold of the drawing's lock fails here, rather than holding up the tests.
-        val screen = Executors.newSingleThreadExecutor { Thread(it, "Test screen").apply { isDaemon = true } }
-        try {
-            assertFalse(screen.submit<Boolean> { view.onSurfaceTextureDestroyed(surface) }.get(2, TimeUnit.SECONDS))
-        } finally {
-            screen.shutdownNow()
-        }
+        // The drawing thread releases the surface. The screen can return before that happens.
+        assertFalse(onScreen { view.onSurfaceTextureDestroyed(surface) })
         assertTrue(released.await(5, TimeUnit.SECONDS))
     }
 

@@ -141,9 +141,9 @@ internal class MainViewModel(
     /** Hears the words sung in what the phone plays, to line the timed words up to them; nullable so tests need none. */
     private val singing: SingingHearing? = null,
     /** Where reports on the words go, kept private; nullable so tests need none. */
-    private val reports: ReportSender? = null,
+    reports: ReportSender? = null,
     /** How long between reports owed, sent one after another. */
-    private val reportPaceMs: Long = REPORT_PACE_MS,
+    reportPaceMs: Long = REPORT_PACE_MS,
     /** Whether the microphone may be used, which Android says; asked again whenever Crosstune comes back. */
     private val microphoneAccess: () -> MicAccess = { MicAccess.ALLOWED },
     /** The kind of phone, whose settings pages the steps to fix things show. */
@@ -384,6 +384,11 @@ internal class MainViewModel(
 
     /** What's asked about the words, of ChatGPT or the translator. */
     val tutoring = Tutoring(screen, viewModelScope, tutor, translator, savedLinesStore, ::translateInto, ::shown) { line, index -> line.timedAt(index) }
+
+    private val reporting = Reporting(
+        screen, viewModelScope, reports, autoReports, reportPaceMs, this.playback, systemDispatcher,
+        { found }, { sungStore.heard(it, foundLines) }, { playedIn }, ::currentPlayerTiming, ::handTiming, { timedByHand }
+    )
 
     /** Shizuku can start or stop at any time, which takes setting up in one tap with it. */
     private val stopWatchingOneTap = oneTap?.watch { uiState = uiState.withOneTap() }
@@ -2143,13 +2148,14 @@ internal class MainViewModel(
         if (service.playsAskedSongs) playQueue?.stop()
         viewModelScope.launchKept({ trackJob = it }) {
             uiState = uiState.copy(isMatching = true)
-            val link = try {
-                matcher.find(service, first)
+            val match = try {
+                matcher.lookForList(service, first)
             } finally {
                 if (isActive) uiState = uiState.copy(isMatching = false)
             }
+            val link = (match as? ExactMatcher.Match.Found)?.url
             if (!service.playsAskedSongs) {
-                link ?: return@launchKept openTrack(first)
+                link ?: return@launchKept openTrack(first, match)
                 openPlayer(first, app, link)
                 // Before the app's opened, so what it played until then isn't taken for the list's start.
                 playQueue?.play(tracks, service, app, 1, listOf(first), name)
@@ -2187,7 +2193,10 @@ internal class MainViewModel(
     }
 
     /** Opens one of a playlist's songs where the result goes, matched like a song of its own. */
-    fun openTrack(track: MusicMetadata) {
+    fun openTrack(track: MusicMetadata) = openTrack(track, null)
+
+    /** When Play all already asked for the first song, opening its search must not start another lookup. */
+    private fun openTrack(track: MusicMetadata, previous: ExactMatcher.Match?) {
         val destination = uiState.resultDestination
         cancelTrackWork()
         viewModelScope.launchKept({ trackJob = it }) {
@@ -2202,6 +2211,7 @@ internal class MainViewModel(
                 return@launchKept
             }
             val match = destination.matchService?.takeIf { uiState.exactMatch }?.let { service ->
+                if (previous != null) return@let previous
                 uiState = uiState.copy(isMatching = true)
                 try {
                     matcher.lookFor(service, track)
@@ -2531,8 +2541,12 @@ internal class MainViewModel(
 
     private var playerJob: Job? = null
 
+    /** YouTube can name an ad first and give just the video's title when the song comes back. */
+    private class BeforeAd(val song: MusicMetadata, val untilMs: Long = SystemClock.elapsedRealtime() + ADS_MS)
+
     /** Opens the player on [song], asked of [app] at [link], and follows it there as it plays; [unnamed] when it names no song. */
-    private fun openPlayer(song: MusicMetadata, app: String?, link: String? = null, played: Boolean = false, unnamed: Unnamed? = null, session: Int? = unnamed?.session, wordsBackUntilMs: Long? = null) {
+    private fun openPlayer(song: MusicMetadata, app: String?, link: String? = null, played: Boolean = false, unnamed: Unnamed? = null, session: Int? = unnamed?.session,
+                           wordsBackUntilMs: Long? = null, beforeAd: BeforeAd? = null) {
         // The app may be on another song as it's asked, which isn't the one it goes on to play.
         val over = playback?.takeIf { !played && it.hasAccess() }?.nowPlaying()?.takeIf { sameApp(app, it.app, interception::isInstalled) }?.metadata
         val stationApp = unnamed?.takeUnless { it.reportsState }?.let { it.label ?: it.app }
@@ -2540,7 +2554,7 @@ internal class MainViewModel(
             player = PlayerState(song, app, link, played = played, over = over, songless = unnamed != null, stationAppLabel = stationApp, session = session, wordsBackUntilMs = wordsBackUntilMs),
             canFollowApps = playback?.hasAccess() == true
         )
-        followPlayer()
+        followPlayer(beforeAd)
         peekWords()
     }
 
@@ -2581,7 +2595,7 @@ internal class MainViewModel(
      * Follows the player's song in its app. Once it played, the next song the app plays takes over,
      * as the words do; not in practice, which moves the app from song to song.
      */
-    private fun followPlayer() {
+    private fun followPlayer(beforeAd: BeforeAd? = null) {
         playerJob?.cancel()
         playerJob = null
         val opened = uiState.player ?: return
@@ -2592,7 +2606,10 @@ internal class MainViewModel(
         }
         val song = opened.song
         viewModelScope.launchKept({ playerJob = it }) {
-            combine(source.follow(song, opened.followApp, opened.session), source.nowPlayingUpdates(), source.unnamedUpdates(), ::Triple).collect { (following, playing, unnamed) ->
+            var lastClock: PlaybackClock? = null
+            combine(source.follow(song, opened.followApp, opened.session), source.nowPlayingUpdates(), source.unnamedUpdates(), streamLead) { following, playing, unnamed, _ ->
+                Triple(following, playing, unnamed)
+            }.collect { (following, playing, unnamed) ->
                 val player = uiState.player ?: return@collect
                 val played = player.played || following?.clock?.playing == true
                 // Paused, the app still has the song, maybe by another name, e.g. in its own language; only once it's on another is it the next.
@@ -2601,8 +2618,11 @@ internal class MainViewModel(
                 val next = playing?.takeIf { (played || startedAsked(it, player.app, player.over, player.link)) && following == null && uiState.practice == null && !sameSong(it.metadata, song) }
                 // In the app that plays it, which may not be the one the song before played in.
                 if (next != null) return@collect openNext(player, next)
-                if (tookUpUnnamed(unnamed, playing, following, played, song)) return@collect
-                uiState = uiState.copy(player = player.withCurrentCover(playing, unnamed, following).copy(following = following, played = played))
+                if (tookUpUnnamed(unnamed, playing, following, played, player, beforeAd)) return@collect
+                val previous = lastClock
+                if (following != null) lastClock = following.clock
+                val shown = following?.let { playerFollowing(song, it, previous) }
+                uiState = uiState.copy(player = player.withCurrentCover(playing, unnamed, shown).copy(following = shown, played = played))
             }
         }
     }
@@ -2654,16 +2674,20 @@ internal class MainViewModel(
     }
 
     /**
-     * Opens the player on [unnamed], what an app plays with no song named, e.g. the next station or a file
-     * with no tags, when the app went on to it from [song] once it [played]. What reports no state has
-     * no transport to follow, even if it has the same title or another session can still be [following].
-     * Only in the player's own app, only when no named song is [playing], and not when YouTube names [song] by its title alone.
+     * Shows what the player's own app goes on to once the song has [played], with no named song [playing].
+     * A station with no state has no transport to follow. YouTube can give just the video's title through
+     * an ad or after it. Keep the song in the first case and bring it back in the second.
      */
-    private fun tookUpUnnamed(unnamed: Unnamed?, playing: Heard.Song?, following: Following?, played: Boolean, song: MusicMetadata): Boolean {
+    private fun tookUpUnnamed(unnamed: Unnamed?, playing: Heard.Song?, following: Following?, played: Boolean, player: PlayerState, beforeAd: BeforeAd?): Boolean {
         val next = unnamedNext(unnamed, playing, played) ?: return false
-        if (stillOnSong(next, following, song) || namesByTitleAlone(next, song)) return false
-        // Two ads in a row still give the words back after them.
-        openPlayer(next.played, next.app, played = true, unnamed = next, wordsBackUntilMs = uiState.player?.wordsBackUntilMs)
+        if (stillOnSong(next, following, player.song) || namesByTitleAlone(next, player.song)) return false
+        if (beforeAd != null && SystemClock.elapsedRealtime() <= beforeAd.untilMs && namesByTitleAlone(next, beforeAd.song)) {
+            openNext(player, Heard.Song(beforeAd.song, null, app = next.app))
+        } else {
+            // A second ad must not replace the song we can go back to or start its wait again.
+            val previous = beforeAd ?: BeforeAd(player.song)
+            openPlayer(next.played, next.app, played = true, unnamed = next, wordsBackUntilMs = player.wordsBackUntilMs, beforeAd = previous)
+        }
         return true
     }
 
@@ -2846,9 +2870,11 @@ internal class MainViewModel(
         sleepTimer?.off()
     }
 
-    fun playerSeek(positionMs: Long) {
+    /** [songMs] is where in the song: a stream's clock is that far on from where the song started in it. */
+    fun playerSeek(songMs: Long) {
         val player = uiState.player ?: return
         if (player.following?.canSeek != true) return
+        val positionMs = songMs + (streamLeadFor(player.song, player.following) ?: 0L)
         playback?.seekTo(player.song, positionMs, player.askedOf, player.following.session)
         movedOn(player.app)
     }
@@ -3032,7 +3058,11 @@ internal class MainViewModel(
      * The app the words follow, by its package, and the recording it last named: when it goes on to another of the
      * song, another video of it or another app, how far the last one was ahead says nothing of this one (Issue #1392).
      */
-    private var leadPlay: Pair<String?, String?>? = null
+    private data class LeadPlay(val app: String?, val recording: String?, val session: Int)
+    private var leadPlay: LeadPlay? = null
+    /** Where the current stream's song sits on the stream's clock, shared between lyrics and the player. */
+    private data class StreamLead(val song: MusicMetadata, val play: LeadPlay, val leadMs: Long)
+    private val streamLead = MutableStateFlow<StreamLead?>(null)
 
     /**
      * Shazam's gap for the recording it [match]ed, as it was before the words were put in time by hand
@@ -3088,6 +3118,10 @@ internal class MainViewModel(
 
     /** The [heardStretches] the lines shown were timed by: the timing of the last while heard is stopped when Crosstune goes out of sight. */
     private var timedBy: List<HeardStretch> = emptyList()
+    private var timingJob: Job? = null
+    /** The hearing that supplied the lines on screen, including a sheet restored before we follow its player. */
+    private var timedHearing: String? = null
+    private var timedWithPlayerLength: Long? = null
     private var singingTries = 0
 
     /**
@@ -3112,8 +3146,6 @@ internal class MainViewModel(
     private var pendingBeforePlay: PendingShift? = null
     /** Whether the lines shown were moved this time by a while found further off than near lines are looked at, and nothing agreed yet. */
     private var movedFar = false
-    /** A whole while moved the words far this time; report only once later whiles can no longer put them back. */
-    private var farReportPending = false
     /** Whether the words are being lined up to the singing, through the song, with the app's clock sure; lines heard so far stay till it's done. */
     private var liningUp = false
     /** Whether the speech model, offered to be fetched by hand, was turned down; it isn't offered again till Crosstune opens again. */
@@ -3203,9 +3235,9 @@ internal class MainViewModel(
         } else {
             loadFreshLyrics(finder, song)
         }
-        if (autoReports.allowed == null && autoReports.owes(song, SongProblem.SUNG_OFF)) offerToReport(SongProblem.SUNG_OFF)
+        reporting.offerOwed(song)
         watchNext(song)
-        if (sendAfterLeaving) sendOwed()
+        if (sendAfterLeaving) reporting.sendOwed()
         // A song Crosstune just heard is still playing nearby, so it keeps listening, to stay in time with it.
         if (isHeard(song)) listenAlong()
     }
@@ -3222,6 +3254,8 @@ internal class MainViewModel(
         lyricsCanPreview = null
         heardStretches = emptyList()
         timedBy = emptyList()
+        timedHearing = null
+        timedWithPlayerLength = null
         unsung = null
         voiceJob?.cancel()
         heldJob?.cancel()
@@ -3253,7 +3287,7 @@ internal class MainViewModel(
             noWords?.let { noWordsFound(song, likelyInstrumental = it) }
             follow(song)
             first.takeIf { !it.final }?.let { retime(song, it.lyrics) }
-            reportUntimed()
+            reporting.reportUntimed()
         }
     }
 
@@ -3289,22 +3323,20 @@ internal class MainViewModel(
         lyricsCanPreview = !answer.markedInstrumental || heardSinging
         useFoundTiming(song, answer)
         uiState = uiState.copy(
-            lyrics = answer.words, lyricLines = adjustedLines(syncPoints), lyricsSynced = syncPoints.isNotEmpty(), lyricsFailed = false,
+            lyrics = answer.words, lyricLines = adjustedLines(song, syncPoints), lyricsSynced = syncPoints.isNotEmpty(), lyricsFailed = false,
             lyricsInstrumental = false, lyricsOffTake = timedForAnother(song)
         )
         uiState = uiState.copy(learning = uiState.learning.fresh(Readings.displayScriptOf(wordLines())))
         // Words with no timing, heard sung before, are timed as they were heard.
         if (answer.lines.isEmpty()) {
             heardStretches = heardUntimed?.let { HeardSongs(it).load(song, answer.words) }.orEmpty()
-            timeByEar(song)
+            timeByEar(song, answer)
         }
         followSavedLines(song)
-        timeSavedLines(song)
+        timeSavedLines(song, heardFor = HeardSongs.keyOf(song, answer.words).takeIf { answer.lines.isNotEmpty() })
         learn()
         chords()
-        // Japanese in romaji or Korean in Latin letters is written back in its own script, so it
-        // reads like any song in it.
-        if (usesChatGpt()) romanizedScript(answer.words)?.let { writeInOwnScript(song, it) }
+        restoreIfNeeded(song)
     }
 
     /** Restore saved points for these timestamps, including when retiming returns the sheet they were set on. */
@@ -3315,14 +3347,6 @@ internal class MainViewModel(
         syncPoints = syncStore.load(song, foundLines, ownTimes)
         wordsPace = syncStore.pace(song, foundLines, ownTimes)
         keptByHand = syncStore.byHand(song, foundLines, ownTimes)
-    }
-
-    /**
-     * The words shown not timed even after looking further. A cover's words taken from the original are untimed as
-     * they should be, as it's sung in its own time.
-     */
-    private fun reportUntimed() {
-        if (found?.lines?.isEmpty() == true && found?.ofTheOriginal != true) problemFound(SongProblem.NO_TIMING)
     }
 
     /**
@@ -3347,7 +3371,7 @@ internal class MainViewModel(
         val hearing = heardReadingSheet?.takeIf { sameSong(it.song, song) && it.lines == wordLines() }
         // Where lines were heard this time only isn't kept: next time the app's clock may be sure.
         val points = withGuess(syncPoints)
-        val lines = if (heardPoints.isEmpty() && points == syncPoints) uiState.lyricLines else linesFrom(points)
+        val lines = if (heardPoints.isEmpty() && points == syncPoints) uiState.lyricLines else linesFrom(song, points)
         val words = KeptWords(
             uiState.lyrics, lines, uiState.lyricsSynced, found, foundLines, restored, points,
             // A translation that failed is asked for again.
@@ -3379,6 +3403,7 @@ internal class MainViewModel(
             (it.madeWith == madeWith(song) || !usesChatGpt() && it.withoutChatGpt != null && it.withoutChatGpt == keptReadingsWithoutChatGpt(song, it.learning)) &&
                 it.canPreview != false && it.found?.let { found -> LyricsFinder.cleaned(found, song) == found } != false
         } ?: return false
+        timedHearing = if (kept.timedByEar) HeardSongs.keyOf(song, kept.sourceWords) else null
         found = kept.found
         foundLines = kept.foundLines
         syncStore.pending(song, foundLines)
@@ -3410,6 +3435,7 @@ internal class MainViewModel(
         }
         learn()
         chords()
+        restoreIfNeeded(song)
         return true
     }
 
@@ -3446,7 +3472,7 @@ internal class MainViewModel(
         // written for, wherever the copy has it (Issue #1578).
         restored = carryRestored(found, better)
         useFoundTiming(song, better)
-        uiState = uiState.copy(lyricLines = shown(adjustedLines(syncPoints)), lyricsSynced = syncPoints.isNotEmpty(), lyricsTimedByEar = false, lyricsOffTake = timedForAnother(song))
+        uiState = uiState.copy(lyricLines = shown(adjustedLines(song, syncPoints)), lyricsSynced = syncPoints.isNotEmpty(), lyricsTimedByEar = false, lyricsOffTake = timedForAnother(song))
         val moved = MovedLines(was, wordLines())
         if (wordLines() != was) linesMoved(moved)
         // A line repeated is played from where the copy times it now.
@@ -3455,8 +3481,8 @@ internal class MainViewModel(
             moved.of(line)?.let(::repeatLine)
         }
         followSavedLines(song)
-        // Lines kept while the words had no timing are timed by the copy's.
-        timeSavedLines(song)
+        // A synchronized copy also replaces provisional times from the singing heard for these words.
+        timeSavedLines(song, heardFor = HeardSongs.keyOf(song, found.words))
         // They may end elsewhere now, so a place heard past the end of what plays may be in them, or no longer.
         keepInTime()
     }
@@ -3474,7 +3500,11 @@ internal class MainViewModel(
      */
     private fun linesMoved(moved: MovedLines) {
         val learning = uiState.learning
-        uiState = uiState.copy(learning = learning.copy(lines = moved.carried(learning.lines).orEmpty(), translations = moved.carried(learning.translations).orEmpty()))
+        uiState = uiState.copy(learning = learning.copy(
+            lines = moved.carried(learning.lines).orEmpty(),
+            translations = moved.carried(learning.translations).orEmpty(),
+            originalLineKeys = moved.carried(learning.originalLineKeys).orEmpty()
+        ))
         heardReadingSheet?.let { sheet ->
             val now = wordLines()
             val carried = moved.carried(sheet.base)
@@ -3563,6 +3593,7 @@ internal class MainViewModel(
         if (emptyListens < 2) emptyListens = 0
         var quiet = 0
         var calibrationTries = 0
+        var version: HeardVersion? = null
         while (isActive) {
             // A video's long intro isn't the song: what's heard there, before the song may have started, is no try.
             if (autoCalibrating && !songMayNotHaveStarted() && calibrationTries++ >= 5) {
@@ -3572,16 +3603,19 @@ internal class MainViewModel(
             // Only to learn Shazam's gap, nobody asked to listen, so never with the microphone.
             val quietly = autoCalibrating && appFollowing?.let(::learnsGap) == true
             // Shazam measures against wall time, so its speed already includes the player's rate.
-            // Keep that rate before capture: the player can change it while Shazam answers.
+            // Keep that rate and stream clock before capture: the player can change or pause while Shazam answers.
             val capturedSpeed = playerSpeed
+            val capturedClock = appFollowing?.clock
             // Radio lyrics already listen. Use that answer if it is still for the current queue claim.
             val radio = confirmedRadioQueue()?.takeIf { followingRadioLyrics && mayUseMicrophone() }
             val heard = hearAlong(quietly)
             checkRadioQueueFromLyrics(radio, heard)
+            val previous = version
+            version = null
             when (heard) {
                 is Heard.Song -> {
                     quiet = 0
-                    heardAlong(heard, capturedSpeed)
+                    version = heardAlong(heard, capturedSpeed, capturedClock, previous)
                     delay(listenAlongPauseMs)
                 }
                 // Nothing heard, the music has most likely stopped, so the words stop where they are,
@@ -3636,55 +3670,82 @@ internal class MainViewModel(
         if (radio?.isDueAt(now()) == true) checkQueueHearing(radio, heard)
     }
 
+    // A player can give the same song two titles separated by a dash. A hearing that uses
+    // the second half for a take instead ("Song - Night Remix") needs the same check as "Song (Night Remix)".
+    private fun sameHeardTake(song: MusicMetadata, shown: MusicMetadata): Boolean =
+        sameSong(song, shown) && (song.title == shown.title || Takes.takesInTags(song.title) == Takes.takesInTags(shown.title))
+
     /**
      * The song heard: the one shown keeps in time with it; another one takes over the words, once
      * the one shown was heard playing, as the next song. A song picked to read stays.
      */
-    private fun heardAlong(hearing: Heard.Song, playerSpeed: Float) {
+    private fun heardAlong(hearing: Heard.Song, playerSpeed: Float, capturedClock: PlaybackClock?, previous: HeardVersion?): HeardVersion? {
         TimingLog.note("fingerprint ${hearing.offsetMs} at ${hearing.startedAtMs} match ${hearing.matchId} received ${now()} speed ${hearing.speed} length ${hearing.metadata.lengthMs} app ${appFollowing?.clock} video ${appFollowing?.video} duration ${appFollowing?.durationMs} lead $appLeadMs guessed $guessedLeadMs")
         val song = hearing.metadata
-        val shown = uiState.lyricsFor ?: return
-        if (!hearingFits(song, shown)) return
-        // Heard at all, even with no place in it, the song shown plays: a listen that named nothing before was no stop.
-        if (sameSong(song, shown)) emptyListens = 0
-        heldFor(hearing, shown)?.let { held ->
-            // Another version heard says the song shown still plays. Stopped by a listen that named nothing, it went on
-            // from there by a guess, which the next place heard puts right.
-            putHeard(held, if (held !== heardClock) HeardBy.GUESS else heardBy)
-            return keepInTime()
+        val shown = uiState.lyricsFor ?: return null
+        // A longer take can add just a guest and still pass sameSong. Don't learn its place as a seek in the original.
+        val same = sameHeardTake(song, shown)
+        val guest = same && anotherGuestTake(song, shown)
+        if (same && !guest) {
+            emptyListens = 0
+        } else {
+            if (!mayChangeSong(shown)) return null
+            heldFor(hearing, shown, guest)?.let { held ->
+                return listenForVersion(held, hearing, previous, guest)
+            }
         }
-        noteHeardSpeed(hearing, playerSpeed)
+        followHearing(hearing, shown, playerSpeed, capturedClock, guest)
+        return null
+    }
+
+    private fun listenForVersion(held: PlaybackClock, hearing: Heard.Song, previous: HeardVersion?, guest: Boolean): HeardVersion? {
+        val at = now()
+        val version = hearing.clock?.takeIf { abs(it.positionAt(at) - held.positionAt(at)) > SAME_RECORDING_MS }
+            ?.let { HeardVersion(hearing, it, previous) }
+        if (version != null && version.confirmed(guest)) {
+            changeHeardSong(hearing)
+            return null
+        }
+        // Stopped by a listen that named nothing, the old recording went on by a guess.
+        putHeard(held, if (held !== heardClock) HeardBy.GUESS else heardBy)
+        keepInTime()
+        return version
+    }
+
+    private fun followHearing(hearing: Heard.Song, shown: MusicMetadata, playerSpeed: Float, capturedClock: PlaybackClock?, guest: Boolean) {
+        val song = hearing.metadata
+        noteHeardSpeed(shown, hearing, playerSpeed)
         appFollowing?.takeIf(::learnsGap)?.let { learnGap(it, shown, hearing) }
         appFollowing?.let { learnPace(it, shown, hearing, playerSpeed) }
-        val gap = if (sameSong(song, shown)) gapOf(hearing) else 0L
+        val gap = if (sameHeardTake(song, shown)) gapOf(hearing) else 0L
         val heard = hearing.copy(offsetMs = hearing.offsetMs?.plus(gap))
-        learnLead(shown, hearing, heard)
-        if (keepsHeardRecording(heard, shown)) return
-        if (followHeardSong(heard, hearing, song, shown, gap)) return
-        guessHeardLead(song, shown, heard)
+        val kept = keepsHeardRecording(heard, shown, guest)
+        if (!kept && followHeardSong(heard, hearing, song, shown, gap)) return
+        learnLead(shown, hearing, heard, capturedClock)
+        if (!kept) guessHeardLead(song, shown, heard)
         keepInTime()
     }
 
     /** Another name can take over only after this song was heard and its app no longer says it plays. */
-    private fun hearingFits(song: MusicMetadata, shown: MusicMetadata): Boolean {
-        if (sameSong(song, shown)) return true
+    private fun mayChangeSong(shown: MusicMetadata): Boolean {
         if (followingRadioLyrics && uiState.playingUnnamed?.confirmedQueueSong != null) return false
         return heardSong?.let { sameSong(it, shown) } == true && appFollowing?.clock?.playing != true
     }
 
     /**
      * Where [shown] still plays, when [hearing] names another version of it, a remix or a live take, while [shown] should
-     * still be playing, so it changes nothing else (Issue #1525). Shazam names whichever version it matches best, and one
-     * that shares the song's singing can match well into it; taken as the next song, the words would load again and an
+     * still be playing. Wait for agreement before changing the words (Issues #1525 and #1574). A recording
+     * that shares the singing can match well into the song. Taken as the next song, the words would load again and an
      * open menu close. [shown] should still be playing unless the version started once it was over ([stillPlays]), or two
      * listens in a row named nothing ([playingOn]). Without its length, nothing says it still plays, so the version takes
      * over, as before. One heard right where [shown] is is the same recording, which [keepsHeardRecording] keeps in time
      * with.
      */
-    private fun heldFor(hearing: Heard.Song, shown: MusicMetadata): PlaybackClock? {
+    private fun heldFor(hearing: Heard.Song, shown: MusicMetadata, guest: Boolean): PlaybackClock? {
         val song = hearing.metadata
         val clock = playingOn() ?: return null
-        if (sameSong(song, shown) || !versionOf(song, shown) || !stillPlays(clock, startOf(hearing))) return null
+        if (!guest && !versionOf(song, shown)) return null
+        if (!stillPlays(clock, startOf(hearing))) return null
         return clock.takeUnless { hearing.clock?.let { at -> sameRecordingThere(song, shown, at, clock) } == true }
     }
 
@@ -3721,12 +3782,33 @@ internal class MainViewModel(
     /**
      * Whether [song] is a version of [shown]: one name once what each adds after it goes, "Song (Night Remix)" for
      * "Song", by one of its artists. One of the same name by someone else may be another song, as one playing in the
-     * room, whatever version it says it is. Two parts of a song are two songs. Two recordings the music app itself tells
+     * room. A remix, though, can credit just the remixer. Two parts are two songs. Two recordings the music app tells
      * apart, as a single and its album take, aren't: the app says it went on to the other.
      */
     private fun versionOf(song: MusicMetadata, shown: MusicMetadata): Boolean {
         if (song.recordingId != null && shown.recordingId != null) return false
-        return partsOf(song.title) == partsOf(shown.title) && SongNames.releasesOfOneSong(song, shown)
+        if (partsOf(song.title) != partsOf(shown.title)) return false
+        if (SongNames.releasesOfOneSong(song, shown)) return true
+        val remix = Takes.Take.REMIX in Takes.takesInTags(song.title) || mixedBy(song)
+        return remix && SongNames.same(SongNames.bareTitle(song.title), SongNames.bareTitle(shown.title))
+    }
+
+    /**
+     * Whether [song]'s tag is a mix it names as its own artist's, "Song (DJ Moth Extended Mix)" by DJ Moth, which says it's
+     * a remix without the word. "Song (Extended Mix)" by someone else says nothing of whose song it is.
+     */
+    private fun mixedBy(song: MusicMetadata): Boolean {
+        val tags = SongNames.wordList(song.title).drop(SongNames.wordList(SongNames.bareTitle(song.title)).size)
+        if (tags.lastOrNull() != MIX) return false
+        val label = tags.dropLast(1)
+        return SongNames.artistNames(song.artist).map(SongNames::wordList).any { name -> name.isNotEmpty() && name in label.windowed(name.size) }
+    }
+
+    private fun anotherGuestTake(song: MusicMetadata, shown: MusicMetadata): Boolean {
+        if (song.title == shown.title) return false
+        val length = song.lengthMs ?: return false
+        if (heardLengths.isEmpty() || heardLengths.any { abs(length - it) <= ExactMatcher.SAME_LENGTH_MS }) return false
+        return SongNames.withoutFeaturing(song.title) != song.title || SongNames.withoutFeaturing(shown.title) != shown.title
     }
 
     /**
@@ -3738,27 +3820,33 @@ internal class MainViewModel(
         // Full-width digits, as Japanese titles write them, are the digits.
         val name = Normalizer.normalize(title, Normalizer.Form.NFKC)
         val tags = SongNames.wordList(name).drop(SongNames.wordList(SongNames.bareTitle(name)).size)
-        val numbers = tags.filter { word -> word.length < YEAR_DIGITS && word.all(Char::isDigit) }
+        // The size of a record names a version, as in "12 Inch Remix", never a part of the song.
+        val numbers = tags.filterIndexed { index, word ->
+            word.length < YEAR_DIGITS && word.all(Char::isDigit) && tags.getOrNull(index + 1) !in RECORD_UNITS
+        }
         val named = tags.zipWithNext().filter { (word, _) -> word in PART_WORDS }.map { it.second }
         return (numbers + named).toSet()
     }
 
-    private fun noteHeardSpeed(hearing: Heard.Song, playerSpeed: Float) {
+    private fun noteHeardSpeed(shown: MusicMetadata, hearing: Heard.Song, playerSpeed: Float) {
         if (hearing.clock != null) {
             heardAtMs = now()
             val pacedBefore = pace
             leadSpeeds += hearing.speed / playerSpeed
-            if (pace != pacedBefore) showPoints()
+            if (pace != pacedBefore) showPoints(shown)
         }
     }
 
-    private fun learnLead(shown: MusicMetadata, hearing: Heard.Song, heard: Heard.Song) {
-        appFollowing?.takeIf { needsLead(it) && shownPoints.isEmpty() }?.let { app ->
-            heard.clock?.let { clock -> leadTiming.heard(app.clock, clock, extraIn(app)) }?.let { lead ->
+    private fun learnLead(shown: MusicMetadata, hearing: Heard.Song, heard: Heard.Song, capturedClock: PlaybackClock?) {
+        appFollowing?.takeIf { needsLead(it, shownPoints) }?.let { app ->
+            // A chorus heard as its repeat must pass the same check as the hearing it would replace.
+            if (app.streamClock && unconfirmed != null) return
+            heard.clock?.let { clock -> heardLead(app, clock, capturedClock) }?.let { lead ->
                 appLeadMs = lead
                 leadFromMs = app.clock.positionAt(now())
                 leadMatch = hearing.matchId
                 leadLengthMs = hearing.metadata.lengthMs
+                rememberStreamLead(shown, app, lead)
                 TimingLog.note("lead $lead from hearing at ${hearing.offsetMs}")
                 keepLead(shown, app, lead)
                 if (autoCalibrating) stopListeningAlong()
@@ -3769,19 +3857,35 @@ internal class MainViewModel(
     }
 
     /**
+     * A stream can have been playing for hours when a song starts. Use its clock only to follow
+     * movement from where the song was heard. That offset belongs to this play alone.
+     */
+    private fun heardLead(app: Following, clock: PlaybackClock, captured: PlaybackClock?): Long? =
+        if (app.streamClock) streamOffset(app, clock, captured) else leadTiming.heard(app.clock, clock, extraIn(app))
+
+    /** How far on [app]'s stream was when the song was where [clock] heard it. */
+    private fun streamOffset(app: Following, clock: PlaybackClock, captured: PlaybackClock?): Long {
+        // The stream's clock as the hearing began keeps a pause and resume while Shazam answered exact.
+        val stream = captured?.takeIf { it.playing } ?: app.clock
+        val at = if (stream.playing) clock.atMs else stream.atMs
+        return stream.positionAt(at) - clock.positionAt(at)
+    }
+
+    /**
      * Heard by another name of the song right where the song shown is, well into it, it's the same
      * recording on another release, as Shazam sometimes names it, not the next song, which starts over.
      * Another song heard there is still another song, e.g. one the phone plays, the room's named first.
      */
-    private fun keepsHeardRecording(heard: Heard.Song, shown: MusicMetadata): Boolean {
+    private fun keepsHeardRecording(heard: Heard.Song, shown: MusicMetadata, guest: Boolean): Boolean {
         val clock = playingOn()
         val at = heard.clock
         if (at == null || clock == null || !sameRecordingThere(heard.metadata, shown, at, clock)) return false
         // Stopped by a listen that named nothing, it's put where it's heard.
         putHeard(steadied(heardClock, at))
-        // The clock may follow this release now, so the song may be over once this release is.
-        heardLengths = heardLengths + listOfNotNull(heard.metadata.lengthMs)
-        keepInTime()
+        // The clock may follow this release now, so the song may be over once this release is. A take that adds a guest at
+        // another length only starts the same: its length would let it pass as the song shown, and two hearings of it
+        // further on move the words there.
+        if (!guest) heardLengths = heardLengths + listOfNotNull(heard.metadata.lengthMs)
         return true
     }
 
@@ -3792,20 +3896,27 @@ internal class MainViewModel(
 
     /** Whether this hearing needs no further clock update. */
     private fun followHeardSong(heard: Heard.Song, hearing: Heard.Song, song: MusicMetadata, shown: MusicMetadata, gap: Long): Boolean {
-        if (heardSong?.let { sameSong(it, song) } != true || !sameSong(song, shown)) {
+        if (!sameHeardTake(song, shown)) {
+            changeHeardSong(heard)
+            return true
+        }
+        if (heardSong?.let { sameSong(it, song) } != true) {
             heardSong = song
             hear(heard.clock, hearing.matchId, gap, setOfNotNull(song.lengthMs))
             unconfirmed = null
-            if (!sameSong(song, shown)) {
-                remember(heard)
-                showLyricsFor(song)
-                return true
-            }
         } else {
             // Heard with no place in it, it stays where it was, and goes on as a first hearing with no place does.
             heard.clock?.let { hear(steadied(heardClock, it), hearing.matchId, gap, heardLengths + listOfNotNull(song.lengthMs)) }
         }
         return false
+    }
+
+    private fun changeHeardSong(heard: Heard.Song) {
+        heardSong = heard.metadata
+        hear(heard.clock, heard.matchId, lengths = setOfNotNull(heard.metadata.lengthMs))
+        unconfirmed = null
+        remember(heard)
+        showLyricsFor(heard.metadata)
     }
 
     private fun guessHeardLead(song: MusicMetadata, shown: MusicMetadata, heard: Heard.Song) {
@@ -3829,13 +3940,16 @@ internal class MainViewModel(
      * they are: what's heard then tells how far Shazam's place is from theirs, once for the song.
      */
     private fun learnsGap(app: Following): Boolean {
+        if (app.streamClock) return false
         val words = wordsMs ?: return false
         return !app.video && app.durationMs != null && found?.timedFor(app.durationMs) == true && syncPoints.isEmpty() &&
             uiState.lyricsFor?.let { !gapStore.knows(it, words) } == true
     }
 
     /** How long the recording the words are timed for is, when they're timed and say. */
-    private val wordsMs get() = found?.lengthMs?.takeIf { foundLines.isNotEmpty() }
+    private val wordsMs get() = wordsLength()?.takeIf { foundLines.isNotEmpty() }
+
+    private fun wordsLength(): Long? = found?.lengthMs
 
     private fun learnGap(app: Following, shown: MusicMetadata, heard: Heard.Song) {
         val match = heard.matchId ?: return
@@ -3858,14 +3972,14 @@ internal class MainViewModel(
     private fun learnPace(app: Following, shown: MusicMetadata, heard: Heard.Song, playerSpeed: Float) {
         // Words found with no timing are timed by ear, by the clock of what plays: there's no release they're timed for to pace.
         if (heard.clock == null || !sameSong(heard.metadata, shown) || foundLines.isEmpty()) return
-        if (found?.lengthMs != null && app.durationMs != null && found?.timedFor(app.durationMs) == true) return
+        if (found?.asLongAs(app.recordingDuration(shown)) == true) return
         val speed = heard.speed / playerSpeed
         val heardPace = if (abs(speed - 1) >= MIN_SKEW) 1.0 / speed else 1.0
         if (heardPace == wordsPace) return
         wordsPace = heardPace
         TimingLog.note("pace $heardPace from speed ${heard.speed} player speed $playerSpeed")
         syncStore.save(shown, foundLines, withGuess(syncPoints), heardPace, keptByHand, ownTimes)
-        showPoints()
+        showPoints(shown)
     }
 
     /** How far the words are from Shazam's place in [heard], as learnt for the recording it matched. */
@@ -3960,7 +4074,7 @@ internal class MainViewModel(
      */
     private fun keepInTime() {
         val shown = uiState.lyricsFor ?: return
-        uiState = uiState.copy(following = inSong(appFollowing) ?: heardFollowing(shown), lyricsOffTake = timedForAnother(shown))
+        uiState = uiState.copy(following = appFollowing.let { if (it != null) inSong(it) else heardFollowing(shown) }, lyricsOffTake = timedForAnother(shown))
         hearSinging()
     }
 
@@ -3972,10 +4086,11 @@ internal class MainViewModel(
      */
     private fun hearSinging() {
         hearVoice()
-        val hearing = singing ?: return
+        if (waitingForStream) return
         val song = uiState.lyricsFor ?: return
         val lines = foundLines
-        if (lines.isEmpty()) return hearUntimed(hearing, song)
+        if (lines.isEmpty()) return hearUntimed(song)
+        val hearing = singing ?: return
         if (!canHearSinging()) return
         // With the app's clock sure, the words are heard once for the song; unsure, once each time it's picked up.
         val putInTime = shouldPutInTime(song, lines)
@@ -4015,28 +4130,32 @@ internal class MainViewModel(
      * heard is kept, so the words are timed from the start next time, and heard on till the song's been
      * heard through [UNTIMED_HEARINGS] times. Only while Crosstune is in sight with the words.
      */
-    private fun hearUntimed(hearing: SingingHearing, song: MusicMetadata) {
-        val words = found?.words ?: return
+    private fun hearUntimed(song: MusicMetadata) {
+        val sheet = found ?: return
+        val words = sheet.words
+        if (nextPaused || appFollowing == null) return
+        // The player can tell us its length while the microphone is busy, or when we can't use it at all.
+        val timing = timeSavedSinging(song, sheet)
+        val hearing = singing ?: return
         if (!mayHearUntimed()) return
         val store = heardUntimed?.let(::HeardSongs)
         viewModelScope.launchKept({ singingJob = it }) {
             byEarLetsGo()
-            // Shown from what was kept, what was heard before isn't loaded yet.
-            if (heardStretches.isEmpty()) heardStretches = store?.load(song, words).orEmpty()
-            // What was heard last time, kept as its timing was stopped, is timed now: heard enough, it's never heard again.
-            if (heardStretches != timedBy) timeByEar(song)
+            timing.join()
             // A few whiles in a row with nothing sung heard, it's let be till the app's clock starts or jumps.
-            while (!heardEnough(song) && singingTries < SINGING_TRIES) {
+            while (!heardEnough(song, sheet) && singingTries < SINGING_TRIES) {
                 val heard = hearStretch(hearing, song, words) ?: return@launchKept
+                // A calculation still running for the earlier stretches can no longer tell us where the lines go.
+                stopTimingSinging()
                 heardStretches = heardStretches + heard
-                store?.save(song, words, heardStretches)
-                val before = uiState.lyricLines
-                timeByEar(song)
+                launchKept({ timingJob = it }) {
+                    store?.save(song, words, heardStretches)
+                    timeByEar(song, sheet)
+                }.join()
                 // Where the lines in this while were put, by their number, so the phone check and a report can tell; never the words.
                 val timed = uiState.lyricLines.withIndex().filter { it.value.heard }
                 val here = timed.filter { it.value.timeMs in heard.fromMs..heard.toMs }.joinToString(" ") { "${it.index}>${it.value.timeMs}" }
                 TimingLog.note("by ear ${heard.fromMs} heard ${heard.words.size} words, ${timed.size} lines timed, here $here")
-                timeSavedLines(song, again = true, before = before)
             }
         }
     }
@@ -4044,17 +4163,17 @@ internal class MainViewModel(
     /** Whether the words found with no timing may be heard now: nothing else hears, and a music app on the phone plays them. */
     private fun mayHearUntimed(): Boolean {
         // A few whiles in a row with nothing sung heard, the hearing itself lets be.
-        if (singingJob?.isActive == true || shazamLeads || nextPaused) return false
+        if (singingJob?.isActive == true || shazamLeads) return false
         return mayCalibrate() && appFollowing?.let { it.app != null && it.clock.playing } == true
     }
 
     /** The next while of [song] heard, in song time by the app's clock; null when nothing could be heard, or it can't be placed. */
     private suspend fun hearStretch(hearing: SingingHearing, song: MusicMetadata, words: String): HeardStretch? {
-        val clock = appFollowing?.clock?.takeIf { it.playing } ?: return null
+        val clock = untimedClock() ?: return null
         singingTries++
         val sung = hearOnce(hearing, uiState.lyrics.lines(), null) ?: return null
         // Moved, paused or gone on meanwhile, what was heard can't be placed; timed words found meanwhile go by their own timing.
-        val playing = appFollowing?.clock?.takeIf { it.playing } ?: return null
+        val playing = untimedClock() ?: return null
         val same = uiState.lyricsFor == song && found?.words == words && foundLines.isEmpty()
         if (!same || abs(playing.positionAt(now()) - clock.positionAt(now())) > STEADY_CLOCK_MS) return null
         if (sung.words.isNotEmpty()) singingTries = 0
@@ -4064,38 +4183,73 @@ internal class MainViewModel(
         return HeardStretch(from, to, heard)
     }
 
+    /** Untimed words are placed on the player's clock, except on a stream, where only the hearing locates the song. */
+    private fun byEar(app: Following) = if (app.streamClock) leadTaken(app) else app
+
+    private fun untimedClock(): PlaybackClock? {
+        val app = appFollowing ?: return null
+        return byEar(app).clock.takeIf { it.playing }
+    }
+
     /**
      * Whether [song] has been heard through [UNTIMED_HEARINGS] times, about: hearing more would hardly
      * time more lines. A song too long for that to be kept, or with no length said anywhere, once as
      * much is heard as is kept: what's heard past it would be gone next time, and heard again.
      */
-    private fun heardEnough(song: MusicMetadata): Boolean {
+    private fun heardEnough(song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found): Boolean {
         val kept = HeardSongs.MAX_STRETCHES * SingingListener.SECONDS * 1000L
-        val wanted = untimedLengthMs(song)?.let { it * UNTIMED_HEARINGS } ?: kept
+        val wanted = untimedLengthMs(song, sheet)?.let { it * UNTIMED_HEARINGS } ?: kept
         return heardStretches.sumOf { it.toMs - it.fromMs } >= minOf(wanted, kept)
     }
 
+    // Players can omit the length briefly when buffering. Keep their last positive answer for this play.
+    private var playerLengthMs: Long? = null
+
     /** How long [song] is, where the app plays it, as the singing heard is timed by its clock: as the app says, or else the song or its words. */
-    private fun untimedLengthMs(song: MusicMetadata) = appFollowing?.durationMs?.takeIf { it > 0 } ?: song.lengthMs ?: found?.lengthMs
+    private fun untimedLengthMs(song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found) = playerLengthMs ?: song.songDurationMs ?: sheet.lengthMs
+
+    private fun stopTimingSinging() {
+        timingJob?.cancel()
+        timingJob = null
+    }
 
     /** [song]'s words, found with no timing, timed by the singing heard in [heardStretches], once any line's been heard. */
-    private suspend fun timeByEar(song: MusicMetadata) {
+    private fun timeSavedSinging(song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found): Job {
+        timingJob?.takeIf { it.isActive }?.let { return it }
+        return viewModelScope.launchKept({ timingJob = it }) {
+            // Shown from what was kept, what was heard before isn't loaded yet.
+            if (heardStretches.isEmpty()) heardStretches = heardUntimed?.let { HeardSongs(it).load(song, sheet.words) }.orEmpty()
+            timeByEar(song, sheet)
+        }
+    }
+
+    private suspend fun timeByEar(song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found) {
         val heard = heardStretches
+        if (heard.isEmpty()) return
         val words = uiState.lyrics
-        val knownLength = untimedLengthMs(song)
-        val length = knownLength ?: heard.map { it.toMs }.maxOrNull() ?: return
-        // A lyric source or a different recording can give the wrong length; only the player says this one ended.
-        val playerLengthKnown = appFollowing?.durationMs?.let { it > 0 } == true
-        // A long song heard through twice takes a while to line up, so it's done away from the screen.
-        val lines = withContext(systemDispatcher) { SungTiming.timed(words.lines(), heard, length, playerLengthKnown) }
-        // Timed words found meanwhile, or these written otherwise, as in their own script: this is out of date.
-        // Left, or heard again, the job doing this is stopped, so it never gets here.
-        if (foundLines.isNotEmpty() || uiState.lyrics != words) return
-        timedBy = heard
-        // Nothing heard is sure of any line now, so the lines lit before go dark too.
-        if (lines.isEmpty() && !uiState.lyricsTimedByEar) return
-        uiState = uiState.copy(lyricLines = lines, lyricsTimedByEar = lines.isNotEmpty())
-        followAgain()
+        while (heard !== timedBy || timedWithPlayerLength != playerLengthMs) {
+            // A lyric source or another recording can give the wrong length. Only the player says this one ended.
+            val playerLength = playerLengthMs
+            val length = untimedLengthMs(song, sheet) ?: heard.fold(0L) { end, stretch -> maxOf(end, stretch.toMs) }
+            val lines = withContext(systemDispatcher) { SungTiming.timed(words.lines(), heard, length, playerLength != null) }
+            // Timed words found meanwhile, or these written otherwise, as in their own script: this is out of date.
+            if (uiState.lyrics.takeIf { foundLines.isEmpty() } != words) return
+            // A duration reported during the calculation supersedes it before it reaches the screen or practice.
+            if (playerLength != playerLengthMs) continue
+            timedBy = heard
+            timedHearing = HeardSongs.keyOf(song, sheet.words)
+            timedWithPlayerLength = playerLength
+            val before = uiState.lyricLines
+            uiState = uiState.copy(lyricLines = lines, lyricsTimedByEar = lines.isNotEmpty())
+            followAgain()
+            uiState.repeating?.let { index ->
+                if (repeatWindow(before, index) != repeatWindow(lines, index)) {
+                    stopRepeating()
+                    repeatLine(index)
+                }
+            }
+            timeSavedLines(song, before = before, heardFor = timedHearing)
+        }
     }
 
     /**
@@ -4117,7 +4271,7 @@ internal class MainViewModel(
             unsung = Unsung(song, likelyInstrumental)
             hearVoice()
         } else if (!likelyInstrumental) {
-            problemFound(SongProblem.NO_LYRICS)
+            reporting.problemFound(SongProblem.NO_LYRICS)
         }
     }
 
@@ -4194,7 +4348,7 @@ internal class MainViewModel(
         val words = heard.held ?: return
         if (!settle(heard, listen)) return
         if (!heard.final) retime(heard.song, words)
-        reportUntimed()
+        reporting.reportUntimed()
     }
 
     /**
@@ -4304,7 +4458,7 @@ internal class MainViewModel(
     /** [heard] was heard sung, or [sung] false, couldn't be heard at all: its missing words are a problem, as they always were. */
     private fun voiceHeard(heard: Unsung, sung: Boolean) {
         if (sung && heard.likelyInstrumental) uiState = uiState.copy(lyricsInstrumental = false)
-        if (sung || !heard.likelyInstrumental) problemFound(SongProblem.NO_LYRICS)
+        if (sung || !heard.likelyInstrumental) reporting.problemFound(SongProblem.NO_LYRICS)
     }
 
     /** Hears the singing a while at a time, through the song, and puts the words where it's heard. */
@@ -4316,6 +4470,8 @@ internal class MainViewModel(
         var straightOn = false
         // Whether any singing was found where the words are, while hearing on.
         var found = false
+        // The last while heard, for the next to agree with when neither tells how far off the words are alone.
+        var earlier: Pair<Sung, PlaybackClock>? = null
         val readings = ReadingPass(this, song, lines, putInTime)
         var done = false
         while (!done) {
@@ -4325,7 +4481,7 @@ internal class MainViewModel(
             val shown = LyricsSync.adjust(lines, shownPoints, pace)
             // Heard where lines are sung, so there are words to hear.
             val before = uiState.following ?: return@coroutineScope
-            delay(untilSung(shown, before.clock, heardTo, straightOn) ?: break)
+            delay(untilSung(shown, before.clock, heardTo, straightOn, putInTime) ?: break)
             val playing = uiState.following?.takeIf { playingLinedUp() } ?: return@coroutineScope
             val clock = playing.clock
             singingTries++
@@ -4333,18 +4489,43 @@ internal class MainViewModel(
             hearOnce(hearing, lines.map { it.text }, early) { sung ->
                 if (!stillPlays(song, lines, playing)) return@hearOnce null
                 // Nothing where the words are timed may mean they're far off. Hear the next while straight on.
-                val shift = SungAlignment.shiftMs(sung, clock::positionAt, shown)
+                val (shift, corroborated) = heardShiftOf(earlier, sung, clock, shown, putInTime)
+                // Worked out off the main thread: a seek or a change of speed meanwhile leaves what was heard behind.
+                if (!stillPlays(song, lines, playing)) return@hearOnce null
+                earlier = sung to clock
                 straightOn = shift == null
                 if (putInTime) found = foundSinging(found, sung, clock, shown, shift, voiced)
                 val first = heardTo == null
                 val end = sung.startedAtMs + SingingListener.SECONDS * 1000L
                 heardTo = clock.positionAt(end)
-                done = if (putInTime) placeHearing(song, lines, sung, clock, shown, shift, first) else stopReadingPass(shift)
+                done = if (putInTime) placeHearing(song, lines, sung, clock, shown, shift, first, corroborated) else stopReadingPass(shift)
                 readings.window(sung, playing, shown, shift, end)
             } ?: return@coroutineScope
             if (!stillPlays(song, lines, playing)) return@coroutineScope
         }
         readings.finished()
+    }
+
+    private suspend fun heardShiftOf(
+        earlier: Pair<Sung, PlaybackClock>?, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, putInTime: Boolean
+    ): Pair<Long?, Boolean> {
+        SungAlignment.shiftMs(sung, clock::positionAt, shown)?.let { return it to false }
+        if (!putInTime) return null to false
+        val agreed = corroborated(earlier, sung, clock, shown)
+        return agreed to (agreed != null)
+    }
+
+    /**
+     * How far off the [shown] lines are by [sung] and the while heard [earlier], when it alone can't tell: only words
+     * timed far off, as for another take, and only while nothing's kept for them yet. Never over timing kept from
+     * before, nor lines put in time by hand, as two whiles that each heard little can't undo what's kept, and what
+     * they agree on is kept for good. Worked out off the main thread, so asked again once it's back.
+     */
+    private suspend fun corroborated(earlier: Pair<Sung, PlaybackClock>?, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>): Long? {
+        if (earlier == null || !mayKeepPending()) return null
+        val (before, itsClock) = earlier
+        return withContext(systemDispatcher) { SungAlignment.corroboratedMs(before, itsClock::positionAt, sung, clock::positionAt, shown) }
+            ?.takeIf { abs(it) >= WORDS_OFF_MS && mayKeepPending() }
     }
 
     private fun stopReadingPass(shift: Long?): Boolean {
@@ -4369,7 +4550,7 @@ internal class MainViewModel(
             val sheet = hearingReadings(song, lines) ?: return null
             val clock = playing.clock
             val points = if (putInTime) shownPoints else heardAt(sung, clock, shown, readingShift, shownPoints).second
-            val window = sheet.plan.inWindow(adjustedLines(points), clock.positionAt(sung.startedAtMs), clock.positionAt(end)) ?: return null
+            val window = sheet.plan.inWindow(adjustedLines(song, points), clock.positionAt(sung.startedAtMs), clock.positionAt(end)) ?: return null
             if (!bindReadingPlayback(sheet.song, playing)) return null
             return window.copy(delivery = ReadingDelivery { decode, release, later ->
                 deliver(sheet, playing, window, decode, release, later)
@@ -4447,7 +4628,7 @@ internal class MainViewModel(
         }
     }
 
-    private fun placeHearing(song: MusicMetadata, lines: List<LyricLine>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long?, first: Boolean): Boolean {
+    private fun placeHearing(song: MusicMetadata, lines: List<LyricLine>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long?, first: Boolean, corroborated: Boolean): Boolean {
         if (shift == null) {
             TimingLog.note("sung nothing to place, clock sure $clockSure")
             return singingTries >= SINGING_TRIES
@@ -4455,7 +4636,7 @@ internal class MainViewModel(
         singingTries = 0
         TimingLog.note("sung $shift off, clock sure $clockSure, first $first")
         if (clockSure) placeForGood(song, lines, sung, clock, shown, shift, first)
-        else placeThisTime(song, sung, clock, shown, shift, whole = true)
+        else placeThisTime(song, sung, clock, shown, shift, whole = true, corroborated)
         return false
     }
 
@@ -4570,7 +4751,7 @@ internal class MainViewModel(
      * moved till they're left or Crosstune goes out of sight. Till another agrees, each is heard where
      * they're kept first: heard there, it puts them back, even if it fits where they're shown now too, as the next chorus may.
      */
-    private fun placeThisTime(song: MusicMetadata, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long, whole: Boolean) {
+    private fun placeThisTime(song: MusicMetadata, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long, whole: Boolean, corroborated: Boolean = false) {
         heardThisTime = true
         val kept = LyricsSync.adjust(foundLines, syncPoints, pace)
         // Moved far this time: heard where the words are kept, that move was wrong. The whole while's undone
@@ -4581,10 +4762,10 @@ internal class MainViewModel(
                 movedFar = false
                 clearPending(song)
             }
-            farReportPending = false
+            reporting.clearFarReport()
             farOffMs = null
             heardPoints = heardAt(sung, clock, kept, keptShift, syncPoints).second
-            showPoints()
+            showPoints(song)
             return
         }
         val (line, heard) = heardAt(sung, clock, shown, shift, shownPoints)
@@ -4593,7 +4774,8 @@ internal class MainViewModel(
         val fromMs = clock.positionAt(sung.startedAtMs)
         val toMs = clock.positionAt(sung.startedAtMs + SingingListener.SECONDS * 1000L)
         val current = PendingShift(offMs, minOf(fromMs, toMs), maxOf(fromMs, toMs))
-        val agrees = farOffMs?.let { abs(it - offMs) < agreeingMs(offMs) } == true ||
+        // Found by two whiles together, a second while already agrees.
+        val agrees = corroborated || farOffMs?.let { abs(it - offMs) < agreeingMs(offMs) } == true ||
             pendingAgrees(current, whole)
         when {
             keeps(shift, agrees) -> return keepFarOff(song, heard)
@@ -4606,14 +4788,14 @@ internal class MainViewModel(
                 }
                 if (abs(shift) <= SungAlignment.MAX_SHIFT_MS) return showWhereTimed()
                 movedFar = true
-                if (whole) reportFarIfLeftMoved()
+                if (whole) reporting.reportFarIfLeftMoved(syncPoints)
             }
             // Near where they're shown, moved there this time by a while found far off: this one says so too,
             // even after its first seconds put them back for now, so the problem waits to be found again.
             whole -> heardNear(song, offMs)
         }
         heardPoints = heard
-        showPoints()
+        showPoints(song)
     }
 
     /**
@@ -4630,7 +4812,7 @@ internal class MainViewModel(
 
     /** What the app plays followed again as [inSong] has it now, as whether the lines are known to be in time changed. */
     private fun followAgain() {
-        uiState = uiState.copy(following = inSong(appFollowing) ?: uiState.following)
+        uiState = uiState.copy(following = appFollowing.let { if (it != null) inSong(it) else uiState.following })
     }
 
     private fun mayKeepPending() = syncPoints.isEmpty() && !keptByHand && !timedByHand
@@ -4638,7 +4820,7 @@ internal class MainViewModel(
     private fun heardNear(song: MusicMetadata, offMs: Long) {
         if (!movedFar) clearPending(song)
         farOffMs = offMs.takeIf { movedFar }
-        if (movedFar) reportFarIfLeftMoved()
+        if (movedFar) reporting.reportFarIfLeftMoved(syncPoints)
     }
 
     private fun pendingAgrees(current: PendingShift, whole: Boolean): Boolean {
@@ -4691,7 +4873,7 @@ internal class MainViewModel(
         val first = syncPoints.isEmpty()
         farOffMs = null
         setSync(song, heard)
-        if (first) problemFound(SongProblem.SUNG_OFF)
+        if (first) reporting.problemFound(SongProblem.SUNG_OFF)
     }
 
     /**
@@ -4707,7 +4889,7 @@ internal class MainViewModel(
     private fun placeForGood(song: MusicMetadata, lines: List<LyricLine>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long, first: Boolean) {
         val wholeMs = shift.takeIf { abs(it) >= SINGING_NUDGE_MS } ?: 0L
         placeSung(song, SungAlignment.linesMs(sung, clock::positionAt, shown, wholeMs))
-        if (first && abs(shift) >= SUNG_OFF_MS) problemFound(SongProblem.SUNG_OFF)
+        if (first && abs(shift) >= SUNG_OFF_MS) reporting.problemFound(SongProblem.SUNG_OFF)
         val end = clock.positionAt(sung.startedAtMs + SingingListener.SECONDS * 1000L)
         val done = untilSung(LyricsSync.adjust(lines, shownPoints, pace), clock, end) == null
         liningUp = !done
@@ -4727,8 +4909,8 @@ internal class MainViewModel(
     /** The lines put in time: where they were heard this time, with the app's clock unsure, or else as kept. */
     private val shownPoints get() = heardPoints.ifEmpty { syncPoints }
 
-    private fun showPoints() {
-        uiState = uiState.copy(lyricLines = linesFrom(shownPoints))
+    private fun showPoints(song: MusicMetadata) {
+        uiState = uiState.copy(lyricLines = linesFrom(song, shownPoints))
     }
 
     /**
@@ -4736,22 +4918,25 @@ internal class MainViewModel(
      * timing have no lines found: those shown were timed by ear, by the clock of what plays at the speed
      * it plays, so no point or pace moves them, and they stay as they are.
      */
-    private fun linesFrom(points: List<SyncPoint>) = if (foundLines.isEmpty()) uiState.lyricLines else shown(adjustedLines(points))
+    private fun linesFrom(song: MusicMetadata, points: List<SyncPoint>) = if (foundLines.isEmpty()) uiState.lyricLines else shown(adjustedLines(song, points))
 
     /** Only lines heard, or put in time by hand, can bring a longer take's ending into this recording. */
-    private fun adjustedLines(points: List<SyncPoint>) =
-        LyricsSync.adjust(foundLines, points, pace, if (keptByHand) null else appFollowing?.durationMs ?: uiState.lyricsFor?.lengthMs, found?.lengthMs)
+    private fun adjustedLines(song: MusicMetadata, points: List<SyncPoint>): List<LyricLine> {
+        val duration = if (keptByHand) null else appFollowing?.recordingDuration(song) ?: song.songDurationMs
+        return LyricsSync.adjust(foundLines, points, pace, duration, found?.lengthMs)
+    }
 
     /**
      * Forgets where lines were heard this time, as the app's clock is sure now, or it stopped. Not that singing was
      * heard where they're timed in a video as long as their recording: that's so wherever it's played from.
      */
     private fun forgetHeard() {
+        val song = uiState.lyricsFor ?: return
         if (heardPoints.isEmpty()) return
         heardPoints = emptyList()
         movedFar = false
-        farReportPending = false
-        showPoints()
+        reporting.clearFarReport()
+        showPoints(song)
     }
 
     /**
@@ -4773,7 +4958,7 @@ internal class MainViewModel(
             }
             clockSure = true
             // The play that ended may have left the words moved far by a while alone.
-            reportFarIfStillMoved()
+            reporting.reportFarIfStillMoved(movedFar, syncPoints)
             forgetHeard()
         } else if (last == null || abs(clock.positionAt(at) - last.positionAt(at)) > SAME_CLOCK_MS) {
             clockSure = false
@@ -4806,14 +4991,21 @@ internal class MainViewModel(
     private fun placedByShazam() = wordsMs != null && found?.asLongAs(leadLengthMs) == true
 
     /** [untilSung] from where [clock] has the song now. */
-    private fun untilSung(lines: List<LyricLine>, clock: PlaybackClock, after: Long?, straightOn: Boolean = false): Long? =
-        untilSung(lines, clock.positionAt(now()), clock.speed, after, straightOn)
+    private fun untilSung(lines: List<LyricLine>, clock: PlaybackClock, after: Long?, straightOn: Boolean = false, putInTime: Boolean = true): Long? =
+        untilSung(lines, clock.positionAt(now()), clock.speed, after, straightOn, putInTime && clockSure)
 
     /**
      * Whether what [app] plays may be ahead of, or behind, where the words are timed: a video, which
      * may open with more than the song, or a release not as long as the one they're timed for.
      */
-    private fun needsLead(app: Following) = app.video || found?.timedFor(app.durationMs) == false
+    private fun needsLead(app: Following) = app.streamClock || app.video || found?.timedFor(app.durationMs) == false
+
+    /** Corrections are in song time. Even corrected words need a hearing to place them in a stream. */
+    private fun needsLead(app: Following, points: List<SyncPoint>) = app.streamClock || points.isEmpty() && needsLead(app)
+
+    private val waitingStream get() = appFollowing?.takeIf { it.streamClock && appLeadMs == null }
+
+    private val waitingForStream get() = waitingStream != null
 
     /**
      * Whether [song]'s lines are timed for a recording not as long as the one playing (the app's own, for a video), so likely off, and
@@ -4821,14 +5013,16 @@ internal class MainViewModel(
      * it trusts, as a video lined up by a guess from one hearing is, they are, and putting them in time by hand is offered then.
      */
     private fun timedForAnother(song: MusicMetadata) =
-        foundLines.isNotEmpty() && syncPoints.isEmpty() && handGap == null && appLeadMs == null && found?.timedFor(song.lengthMs ?: appFollowing?.durationMs) == false &&
+        foundLines.isNotEmpty() && syncPoints.isEmpty() && handGap == null && appLeadMs == null && found?.timedFor(song.songDurationMs ?: appFollowing?.recordingDuration(song)) == false &&
             !((lining || autoCalibrating) && alongJob?.isActive == true) && liningCutShort != song.identity
 
     /** Whether how far [app]'s video is ahead may still be guessed: not lined up yet, by hearings or the singing, and well into its song. */
     private fun mayGuessLead(app: Following) = app.video && appLeadMs == null && shownPoints.isEmpty() && !songMayNotHaveStarted()
 
     /** Takes how far [app]'s video is ahead of [song] from its last hearing, when that's a lead a video could have. */
-    private fun guessLead(app: Following, song: MusicMetadata) = guessLead(app, heardClock?.takeIf { isHeard(song) && now() - heardAtMs <= HEARD_LATELY_MS })
+    private fun guessLead(app: Following, song: MusicMetadata) = guessLead(app, recentHearing(song))
+
+    private fun recentHearing(song: MusicMetadata) = heardClock?.takeIf { isHeard(song) && now() - heardAtMs <= HEARD_LATELY_MS }
 
     private fun guessLead(app: Following, heard: PlaybackClock?) {
         val at = heard?.takeIf { it.playing && app.clock.playing } ?: return
@@ -4846,18 +5040,26 @@ internal class MainViewModel(
      * while it's being lined up, it goes by the last hearing. With no singing heard where the words
      * are timed, and none found yet, no line's shown sung.
      */
-    private fun inSong(app: Following?): Following? =
-        // Timed by the singing heard where the app has the song, the words go by its clock as it is.
-        if (uiState.lyricsTimedByEar) app else app?.let(::leadTaken)?.let { if (unheard) it.copy(timingKnown = false) else it }
+    private fun inSong(app: Following): Following {
+        if (!app.timingKnown) return app
+        if (uiState.lyricsTimedByEar) return byEar(app)
+        val placed = leadTaken(app)
+        // A stream or video can have a real player position before we know the song's place in it.
+        return if (unheard || !placed.timingKnown) placed.copy(timingKnown = false, reportedPositionMs = app.clock.positionMs) else placed
+    }
 
     /** [app]'s place less how far it was heard to be ahead of the words, as [inSong] has it. */
     private fun leadTaken(app: Following): Following {
-        if (!app.video && appLeadMs == null) return app
+        if (appLeadMs == null) {
+            if (app.streamClock) return app.copy(timingKnown = false)
+            if (!app.video) return app
+        }
         val known = shownPoints.isNotEmpty() || sungWhereTimed
         val lead = leadNow ?: return if (calibrationAttempted || known) app.copy(timingKnown = known)
             else uiState.lyricsFor?.let(::heardFollowing) ?: app.copy(timingKnown = false)
         val speed = leadSpeed
-        return app.copy(clock = app.clock.copy(positionMs = leadFromMs - lead + ((app.clock.positionMs - leadFromMs) * speed).toLong(), speed = app.clock.speed * speed))
+        val position = leadFromMs - lead + ((app.clock.positionMs - leadFromMs) * speed).toLong()
+        return app.copy(clock = app.clock.copy(positionMs = position, speed = app.clock.speed * speed), reportedPositionMs = app.clock.positionMs)
     }
 
     /** [positionMs] in the song, where the app playing it has it: later, in a video ahead of it. */
@@ -4916,11 +5118,24 @@ internal class MainViewModel(
         }
     }
 
+    /** Where the song stopped, once the player has left it. */
+    private fun stoppedClock(): PlaybackClock? {
+        if (waitingForStream) return null
+        val last = appFollowing ?: return null
+        // While waiting for a title, a jump to zero holds the song's last position. Leaving
+        // the song confirms that stop. A zero with unknown timing is still waiting for a position.
+        if (!last.timingKnown && last.clock.positionMs == 0L) return null
+        val placed = inSong(last.copy(timingKnown = true))
+        if (!placed.canSyncLine) return null
+        val at = now()
+        return PlaybackClock(placed.clock.positionAt(at), at, playing = false)
+    }
+
     private fun handleFollowing(song: MusicMetadata, playing: Following?) {
         if (playing?.clock?.playing == true && appFollowing?.clock?.playing != true) appPlaysAgain.tryEmit(Unit)
         // The app stopped it, was closed or went on to another song: the words stop where it left
         // them, rather than run on from where the song was heard before, until it's heard again.
-        val left = inSong(appFollowing)?.clock?.takeIf { playing == null }?.let { PlaybackClock(it.positionAt(now()), now(), playing = false) }
+        val left = if (playing == null) stoppedClock() else null
         if (left != null && heardSong?.let { sameSong(it, song) } == true) hear(left)
         stopInterruptedReadings(appFollowing, playing)
         recordFollowing(song, playing)
@@ -4929,7 +5144,7 @@ internal class MainViewModel(
         if (playing?.let(::mayGuessLead) == true && guessedLeadMs == null) guessLead(playing, song)
         calibrateIfNeeded(playing)
         // What the app plays tells whether the words are timed for it.
-        uiState = uiState.copy(following = inSong(playing) ?: heardFollowing(song) ?: left?.let { Following(it, app = null, canSeek = false) }, lyricsOffTake = timedForAnother(song), lyricLines = if (shownPoints.isEmpty()) uiState.lyricLines else linesFrom(shownPoints))
+        uiState = uiState.copy(following = if (playing != null) inSong(playing) else heardFollowing(song) ?: left?.let { Following(it, app = null, canSeek = false) }, lyricsOffTake = timedForAnother(song), lyricLines = if (shownPoints.isEmpty()) uiState.lyricLines else linesFrom(song, shownPoints))
         hearSinging()
     }
 
@@ -4943,7 +5158,14 @@ internal class MainViewModel(
         // Gone on to another video of the song, or to another app, it's heard and lined up again, as a new play
         // would be: how far the last one was ahead, where the song was heard in it and where its lines were heard
         // sung, by its clock, say nothing of this one.
+        val wasUnnamed = leadPlay?.recording == null
         if (playing?.let(::playsAnother) == true) switchedPlay()
+        playing?.recordingDuration(song)?.takeIf { it > 0 }?.let { playerLengthMs = it }
+        // A video can first name itself after we finished listening or correcting by hand. A switch above clears the previous lead.
+        if (wasUnnamed && playing?.recording != null) {
+            handGap = handGap?.let { hand -> hand.copy(leads = hand.leads.map { if (it.here) it.copy(app = playing) else it }) }
+            appLeadMs?.let { keepLead(song, playing, it) }
+        }
         playing?.clock?.let(::noteClock)
         // Listening by itself only lines up what the app plays: once it plays this no more, there's
         // nothing for it, and the microphone would hear the room, as between two songs.
@@ -4956,6 +5178,15 @@ internal class MainViewModel(
 
     private fun loadSavedLead(song: MusicMetadata, playing: Following?) {
         if (playing == null || appLeadMs != null) return
+        // Recognition may already have placed this song before its words opened.
+        if (playing.streamClock) {
+            val lead = recentHearing(song)?.let { streamOffset(playing, it, null) } ?: streamLeadFor(song, playing) ?: return
+            appLeadMs = lead
+            leadFromMs = playing.clock.positionAt(now())
+            leadMatch = heardMatch
+            rememberStreamLead(song, playing, lead)
+            return
+        }
         if (!needsLead(playing) || !keptFor(song, playing)) return
         // Kept for words timed otherwise, or kept wrongly, as a false answer once was, it can't be how far this one's ahead.
         leadStore.load(song)?.takeIf { it in LeadTiming.possible(extraIn(playing)) }?.let { lead ->
@@ -4969,7 +5200,7 @@ internal class MainViewModel(
     private fun calibrateIfNeeded(playing: Following?) {
         if (playing == null || !playing.clock.playing || calibrationAttempted) return
         // Playing the release the words are timed for, it's heard too, once, to put them right on any other.
-        val lines = needsLead(playing) && appLeadMs == null && syncPoints.isEmpty()
+        val lines = appLeadMs == null && needsLead(playing, syncPoints)
         if ((lines || learnsGap(playing)) && mayCalibrate()) {
             calibrationAttempted = true
             liningCutShort = null
@@ -5053,7 +5284,7 @@ internal class MainViewModel(
         if (namesByTitleAlone(next, song)) return
         delay(NAMELESS_NEXT_MS)
         // The user can float the words or start practice during the wait.
-        if (!wordsFloat && uiState.practice == null) leaveWordsFor(next)
+        if (!wordsFloat && uiState.practice == null) leaveWordsFor(next, song)
     }
 
     /** What [watchNext] watches: where the song shown is in its [app], the song [playing] first, or what names none, and a station's [queued] song. */
@@ -5063,10 +5294,11 @@ internal class MainViewModel(
      * The app the words followed went on to [next], which names no song: the words are the song before's, so they go,
      * down to the player on what the app plays now, as it names it, with no words to show. A player under the words
      * that took it up already, see [tookUpUnnamed], is opened on it again all the same, to know the words left from it.
-     * They come back when that app names a song within [ADS_MS], see [followPlayer].
+     * Within [ADS_MS] the words return when the app names a song or YouTube gives the same video's title.
      */
-    private fun leaveWordsFor(next: Unnamed) {
-        openPlayer(next.played, next.app, played = true, unnamed = next, wordsBackUntilMs = SystemClock.elapsedRealtime() + ADS_MS)
+    private fun leaveWordsFor(next: Unnamed, song: MusicMetadata) {
+        val previous = BeforeAd(song)
+        openPlayer(next.played, next.app, played = true, unnamed = next, wordsBackUntilMs = previous.untilMs, beforeAd = previous)
         dismissLyrics()
     }
 
@@ -5101,12 +5333,13 @@ internal class MainViewModel(
 
     /** Crosstune went out of sight with no words floating: the words stay on the song they show until it's back. */
     fun pauseFollowingNext() {
-        reportFarIfStillMoved()
+        reporting.reportFarIfStillMoved(movedFar, syncPoints)
         nextPaused = true
         nextJob?.cancel()
         nextJob = null
         // Out of sight, the singing isn't heard either, until it's back.
         singingJob?.cancel()
+        stopTimingSinging()
         voiceJob?.cancel()
     }
 
@@ -5145,9 +5378,33 @@ internal class MainViewModel(
      */
     private fun playsAnother(app: Following): Boolean {
         val before = leadPlay
-        val recording = app.recording ?: before?.second?.takeIf { before.first == app.appPackage }
-        leadPlay = app.appPackage to recording
-        return before != null && (before.first != app.appPackage || before.second != null && before.second != recording)
+        // Even the same station playing the same song starts a new clock in a new session or on reconnect.
+        leadPlay = LeadPlay(app.appPackage, app.recording, app.session)
+        if (before == null) return false
+        if (before.app != app.appPackage) return true
+        if (app.streamClock && (before.session != app.session || restartedStream(lastAppClock, app.clock))) return true
+        if (app.recording == null) {
+            leadPlay = before
+            return false
+        }
+        return before.recording != null && before.recording != app.recording
+    }
+
+    /** A stream clock resets to its start on reconnect, even in the same session. */
+    private fun restartedStream(last: PlaybackClock?, clock: PlaybackClock): Boolean =
+        last != null && clock.positionMs <= SURE_START_MS && last.positionAt(now()) - clock.positionAt(now()) > STALE_CLOCK_MS
+
+    private fun rememberStreamLead(song: MusicMetadata, app: Following, lead: Long) {
+        if (app.streamClock) streamLead.value = StreamLead(song, LeadPlay(app.appPackage, app.recording, app.session), lead)
+    }
+
+    private fun streamLeadFor(song: MusicMetadata, app: Following): Long? =
+        streamLead.value?.takeIf { sameSong(it.song, song) && it.play == LeadPlay(app.appPackage, app.recording, app.session) }?.leadMs
+
+    private fun playerFollowing(song: MusicMetadata, app: Following, previous: PlaybackClock?): Following {
+        if (app.streamClock && restartedStream(previous, app.clock)) streamLead.value = null
+        val lead = streamLeadFor(song, app) ?: return app
+        return app.copy(clock = app.clock.copy(positionMs = app.clock.positionMs - lead))
     }
 
     /**
@@ -5156,6 +5413,7 @@ internal class MainViewModel(
      */
     private fun switchedPlay() {
         newPlay()
+        streamLead.value = null
         hear(null)
         handGap = handGap?.let { hand -> hand.copy(leads = hand.leads.map { it.copy(here = false) }) }
         if (alongJob?.isActive != true) return
@@ -5173,9 +5431,11 @@ internal class MainViewModel(
      * words, with the hearings that was learnt by, so the next play is heard and lined up again, or its lead loaded.
      */
     private fun newPlay() {
+        playerLengthMs = null
         // A while of singing heard in what played would be placed in what plays now.
         singingJob?.cancel()
         singingJob = null
+        stopTimingSinging()
         singingTries = 0
         clockSure = false
         lastAppClock = null
@@ -5196,17 +5456,24 @@ internal class MainViewModel(
     }
 
     /** Whether a lead kept for [song], which is kept for the recording it names, is how far what [app] plays is ahead: another video of it, or another app's, is another recording. */
-    private fun keptFor(song: MusicMetadata, app: Following) = app.recording == song.recordingId
+    private fun keptFor(song: MusicMetadata, app: Following) = !app.streamClock && app.recording == song.recordingId
 
     /**
      * [lead], how far what [app] plays is ahead of [song]'s words, kept for it and the lines saved from it, when it's the
      * recording the words were opened for, with how long the recording Shazam placed the song in to learn it was, [lengthMs].
      */
     private fun keepLead(song: MusicMetadata, app: Following, lead: Long, lengthMs: Long? = leadLengthMs) {
-        if (!keptFor(song, app)) return
+        if (!keptFor(song, app)) {
+            // A link or an unnamed song can open the words before the player identifies its own video.
+            lateVideo(song, app)?.let { leadStore.save(it, lead, lengthMs) }
+            return
+        }
         leadStore.save(song, lead, lengthMs)
         if (app.video) leadSavedLines(song, app.appPackage, lead)
     }
+
+    private fun lateVideo(song: MusicMetadata, app: Following): MusicMetadata? =
+        if (app.video && app.recording != null) MusicMetadata(song.title, song.artist, recordingId = app.recording, lengthMs = app.durationMs) else null
 
     /** Back from Android's settings, where following music apps may have just been allowed. */
     fun refreshFollowing() {
@@ -5324,12 +5591,20 @@ internal class MainViewModel(
         uiState = uiState.copy(theme = theme)
     }
 
-    /** Moves the music app playing the song to a line of its words. */
-    fun seekLyrics(positionMs: Long) {
+    /** The words can follow a song heard through the microphone even with no player to ask. */
+    private fun withLyricsPlayback(action: (PlaybackSource, MusicMetadata, Following) -> Unit) {
         val song = uiState.lyricsFor ?: return
-        if (uiState.following?.let { it.canSeek && it.timingKnown } != true) return
-        playback?.seekTo(song, inApp(positionMs))
-        movedOn(uiState.following?.appPackage)
+        val following = uiState.following ?: return
+        val source = playback ?: return
+        action(source, song, following)
+    }
+
+    /** Moves the music app playing the song to a line of its words. */
+    fun seekLyrics(positionMs: Long) = withLyricsPlayback { source, song, app ->
+        if (app.canSeek && app.timingKnown) {
+            source.seekTo(song, inApp(positionMs))
+            movedOn(app.appPackage)
+        }
     }
 
     /**
@@ -5339,7 +5614,19 @@ internal class MainViewModel(
     fun syncLine(index: Int) {
         val song = uiState.lyricsFor ?: return
         val line = foundLines.getOrNull(index)?.takeIf { it.heard } ?: return
-        val position = uiState.following?.clock?.positionAt(now()) ?: return
+        val following = uiState.following ?: return
+        if (!following.canSyncLine) return
+        val position = following.clock.positionAt(now())
+        val stream = waitingStream
+        if (stream != null) {
+            // The first tap places the song in this stream. Keep any corrections to the words themselves.
+            val lead = position - uiState.lyricLines[index].timeMs
+            leadFromMs = position
+            appLeadMs = lead
+            rememberStreamLead(song, stream, lead)
+            if (autoCalibrating) stopListeningAlong()
+            return keepInTime()
+        }
         handTimed(song)
         val point = SyncPoint(line.timeMs, position.coerceAtLeast(0L))
         val hand = handGap
@@ -5349,11 +5636,12 @@ internal class MainViewModel(
         setSync(song, LyricsSync.with(if (syncPoints.isEmpty() && hand != null) listOf(SyncPoint(hand.lineMs, hand.lineMs)) else syncPoints, point))
     }
 
-    /** Plays or pauses the song in the music app the words follow. */
-    fun playPause() {
-        val song = uiState.lyricsFor ?: return
-        val app = uiState.following?.takeIf { it.app != null } ?: return
-        playback?.playPause(song, !app.clock.playing)
+    /**
+     * Plays or pauses the song in the music app the words follow: that app's session, as the player and the bar ask it, rather than
+     * any app with the song, which may be another, or a session of the same app that isn't the one playing (Issue #1522).
+     */
+    fun playPause() = withLyricsPlayback { source, song, app ->
+        if (app.app != null) source.playPause(song, !app.clock.playing, app.appPackage, app.session)
     }
 
     /** All the words [deltaMs] later in the song (earlier, when it's negative), for a song heard a little off. */
@@ -5371,7 +5659,7 @@ internal class MainViewModel(
         // Put in time by hand, the singing isn't heard to put them in time too.
         liningUp = false
         singingJob?.cancel()
-        if (autoReports.allowed == null) problemFound(SongProblem.TIMED_BY_HAND)
+        reporting.offerHandTiming()
     }
 
     private fun nudge(deltaMs: Long) {
@@ -5381,23 +5669,15 @@ internal class MainViewModel(
         setSync(song, if (syncPoints.isEmpty()) listOf(SyncPoint(first.timeMs, first.timeMs + deltaMs)) else syncPoints.map { it.copy(songMs = it.songMs + deltaMs) })
     }
 
-    /** A report on the words shown, [song]'s: how they're timed, and each line put in time by hand. */
-    private fun reportOn(sender: ReportSender, song: MusicMetadata?, comment: String = "", problem: SongProblem? = null): Report {
-        // Corrections heard by ear belong in the timing log, without the text of the lines.
-        val byHand = if (problem == SongProblem.SUNG_OFF) emptyList() else handTiming()
-        return Report(
-            sender.version, song, timed = uiState.lyricLines.isNotEmpty() && !uiState.lyricsTimedByEar, synced = uiState.lyricsSynced, app = timingAtCorrection?.takeIf { timedByHand }?.first ?: playedIn, comment = comment,
-            sung = song != null && sungStore.heard(song, foundLines), lengthMs = found?.lengthMs, timing = byHand, problem = problem, source = found?.source,
-            player = if (byHand.isNotEmpty() || problem?.aboutTiming == true) playerTiming() else null
-        )
-    }
+    fun sendReport(comment: String) = reporting.sendReport(comment)
 
-    /**
-     * Why the words may be off, for a report about their timing: the app that was followed, how fast it
-     * played, how far ahead the words were shown, and the timing log. Put in time by hand, the log is
-     * as it was at the last line moved, since the words are often left, and reported, a song later.
-     */
-    private fun playerTiming(): PlayerTiming = timingAtCorrection?.takeIf { timedByHand }?.second ?: currentPlayerTiming()
+    fun reportReading(word: Word, index: Int, right: String) = reporting.reportReading(word, index, right)
+
+    fun closeReport() = reporting.closeReport()
+
+    fun allowAutoReports(allowed: Boolean) = reporting.allowAutoReports(allowed)
+
+    fun closeAutoReportOffer() = reporting.closeAutoReportOffer()
 
     /**
      * The player's timing now, with the lead [leadTaken] goes by: none (zero) for an app followed on its
@@ -5416,209 +5696,19 @@ internal class MainViewModel(
         return PlayerTiming(playedPackage, playedSpeed, lead, uiState.linesEarlyMs, if (reason == null) log else "lead unavailable: $reason\n$log")
     }
 
-    /** The timing log as it was when the words were last put in time by hand. */
-    private var timingAtCorrection: Pair<String?, PlayerTiming>? = null
-
-    private sealed interface ManualReportDraft {
-        data class Song(val target: String?, val comment: String, val report: Report) : ManualReportDraft
-        data class Reading(val input: ReadingReport, val report: ReadingReport) : ManualReportDraft
-    }
-
-    private var manualReport: ManualReportDraft? = null
-    private var manualReportJob: Job? = null
-
-    /** Sends a report on the words shown, with what the user says is wrong. [UiState.report] says how it goes. */
-    fun sendReport(comment: String) {
-        val sender = reports ?: return
-        if (uiState.report == ReportStatus.SENDING) return
-        val target = uiState.lyricsFor?.let(RecordingKey::of)
-        val draft = (manualReport as? ManualReportDraft.Song)?.takeIf { it.target == target && it.comment == comment }
-            ?: ManualReportDraft.Song(target, comment, reportOn(sender, uiState.lyricsFor, comment).copy(id = java.util.UUID.randomUUID().toString()))
-        sendManual(draft) { sender.send(draft.report) }
-    }
-
-    /** Sends [draft] with [send], after the one sent before it. Only the last one sent says how it went. */
-    private fun sendManual(draft: ManualReportDraft, send: suspend () -> Delivery) {
-        manualReport = draft
-        uiState = uiState.copy(report = ReportStatus.SENDING)
-        val previous = manualReportJob
-        viewModelScope.launchKept({ manualReportJob = it }) {
-            previous?.join()
-            val delivery = send()
-            if (manualReport === draft) uiState = uiState.copy(report = delivery.manualStatus)
-        }
-    }
-
-    /**
-     * Sends that the reading shown for [word], in line [index], is wrong, with the [right] one when the
-     * user says it: only that, the line and the song. [UiState.report] says how it goes.
-     */
-    fun reportReading(word: Word, index: Int, right: String) {
-        val sender = reports ?: return
-        if (uiState.report == ReportStatus.SENDING) return
-        val song = uiState.lyricsFor ?: return
-        val script = uiState.learning.script ?: return
-        val line = wordLines().getOrNull(index) ?: return
-        val input = ReadingReport(sender.version, song, found?.source, line, word, word.shown(uiState.learning.romajiTyped), script, right)
-        val draft = (manualReport as? ManualReportDraft.Reading)?.takeIf { it.input == input }
-            ?: ManualReportDraft.Reading(input, input.copy(id = java.util.UUID.randomUUID().toString()))
-        sendManual(draft) { sender.send(draft.report) }
-    }
-
-    fun closeReport() {
-        manualReport = null
-        uiState = uiState.copy(report = null)
-    }
-
     /** Whether the words shown were put in time by hand, rather than moved to the singing heard. */
     private var timedByHand = false
 
     /** Whether the timing kept for the words shown was put in time by hand, this time or before; one while alone never undoes it. */
     private var keptByHand = false
 
-    /**
-     * [problem] found with the words shown: reported by itself, once a song, when the user lets it;
-     * offered to be from now on, while they haven't said.
-     */
-    private fun problemFound(problem: SongProblem) {
-        val song = uiState.lyricsFor ?: return
-        when (autoReports.allowed) {
-            true -> reportProblem(song, problem)
-            null -> {
-                if (problem == SongProblem.SUNG_OFF && !autoReports.reported(song, problem)) keepFarReport(song)
-                offerToReport(problem)
-            }
-            false -> Unit
-        }
-    }
-
-    /**
-     * The user is asked once an app session, so a problem found when it was asked already waits for the
-     * next. Another found while the offer is on screen goes with it, and Yes sends every one it's for.
-     */
-    private fun offerToReport(problem: SongProblem) {
-        if (uiState.reportOffer) {
-            uiState = uiState.copy(reportOfferFor = uiState.reportOfferFor + problem)
-            return
-        }
-        if (!autoReports.mayAsk()) return
-        autoReports.asked()
-        uiState = uiState.copy(reportOfferFor = setOf(problem))
-    }
-
-    private fun reportProblem(song: MusicMetadata, problem: SongProblem) {
-        val sender = reports ?: return
-        if (autoReports.reported(song, problem)) return
-        val report = reportOn(sender, song, problem = problem).copy(id = autoReports.idFor(song, problem))
-        // On the phone at once, as it is so far, so nothing that ends the work below loses it: it goes at the next start.
-        autoReports.owe(song, problem, report.json())
-        viewModelScope.launch {
-            // Found before it's followed, or before following it said anything, as a song with no words always is.
-            val playing = if (report.app == null) playback?.takeIf { it.hasAccess() }?.follow(song)?.first() else null
-            val player = report.player?.let { it.copy(appPackage = it.appPackage ?: playing?.appPackage, speed = it.speed ?: playing?.clock?.speed) }
-            val json = withContext(systemDispatcher) { report.copy(app = report.app ?: playing?.app, player = player).json() }
-            // In place of the one kept above, with its id, then sent from there.
-            deliver(sender, autoReports.owe(song, problem, json))
-        }
-    }
-
-    /**
-     * [owed], kept on the phone, goes now, and how it went is null where it didn't go: past the day's share, it waits
-     * for a later day, and one gone another way, or on its way already, isn't sent twice. Once on its way, it's seen
-     * through, whatever cancels the rest: a report the box got is never kept to go again, and one that didn't go
-     * takes no place of the day.
-     */
-    private suspend fun deliver(sender: ReportSender, owed: AutoReports.Owed): Delivery? {
-        val going = autoReports.take(owed) ?: return null
-        return withContext(NonCancellable) {
-            var delivery: Delivery? = null
-            try {
-                sender.send(owed.json).also { delivery = it }
-            } finally {
-                autoReports.went(going, delivery)
-            }
-        }
-    }
-
-    /**
-     * The words shown are left: put in time by hand, they're reported, so with the timing settled;
-     * an offer made for them goes. Returns whether to check owed reports after the screen changes.
-     */
     private fun leaveWords(): Boolean {
-        val sendAfterLeaving = !timedByHand && autoReports.allowed == true && uiState.lyricsFor != null
-        // An offer for words being closed would vanish unseen, using up this session's one offer.
-        reportFarIfStillMoved()
-        if (autoReports.allowed == null && SongProblem.SUNG_OFF in uiState.reportOfferFor &&
-            uiState.lyricsFor?.let { autoReports.owes(it, SongProblem.SUNG_OFF) } == true
-        ) autoReports.offerInterrupted()
-        closeReport()
-        val hasTiming = syncPoints.isNotEmpty() || handGap != null
-        if (timedByHand && hasTiming && autoReports.allowed == true) {
-            uiState.lyricsFor?.let { reportProblem(it, SongProblem.TIMED_BY_HAND) }
-        }
+        val sendAfterLeaving = reporting.leaveWords(movedFar, syncPoints, handGap != null)
         timedByHand = false
         modelFetch?.offerNeeded = false
         autoModelFetch?.offerNeeded = false
         uiState = uiState.copy(reportOfferFor = emptySet(), singingModel = null)
         return sendAfterLeaving
-    }
-
-    /** A whole while found the words far off: with no correction saved, it's a problem if they're left moved. */
-    private fun reportFarIfLeftMoved() {
-        if (syncPoints.isEmpty()) farReportPending = true
-    }
-
-    /** No more of this play will be heard: a lone far match is reported only if nothing put the words back. */
-    private fun reportFarIfStillMoved() {
-        if (farReportIsDue()) problemFound(SongProblem.SUNG_OFF)
-        farReportPending = false
-    }
-
-    /** Keep the original report until consent is decided, even if the screen later closes. */
-    private fun keepFarReport(song: MusicMetadata) {
-        val sender = reports ?: return
-        val report = reportOn(sender, song, problem = SongProblem.SUNG_OFF).copy(id = autoReports.idFor(song, SongProblem.SUNG_OFF))
-        autoReports.owe(song, SongProblem.SUNG_OFF, report.json())
-    }
-
-    private fun farReportIsDue() = farReportPending && movedFar && syncPoints.isEmpty()
-
-    /**
-     * Words put in time by hand are reported once they're left, so a report on them is kept owed, whatever the
-     * user said about reports: it stays on the phone. Android may end the app before the words are left, and
-     * the yes may come after.
-     */
-    private fun keepOwed() {
-        val song = uiState.lyricsFor ?: return
-        val sender = reports ?: return
-        if (!timedByHand) return
-        val report = reportOn(sender, song, problem = SongProblem.TIMED_BY_HAND).copy(id = autoReports.idFor(song, SongProblem.TIMED_BY_HAND))
-        autoReports.owe(song, SongProblem.TIMED_BY_HAND, report.json())
-    }
-
-    /**
-     * Each report owed goes, once a song, and is dropped when it got there or the box turned it away; one that
-     * didn't get there waits for the next time, and a problem found past the day's share for a later day.
-     * Words still in front of the user are left out: they may be put in time some more, and go once they're left.
-     */
-    private fun sendOwed() {
-        val sender = reports ?: return
-        if (autoReports.allowed != true) return
-        viewModelScope.launch {
-            autoReports.sending.withLock {
-                for (owed in autoReports.owed()) {
-                    // Lyrics can open or reopen while another report is sent or paced.
-                    val inFront = uiState.lyricsFor?.let(autoReports::owedKeys).orEmpty()
-                    if (owed.key in inFront) continue
-                    // Past the day's share, or gone another way meanwhile, as the words it's for were left: it's skipped.
-                    val delivery = deliver(sender, owed) ?: continue
-                    // One that doesn't get there stops the rest, which wait for the next time, as they would fail too.
-                    if (delivery == Delivery.FAILED || delivery == Delivery.RATE_LIMITED) break
-                    // Paced under the box's 5 a minute from one phone, with room left for what's found meanwhile.
-                    delay(reportPaceMs)
-                }
-            }
-        }
     }
 
     private var singingModelJob: Deferred<Boolean>? = null
@@ -5704,28 +5794,6 @@ internal class MainViewModel(
         uiState = uiState.copy(singingModel = null)
     }
 
-    /** Problems found from now on are reported by itself, or never, and those offered for go too. */
-    fun allowAutoReports(allowed: Boolean) {
-        autoReports.allowed = allowed
-        val offered = uiState.reportOfferFor
-        uiState = uiState.copy(autoReports = allowed, reportOfferFor = emptySet())
-        if (!allowed) return
-        // The words put in time by hand go once they're left; those of other songs, put in time before, go now.
-        (offered - SongProblem.TIMED_BY_HAND).filterNot { problem ->
-            uiState.lyricsFor?.let { autoReports.owes(it, problem) } == true
-        }.forEach(::problemFound)
-        sendOwed()
-    }
-
-    /**
-     * The offer closed for now, not as a no: it isn't made again this app session, and the third close
-     * is a no for good. Settings still has the switch.
-     */
-    fun closeAutoReportOffer() {
-        autoReports.closed()
-        uiState = uiState.copy(autoReports = autoReports.allowed, reportOfferFor = emptySet())
-    }
-
     /**
      * Each line put in time by hand, and where it's heard: those the words moved from, and the one
      * that moved Shazam's gap, by as much as it moved.
@@ -5743,7 +5811,7 @@ internal class MainViewModel(
     fun resetSync() {
         val song = uiState.lyricsFor ?: return
         timedByHand = false
-        autoReports.owedNothing(song)
+        reporting.resetSync(song)
         // Undone while the singing was being heard through the song, it isn't heard on.
         if (liningUp) {
             liningUp = false
@@ -5779,12 +5847,12 @@ internal class MainViewModel(
         handGap = hand.copy(leads = hand.leads + listOfNotNull(lead))
         gapStore.save(song, words, match, gap)
         TimingLog.note("gap moved by hand to $gap")
-        timingAtCorrection = playedIn to currentPlayerTiming()
+        reporting.noteCorrection()
         app?.let { played -> appLeadMs?.let { moveLead(song, played, it + shiftMs) } }
         placeHeard()
         uiState = uiState.copy(lyricsSynced = true, lyricsOffTake = false)
         keepInTime()
-        keepOwed()
+        reporting.keepOwed()
         return true
     }
 
@@ -5802,7 +5870,8 @@ internal class MainViewModel(
      * it's kept for, even once the app stopped, and followed again while that play goes on; not once another plays.
      */
     private fun putLeadBack(song: MusicMetadata, lead: HandLead) {
-        keepLead(song, lead.app, lead.ms, leadStore.placedInMs(song))
+        val stored = if (keptFor(song, lead.app)) song else lateVideo(song, lead.app)
+        keepLead(song, lead.app, lead.ms, stored?.let(leadStore::placedInMs))
         if (!lead.here) return
         appLeadMs = lead.ms
         leadTiming = LeadTiming()
@@ -5812,21 +5881,21 @@ internal class MainViewModel(
         clearPending(song)
         syncPoints = points
         TimingLog.note("lines in time ${points.takeLast(MAX_NOTED_POINTS).joinToString(" ") { "${it.lineMs}>${it.songMs}" }}")
-        if (timedByHand) timingAtCorrection = playedIn to currentPlayerTiming()
+        if (timedByHand) reporting.noteCorrection()
         // Put in time by hand or for good, what was heard this time only gives way.
         heardPoints = emptyList()
         sungWhereTimed = false
         movedFar = false
-        farReportPending = false
+        reporting.clearFarReport()
         // Kept for the words as found, which is how they're found next time. Put in time by the singing, they no longer are by hand.
         keptByHand = timedByHand
         syncStore.save(song, foundLines, withGuess(points), wordsPace, keptByHand, ownTimes)
         val before = uiState.lyricLines
-        uiState = uiState.copy(lyricLines = linesFrom(points), lyricsSynced = points.isNotEmpty(), lyricsOffTake = false)
+        uiState = uiState.copy(lyricLines = linesFrom(song, points), lyricsSynced = points.isNotEmpty(), lyricsOffTake = false)
         keepInTime()
         // Lines kept to practise play from where they're heard now.
         timeSavedLines(song, again = true, before = before)
-        keepOwed()
+        reporting.keepOwed()
     }
 
     /** [points] put in time from a video's guessed lead, as they are without it: where they're kept, as next time nothing's heard yet. */
@@ -5836,6 +5905,12 @@ internal class MainViewModel(
     }
 
     private var restoreJob: Job? = null
+
+    // Show the Latin spelling while waiting. Even if the whole sheet was saved, an
+    // unsuccessful answer last time must not prevent a new try when the words reopen.
+    private fun restoreIfNeeded(song: MusicMetadata) {
+        if (restored == null && usesChatGpt()) romanizedScript(uiState.lyrics)?.let { writeInOwnScript(song, it) }
+    }
 
     /**
      * Has ChatGPT write [song]'s words, found in Latin letters, in [script], Japanese or Korean, each
@@ -5847,12 +5922,13 @@ internal class MainViewModel(
             val written = tutor?.fromRomaji(song, lines, script) ?: return@launchKept
             if (uiState.lyricsFor != song) return@launchKept
             val forNow = forShown(lines, written) ?: return@launchKept
+            val keys = lineKeys(wordLines())
             restored = forNow
             stopLearning()
             uiState = uiState.copy(
                 lyrics = forNow.joinToString("\n"),
                 lyricLines = shown(uiState.lyricLines),
-                learning = uiState.learning.fresh(Readings.displayScriptOf(forNow)).copy(fromRomaji = true),
+                learning = uiState.learning.fresh(Readings.displayScriptOf(forNow)).copy(fromRomaji = true, originalLineKeys = keys),
                 chords = uiState.chords.fresh()
             )
             followSavedLines(song)
@@ -5929,15 +6005,16 @@ internal class MainViewModel(
             lyricsFor = null, lyricsPlaybackCover = null, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
             learning = uiState.learning.fresh(), chords = uiState.chords.fresh()
         )
-        if (sendAfterLeaving) sendOwed()
+        if (sendAfterLeaving) reporting.sendOwed()
     }
 
-    /** Give the player its preview once the user returns from lyrics and a listen confirmed the singing. */
+    /** Refresh the player's preview from the lyrics shown when the user returns to it. */
     private fun previewHeardLyrics() {
         val shown = uiState.lyricsFor ?: return
-        if (found?.markedInstrumental != true || lyricsCanPreview != true) return
+        if (lyricsCanPreview != true) return
         val song = uiState.player?.song ?: return
         if (RecordingKey.of(asPlayed(song)) == RecordingKey.of(shown)) {
+            peekJob?.cancel()
             showPeek(song, uiState.lyricLines, uiState.lyrics, uiState.lyricsTimedByEar)
         }
     }
@@ -5967,6 +6044,13 @@ internal class MainViewModel(
     fun toggleSavedLine(index: Int) {
         val line = savedLineAt(index) ?: return
         uiState = uiState.copy(savedLines = savedLinesStore.toggle(line))
+    }
+
+    /** A card kept before repeats were recorded. The chosen line must still be on this song's sheet. */
+    fun useLineTime(saved: SavedLine, index: Int, cue: LyricLine) {
+        if (uiState.savedLine(cue.text) != saved || !cue.heard) return
+        if (uiState.lyricLines.getOrNull(index) != cue) return
+        uiState = uiState.copy(savedLines = savedLinesStore.timed(saved.timedAt(index)))
     }
 
     /**
@@ -6012,10 +6096,15 @@ internal class MainViewModel(
         val lines = uiState.lyricLines
         val kept = atOccurrence(wordLines(), index)
         val start = lines.getOrNull(index)?.takeIf { it.heard }?.timeMs ?: return kept.copy(artworkUrl = uiState.lyricsFor?.artworkUrl)
+        // A correction can put the opening before zero. Save only the part the player can reach.
+        val from = start.coerceAtLeast(0L)
         // Timed again, it stays with the app it was kept from, when none follows the words now.
         val app = appFollowing
+        val (lengthMs, videoLength) = recordingLength(app)
         return kept.copy(
-            startMs = start, endMs = endOf(lines, index), nextMs = nextStart(lines, index), lengthMs = recordingLength(),
+            startMs = from, endMs = endOf(lines, index).coerceAtLeast(from + 1),
+            nextMs = nextStart(lines, index)?.takeIf { it > from }, lengthMs = lengthMs, videoLength = videoLength,
+            heardFor = timedHearing.takeIf { uiState.lyricsTimedByEar },
             leadMs = appLeadMs?.takeIf { app?.video == true } ?: leadMs.takeIf { app == null } ?: 0L,
             app = app?.appPackage ?: this.app, artworkUrl = uiState.lyricsFor?.artworkUrl ?: artworkUrl
         )
@@ -6037,10 +6126,14 @@ internal class MainViewModel(
     }
 
     /**
-     * How long the recording these words were timed on lasts. The words say, when they do. Otherwise
-     * the app that was playing them, when it says a real length. 0 is not one.
+     * How long the recording these words were timed on lasts, and whether that came only from a playing video.
+     * The words say, when they do. Otherwise the app that was playing them, when it says a real length. 0 is not one.
      */
-    private fun recordingLength(): Long? = found?.lengthMs?.takeIf { it > 0 } ?: appFollowing?.durationMs?.takeIf { it > 0 }
+    private fun recordingLength(app: Following?): Pair<Long?, Boolean> {
+        wordsLength()?.let { return it to false }
+        val duration = app?.recordingDuration(uiState.lyricsFor)?.takeIf { it > 0 } ?: return null to false
+        return duration to app.video
+    }
 
     /**
      * Lines of [song] kept are read as its lines are now, put right, but for what the user put right in
@@ -6067,6 +6160,11 @@ internal class MainViewModel(
         val place = matches.indexOf(index)
         if (place < 0 || matches.size == 1) return this
         return copy(repeat = SavedRepeat.of(lines, index, place, matches.size))
+    }
+
+    private fun SavedLine.needsOccurrence(texts: List<String>): Boolean {
+        val words = line ?: text
+        return repeat == null && heardFor == null && texts.indexOf(words) != texts.lastIndexOf(words)
     }
 
     /** Older cards only have a time. Don't choose between repeats until they can all be compared. */
@@ -6134,12 +6232,13 @@ internal class MainViewModel(
     private fun movedSavedLine(saved: SavedLine, was: SavedLine, moved: SavedLine, script: Script?): SavedLine {
         // Bounds are one edit: mixing an old end with a newer start can reverse the window.
         val timing = if (saved.startMs == was.startMs && saved.endMs == was.endMs && saved.nextMs == was.nextMs) moved else saved
+        val length = if (saved.lengthMs == was.lengthMs) moved else saved
         val replacement = saved.copy(
             text = moved.text, reading = moved.reading, romanized = moved.romanized, ruby = moved.ruby,
             readByHand = false, typed = moved.typed, readWith = moved.readWith, repeat = moved.repeat,
             translation = if (saved.translation == was.translation) moved.translation else saved.translation,
-            startMs = timing.startMs, endMs = timing.endMs, nextMs = timing.nextMs,
-            lengthMs = if (saved.lengthMs == was.lengthMs) moved.lengthMs else saved.lengthMs,
+            startMs = timing.startMs, endMs = timing.endMs, nextMs = timing.nextMs, heardFor = timing.heardFor,
+            lengthMs = length.lengthMs, videoLength = length.videoLength,
             leadMs = if (saved.leadMs == was.leadMs) moved.leadMs else saved.leadMs,
             app = if (saved.app == was.app) moved.app else saved.app,
             artworkUrl = if (saved.artworkUrl == was.artworkUrl) moved.artworkUrl else saved.artworkUrl
@@ -6177,15 +6276,25 @@ internal class MainViewModel(
      * Lines of [song] kept before they could be timed are timed now, by the timed words found for it;
      * [again], all its lines are, as when the words were put in time by hand.
      */
-    private fun timeSavedLines(song: MusicMetadata, again: Boolean = false, before: List<LyricLine> = uiState.lyricLines) {
-        val lines = uiState.lyricLines.takeIf { it.isNotEmpty() } ?: return
-        val texts = lines.map(LyricLine::text)
-        val untimed = uiState.savedLines.filter { it.isOf(song) && (again || !it.timed) }
-        untimed.forEach { saved ->
+    private fun timeSavedLines(song: MusicMetadata, again: Boolean = false, before: List<LyricLine> = uiState.lyricLines, heardFor: String? = null) {
+        val lines = uiState.lyricLines
+        val texts = wordLines()
+        uiState.savedLines.filter { it.isOf(song) }.forEach { saved ->
+            // Only withdraw a time supplied by this recording's singing, even if another time happened to agree.
+            val fromHere = heardFor != null && saved.heardFor == heardFor
+            // A legacy card has a time but no occurrence. Upgrade it only once we can compare every repeat.
+            val legacy = saved.takeIf { heardFor != null && it.needsOccurrence(texts) }
+            val replace = again || fromHere || legacy != null
+            if (saved.timed && !replace) return@forEach
             val index = saved.occurrenceIn(texts, before) ?: saved.occurrenceIn(texts, lines) ?: return@forEach
-            if (!lines[index].heard) return@forEach
-            uiState = uiState.copy(savedLines = savedLinesStore.timed(saved.timedAt(index), again))
+            val now = when {
+                lines.getOrNull(index)?.heard == true -> saved.timedAt(index)
+                fromHere -> saved.copy(startMs = null, endMs = null, nextMs = null, heardFor = null)
+                else -> return@forEach
+            }
+            uiState = uiState.copy(savedLines = savedLinesStore.timed(now, again, heardFor, legacy))
         }
+        cards.timingChanged()
     }
 
     /**
@@ -6261,16 +6370,19 @@ internal class MainViewModel(
 
     private var repeatJob: Job? = null
 
+    private fun repeatWindow(lines: List<LyricLine>, index: Int): LineWindow? {
+        val start = lines.getOrNull(index)?.takeIf { it.heard }?.timeMs ?: return null
+        return LineWindow(start, LineWindow.playedUntil(start, endOf(lines, index), nextStart(lines, index)))
+    }
+
     /**
      * Has the music app play line [index] over and over: back to its start each time it reaches the
      * next line, until stopped. Only while the words follow an app that can be moved.
      */
     fun repeatLine(index: Int) {
         val song = uiState.lyricsFor ?: return
-        val lines = uiState.lyricLines
-        val start = lines.getOrNull(index)?.takeIf { it.heard }?.timeMs ?: return
+        val (start, end) = repeatWindow(uiState.lyricLines, index) ?: return
         if (uiState.following?.let { it.canSeek && it.timingKnown } != true) return
-        val end = LineWindow.playedUntil(start, endOf(lines, index), nextStart(lines, index))
         repeatJob?.cancel()
         uiState = uiState.copy(repeating = index)
         playback?.seekTo(song, inApp(start))
@@ -6568,7 +6680,7 @@ internal class MainViewModel(
                 )
             )
             // Many songs in one have no one sheet to miss.
-            if (answer == ChordFinder.Chords.None && !SongNames.manySongs(song)) problemFound(SongProblem.NO_CHORDS)
+            if (answer == ChordFinder.Chords.None && !SongNames.manySongs(song)) reporting.problemFound(SongProblem.NO_CHORDS)
         }
     }
 
@@ -6723,7 +6835,7 @@ internal class MainViewModel(
         } else {
             null
         }
-        val prepared = preparedOrOlder(destination, metadata, lookup, saved)
+        val prepared = preparedOrOlder(destination, metadata, lookup, saved, uiState.link)
         rememberDestination(destination, prepared)
         return prepared.url.forSharing()
     }
@@ -6735,11 +6847,12 @@ internal class MainViewModel(
 
     /**
      * What [lookup] prepared, or [saved] when an older matcher found it and this lookup got no answer, e.g. offline: what
-     * was found before opens, and stays to be looked up again, rather than a search. Not while TIDAL waits for an album's
-     * edition, see [waitsForEdition].
+     * was found before stays to be looked up again. Wait for the source edition when it can rule out the older match.
      */
-    private fun preparedOrOlder(destination: Destination, metadata: MusicMetadata, lookup: ExactMatcher.Lookup?, saved: PreparedLink?): PreparedLink =
-        saved?.takeIf { it.olderMatcher != null && lookup != null && !matched(lookup.match) && !waitsForEdition(destination.matchService, metadata) }
+    private fun preparedOrOlder(
+        destination: Destination, metadata: MusicMetadata, lookup: ExactMatcher.Lookup?, saved: PreparedLink?, link: MusicLink?
+    ): PreparedLink =
+        saved?.takeIf { it.olderMatcher != null && lookup != null && !matched(lookup.match) && !waitsForEdition(destination.matchService, metadata, link) }
             ?: preparedLink(destination, metadata, lookup)
 
     private fun preparedLink(destination: Destination, metadata: MusicMetadata, lookup: ExactMatcher.Lookup?): PreparedLink {
@@ -6870,7 +6983,7 @@ internal class MainViewModel(
         val saved = entry.destinationLinks[destination.key]
         saved?.takeIf { it.lasting && it.canUseFor(uiState.exactMatch) }?.let { return it.url.forSharing() }
         val lookup = if (uiState.exactMatch && service != null) lookupDestination(service, entry.metadata, saved, entry.link) else null
-        val prepared = preparedOrOlder(destination, entry.metadata, lookup, saved)
+        val prepared = preparedOrOlder(destination, entry.metadata, lookup, saved, entry.link)
         val history = historyStore.remember(entry.link.url, destination.key, prepared)
         uiState = uiState.copy(history = history)
         return prepared.url.forSharing()
@@ -7182,8 +7295,7 @@ internal class MainViewModel(
 
     init {
         // Last, once everything it reads is there: a report owed from before the app was ended goes at each start the user lets reports go.
-        reports?.let { autoReports.keepEarlier(it.version, Report(it.version).android) }
-        sendOwed()
+        reporting.start()
     }
 
     companion object {
@@ -7253,6 +7365,9 @@ internal class MainViewModel(
 
         /** Words a title names a part of a song by, before its number: "Part Two", "Pt. II". */
         private val PART_WORDS = setOf("part", "pt")
+        private val RECORD_UNITS = setOf("inch", "inches")
+        /** The last word of a tag that names a mix, as "(DJ Moth Extended Mix)" does. */
+        private const val MIX = "mix"
         /** A number this long in a title's tag is a year, not a part. */
         private const val YEAR_DIGITS = 4
         /** How long one listen is, at most as long as a song plays on through one that names nothing. */
@@ -7273,20 +7388,40 @@ internal class MainViewModel(
         /**
          * How long until what's heard from [here] in the song on, going by at [speed], has lines sung in it;
          * null when no stretch of the song left has enough. Only from [after] on, when the song was heard
-         * up to there, and [straightOn] from there, wherever the lines are timed.
+         * up to there, and [straightOn] from there, wherever the lines are timed. Only [timing] the
+         * song from its start can use the intro to leave room to decode the first recording.
          */
-        internal fun untilSung(lines: List<LyricLine>, here: Long, speed: Float, after: Long?, straightOn: Boolean = false): Long? {
+        internal fun untilSung(lines: List<LyricLine>, here: Long, speed: Float, after: Long?, straightOn: Boolean = false, timing: Boolean = true): Long? {
             val at = maxOf(here, after ?: here)
+            val opening = timing && after == null
             val heardMs = SingingListener.SECONDS * 1000L - SINGING_TAIL_MS
             val starts = lines.filter { it.text.isNotBlank() && it.timeMs + SINGING_LEAD_MS >= at }
             // Heard from just before a line starts, or now, as one just has: a while opening on music alone, the model may hear only that.
             // Less just before, when that's what lets enough lines after it be heard too, so the line isn't left to the next while.
             // A line alone only when it's heard from its start: its words are all that tell it apart, so one already begun may not be placed.
             val from = if (straightOn) at else starts.withIndex().firstNotNullOfOrNull { (index, line) ->
-                val last = if (line.timeMs >= at && SungAlignment.canPlaceAlone(line, lines)) line.timeMs else starts.getOrNull(index + SINGING_LINES - 1)?.timeMs
-                last?.let { maxOf(at, line.timeMs - SINGING_LEAD_MS, it - heardMs + 1).takeIf { from -> from <= maxOf(at, line.timeMs) } }
+                val alone = line.timeMs >= at && SungAlignment.canPlaceAlone(line, lines)
+                val last = if (alone) line.timeMs else starts.getOrNull(index + SINGING_LINES - 1)?.timeMs
+                val lead = if (opening && index == 0 && alone) openingLead(starts, here, speed) else SINGING_LEAD_MS
+                last?.let { maxOf(at, line.timeMs - lead, it - heardMs + 1).takeIf { from -> from <= maxOf(at, line.timeMs) } }
             } ?: return null
             return ((from - here) / speed).toLong()
+        }
+
+        /**
+         * A line timed near the end of the first decode may already be sung by then. When there is
+         * singing after it too, use the intro to make room for that pause between recordings.
+         * Keep the usual start if the first voice check could hear two lines. Giving those seconds
+         * to the intro instead can make the model hear only music and hide the words.
+         */
+        private fun openingLead(starts: List<LyricLine>, here: Long, speed: Float): Long {
+            val from = starts.first().timeMs - SINGING_LEAD_MS
+            if (speed != 1f || here > SURE_START_MS || from - here < OPENING_DECODE_MS) return SINGING_LEAD_MS
+            val second = starts.getOrNull(1) ?: return SINGING_LEAD_MS
+            val next = from + SingingListener.SECONDS * 1_000L + OPENING_DECODE_MS
+            val oneLine = second.timeMs >= from + SingingListener.FIRST_SECONDS * 1_000L
+            val atRisk = oneLine && starts.last().timeMs > next && starts.any { it.timeMs in next - SINGING_LEAD_MS..next }
+            return if (atRisk) SINGING_LEAD_MS + OPENING_DECODE_MS else SINGING_LEAD_MS
         }
 
         /** How long ago the song can have been heard and still line up a video with it. */
@@ -7341,6 +7476,8 @@ internal class MainViewModel(
         const val SINGING_TAIL_MS = 3_000L
         /** How long before a line's timed to start it's heard from, as the words may be timed a little late. */
         const val SINGING_LEAD_MS = 1_500L
+        /** A phone took 5.8 seconds to decode the first recording. Leave room for that while the intro plays. */
+        private const val OPENING_DECODE_MS = 6_000L
         /** Words heard sung less off than this stay as they are: hearing them is about as exact. */
         const val SINGING_NUDGE_MS = 150L
         /** An app saying it plays from no further than this into the song, as it says it, starts it: where it says is sure. */

@@ -186,7 +186,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                 entry.destinationLinks.forEach { (key, prepared) ->
                     put(key, JSONObject().put("url", prepared.url).put("exact", prepared.exact)
                         .put("matchingEnabled", prepared.matchingEnabled)
-                        .put("matcher", prepared.olderMatcher ?: destinationMatchVersion(entry.link.type, destinationService(key)))
+                        .put("matcher", prepared.olderMatcher ?: destinationMatchVersion(entry.link, destinationService(key)))
                         .putOpt("retry", prepared.retry?.toJson()))
                 }
             })
@@ -236,9 +236,9 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         // An old miss may be found now that a link can supply the recording code itself.
         val service = destinationService(key)
         val matchingEnabled = value.optBoolean("matchingEnabled")
-        val songMiss = (isYouTubeSearchSong(service, type) || isTidalSong(service, type)) && matchingEnabled
+        val songMiss = (isYouTubeSearchSong(service, type) || isTidalSong(service, type) || isSpotifySong(service, type)) && matchingEnabled
         val checkVersion = exact || foundAsAlbum(type) || isTidalArtist(service, type) || songMiss
-        val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(type, service) }
+        val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(link, service) }
         // Even offline, never reuse a Deezer song's old TIDAL link. It may open the opposite edition.
         if (older != null && isTidalSong(service, type) && link.service == MusicService.DEEZER) return@mapNotNull null
         val retry = value.optJSONObject("retry")?.let { ExactMatcher.Retry.fromJson(it) }
@@ -246,18 +246,20 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     }.toMap()
 
     /**
-     * The matcher's version what's found for an item of [type] on [service] is kept at, so what was found before
+     * The matcher's version what's found for [link] on [service] is kept at, so what was found before
      * a fix for it is found again: the highest that applies. An album's, and a playlist's looked up as an album, on every
      * service, from [FIRST_LINK_ALBUM_MATCH_VERSION]; a TIDAL album's from [FIRST_TIDAL_EDITION_MATCH_VERSION]; a TIDAL
      * artist's from [FIRST_TIDAL_ARTIST_MATCH_VERSION], see [matchVersion].
      */
-    private fun destinationMatchVersion(type: ItemType, service: MusicService?): Int {
+    private fun destinationMatchVersion(link: MusicLink, service: MusicService?): Int {
+        // An exact destination for a playlist comes from the album lookup for a set without tracks.
+        val type = if (link.type == ItemType.PLAYLIST) ItemType.ALBUM else link.type
         val floor = when {
             isTidalAlbum(service, type) -> FIRST_TIDAL_EDITION_MATCH_VERSION
-            foundAsAlbum(type) -> FIRST_LINK_ALBUM_MATCH_VERSION
+            type == ItemType.ALBUM -> FIRST_LINK_ALBUM_MATCH_VERSION
             else -> BASE_MATCH_VERSION
         }
-        return maxOf(matchVersion(service, type), floor)
+        return maxOf(matchVersion(service, type, link), floor)
     }
 
     private fun destinationService(key: String): MusicService? {
@@ -343,7 +345,8 @@ private val MusicLink.tellsEdition: Boolean
         type == ItemType.ALBUM && service in setOf(MusicService.DEEZER, MusicService.APPLE_MUSIC, MusicService.SPOTIFY)
 
 private val MusicLink.hasCatalogAlbum: Boolean
-    get() = type != ItemType.ARTIST && (service == MusicService.APPLE_MUSIC || service == MusicService.DEEZER)
+    get() = isSpotifySong(service, type) ||
+        type != ItemType.ARTIST && (service == MusicService.APPLE_MUSIC || service == MusicService.DEEZER)
 
 /** Fill missing catalogue details while keeping the saved tracks in order. */
 private fun MusicMetadata.withMissingCatalogueDetails(latest: MusicMetadata): MusicMetadata =

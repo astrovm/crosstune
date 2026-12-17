@@ -46,6 +46,11 @@ class SungWordsTest {
         assertNull(sung("[BLANK_AUDIO]", "(rock").voiceAtMs)
         assertEquals(100L, sung("♪", "Every", "time", "♪").voiceAtMs)
         assertEquals(200L, sung("(rock", "music)", "Every").voiceAtMs)
+        assertEquals(0L, sung("[Music]Every", "time").voiceAtMs)
+        assertEquals(100L, sung("(rock", "music)Every", "time").voiceAtMs)
+        assertNull(sung("[Music](applause)", "♪").voiceAtMs)
+        assertEquals(100L, sung("[Music][slow", "drums]Every").voiceAtMs)
+        assertEquals(100L, sung("[Music", "]Every", "time").voiceAtMs)
     }
 
     @Test
@@ -100,6 +105,8 @@ class SungWordsTest {
         // Picked up as the last timed line is sung, it's that line: none timed starts after, and the first has no time.
         assertEquals(2, SungAlignment.firstSungFrom(lines, 500, 7_000))
         assertEquals(-1, SungAlignment.firstSungFrom(listOf(lines[0], lines[3]), 500, 0))
+        // With every line timed, the very first can be the one sung.
+        assertEquals(0, SungAlignment.firstSungFrom(lines.subList(1, 3), 500, 0))
     }
 
     @Test
@@ -207,6 +214,103 @@ class SungWordsTest {
         ))
         assertEquals(1_000L, SungAlignment.shiftMs(sung, fromTheStart, lines))
         assertEquals(mapOf(0 to 1_000L, 1 to 4_000L, 2 to 7_000L), SungAlignment.linesMs(sung, fromTheStart, lines, 1_000))
+    }
+
+    @Test
+    fun aPhraseHeardAcrossLinesCanPlaceThemEvenWithTheirFirstSyllablesMissing() {
+        // Only four syllables of each line match. The first, the only one with a written time, is misheard each time.
+        val lines = timed("春あいうえ", "夏かきくけ", "秋さしすせ", "冬", startMs = 1_000, gapMs = 1_400)
+        val phrase = HeardWord("らあいうえりかきくけるさしすせ", 1_000 + SungAlignment.HEARD_LATE_MS)
+        // Sung at 280 ms a syllable, guessed at 224 ms. The middle guess is three syllables in.
+        assertEquals(168L, SungAlignment.shiftMs(Sung(0, listOf(phrase)), fromTheStart, lines))
+        val intro = listOf(HeardWord("声", 0), HeardWord("(upbeat", 400), HeardWord("music)", 800))
+        assertEquals(168L, SungAlignment.shiftMs(Sung(0, intro + phrase), fromTheStart, lines))
+        // The model sometimes puts the cue and the first phrase in the same word.
+        val afterMusic = phrase.copy(text = "[音楽]" + phrase.text)
+        assertEquals(168L, SungAlignment.shiftMs(Sung(0, listOf(afterMusic)), fromTheStart, lines))
+        val afterIntro = listOf(HeardWord("[upbeat", 0), phrase.copy(text = "music]" + phrase.text))
+        assertEquals(168L, SungAlignment.shiftMs(Sung(0, afterIntro), fromTheStart, lines))
+        val echo = phrase.copy(text = "(らあいうえ)" + phrase.text.drop(5))
+        assertEquals(168L, SungAlignment.shiftMs(Sung(0, listOf(echo)), fromTheStart, lines))
+    }
+
+    @Test
+    fun aPhraseOnEitherSideOfTheMusicCannotSupplyHalfALineEach() {
+        val lines = listOf(
+            LyricLine(1_000, "春あいうえ"), LyricLine(2_400, "夏かきくけ"), LyricLine(3_800, "間"),
+            LyricLine(8_800, "秋さしすせ"), LyricLine(10_200, "冬")
+        )
+        // The only matches for the second line are か before the rest and け after it.
+        for (cue in listOf("[Music]", "♪", "(upbeat music)")) {
+            val sung = Sung(0, listOf(HeardWord("らあいうえりかぬ", 2_400), HeardWord(cue, 4_640), HeardWord("ぬけるさしすせ", 9_640)))
+            assertNull(cue, SungAlignment.shiftMs(sung, fromTheStart, lines))
+            assertFalse(cue, 1 in SungAlignment.linesMs(sung, fromTheStart, lines, 1_112L))
+        }
+    }
+
+    @Test
+    fun aWholeLineShiftCannotBorrowTheWordBeforeABreak() {
+        val lines = listOf(LyricLine(8_000, "Under the stars we go home"))
+        val rest = listOf(
+            HeardWord("the", 8_700), HeardWord("stars", 9_000), HeardWord("we", 9_300),
+            HeardWord("go", 9_600), HeardWord("home", 9_900)
+        )
+        val afterMusic = Sung(0, listOf(HeardWord("Night", 2_400), HeardWord("[Music]", 2_900)) + rest)
+        assertNull(SungAlignment.shiftMs(afterMusic, fromTheStart, lines))
+        assertEquals(mapOf(0 to 8_000L), SungAlignment.linesMs(afterMusic, fromTheStart, lines, 0))
+        val samePhrase = Sung(0, listOf(HeardWord("Other", 8_400)) + rest)
+        assertEquals(0L, SungAlignment.shiftMs(samePhrase, fromTheStart, lines))
+    }
+
+    @Test
+    fun theLastWordBeforeMusicCannotStandInForTheFirstOneAfterIt() {
+        val lines = listOf(LyricLine(2_000, "Under the stars"))
+        val sung = Sung(0, listOf(
+            HeardWord("Night", 1_850), HeardWord("[Music]", 2_000),
+            HeardWord("the", 2_800), HeardWord("stars", 3_100)
+        ))
+        // The pair confirms the line. Only the written time tells where it starts.
+        assertEquals(mapOf(0 to 2_000L), SungAlignment.linesMs(sung, fromTheStart, lines, 0))
+    }
+
+    @Test
+    fun thePhraseMustAgreeWithTheShiftWhereItReachesTheNextLine() {
+        val first = HeardWord("らあいうえりかきくけ", SungAlignment.HEARD_LATE_MS)
+        val sung = Sung(0, listOf(first, HeardWord("るさしすせ", first.atMs + 2_800)))
+        fun shift(secondMs: Long): Long? {
+            val lines = listOf(LyricLine(0, "春あいうえ"), LyricLine(secondMs, "夏かきくけ"), LyricLine(3_100, "秋さしすせ"), LyricLine(4_000, "冬"))
+            return SungAlignment.shiftMs(sung, fromTheStart, lines)
+        }
+        // The first match on line two is 664 ms early, just within 500 ms of the 164 ms the others tell.
+        assertEquals(-164L, shift(2_200))
+        assertNull(shift(2_202))
+    }
+
+    @Test
+    fun aRestBetweenPhrasesLeavesTheGuessedSyllablesAtTheirWordStarts() {
+        // Each phrase ends with the last three syllables of a line. At 176 ms per written syllable, their middle
+        // is 2,288 ms in. Spreading them till the next word would put them in the next line.
+        val lead = "夜".repeat(12)
+        val lines = timed(lead + "あいう", lead + "かきく", lead + "さしす", "冬", gapMs = 3_300)
+        val words = listOf("ぬぬぬぬあいう", "ぬぬぬぬかきく", "ぬぬぬぬさしす").mapIndexed { i, text ->
+            HeardWord(text, i * 3_300L + 2_288 + SungAlignment.HEARD_LATE_MS)
+        }
+        assertEquals(0L, SungAlignment.shiftMs(Sung(0, words), fromTheStart, lines))
+
+        // Even the first syllable of the next line heard with the last phrase leaves the other starts in agreement.
+        val across = words.dropLast(1) + words.last().copy(text = words.last().text + "冬")
+        assertEquals(0L, SungAlignment.shiftMs(Sung(0, across), fromTheStart, lines))
+
+        // Now the starts disagree. Separate words heard together and a short word with no
+        // syllable times give no reason to spread the earlier phrases across their rests.
+        val later = words.mapIndexed { i, word -> word.copy(atMs = word.atMs + i * 500L) }
+        val after = later.last().atMs + 1_960
+        val more = lines + LyricLine(13_200, "花")
+        fun followedBy(vararg last: HeardWord) = SungAlignment.shiftMs(Sung(0, later + last), fromTheStart, more)
+        assertNull(SungAlignment.shiftMs(Sung(0, later), fromTheStart, lines))
+        assertNull(followedBy(HeardWord("冬", after), HeardWord("花", after)))
+        assertNull(followedBy(HeardWord("冬花", after)))
+        assertNull(followedBy(HeardWord("冬ぬぬぬ花", after)))
     }
 
     @Test
@@ -1179,6 +1283,208 @@ class SungWordsTest {
         assertNull(SungAlignment.shiftMs(Sung(0, listOf(HeardWord("Every", 500))), fromTheStart, verseAndChorus))
     }
 
+    /** Twelve lines five seconds apart, no word in two of them. */
+    private val takeLines = timed(
+        "amber lanterns drift slowly home", "brave sailors whistle under clouds", "crimson rivers carry fallen leaves",
+        "dusty roads remember quiet footsteps", "eager sparrows gather near windows", "frozen meadows sparkle beneath moonlight",
+        "gentle thunder rolls across valleys", "hollow bells echo through canyons", "ivory towers lean toward oceans",
+        "jagged cliffs guard sleeping harbors", "kindred spirits wander lonely streets", "lucky stars shine above deserts",
+        gapMs = 5_000,
+    )
+
+    /**
+     * The [at]th word of the [index]th of [all], heard [shiftMs] later than it's timed, about where it is in its line,
+     * as a line timed as a whole is guessed: its words spread by their letters over most of its time.
+     */
+    private fun wordOf(all: List<LyricLine>, index: Int, at: Int, shiftMs: Long): HeardWord {
+        val line = all[index]
+        val words = line.text.split(' ')
+        val sungFor = all[index + 1].timeMs - line.timeMs
+        return HeardWord(words[at], line.timeMs + shiftMs + SungAlignment.HEARD_LATE_MS + sungFor * words.take(at).sumOf { it.length } * 4 / 5 / words.sumOf { it.length })
+    }
+
+    /** The middle three words of each of [lines] in [all], heard [shiftMs] later than they're timed. */
+    private fun middles(all: List<LyricLine>, lines: List<Int>, shiftMs: Long) = Sung(0, lines.flatMap { index -> (1..3).map { wordOf(all, index, it, shiftMs) } })
+
+    private fun corroborated(earlier: Sung, sung: Sung, lines: List<LyricLine> = takeLines) =
+        SungAlignment.corroboratedMs(earlier, fromTheStart, sung, fromTheStart, lines)
+
+    @Test
+    fun twoWhilesThatEachHeardTooLittleAgreeHowFarOffTheLinesAre() {
+        val earlier = middles(takeLines, listOf(2, 3), 23_600)
+        val later = middles(takeLines, listOf(6, 7), 23_600)
+        // Neither tells alone.
+        assertNull(SungAlignment.shiftMs(earlier, fromTheStart, takeLines))
+        assertNull(SungAlignment.shiftMs(later, fromTheStart, takeLines))
+        assertEquals(23_600L, corroborated(earlier, later))
+        // Earlier too.
+        assertEquals(-17_300L, corroborated(middles(takeLines, listOf(4, 5), -17_300), middles(takeLines, listOf(9, 10), -17_300)))
+        // Heard while the song was elsewhere, where it was is what counts.
+        assertEquals(23_600L, SungAlignment.corroboratedMs(Sung(5_000, earlier.words), { it - 5_000 }, Sung(9_000, later.words), { it - 9_000 }, takeLines))
+    }
+
+    @Test
+    fun twoWhilesDontAgreeOnAChorusSungAsMuchElsewhere() {
+        // Lines 2 and 3 sung again a minute later: the earlier while could be either.
+        val lines = (takeLines + timed(takeLines[2].text, takeLines[3].text, "ooh ooh", startMs = 70_000, gapMs = 5_000)).sortedBy { it.timeMs }
+        assertNull(corroborated(middles(lines, listOf(2, 3), 23_600), middles(lines, listOf(6, 7), 23_600), lines))
+    }
+
+    @Test
+    fun twoWhilesHearingDifferentLinesOfAChorusSungTwiceDontAgree() {
+        val earlier = middles(takeLines, listOf(2, 3), 23_600)
+        val later = middles(takeLines, listOf(4, 5), 23_600)
+        assertEquals(23_600L, corroborated(earlier, later))
+        // Lines 2 to 5 sung again a minute later: each while hears lines of its own, but both could be either chorus.
+        val lines = (takeLines + timed(*takeLines.subList(2, 6).map { it.text }.toTypedArray(), "ooh ooh", startMs = 70_000, gapMs = 5_000)).sortedBy { it.timeMs }
+        assertNull(corroborated(middles(lines, listOf(2, 3), 23_600), middles(lines, listOf(4, 5), 23_600), lines))
+    }
+
+    @Test
+    fun twoWhilesAgreeOnlyOnLinesOfTheirOwn() {
+        // The later while hears the rest of a line the earlier one did.
+        val earlier = Sung(0, middles(takeLines, listOf(2), 23_600).words + (1..2).map { wordOf(takeLines, 3, it, 23_600) })
+        val later = Sung(0, (3..4).map { wordOf(takeLines, 3, it, 23_600) } + middles(takeLines, listOf(6, 7), 23_600).words)
+        assertNull(corroborated(earlier, later))
+        assertEquals(23_600L, corroborated(earlier, Sung(0, later.words.drop(2))))
+        // Nor when one heard nothing of the lines, or neither did.
+        assertNull(corroborated(Sung(0, listOf(HeardWord("nothing", 20_000), HeardWord("here", 20_300))), middles(takeLines, listOf(6, 7), 23_600)))
+        assertNull(corroborated(Sung(0, listOf(HeardWord("nothing", 1_000))), Sung(0, listOf(HeardWord("here", 2_000)))))
+        assertNull(corroborated(Sung(0, emptyList()), middles(takeLines, listOf(6, 7), 23_600)))
+    }
+
+    @Test
+    fun twoWhilesMustBeHeardOneAfterTheOther() {
+        // The later while starts before the earlier one ends.
+        assertNull(corroborated(middles(takeLines, listOf(2, 7), 23_600), middles(takeLines, listOf(4, 5), 23_600)))
+        // Starting the exact millisecond the earlier while ends is still one after the other; one ms sooner is not.
+        val earlier = middles(takeLines, listOf(2, 3), 23_600)
+        val later = middles(takeLines, listOf(6, 7), 23_600)
+        val end = earlier.words.maxOf { it.atMs }
+        assertEquals(23_600L, corroborated(earlier, Sung(0, listOf(HeardWord("gap", end)) + later.words)))
+        assertNull(corroborated(earlier, Sung(0, listOf(HeardWord("gap", end - 1)) + later.words)))
+    }
+
+    @Test
+    fun wordsHeardOneHereAndOneThereDontAgree() {
+        // Only one word of each line, so none heard one after the other matches.
+        fun single(lines: List<Int>) = Sung(0, lines.map { wordOf(takeLines, it, 1, 23_600) })
+        assertNull(corroborated(single(listOf(2, 3, 4, 5)), single(listOf(7, 8, 9, 10))))
+    }
+
+    @Test
+    fun fourWordsInEachWhileOverThreeLinesAreEnough() {
+        // Two words of each of two lines, then four of a third.
+        val earlier = Sung(0, (1..2).map { wordOf(takeLines, 2, it, 23_600) } + (1..2).map { wordOf(takeLines, 3, it, 23_600) })
+        val later = (0..3).map { wordOf(takeLines, 6, it, 23_600) }
+        assertEquals(23_600L, corroborated(earlier, Sung(0, later)))
+        // Over two lines, they aren't.
+        assertNull(corroborated(Sung(0, (0..3).map { wordOf(takeLines, 2, it, 23_600) }), Sung(0, later)))
+    }
+
+    @Test
+    fun aWhileThatMakesOutTooFewWordsDoesntAgreeHoweverManyTheOtherDoes() {
+        val later = (0..3).map { wordOf(takeLines, 6, it, 23_600) }
+        // Three words in one while aren't enough, though the other made out four.
+        val earlier = Sung(0, (1..2).map { wordOf(takeLines, 2, it, 23_600) } + (1..2).map { wordOf(takeLines, 3, it, 23_600) })
+        assertNull(corroborated(earlier, Sung(0, later.dropLast(1))))
+        // Nor two, as a couple of letters of a Japanese word are, though the other made out nine over three lines.
+        assertNull(corroborated(middles(takeLines, listOf(2, 3, 4), 23_600), Sung(0, later.take(2))))
+        assertNull(corroborated(Sung(0, (1..2).map { wordOf(takeLines, 2, it, 23_600) }), middles(takeLines, listOf(6, 7, 8), 23_600)))
+    }
+
+    @Test
+    fun aWhileHeardBetterElsewhereDoesntAgree() {
+        val earlier = middles(takeLines, listOf(2, 3, 4), 23_600)
+        val later = (0..3).map { wordOf(takeLines, 6, it, 23_600) }
+        assertEquals(23_600L, corroborated(earlier, Sung(0, later)))
+        // Five words of a line sung later, heard as if it were 8 s off, are more than the later while heard here.
+        assertNull(corroborated(earlier, Sung(0, later + (0..4).map { wordOf(takeLines, 10, it, 8_000) })))
+        // Another offset exactly two seconds away is still the same place, not a rival one.
+        val nearEarlier = Sung(
+            0,
+            listOf(wordOf(takeLines, 0, 0, 21_600)) +
+                (1..3).map { wordOf(takeLines, 2, it, 22_600) } +
+                (1..2).map { wordOf(takeLines, 3, it, 22_600) }
+        )
+        val nearLater = Sung(0, (0..3).map { wordOf(takeLines, 6, it, 23_600) } + wordOf(takeLines, 6, 4, 24_100))
+        assertEquals(23_600L, corroborated(nearEarlier, nearLater))
+    }
+
+    @Test
+    fun aWhileThatMatchesTheLinesTimedWhereItWasHeardStays() {
+        // The words the earlier while makes out are sung one after the other in the line timed where it was heard too,
+        // timed word by word further apart than heard, as a chorus sung again more slowly would be: they may be that
+        // one, so the lines aren't moved.
+        fun withEchoAt(slot: Int, words: List<String>) = takeLines.mapIndexed { index, line ->
+            if (index != slot) line else LyricLine(line.timeMs, words.joinToString(" "), words.mapIndexed { at, word -> TimedWord(line.timeMs + at * 2_000L, word) })
+        }
+        val again = "rivers carry fallen roads remember quiet".split(' ')
+        val lines = withEchoAt(7, again)
+        val later = middles(lines, listOf(8, 9), 23_600)
+        assertNull(corroborated(middles(lines, listOf(2, 3), 23_600), later, lines))
+        // Exactly half the earlier while's words matching in a run where timed still stays; fewer than half agrees.
+        val halfLines = withEchoAt(7, again.take(3))
+        assertNull(corroborated(middles(halfLines, listOf(2, 3), 23_600), middles(halfLines, listOf(8, 9), 23_600), halfLines))
+        val lessLines = withEchoAt(7, again.take(2))
+        assertEquals(23_600L, corroborated(middles(lessLines, listOf(2, 3), 23_600), middles(lessLines, listOf(8, 9), 23_600), lessLines))
+        // Matching there less than half as well as far off, they agree.
+        assertEquals(23_600L, corroborated(middles(lines, listOf(2, 3, 4, 5, 6), 23_600), later, lines))
+        // Up to ten seconds off (MAX_SHIFT_MS), matching where timed does not hold the lines back; beyond ten seconds it does.
+        val nearEcho = withEchoAt(4, again)
+        assertEquals(9_600L, corroborated(middles(nearEcho, listOf(2, 3), 9_600), middles(nearEcho, listOf(8, 9), 9_600), nearEcho))
+        assertNull(corroborated(middles(nearEcho, listOf(2, 3), 10_600), middles(nearEcho, listOf(8, 9), 10_600), nearEcho))
+    }
+
+    @Test
+    fun twoWhilesDontAgreeOnLinesSungOverAndOver() {
+        // The same line sung four times in a row: the earlier while could be hearing any two of them.
+        val lines = takeLines.mapIndexed { index, line -> if (index in 2..5) line.copy(text = takeLines[2].text) else line }
+        assertNull(corroborated(middles(lines, listOf(2, 3), 23_600), middles(lines, listOf(8, 9), 23_600), lines))
+    }
+
+    /** The first three words of each of [lines] in [all], heard [shiftMs] later than they're timed: where each starts. */
+    private fun firsts(all: List<LyricLine>, lines: List<Int>, shiftMs: Long) = lines.flatMap { index -> (0..2).map { wordOf(all, index, it, shiftMs) } }
+
+    @Test
+    fun linesHeardStartingAgreeHowFarOffMoreCloselyThanWordsGuessedInsideThem() {
+        // Words inside the later while's lines are heard 1.2 s later than their letters guess, as a phrase sung with a rest can be.
+        val later = middles(takeLines, listOf(6, 7, 8), 24_800)
+        assertEquals(24_800L, corroborated(middles(takeLines, listOf(2, 3), 23_600), later))
+        // Two lines heard from their starts say where they are.
+        assertEquals(23_600L, corroborated(Sung(0, firsts(takeLines, listOf(2, 3), 23_600)), later))
+        // So do lines heard starting near where the rest are, up to two seconds off, but not those heard further off.
+        assertEquals(23_600L, corroborated(Sung(0, firsts(takeLines, listOf(0, 1), 21_600) + firsts(takeLines, listOf(2, 3), 23_600)), later))
+        val anchor = (1..2).map { wordOf(takeLines, 4, it, 24_800) } + (1..2).map { wordOf(takeLines, 5, it, 24_800) }
+        assertEquals(22_800L, corroborated(Sung(0, firsts(takeLines, listOf(2, 3), 22_800) + anchor), later))
+        assertEquals(24_800L, corroborated(Sung(0, firsts(takeLines, listOf(2, 3), 22_799) + anchor), later))
+    }
+
+    @Test
+    fun wordsAtTheEdgeOfTheOneSecondWindowStillCountInARun() {
+        val wide = takeLines.mapIndexed { index, line ->
+            if (index != 6) line else LyricLine(line.timeMs, line.text, line.text.split(' ').mapIndexed { at, word -> TimedWord(line.timeMs + at * 2_000L, word) })
+        }
+        val words = wide[6].text.split(' ')
+        val base = wide[6].timeMs + 24_000L
+        val atEdges = Sung(
+            0,
+            listOf(
+                HeardWord(words[0], base + 1_000L),
+                HeardWord(words[1], base + 2_000L),
+                HeardWord(words[2], base + 4_000L),
+                HeardWord(words[3], base + 6_000L - 1_000L),
+            )
+        )
+        assertEquals(23_600L, corroborated(middles(wide, listOf(2, 3), 23_600), atEdges, wide))
+    }
+
+    @Test
+    fun oneLineHeardFromItsStartAloneDoesntSayHowFarOff() {
+        val earlier = firsts(takeLines, listOf(2), 23_600) + (1..3).map { wordOf(takeLines, 3, it, 23_600) }
+        assertEquals(24_800L, corroborated(Sung(0, earlier), middles(takeLines, listOf(6, 7, 8), 24_800)))
+    }
+
     private val modelBytes = "a model, as far as a test knows".toByteArray()
     private val modelSha = MessageDigest.getInstance("SHA-256").digest(modelBytes).joinToString("") { "%02x".format(it) }
 
@@ -1255,6 +1561,7 @@ class SungWordsTest {
         // Three of one word is the model going round. A mark between them is not another word.
         assertFalse(sung("H3B", "H3B", "H3B").sings)
         assertFalse(sung("H3B", "...", "H3B", "H3B").sings)
+        assertFalse(sung("[Music]H3B", "H3B", "(rain)", "H3B").sings)
         assertFalse(sung().sings)
     }
 }

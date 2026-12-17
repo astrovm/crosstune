@@ -88,6 +88,40 @@ class AlbumEditionTest {
     private fun onTidal(link: String, matcher: ExactMatcher = ExactMatcher(fake.client(), "US")): ExactMatcher.Match =
         runBlocking { matcher.lookFor(MusicService.TIDAL, metadata(link)) }
 
+    // US storefront, 2026-12-16. Every barcode returned the same three Apple collections.
+    // Only the deluxe edition adds Live Life (US Album Edit) after Get Up.
+    @Test
+    fun misfitsStandardAndDeluxeOpenTheirOwnAlbumsOnBothServices() = runBlocking {
+        val replies = JSONObject(tidalFixture("misfits"))
+        val client = fake.inlineClient()
+        val matcher = ExactMatcher(client, "US", Dispatchers.Unconfined, cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
+        val resolver = LinkResolver(client, Dispatchers.Unconfined)
+        fake.handler = { request -> FakeSpotify.html(request, misfitsAnswer(replies, request)) }
+        val editions = listOf(Triple("1642495688", 882427662, 483996215), Triple("1530142463", 881980942, 483838869))
+        val results = editions.flatMap { (id, _, _) ->
+            val link = checkNotNull(MusicLinks.parse("https://music.apple.com/us/album/misfits/$id"))
+            val resolved = resolver.resolve(link) as Resolution.Resolved
+            listOf(MusicService.DEEZER, MusicService.TIDAL).map { matcher.lookup(it, resolved.metadata, link = resolved.link).match }
+        }
+        assertEquals(editions.flatMap { (_, deezer, tidal) ->
+            listOf(ExactMatcher.Match.Found("https://www.deezer.com/album/$deezer"), ExactMatcher.Match.Found("https://tidal.com/browse/album/$tidal"))
+        }, results)
+    }
+
+    @Test
+    fun aCleanAppleAlbumOpensItsCleanDeezerEditionWhenExplicitComesFirst() = runBlocking {
+        val matcher = ExactMatcher(fake.client(), "US", cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
+        for ((source, album) in listOf(APPLE_CLEAN to DEEZER_CLEAN, APPLE_EXPLICIT to DEEZER_EXPLICIT)) {
+            val url = "https://music.apple.com/us/album/damn/$source"
+            val item = metadata(url)
+            val expected = ExactMatcher.Match.Found("https://www.deezer.com/album/$album")
+            val link = (MusicLinks.parse(url) as LinkInput.Link).link
+            assertEquals(expected, matcher.lookup(MusicService.DEEZER, item, link = link).match)
+            // The same metadata can come from a saved song without a source URL. Its edition still matters to the cache.
+            assertEquals(expected, matcher.lookFor(MusicService.DEEZER, item.copy(url = null)))
+        }
+    }
+
     private fun asked(path: String) = fake.requestedUrls.filter { it.toHttpUrl().encodedPath == path }
 
     @Test
@@ -272,7 +306,7 @@ class AlbumEditionTest {
         val damn = metadata("https://www.deezer.com/album/$DEEZER_CLEAN").copy(explicit = null, upc = null)
         fun onTidal(album: MusicMetadata) = runBlocking { matcher.lookFor(MusicService.TIDAL, album) }
         // What was found before editions counted, kept under the key it had then, isn't taken.
-        runBlocking { cache.put("find@$BASE_MATCH_VERSION|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${damn.url.orEmpty()}", "https://tidal.com/browse/album/999") }
+        runBlocking { cache.put("find@29|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${damn.url.orEmpty()}", "https://tidal.com/browse/album/999") }
         // Saying neither, Deezer's first opens, the explicit one.
         assertEquals(EXPLICIT, onTidal(damn))
         // Saying only its barcode, or only its edition, isn't what was found saying neither.
@@ -660,32 +694,37 @@ class AlbumEditionTest {
     }
 
     @Test
-    fun onlyTidalRemembersAnAlbumsEditionsApart() {
+    fun deezerAndTidalRememberAnAlbumsEditionsApart() {
         val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
         val matcher = ExactMatcher(fake.client(), "US", cache = cache)
         // What was found for an album before editions counted, as Recent keeps it, is found again once it says its edition.
         val unsaid = metadata("https://www.deezer.com/album/$DEEZER_CLEAN").copy(explicit = null, upc = null)
-        val onDeezer = runBlocking { matcher.lookFor(MusicService.DEEZER, unsaid) }
+        val clean = unsaid.copy(explicit = false, upc = UPC_CLEAN)
+        val unmarked = ExactMatcher.Match.Found("https://www.deezer.com/album/$DEEZER_EXPLICIT")
+        val marked = ExactMatcher.Match.Found("https://www.deezer.com/album/$DEEZER_CLEAN")
+        assertEquals(unmarked, runBlocking { matcher.lookFor(MusicService.DEEZER, unsaid) })
+        assertEquals(marked, runBlocking { matcher.lookFor(MusicService.DEEZER, clean) })
         val again = answeringAsFake()
         val remembered = ExactMatcher(again.client(), "US", cache = cache)
-        assertEquals(onDeezer, runBlocking { remembered.lookFor(MusicService.DEEZER, unsaid.copy(explicit = false, upc = UPC_CLEAN)) })
-        // But not on TIDAL, where what was found before editions counted, under the key it had then, may be the other one.
+        assertEquals(unmarked, runBlocking { remembered.lookFor(MusicService.DEEZER, unsaid) })
+        assertEquals(marked, runBlocking { remembered.lookFor(MusicService.DEEZER, clean) })
+        // A TIDAL result saved before editions counted can still point to the other one.
         val previous = "find@${MATCH_VERSION - 1}|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${unsaid.url.orEmpty()}"
         val before = "find@$BASE_MATCH_VERSION|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${unsaid.url.orEmpty()}"
         val kind = unsaid.releaseType?.let { "|kind=$it" }.orEmpty()
-        val clean = unsaid.copy(explicit = false, upc = UPC_CLEAN)
         runBlocking {
             cache.put(before, EXPLICIT.url)
             cache.put("$previous|edition|false|$UPC_CLEAN$kind", EXPLICIT.url)
         }
         assertEquals(CLEAN, runBlocking { matcher.lookFor(MusicService.TIDAL, clean) })
-        // A playlist looked up as an album keeps its version. A TIDAL song from before recording codes is looked up again.
+        // An empty set looked up as an album shares the verified answer, even if it had an old one of its own.
         runBlocking {
-            cache.put("$before|edition|null|$kind", EXPLICIT.url)
-            cache.put("find@$BASE_MATCH_VERSION|TIDAL|TRACK|DNA.|Kendrick Lamar|", "https://tidal.com/browse/track/1")
+            cache.put("$before|edition|false|$UPC_CLEAN$kind", EXPLICIT.url)
+            cache.put("find@29|TIDAL|TRACK|DNA.|Kendrick Lamar|", "https://tidal.com/browse/track/1")
         }
-        assertEquals(EXPLICIT, runBlocking { remembered.lookFor(MusicService.TIDAL, unsaid.copy(type = ItemType.PLAYLIST, tracks = emptyList())) })
+        assertEquals(CLEAN, runBlocking { remembered.lookFor(MusicService.TIDAL, clean.copy(type = ItemType.PLAYLIST, tracks = emptyList())) })
         assertTrue(again.requestedUrls.isEmpty())
+        // A TIDAL song from before recording codes is looked up again.
         assertEquals(ExactMatcher.Match.Failed, runBlocking { remembered.lookFor(MusicService.TIDAL, MusicMetadata("DNA.", "Kendrick Lamar")) })
         assertTrue(again.requestedUrls.any { it.toHttpUrl().encodedPath == "/search/track" })
     }
@@ -705,4 +744,16 @@ class AlbumEditionTest {
         val CLEAN = ExactMatcher.Match.Found("https://tidal.com/browse/album/72694621")
         val EXPLICIT = ExactMatcher.Match.Found("https://tidal.com/browse/album/72694579")
     }
+}
+
+// The three UPC lookups in the US storefront returned identical collections, in the same order.
+internal fun misfitsAnswer(replies: JSONObject, request: Request): String {
+    val url = request.url
+    val key = when (url.host) {
+        "itunes.apple.com" -> url.queryParameter("id") ?: "reverse"
+        "api.deezer.com" -> if (url.encodedPath == "/search/album") "search" else url.encodedPath.removePrefix("/album/")
+        "api.tidal.com" -> requireNotNull(url.queryParameter("upc"))
+        else -> error("Unexpected request $url")
+    }
+    return replies.getJSONObject(key).toString()
 }

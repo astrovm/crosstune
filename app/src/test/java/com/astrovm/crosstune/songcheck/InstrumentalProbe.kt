@@ -104,7 +104,7 @@ class InstrumentalProbe {
             // The app's own tests, as LyricsFinder.Answer has them.
             val exact = asked != null && SongNames.normalize(name) == SongNames.normalize(asked.title) && SongNames.sameArtist(by, asked.artist)
             val belongs = asked != null && (SongNames.wordsMatch(name, asked.title) || SongNames.sameVersion(asked.title, name, copy.optString("albumName"))) &&
-                SongNames.artistInside(by, SongNames.withGuests(asked.artist, asked.title))
+                SongNames.leadInside(by, SongNames.withGuests(asked.artist, asked.title))
             // This very recording, as LyricsFinder's Answer.isRecording has it.
             val seconds = (copy.opt("duration") as? Number)?.toDouble()
             val asLong = seconds == null || lengthMs == null || abs(seconds * 1000 - lengthMs) <= LyricsFinder.SAME_LENGTH_MS

@@ -623,7 +623,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         const val ACTION_UNLOCK = "com.astrovm.crosstune.floating.UNLOCK"
         const val ACTION_CLOSE = "com.astrovm.crosstune.floating.CLOSE"
         const val EXTRA_COVER = "com.astrovm.crosstune.floating.COVER"
-        private const val CHANNEL = "floating_lyrics"
+        const val CHANNEL = "floating_lyrics"
         private const val NOTIFICATION_ID = 1
 
         private const val UNLOCK_DP = 48

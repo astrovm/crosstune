@@ -99,6 +99,13 @@ internal class ShazamGapStore(private val preferences: SharedPreferences) {
 internal class LeadStore(private val preferences: SharedPreferences) {
     fun load(song: MusicMetadata): Long? = lead(kept(song))
 
+    /** The most recently kept valid lead among [songs], e.g. with or without the video's length. */
+    fun loadMostRecent(vararg songs: MusicMetadata): Long? {
+        val wanted = songs.mapTo(mutableSetOf(), RecordingKey::of)
+        val all = all()
+        return all.keys().asSequence().filter { it in wanted }.mapNotNull { lead(all.opt(it)) }.lastOrNull()
+    }
+
     /** How long the recording Shazam placed [song] in was, as its lead was learnt; null when it didn't say, or it's not kept. */
     fun placedInMs(song: MusicMetadata): Long? = (kept(song) as? JSONObject)?.takeIf { lead(it) != null }?.positiveLong(LENGTH)
 

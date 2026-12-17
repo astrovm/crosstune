@@ -1,5 +1,9 @@
 package com.astrovm.crosstune
 
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.intl.LocaleList
@@ -15,6 +19,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,6 +39,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** Readings over a line laid out as a whole, with real text. */
@@ -472,6 +481,85 @@ class RubyLineTest {
         val places = readingPlaces(parts, words, cardOver, measurer)
         assertEquals(listOf("saranghaeyo"), places.map { it.reading })
         assertTrue(places.single().row in 1 until words.lineCount)
+    }
+
+    @Test
+    @Config(sdk = [26, 34, 36])
+    fun aKoreanLineInACardKeepsTheLastWordAndItsReadingTogetherWithoutExtraCharacters() {
+        val text = "사랑해 너를 정말로"
+        val card = TextStyle(fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold).writing(text)
+        val parts = Readings.rubyOf(text, "saranghae neoreul jeongmallo")
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                Box(Modifier.width(220.dp)) { RubyLine(parts, card, CardSide().readingScale) }
+            }
+        }
+        val node = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        assertTrue(requireNotNull(node.config[SemanticsActions.GetTextLayoutResult].action)(layouts))
+        val words = layouts.single()
+        assertEquals(text, words.layoutInput.text.text)
+        val rows = (0 until words.lineCount).map { text.substring(words.getLineStart(it), words.getLineEnd(it)) }
+        assertEquals(listOf("사랑해 너를 ", "정말로"), rows)
+        val readings = node.config[ReadingsDrawn].map { it.label.layoutInput.text.text to it.row }
+        assertEquals(listOf("saranghae neoreul" to 0, "jeongmallo" to 1), readings)
+    }
+
+    @Test
+    @Config(sdk = [26, 34, 36])
+    fun theBreakBeforeAKoreanWordLeavesItsStudyLinkAndItsLetterSpacingOnTheSameLetters() {
+        val text = "사랑해 너를 정말로"
+        val word = "정말로"
+        val start = text.indexOf(word)
+        val taps = mutableListOf<String>()
+        val linked = buildAnnotatedString {
+            append(text)
+            addStyle(SpanStyle(letterSpacing = 1.sp), start, text.length)
+            addLink(LinkAnnotation.Clickable(word) { taps += word }, start, text.length)
+        }
+        val measured = forWordBreaks(linked)
+        assertEquals("정\u2060말\u2060로", measured.spanStyles.single().let { measured.text.substring(it.start, it.end) })
+        val style = TextStyle(fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold).writing(text)
+        val drawn = mutableListOf<TextLayoutResult>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                LineRoom(Modifier.width(220.dp), Alignment.TopStart) {
+                    SongLineText(linked, style, onTextLayout = { drawn += it })
+                }
+            }
+        }
+        val words = drawn.last()
+        val shown = words.layoutInput.text
+        assertEquals(start, words.getLineStart(1))
+        assertEquals(text, shown.text)
+        // Text adds a span of its own for the clickable word. Both must stay on the original letters.
+        assertEquals(linked.spanStyles, shown.spanStyles.filter { it.item.letterSpacing.isSp })
+        assertTrue(shown.spanStyles.all { it.start == start && it.end == text.length })
+        val link = shown.getLinkAnnotations(0, text.length).single()
+        assertEquals(start, link.start)
+        assertEquals(text.length, link.end)
+        assertEquals(word, (link.item as LinkAnnotation.Clickable).tag)
+        val line = compose.onNodeWithText(text, useUnmergedTree = true)
+        line.performTouchInput { click(words.getBoundingBox(start - 2).center) }
+        assertTrue(taps.isEmpty())
+        line.performTouchInput { click(words.getBoundingBox(start + 1).center) }
+        assertEquals(listOf(word), taps)
+    }
+
+    @Test
+    @Config(sdk = [26, 34, 36])
+    fun aPlainKoreanLineBreaksAtTheSameSpaceAsOneWithReadings() {
+        val text = "사랑해 너를 정말로"
+        val card = TextStyle(fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold).writing(text)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                Box(Modifier.width(220.dp)) { SongLineText(text, card) }
+            }
+        }
+        val node = compose.onNodeWithText(text).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        assertTrue(requireNotNull(node.config[SemanticsActions.GetTextLayoutResult].action)(layouts))
+        assertEquals(text.indexOf("정말로"), layouts.single().getLineStart(1))
     }
 
     @Test

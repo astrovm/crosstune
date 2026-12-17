@@ -124,3 +124,49 @@ internal class ReturnsFocusNode(private var key: Any) :
         focused = focusState.isFocused
     }
 }
+
+/**
+ * Somewhere the remote can go if it's still on screen. A line may have scrolled away, a row may
+ * have no button and a sheet's opener may leave with the sheet. Only attached nodes can take focus.
+ */
+internal class RemoteTarget {
+    private val nodes = mutableSetOf<FocusRequesterModifierNode>()
+
+    val attached get() = nodes.isNotEmpty()
+
+    fun requestFocus(): Boolean = nodes.any { it.requestFocus() }
+
+    val modifier: Modifier = Element(this)
+
+    private data class Element(val target: RemoteTarget) : ModifierNodeElement<TargetNode>() {
+        override fun create() = TargetNode(target)
+
+        override fun update(node: TargetNode) {
+            node.target = target
+        }
+
+        override fun InspectorInfo.inspectableProperties() {
+            name = "remoteTarget"
+            properties["target"] = target
+        }
+    }
+
+    private class TargetNode(target: RemoteTarget) : Modifier.Node(), FocusRequesterModifierNode {
+        var target = target
+            set(value) {
+                field.nodes.remove(this)
+                field = value
+                if (isAttached) field.nodes.add(this)
+            }
+
+        override fun onAttach() {
+            target.nodes.add(this)
+        }
+
+        override fun onDetach() {
+            target.nodes.remove(this)
+        }
+    }
+}
+
+internal fun Modifier.remoteTarget(target: RemoteTarget): Modifier = this then target.modifier

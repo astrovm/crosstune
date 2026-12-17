@@ -65,6 +65,24 @@ class SungReadingsTest {
         </div><div class="romaji">machi</div></div></div></html>"""
 
     @Test
+    fun guestCreditCannotOutrankTheSingersReadings() {
+        val other = "/lyric/zz0002/"
+        val lead = "/lyric/ab0001/"
+        fake.handler = site(listOf(other to "Lantern Band", lead to "Corvo"), mapOf(other to page, lead to page))
+        assertTrue(ReadingFix(0, "都会", "まち", Reader.SUNG) in checkNotNull(ask(song = song.copy(artist = "Corvo feat. Lantern"))))
+        assertTrue(fake.requestedUrls.none { other in it })
+    }
+
+    @Test
+    fun aCreditWithNoLettersCanStillSupplyTheSingersReadings() {
+        val unknown = "/lyric/ab0001/"
+        val other = "/lyric/zz0002/"
+        fake.handler = site(listOf(other to "Other", unknown to "!!!"), mapOf(other to page, unknown to page))
+        assertTrue(ReadingFix(0, "都会", "まち", Reader.SUNG) in checkNotNull(ask()))
+        assertTrue(fake.requestedUrls.none { other in it })
+    }
+
+    @Test
     fun aSongsPageIsReadLineByLineEachKanjiWithItsKana() {
         val theirs = SungReadings.linesOf(page)
         assertEquals(4, theirs.size)

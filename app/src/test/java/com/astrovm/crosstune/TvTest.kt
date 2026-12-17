@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.SemanticsActions
@@ -36,6 +38,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
@@ -276,6 +279,184 @@ class TvTest {
         field().assertIsFocused()
         press(Key.DirectionRight)
         field().assertIsFocused()
+    }
+
+    @Test
+    fun aFocusedLineKeepsTheRemoteAfterTimingDropsABlankLine() = withRetimedLyrics { retime, _ ->
+        val line = composeRule.onNodeWithText("Verse 3")
+        line.performScrollTo().requestFocus()
+        line.assertIsFocused()
+        retime()
+        line.assertIsFocused()
+    }
+
+    @Test
+    fun theLitVerseKeepsItsWordsAfterTimingDropsABlankLine() = withRetimedLyrics { retime, _ ->
+        val sung = composeRule.onNodeWithText("Verse 2")
+        sung.assertIsSelected()
+        retime()
+        sung.assertIsSelected()
+    }
+
+    @Test
+    fun aPausedSongKeepsTheSameVerseInViewAfterTimingDropsABlankLine() = withRetimedLyrics { retime, _ ->
+        composeRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasText("Verse 35"))
+        val line = composeRule.onNodeWithText("Verse 34")
+        line.assertIsDisplayed()
+        val before = line.getBoundsInRoot().top
+        retime()
+        line.assertIsDisplayed()
+        assertEquals(before, line.getBoundsInRoot().top)
+    }
+
+    @Test
+    fun aPlayerWithoutALabelKeepsTheReaderInPlaceAfterTimingDropsABlankLine() = withRetimedLyrics(label = null) { retime, _ ->
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Verse 35"))
+        val line = composeRule.onNodeWithText("Verse 34")
+        val before = line.getBoundsInRoot().top
+        retime()
+        line.assertIsDisplayed()
+        assertEquals(before, line.getBoundsInRoot().top)
+    }
+
+    @Test
+    fun aPausedTranslationKeepsTheReaderInPlaceAfterTimingArrivesUntilASeek() =
+        withRetimedLyrics(untimed = true) { retime, seek ->
+            composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Verse 35"))
+            retime()
+            composeRule.onNodeWithText("Verse 35").assertIsDisplayed()
+            seek(49_000)
+            composeRule.onNodeWithText("Verse 49").assertIsDisplayed().assertIsSelected()
+        }
+
+    @Test
+    fun aPausedTranslationMovedBeforeTimingArrivesKeepsTheReaderInPlaceUntilAnotherSeek() =
+        withRetimedLyrics(untimed = true) { retime, seek ->
+            composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Verse 35"))
+            seek(10_000)
+            retime()
+            composeRule.onNodeWithText("Verse 35").assertIsDisplayed()
+            seek(49_000)
+            composeRule.onNodeWithText("Verse 49").assertIsDisplayed().assertIsSelected()
+        }
+
+    @Test
+    fun aTranslatedVerseKeepsTheRemoteAfterTimingArrives() = withRetimedLyrics(untimed = true) { retime, _ ->
+        val line = composeRule.onNodeWithText("Verse 3")
+        line.performScrollTo().requestFocus()
+        line.assertIsFocused()
+        retime()
+        line.assertIsFocused()
+        line.performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.onNodeWithText("Verse 4").assertIsFocused()
+    }
+
+    @Test
+    fun aPausedReaderStaysPutAfterTimingLightsADifferentLineButFollowsASeek() = withRetimedLyrics(earlier = true) { retime, seek ->
+        composeRule.onNodeWithText("Verse 2").assertIsSelected()
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Verse 35"))
+        val line = composeRule.onNodeWithText("Verse 34")
+        val top = line.getBoundsInRoot().top
+        retime()
+        line.assertIsDisplayed()
+        assertEquals(top, line.getBoundsInRoot().top)
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Verse 3"))
+        composeRule.onNodeWithText("Verse 3").assertIsSelected()
+        seek(49_000)
+        composeRule.onNodeWithText("Verse 49").assertIsDisplayed().assertIsSelected()
+    }
+
+    @Test
+    fun aPausedSeekAfterTimingCanReturnToTheSameRowNumberWithOtherWords() = withRetimedLyrics { retime, seek ->
+        composeRule.onNodeWithText("Verse 2").assertIsSelected()
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Verse 35"))
+        retime()
+        seek(3_000)
+        composeRule.onNodeWithText("Verse 3").assertIsSelected().assertIsDisplayed()
+    }
+
+    @Test
+    fun theListUsesTheDisplayedTextAfterTimingChangesTheNumberOfRestoredLines() {
+        val text = "明日の空は\n青いから\n君と歩く道で\n僕はずっと待っているよ"
+        val keys = lineKeys(listOf("ashita no sora wa aoi kara", "kimi to aruku michi de", "boku wa zutto matte iru yo"))
+        val state = UiState(
+            phone = Phone.TV,
+            lyricsFor = MusicMetadata("On the coast", "Band"),
+            lyrics = text,
+            learning = Learning(
+                script = Script.JAPANESE, fromRomaji = true, originalLineKeys = keys,
+                translation = true, translations = text.lines().map { "Meaning of $it" }
+            )
+        )
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            screen.get().setContent { CrosstuneTheme { CrosstuneScreen(state, ScreenActions()) } }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("僕はずっと待っているよ").performScrollTo().assertIsDisplayed()
+        } finally {
+            screen.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun aFocusedVerseKeepsTheRemoteAfterTimingAndWritingInJapanese() = withRetimedLyrics(restore = true) { write, _ ->
+        val line = composeRule.onNodeWithText("kimi to aruku michi de")
+        line.performScrollTo().requestFocus()
+        line.assertIsFocused()
+        write()
+        composeRule.onNodeWithText("君と歩く道で").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.onNodeWithText("僕はずっと待っているよ").assertIsFocused()
+    }
+
+    private fun withRetimedLyrics(
+        untimed: Boolean = false,
+        earlier: Boolean = false,
+        restore: Boolean = false,
+        label: String? = "Player",
+        check: (retime: () -> Unit, seek: (Long) -> Unit) -> Unit
+    ) {
+        val japanese = listOf("明日の空は青いから", "君と歩く道で", "僕はずっと待っているよ")
+        val rough = if (restore) {
+            listOf("ashita no sora wa aoi kara", "kimi to aruku michi de", "boku wa zutto matte iru yo")
+                .mapIndexed { i, text -> LyricLine(i * 1_000L, text) }
+        } else (0 until 60).map { LyricLine(it * 1000L, if (it == 1) "" else "Verse $it") }
+        val state = mutableStateOf(UiState(
+            phone = Phone.TV,
+            lyricsFor = MusicMetadata("On the coast", "Band"),
+            lyrics = rough.joinToString("\n") { it.text },
+            lyricLines = if (untimed) emptyList() else rough,
+            learning = Learning(translation = untimed, translations = if (untimed) rough.map { "Meaning of ${it.text}" } else emptyList()),
+            lyricsTimedByEar = !untimed,
+            following = Following(PlaybackClock(2_050, SystemClock.elapsedRealtime(), playing = false), label, canSeek = true, appPackage = "com.example.player")
+        ))
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            screen.get().setContent { CrosstuneTheme { CrosstuneScreen(state.value, ScreenActions()) } }
+            composeRule.waitForIdle()
+            check({
+                val timed = if (restore) rough.mapIndexed { i, line -> line.copy(text = japanese[i]) }
+                else rough.filter { it.text.isNotEmpty() }.map {
+                    if (earlier && it.text == "Verse 3") it.copy(timeMs = 2_400) else it
+                }
+                composeRule.runOnIdle {
+                    val help = state.value.learning
+                    state.value = state.value.copy(
+                        lyricLines = timed, lyrics = timed.joinToString("\n") { it.text }, lyricsTimedByEar = false,
+                        learning = if (restore) Learning(script = Script.JAPANESE, fromRomaji = true, originalLineKeys = lineKeys(rough.map { it.text }))
+                        else help.copy(translations = help.translations.filterIndexed { i, _ -> i != 1 })
+                    )
+                }
+                composeRule.waitForIdle()
+            }, { at ->
+                composeRule.runOnIdle {
+                    state.value = state.value.copy(following = Following(PlaybackClock(at, SystemClock.elapsedRealtime(), playing = false), label, canSeek = true, appPackage = "com.example.player"))
+                }
+                composeRule.waitForIdle()
+            })
+        } finally {
+            screen.pause().stop().destroy()
+        }
     }
 
     @Test
@@ -966,6 +1147,65 @@ class TvTest {
         words.assertIsNotFocused()
     }
 
+    /** Open the panel with Center. The edited type may disappear, or come back with a different name. */
+    private fun withCardOptions(types: List<CardType> = DEFAULT_CARD_TYPES, check: () -> Unit) {
+        val line = SavedLine("A verse", translation = "Una estrofa", title = "Night", artist = "Band")
+        val state = mutableStateOf(UiState(phone = Phone.TV, practice = Practice(queue = listOf(line), total = 1),
+            savedLines = listOf(line), cardTypes = types))
+        val actions = ScreenActions(onCardTypesChange = { list, _ -> state.value = state.value.copy(cardTypes = list) })
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            screen.get().setContent {
+                LocalInputModeManager.current.requestInputMode(InputMode.Keyboard)
+                CrosstuneTheme { PracticeScreen(state.value, actions) }
+            }
+            composeRule.waitForIdle()
+            enterCardControl(string(R.string.practice_card_options))
+            check()
+        } finally {
+            screen.pause().stop().destroy()
+        }
+    }
+
+    private fun enterCardControl(label: String) {
+        composeRule.onNode(hasContentDescription(label) or hasText(label)).requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+    }
+
+    private fun pencil(title: String) = "$title, ${string(R.string.card_type_edit)}"
+
+    @Test
+    fun onATvDeletingANewCardTypeReturnsToThePencilBeforeIt() = withCardOptions {
+        enterCardControl(string(R.string.card_type_new))
+        enterCardControl(string(R.string.card_type_delete))
+        assertEquals(pencil(string(R.string.card_type_translate)), focusedWords())
+    }
+
+    @Test
+    fun onATvDeletingAMiddleCardTypeReturnsToTheNextPencil() =
+        withCardOptions(DEFAULT_CARD_TYPES + listOf(READ_IT.copy(id = "one", name = "First"), HEAR_IT.copy(id = "two", name = "Second"))) {
+            enterCardControl(pencil("First"))
+            enterCardControl(string(R.string.card_type_delete))
+            assertEquals(pencil("Second"), focusedWords())
+        }
+
+    @Test
+    fun onATvBackFromTheCardTypeReturnsToItsPencil() = withCardOptions {
+        val edit = pencil(string(R.string.card_type_hear))
+        enterCardControl(edit)
+        composeRule.onNode(hasContentDescription(string(R.string.back_button))).requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        assertEquals(edit, focusedWords())
+    }
+
+    @Test
+    fun onATvResettingACardTypeKeepsTheRemoteInTheEditor() =
+        withCardOptions(listOf(READ_IT.copy(name = "Renamed"), HEAR_IT, TRANSLATE_IT)) {
+            enterCardControl(pencil("Renamed"))
+            enterCardControl(string(R.string.card_type_reset))
+            assertEquals(string(R.string.back_button), focusedWords())
+        }
+
     @Test
     fun onATvBackFromPracticeLandsOnTheRowThatStartedIt() {
         prefs().edit().putString("saved_lines", """[{"text":"夜の空","translation":"Night sky","title":"Demo","artist":"Band","interval":3,"due":1}]""").commit()
@@ -1477,6 +1717,36 @@ class TvTest {
         val focus = ScreenFocus()
         focus.goBackTo("search")
         assertFalse(focus.restore())
+    }
+
+    @Test
+    fun closingATvCardWithoutARecentRowStillClearsCleanly() {
+        val first = recentSong(1)
+        val second = recentSong(2)
+        for (initial in listOf(
+            UiState(phone = Phone.TV, error = AppError.NOT_FOUND, history = listOf(second)),
+            UiState(phone = Phone.TV, link = first.link, result = first.metadata, history = listOf(second)),
+            UiState(link = first.link, result = first.metadata, history = listOf(first)),
+        )) {
+            val state = mutableStateOf(initial)
+            val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+            try {
+                val activity = screen.get()
+                activity.setContent {
+                    CrosstuneTheme {
+                        CrosstuneScreen(state.value, ScreenActions(onClear = {
+                            state.value = state.value.copy(link = null, result = null, error = null)
+                        }))
+                    }
+                }
+                composeRule.waitForIdle()
+                activity.onBackPressedDispatcher.onBackPressed()
+                composeRule.waitForIdle()
+                assertTrue(state.value.idle)
+            } finally {
+                screen.pause().stop().destroy()
+            }
+        }
     }
 
     @Test

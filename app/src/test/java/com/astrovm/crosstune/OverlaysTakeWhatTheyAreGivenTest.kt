@@ -13,8 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -122,14 +120,14 @@ class OverlaysTakeWhatTheyAreGivenTest {
 
     private fun roots() = compose.onAllNodes(isRoot()).fetchSemanticsNodes().size
 
-    private val opener = FocusRequester()
+    private val opener = RemoteTarget()
 
     /** A screen where the remote, given back to the screen as a whole, lands on another button than the [opener]. */
     private fun twoButtons() {
         screenContent = {
             Column {
                 Button(onClick = {}) { Text("First") }
-                Button(onClick = {}, modifier = Modifier.focusRequester(opener)) { Text("Opener") }
+                Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }
             }
         }
         onDismiss = { shown = false }

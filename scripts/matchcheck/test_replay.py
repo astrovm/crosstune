@@ -13,13 +13,69 @@ import collect
 import replay
 
 # Lemon, as Apple's US store names it, and Japan's; with rows YouTube Music gave for "Lemon 米津玄師" (issue #1103).
-LEMON = {"title": "Lemon", "artist": "Kenshi Yonezu", "native": [{"store": "JP", "title": "Lemon", "artist": "米津玄師", "album": "Lemon - Single"}]}
+LEMON = {"id": 1, "title": "Lemon", "artist": "Kenshi Yonezu",
+         "native": [{"store": "JP", "trackId": 1, "title": "Lemon", "artist": "米津玄師", "album": "Lemon - Single"}]}
 SONG = {"id": "3NNhrqHZqlI", "name": "Lemon", "details": ["Kenshi Yonezu", "Lemon", "4:17"]}
 OWN_VIDEO = {"id": "SX_ViT4Ra7k", "name": "Lemon", "details": ["Kenshi Yonezu", "1B views", "4:35"]}
 LYRICS_VIDEO = {"id": "Kl5G4bAwpOg", "name": "Lemon - 米津玄師｜歌詞あり", "details": ["J -KARAOKE", "3.7M views", "4:20"]}
 
 
 class RightIdsTest(unittest.TestCase):
+    def test_fan_videos_of_bay_city_match_the_measured_album_recording_only(self):
+        # The single is inside the 45-second video window, as are a cover and an edit.
+        album = {"id": 74904069, "artist": "Junko Yagami", "title": "Bay City", "album": "Full Moon", "lengthMs": 281200, "native": []}
+
+        def upload(key, seconds):
+            return {"id": key, "name": "Junko Yagami - Bay City", "details": ["Channel", "20K views"], "lengthMs": seconds * 1000}
+
+        heard = [upload("HNfnjWbO4ds", 275), upload("eZwanyo4FH0", 275), upload("r7a2yhj1ISc", 282)]
+        other = [upload("N48aTRxBspc", 251), upload("cduAOp259J4", 250), upload("kybvFQMnAb8", 278), upload("vP76Cp1apF8", 250)]
+        self.assertEqual([v["id"] for v in heard], replay.right_ids(album, [], heard + other))
+        self.assertEqual([], replay.right_ids(album, [], other))
+        # A different Apple track and a new upload still go through the ordinary checks.
+        single = dict(album, id=260770646, album="Bay City", lengthMs=250373)
+        self.assertEqual(["N48aTRxBspc", "cduAOp259J4"], replay.right_ids(single, [], other[:2]))
+        self.assertEqual(["another"], replay.right_ids(album, [], [upload("another", 281)]))
+
+    def test_the_original_recording_and_two_later_releases_can_all_fit_the_length(self):
+        # The Apple preview matches the 3:47 recording. Both shorter rows play the same other recording.
+        song = {"id": 351093762, "artist": "Lee Sun Hee", "title": "Girl's Attempt", "lengthMs": 226855,
+                "native": [{"store": "JP", "trackId": 351093762, "artist": "イ・ソニ", "title": "乙女の祈り"}]}
+        original = {"id": "bkvbqmto70g", "name": "소녀의 기도", "details": ["이선희", "이선희 골든", "3:47"], "lengthMs": 227000}
+        others = [
+            {"id": "SsAFS8_5-2E", "name": "A girl's prayer (소녀의 기도)", "details": ["Lee Sun Hee", "Destiny", "3:45"], "lengthMs": 225000},
+            {"id": "Y8GaG8VS1mY", "name": "A girl's pray (소녀의 기도)", "details": ["Lee Sun Hee", "Love", "3:44"], "lengthMs": 224000},
+        ]
+        self.assertEqual(["bkvbqmto70g"], replay.right_ids(song, others + [original], []))
+        self.assertEqual([], replay.right_ids(song, others, []))
+        self.assertEqual([], replay.right_ids(dict(song, id=7), [original], []))
+        self.assertEqual([], replay.right_ids(song, [dict(original, id="another")], []))
+
+    def test_an_article_on_a_known_band_needs_no_confirming_row(self):
+        self.assertEqual("The AC/DC", replay.whole_credit("The AC/DC", []))
+        self.assertEqual(set(), replay.credited("!!!"))
+        self.assertEqual(set(), replay.credited("!!!", "Jade/Tree"))
+
+    def test_only_the_whole_band_owns_its_video_when_a_guest_is_named_on_one_side(self):
+        # An unknown band only becomes one name when the result confirms it.
+        band = "Jade/Tree"
+        with_guest = "Jade/Tree feat. Guest"
+        video = {"id": "video", "name": "Song", "details": ["Tree", "1K views", "3:00"]}
+        for source, credit in ((with_guest, band), (band, with_guest)):
+            with self.subTest(source=source):
+                song = {"title": "Song", "artist": source, "native": []}
+                row = {"id": "row", "name": "Song", "details": [credit, "Album", "3:00"]}
+                self.assertEqual(["row"], replay.right_ids(song, [row], [video]))
+                own = dict(video, details=[band, "1K views", "3:00"])
+                self.assertEqual(["row", "video"], replay.right_ids(song, [row], [own]))
+
+    def test_wide_and_narrow_credits_match_whole_and_as_a_list(self):
+        song = {"title": "Song", "artist": "ＡＣ／ＤＣ", "native": []}
+        row = {"id": "row", "name": "Song", "details": ["AC/DC", "Studio", "4:00"]}
+        self.assertEqual(["row"], replay.right_ids(song, [row], []))
+        self.assertEqual(["row"], replay.right_ids(dict(song, id=7, artist="Other", native=[dict(song, store="JP", trackId=7)]), [row], []))
+        self.assertEqual(["row"], replay.right_ids(dict(song, artist="Ａ／Ｂ"), [dict(row, details=["B", "Studio", "4:00"])], []))
+
     def test_an_album_can_name_the_rows_recording_even_when_the_title_does_not(self):
         song = {"title": "Song", "artist": "Artist", "album": "Studio", "native": []}
         studio = {"id": "studio", "name": "Song", "details": ["Artist", "Studio", "4:00"]}
@@ -159,6 +215,8 @@ class RightIdsTest(unittest.TestCase):
         other = {"id": "other", "name": "Kifak Inta", "details": ["Other", "Kifak Inta", "3:32"]}
         self.assertEqual(["own"], replay.right_ids(song, [own, other], []))
         self.assertEqual(["own"], replay.right_ids(song, [], [own]))
+        guest = dict(own, details=["Other feat. Fairuz", "Kifak Inta", "3:32"])
+        self.assertEqual(["own"], replay.right_ids(song, [guest, other], []))
 
     def test_editions_and_native_names_do_not_cross_artists(self):
         us = [
@@ -171,6 +229,69 @@ class RightIdsTest(unittest.TestCase):
         self.assertNotEqual(collect.recording_key(us[0]), collect.recording_key(us[1]))
         self.assertNotEqual(collect.recording_key(us[0]), collect.recording_key(us[2]))
         self.assertNotEqual(collect.recording_key(us[0]), collect.recording_key(us[3]))
+
+    def test_only_the_requested_track_can_supply_a_regional_title_credit_or_version(self):
+        native = {"store": "JP", "trackId": 7, "title": "本物の歌", "artist": "歌手", "album": "ヒット"}
+        other = dict(native, trackId=8, title="偽の歌", artist="別人")
+        song = {"id": 7, "title": "Song", "artist": "Singer", "lengthMs": 180_000, "native": [
+            other, native, dict(other, store="KR", title="Song (Live)"), dict(other, store="TW", title="古い歌", trackId=None),
+        ]}
+        right = {"id": "right", "name": "本物の歌", "details": ["歌手", "Hits", "3:00"], "lengthMs": 180_000}
+        rows = [right, dict(right, id="title", name="偽の歌"), dict(right, id="old", name="古い歌"),
+                dict(right, id="credit", name="Song", details=["別人", "Hits", "3:00"]),
+                dict(right, id="version", name="Song (Live)")]
+        self.assertEqual(["right"], replay.right_ids(song, rows, []))
+        self.assertEqual(["right"], replay.right_ids(song, [], rows))
+        self.assertEqual(["right"], replay.right_ids(dict(song, native=list(reversed(song["native"]))), rows, []))
+        self.assertEqual(["right"], replay.right_ids(dict(song, native=[native, dict(other, trackId=7)]), rows, []))
+        korean = dict(native, store="KR", title="진짜 노래", artist="가수")
+        second = dict(right, id="second", name="진짜 노래", details=["가수", "Hits", "3:00"])
+        self.assertEqual(["right", "second"], replay.right_ids(dict(song, native=[native, korean]), [right, second], []))
+        self.assertEqual([], replay.right_ids(dict(song, id=None), rows, []))
+        legacy = {"title": "Song", "artist": "Singer", "native": [{"store": "JP", "title": "本物の歌", "artist": "歌手"}]}
+        self.assertEqual([], replay.right_ids(legacy, [right], []))
+
+    def test_a_matching_half_of_a_bilingual_title_cannot_hide_another_part(self):
+        song = {"id": 7, "title": "Song", "artist": "Singer", "native": []}
+        row = {"id": "right", "name": "本物の歌 - Song", "details": ["Singer", "Hits", "3:00"]}
+        for title in ("偽の歌 Pt.2 - Song", "Song — Part 2", "Song (Pt. 2)", "別の歌 Ｐａｒｔ２ – Song"):
+            other = dict(row, id="wrong", name=title)
+            self.assertEqual(["right"], replay.right_ids(song, [other, row], []), title)
+            self.assertEqual([], replay.right_ids(song, [], [other]), title)
+        part = dict(song, title="Song (Part 2)")
+        alias = {"trackId": 7, "store": "JP", "title": "歌", "artist": "Singer"}
+        self.assertEqual([], replay.right_ids(dict(part, native=[alias]), [dict(row, name="歌")], []))
+        self.assertEqual(["right"], replay.right_ids(part, [dict(row, name="歌 Pt.2 - Song (Part 2)")], []))
+        self.assertEqual([], replay.right_ids(part, [dict(row, name="Song (Part 1)")], []))
+        self.assertEqual([], replay.right_ids(part, [row], []))
+        self.assertEqual(["right"], replay.right_ids(song, [dict(row, name="Apartment 2 - Song")], []))
+        named = dict(song, native=[{"store": "JP", "trackId": 7, "title": "歌 Pt.2", "artist": "歌手"}])
+        self.assertEqual(["right"], replay.right_ids(named, [dict(row, name="歌 Pt.2 - Song")], []))
+        conflicting = dict(named, title="Song Pt.1")
+        self.assertEqual([], replay.right_ids(conflicting, [dict(row, name="歌 Pt.2")], []))
+
+    def test_a_shared_guest_does_not_identify_the_lead_singer(self):
+        song = {"title": "Song", "artist": "Alpha featuring Bea", "native": []}
+        row = {"id": "right", "name": "Song", "details": ["Alpha, Bea", "Hits", "3:00"]}
+        other = dict(row, id="wrong", details=["Beta feat. Bea", "Hits", "3:00"])
+        self.assertEqual(["right"], replay.right_ids(song, [other, row], []))
+        self.assertEqual([], replay.right_ids(song, [other], []))
+        translated = dict(row, details=["別名 feat. Bea", "Hits", "3:00"])
+        self.assertEqual(["right"], replay.right_ids(song, [translated], []))
+        lead = dict(row, details=["Alpha", "Hits", "3:00"])
+        self.assertEqual(["right"], replay.right_ids(song, [lead], []))
+
+    def test_only_the_songs_own_album_can_give_a_plain_track_its_part(self):
+        song = {"title": "Song (Part 2)", "artist": "Singer", "native": []}
+        row = {"id": "right", "name": "Song", "details": ["Singer", "Song (Part 2)", "3:00"]}
+        self.assertEqual(["right"], replay.right_ids(song, [row], []))
+        self.assertEqual(["right"], replay.right_ids(song, [dict(row, details=["Singer", "Song (Part 2)"])], []))
+        self.assertEqual([], replay.right_ids(song, [], [row]))
+        self.assertEqual([], replay.right_ids(song, [dict(row, name="Song (Part 1)")], []))
+        self.assertEqual([], replay.right_ids(song, [dict(row, name="歌 - Song")], []))
+        for album in ("Hits 2", "Hits (Part 2)", "Song (Part 1)", "Song (Part 2) Extra"):
+            self.assertEqual([], replay.right_ids(song, [dict(row, details=["Singer", album])], []), album)
+        self.assertEqual([], replay.right_ids(song, [dict(row, details=["Singer"])], []))
 
     def test_a_fans_lyrics_video_is_wrong_where_the_song_is_there(self):
         self.assertEqual(["3NNhrqHZqlI", "SX_ViT4Ra7k"], replay.right_ids(LEMON, [SONG], [OWN_VIDEO, LYRICS_VIDEO]))
@@ -195,6 +316,19 @@ class RightIdsTest(unittest.TestCase):
         video = {"id": "own00000000", "name": "Song", "details": ["Band VEVO", "1M views", "3:00"]}
         self.assertEqual(["own00000000"], replay.right_ids(song, [], [video]))
 
+    def test_a_video_must_name_the_whole_band(self):
+        song = {"title": "Song", "artist": "The AC/DC", "native": []}
+        video = {"id": "video", "name": "Song - DC", "details": ["Fan", "1M views", "3:00"]}
+        self.assertEqual([], replay.right_ids(song, [], [video]))
+        self.assertEqual(["video"], replay.right_ids(song, [], [dict(video, name="Song - AC/DC")]))
+
+    def test_an_alias_is_not_a_second_channel_when_the_credit_is_known_whole(self):
+        song = {"title": "Song", "artist": "Fairouz", "native": []}
+        track = {"id": "track", "name": "Song", "details": ["Fairouz", "Album", "3:00"]}
+        video = {"id": "video", "name": "Song", "details": ["Fairuz", "1M views", "3:00"]}
+        self.assertEqual(["track"], replay.right_ids(song, [track], [video]))
+        self.assertEqual(["video"], replay.right_ids(song, [], [video]))
+
     def test_a_channel_is_one_artist_or_the_whole_credit_never_a_credit_naming_one(self):
         for channel, own in (("Band A & Band B", True), ("Band B - Topic", True), ("Band A & Someone", False), ("Someone x Band A", False)):
             self.assertEqual(own, replay.own_channel(channel, ["Band A & Band B"]), channel)
@@ -204,6 +338,25 @@ class RightIdsTest(unittest.TestCase):
         self.assertEqual({"ann", "bea", "annbea"}, replay.credited("Ann/Bea"))
         self.assertEqual({"lena", "linus", "lenalinus"}, replay.credited("Lena&Linus"))
         self.assertEqual({"a", "b", "ab"}, replay.credited("A / B"))
+
+    def test_a_known_band_anywhere_in_a_credit_never_credits_one_piece(self):
+        for band, part in (("AC/DC", "DC"), ("Simon & Garfunkel", "Simon")):
+            for artist in (f"{band} [with Guest]", f"Fake Duo feat. {band}", f"Guest & {band}", f"{band} / Guest", f"Guest (feat. {band})"):
+                with self.subTest(artist=artist):
+                    song = {"title": "Song", "artist": artist, "native": []}
+                    row = {"id": "row", "name": "Song", "details": [part, "Album", "3:00"]}
+                    self.assertEqual([], replay.right_ids(song, [row], []))
+                    self.assertEqual(["row"], replay.right_ids(song, [dict(row, details=[band, "Album", "3:00"])], []))
+        for whole in (None, "AC/DC"):
+            for credit in ("AC/DC [with Guest]", "AC/DC 【with Guest】", "AC/DC 〔with Guest〕"):
+                self.assertEqual({"acdc", "guest", "acdcwithguest"}, replay.credited(credit, whole), (credit, whole))
+        self.assertEqual(["AC/DC", "Simon & Garfunkel"], replay.artist_names("AC/DC & Simon & Garfunkel"))
+        self.assertEqual({"x", "y", "xy"}, replay.credited("X/Y"))
+        for artist in ("ＡＣ／ＤＣ ｆｅａｔ． Guest", "ＡＣ／ＤＣ（feat. Guest）"):
+            with self.subTest(artist=artist):
+                song = {"title": "Song", "artist": artist, "native": []}
+                self.assertEqual([], replay.right_ids(song, [{"id": "row", "name": "Song", "details": ["DC", "Album", "3:00"]}], []))
+                self.assertEqual("AC/DC", replay.whole_credit(artist, []))
 
     def test_a_result_credited_to_all_of_the_artist_makes_it_one_name(self):
         # Issue #1474, as ExactMatcher.byWholeCredit: with a result by "AC/DC", one by "DC" is another's.
@@ -216,12 +369,14 @@ class RightIdsTest(unittest.TestCase):
         dc, acdc = result("dc000000000", "DC"), result("acdc0000000", "AC/DC")
         self.assertEqual(["acdc0000000"], replay.right_ids(song("AC/DC"), [dc, acdc], []))
         self.assertEqual(["simgar00000"], replay.right_ids(song("Simon & Garfunkel"), [result("simon000000", "Simon"), result("simgar00000", "Simon & Garfunkel")], []))
-        # A result by all of it and a guest is still theirs; alone, it says nothing of the credit.
+        # A known band stays together even when the only row naming all of it adds a guest.
         guest = result("guest000000", "AC/DC & Guest")
         self.assertEqual(["acdc0000000", "guest000000"], replay.right_ids(song("AC/DC"), [dc, acdc, guest], []))
-        self.assertEqual(["dc000000000", "guest000000"], replay.right_ids(song("AC/DC"), [dc, guest], []))
-        # With none by all of it, each name counts, as two artists credited "X/Y" are: the known limit for "DC".
-        self.assertEqual(["dc000000000"], replay.right_ids(song("AC/DC"), [dc], []))
+        self.assertEqual(["guest000000"], replay.right_ids(song("AC/DC"), [dc, guest], []))
+        # The band is known even without a result. Otherwise, keep trying both names.
+        self.assertEqual([], replay.right_ids(song("AC/DC"), [dc], []))
+        self.assertEqual([], replay.right_ids(song("ＡＣ／ＤＣ"), [dc], []))
+        self.assertEqual([], replay.right_ids(song("Simon & Garfunkel"), [result("row", "Simon")], []))
         self.assertEqual(["mina0000000"], replay.right_ids(song("川村ミナ/青空バンド"), [result("mina0000000", "川村ミナ")], []))
         self.assertEqual(["sora0000000"], replay.right_ids(song("川村ミナ/青空バンド"), [result("sora0000000", "青空バンド")], []))
         self.assertEqual(["linus000000"], replay.right_ids(song("Lena&Linus"), [result("linus000000", "Linus")], []))
@@ -229,30 +384,30 @@ class RightIdsTest(unittest.TestCase):
         video = {"id": "video000000", "name": "Song", "details": ["DC", "1M views", "3:00"]}
         self.assertEqual(["acdc0000000"], replay.right_ids(song("AC/DC"), [dc, acdc], [video]))
         self.assertEqual({"acdc", "guest", "acdcguest"}, replay.credited("AC/DC & Guest", "AC/DC"))
-        self.assertEqual({"simon", "garfunkel", "simongarfunkel"}, replay.credited("Simon & Garfunkel", "Other"))
+        self.assertEqual({"simongarfunkel"}, replay.credited("Simon & Garfunkel", "Other"))
         # No artist, as an artist's own link has, says nothing of a credit.
         self.assertIsNone(replay.whole_credit("", [""]))
         self.assertEqual("AC/DC", replay.whole_credit("AC/DC", ["DC", "The AC/DC"]))
 
     def test_only_a_result_that_is_the_song_says_the_credit_is_one_name(self):
-        # As ExactMatcher takes it: a result by "AC/DC" with nothing to play, of another version, or of another length,
-        # isn't one the matcher would open, so it says nothing of the credit, and the "DC"'s stays right.
-        song = {"title": "Song", "artist": "AC/DC", "native": [], "lengthMs": 180_000}
-        dc = {"id": "dc000000000", "name": "Song", "details": ["DC", "Album", "3:00"], "lengthMs": 180_000}
-        for acdc in (
-            {"id": None, "name": "Song", "details": ["AC/DC", "Album", "3:00"], "lengthMs": 180_000},
-            {"id": "acdc0000000", "name": "Song (Live)", "details": ["AC/DC", "Album", "3:00"], "lengthMs": 180_000},
-            {"id": "acdc0000000", "name": "Song", "details": ["AC/DC", "Album", "4:00"], "lengthMs": 240_000},
+        # As ExactMatcher takes it: a result by "Ann/Bea" with nothing to play, of another version, or of another length,
+        # isn't one the matcher would open, so it says nothing of the credit, and the one by "Ann" stays right.
+        song = {"title": "Song", "artist": "Ann/Bea", "native": [], "lengthMs": 180_000}
+        ann = {"id": "ann00000000", "name": "Song", "details": ["Ann", "Album", "3:00"], "lengthMs": 180_000}
+        for duo in (
+            {"id": None, "name": "Song", "details": ["Ann/Bea", "Album", "3:00"], "lengthMs": 180_000},
+            {"id": "duo00000000", "name": "Song (Live)", "details": ["Ann/Bea", "Album", "3:00"], "lengthMs": 180_000},
+            {"id": "duo00000000", "name": "Song", "details": ["Ann/Bea", "Album", "4:00"], "lengthMs": 240_000},
         ):
-            self.assertEqual(["dc000000000"], replay.right_ids(song, [dc, acdc], []), acdc)
+            self.assertEqual(["ann00000000"], replay.right_ids(song, [ann, duo], []), duo)
         # One that is the song does.
-        acdc = {"id": "acdc0000000", "name": "Song", "details": ["AC/DC", "Album", "3:05"], "lengthMs": 185_000}
-        self.assertEqual(["acdc0000000"], replay.right_ids(song, [dc, acdc], []))
+        duo = {"id": "duo00000000", "name": "Song", "details": ["Ann/Bea", "Album", "3:05"], "lengthMs": 185_000}
+        self.assertEqual(["duo00000000"], replay.right_ids(song, [ann, duo], []))
 
     def test_only_a_result_named_as_the_links_own_title_says_the_credit_is_one_name(self):
         # As the matcher's first pass: a result named as a store names the song, "別", isn't one it reads as the song's
         # name, so it says nothing of the credit, and the "Ann" result the matcher opens stays right.
-        song = {"title": "Song", "artist": "Ann/Bea", "native": [{"store": "JP", "title": "別", "artist": "Ann/Bea"}]}
+        song = {"id": 7, "title": "Song", "artist": "Ann/Bea", "native": [{"store": "JP", "trackId": 7, "title": "別", "artist": "Ann/Bea"}]}
         ann = {"id": "ann00000000", "name": "Song", "details": ["Ann", "Album", "3:00"]}
         other = {"id": "betsu000000", "name": "別", "details": ["Ann/Bea", "Album", "3:00"]}
         self.assertEqual(["ann00000000", "betsu000000"], replay.right_ids(song, [ann, other], []))
@@ -391,11 +546,11 @@ class RightIdsTest(unittest.TestCase):
 
     def test_a_credit_is_without_its_guests_as_songnames_withoutguests_reads_it(self):
         # Each as SongNames.withoutGuests answered it in the app's own Kotlin: a guest anywhere, in "(" or "[" or written out
-        # up to the next tag; a credit of a guest alone leaves nothing, and "（" opens no tag.
+        # up to the next tag; a credit of a guest alone leaves nothing, including wide brackets.
         credits = [
             ("(feat. Guest)", ""),
             ("Band (feat. Guest) & Other", "Band & Other"),
-            ("Band （feat. Guest）", "Band （feat. Guest）"),
+            ("Band （feat. Guest）", "Band"),
             ("Band feat. Guest (Live)", "Band (Live)"),
             ("Band feat. Guest", "Band"),
             ("Band ft. Guest", "Band"),
@@ -607,11 +762,29 @@ class PrepareTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "does not match index 1"):
                 replay.prepare(out)
 
+    def test_regional_tracks_keep_their_ids_and_an_old_capture_cannot_prove_a_match(self):
+        with tempfile.TemporaryDirectory() as out:
+            legacy = dict(LEMON["native"][0])
+            del legacy["trackId"]
+            native = [dict(legacy, trackId=8), dict(legacy, trackId=7, title="レモン"), dict(legacy, store="KR")]
+            song = dict(LEMON, id=7, artistId=42, album="Lemon", lengthMs=255_000, editionsMs=[255_000, 260_000],
+                        query="Lemon Kenshi Yonezu", native=native)
+            with open(os.path.join(out, "songs.json"), "w", encoding="utf-8") as kept:
+                json.dump([song], kept)
+            with contextlib.redirect_stderr(io.StringIO()):
+                replay.prepare(out)
+            with open(os.path.join(out, "replay.json"), encoding="utf-8") as kept:
+                [prepared] = json.load(kept)
+            track = {"trackId": 8, "trackName": "Lemon", "artistName": "米津玄師", "collectionName": "Lemon - Single",
+                     "trackTimeMillis": 255_000}
+            self.assertEqual({"JP": [track, dict(track, trackId=7, trackName="レモン")]}, prepared["native"])
+            self.assertEqual([7, None], [row.get("trackId") for row in prepared["us"]])
+
     def test_deezer_keeps_artist_names_from_raw_and_compact_captures(self):
         with tempfile.TemporaryDirectory() as out:
             raw = {"title": "Peace Sign", "title_short": "Peace Sign", "artist": {"id": 5289039, "name": "Kenshi Yonezu"}, "duration": 237}
             compact = {"title": "Lemon", "artist": "Kenshi Yonezu", "duration": 256}
-            song = dict(LEMON, id=1, album="Lemon - Single", lengthMs=255_000, editionsMs=[], query="Lemon Kenshi Yonezu", deezer=[raw, compact])
+            song = dict(LEMON, id=1, artistId=42, album="Lemon - Single", lengthMs=255_000, editionsMs=[], query="Lemon Kenshi Yonezu", deezer=[raw, compact])
             with open(os.path.join(out, "songs.json"), "w", encoding="utf-8") as kept:
                 json.dump([song], kept)
             with contextlib.redirect_stderr(io.StringIO()):
@@ -619,6 +792,8 @@ class PrepareTest(unittest.TestCase):
             with open(os.path.join(out, "replay.json"), encoding="utf-8") as kept:
                 [prepared] = json.load(kept)
             self.assertEqual([raw, dict(compact, artist={"name": "Kenshi Yonezu"})], prepared["deezer"])
+            self.assertEqual([{"trackId": 1, "trackName": "Lemon", "artistId": 42, "artistName": "Kenshi Yonezu",
+                               "collectionName": "Lemon - Single", "trackTimeMillis": 255_000}], prepared["us"])
 
     @patch("replay.cached_deezer")
     @patch("replay.ytm_path")
@@ -706,9 +881,8 @@ class RunTest(unittest.TestCase):
                 replay.capture_proofs(out)
             with open(os.path.join(out, "candidate-proofs.json"), encoding="utf-8") as kept:
                 self.assertEqual({"JP|ジェラス 八神純子": [{"trackId": 17}]}, json.load(kept))
-            self.assertIn("country=JP", fetch.call_args.args[1])
-            self.assertIn("%20", fetch.call_args.args[1])
-            self.assertNotIn("+", fetch.call_args.args[1])
+            term = "%E3%82%B8%E3%82%A7%E3%83%A9%E3%82%B9%20%E5%85%AB%E7%A5%9E%E7%B4%94%E5%AD%90"
+            fetch.assert_called_once_with(out, f"https://itunes.apple.com/search?term={term}&entity=song&limit=10&country=JP", pause=0.3)
             with contextlib.redirect_stderr(io.StringIO()):
                 replay.capture_proofs(out)
             self.assertEqual(1, fetch.call_count)
@@ -717,6 +891,19 @@ class RunTest(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 replay.capture_proofs(out)
             self.assertEqual(2, fetch.call_count)
+
+    @patch("replay.collect.fetch")
+    def test_a_regional_artist_lookup_is_captured_by_id(self, fetch):
+        artist = {"artistId": 23, "artistName": "Artist"}
+        fetch.return_value = {"results": [artist]}
+        with tempfile.TemporaryDirectory() as out:
+            for name, missing in [("proofs", ["artist:KR|23"]), ("aliases", [])]:
+                with open(os.path.join(out, f"missing-{name}.json"), "w", encoding="utf-8") as kept:
+                    json.dump(missing, kept)
+            with contextlib.redirect_stderr(io.StringIO()):
+                replay.capture_proofs(out)
+            fetch.assert_called_once_with(out, "https://itunes.apple.com/lookup?id=23&country=KR", pause=0.3)
+            self.assertEqual({"artist:KR|23": [artist]}, replay.read_json(os.path.join(out, "candidate-proofs.json")))
 
     @patch("replay.collect.fetch", return_value=None)
     def test_a_failed_candidate_search_is_not_saved_as_empty(self, fetch):

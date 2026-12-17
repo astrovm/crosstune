@@ -111,8 +111,15 @@ internal object SessionReads {
 
     /** [controller]'s queue, as [read] reads it. */
     fun queue(controller: MediaController, read: (MediaController) -> List<MediaSession.QueueItem>?): List<MediaSession.QueueItem>? {
-        val now = kept.get() ?: return read(controller)
-        return now.queues.once(controller.sessionToken to read) { read(controller) }
+        // Access can be revoked while a callback is queued. Android can also fail to unpack a music
+        // app's parcelable. Either way the queue gives no evidence of a seek for any follower.
+        fun items() = try {
+            read(controller)
+        } catch (_: RuntimeException) {
+            null
+        }
+        val now = kept.get() ?: return items()
+        return now.queues.once(controller.sessionToken to read) { items() }
     }
 
     /**

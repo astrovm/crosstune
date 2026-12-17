@@ -219,6 +219,7 @@
     <string name="player_sleep_off">オフにする</string>
     <string name="lyrics_jump">ここへ移動</string>
     <string name="lyrics_sync">タイミングを直す</string>
+    <string name="lyrics_sync_reason">この歌詞は別の音源に合わせてあります。</string>
     <string name="lyrics_sync_hint">今聞こえている行をタップ</string>
     <string name="lyrics_sync_line">今歌われている</string>
     <string name="lyrics_sync_reset">リセット</string>
@@ -371,6 +372,7 @@
     <string name="lyrics_stop_repeating">くり返しを止める</string>
     <string name="lyrics_save_line">行を保存</string>
     <string name="lyrics_line_saved">保存済み</string>
+    <string name="lyrics_use_line_time">このタイミングを使う</string>
     <string name="lyrics_word_failed">今は意味が見つかりませんでした。</string>
     <string name="lyrics_word_unknown">この単語の辞書項目はありません。</string>
     <string name="lyrics_word_modern">%1$sの旧仮名遣い</string>

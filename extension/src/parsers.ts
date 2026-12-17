@@ -1,9 +1,10 @@
 // Turns each service's page, oEmbed or API answer into what the extension needs to know of an
 // item. Ported from the app's MetadataParsers.kt; null when the answer is unusable. Left out:
-// what only the app shows (covers, track lists, playlists) and loanword sounds, which need a
+// what only the app shows (covers, playlists) and loanword sounds, which need a
 // romaji table.
 
 import { findObject, list, num, obj, objects, runsText, str, musicVideoTypeIn, type Obj } from "./json.ts";
+import { hasMusicTag, musicVideoSign, TAG_CLOSES, TAG_OPENS, trailingVideoNoiseRegex, withoutVideoNoise } from "./captions.ts";
 import { same, withoutEditionTag } from "./names.ts";
 import type { ItemType, Metadata } from "./services.ts";
 
@@ -42,6 +43,11 @@ function removeSurrounding(text: string, mark: string): string {
  * a playlist only its name.
  */
 export function spotify(html: string, type: ItemType): Metadata | null {
+  return spotifyItem(html, type)?.metadata ?? null;
+}
+
+/** Only isMusicVideo says what the track itself is. An audio track can have a video too. */
+export function spotifyItem(html: string, type: ItemType): { metadata: Metadata; isMusicVideo: boolean | undefined } | null {
   const data = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1];
   if (data === undefined) return null;
   let entity: Obj | undefined;
@@ -61,12 +67,22 @@ export function spotify(html: string, type: ItemType): Metadata | null {
       : type === "album"
         ? str(entity["subtitle"]).trim()
         : "";
+  const metadata: Metadata = { title, artist, type };
   const lengthMs = num(entity["duration"]);
+  if (type === "track" && lengthMs > 0) metadata.lengthMs = lengthMs;
   if (type === "album") {
     const explicit = spotifyExplicit(entity["trackList"]);
-    return explicit === undefined ? { title, artist, type } : { title, artist, type, explicit };
+    if (explicit !== undefined) metadata.explicit = explicit;
   }
-  return type === "track" && lengthMs > 0 ? { title, artist, type, lengthMs } : { title, artist, type };
+  const video = entity["isMusicVideo"];
+  return { metadata, isMusicVideo: typeof video === "boolean" ? video : undefined };
+}
+
+/** A Spotify track page can say "Artist · Album · Song · Year". Its embed only names the artists. */
+export function spotifyAlbum(html: string): string {
+  const description = /<meta property="og:description" content="([^"]*)"/i.exec(html)?.[1];
+  const [, album, kind] = decodeEntities(str(description)).split(" · ");
+  return kind === "Song" ? str(album).trim() : "";
 }
 
 /** How many songs Spotify's embed page lists at most. */
@@ -87,12 +103,8 @@ function spotifyExplicit(trackList: unknown): boolean | undefined {
 
 // Video titles often carry release noise such as "(Official Video)" or "[Lyrics]".
 const bracketedSongRegex = /^(.*?)\s*[「『]([^」』]+)[」』].*$/;
-const MUSIC_TAG_WORDS = String.raw`\b(?:official|oficial|officiel|offiziell\w*|ufficiale|oficjalny|resmi|videoclip|videoclipe|clipe|audio|lyrics?|letra|visuali[sz]er|mv|m/v)\b|клип|официальн|رسمي|كليب|公式|官方|歌詞|歌词|가사|뮤직비디오`;
-const videoNoiseRegex = new RegExp(String.raw`\s*[(\[][^)\]]*(?:${MUSIC_TAG_WORDS}|\b(?:video|subtitulado|sub\.?\s*esp\w*|sub\.?\s+español|hd|hq|4k)\b)[^)\]]*[)\]]`, "gi");
-/** The same said without brackets at the end, "Song Official Music Video", maybe after a "|" or a dash. */
-const trailingVideoNoiseRegex = /\s*(?:[|\-–]\s*)?\b(?:official\s+(?:music\s+|lyric\s+)?(?:video|audio|visuali[sz]er)|lyric\s+video|music\s+video|animated\s+video|video\s*oficial|video\s*clip(?:\s+oficial)?|audio\s+oficial)\s*$/i;
-/** What a title may end on after its song: "- Lyrics |HD|", a bare "HD" or "4K". */
-const trailingQualityRegex = /(?:\s*[|\-–]\s*lyrics?\s*(?:\|?\s*(?:hd|4k)\s*\|?)?|\s+(?:full\s+)?(?:hd|hq|4k))\s*$/i;
+/** A video title may end in "Lyrics", "- Lyrics |HD|", "HD" or "4K". */
+const trailingQualityRegex = /(?<!\s)(?:(?:\s*[|\-–]\s*|\s+)lyrics?(?:\s*\|?\s*(?:hd|4k)\s*\|?)?|\s+(?:full\s+)?(?:hd|hq|4k))\s*$/i;
 /** A subtitles tag and what follows it, "Song // Sub Español + Lyrics // Video Oficial". */
 const subtitlesTagRegex = /\s*(?:\/\/|\|\|?)\s*sub\.?\s*(?:esp|español).*$/i;
 /** A track number before "Artist - Song" on an album upload, "07 - Song - Artist" but not "2814 - Song". */
@@ -102,18 +114,46 @@ const paddedTrackRegex = /^0\d\s+/;
 const danglingDashRegex = /\s+[-–]\s*$/;
 
 /** A hyphen, or the en or em dash some apps write, each as wide. */
-const DASHES = [" - ", " – ", " — "];
+const spacedDash = / [-–—] /;
+const gluedDash = /(?<=[\p{L}\p{N}.])[-–—]\s+(?=\S)/gu;
+
+function creditDashes(title: string, openAscii: boolean): string {
+  const opens: number[][] = Array.from({ length: TAG_OPENS.length }, () => []);
+  const covered = new Int32Array(title.length);
+  for (let at = 0; at < title.length; at++) {
+    const ch = title.charAt(at);
+    const open = TAG_OPENS.indexOf(ch);
+    if (open >= 0) {
+      opens[open]?.push(at);
+    } else {
+      const close = TAG_CLOSES.indexOf(ch);
+      const start = close >= 0 ? opens[close]?.pop() : undefined;
+      if (start !== undefined) {
+        covered[start + 1] = (covered[start + 1] ?? 0) + 1;
+        covered[at] = (covered[at] ?? 0) - 1;
+      }
+    }
+  }
+  let depth = 0;
+  let asciiDepth = 0;
+  return Array.from(covered, (change, at) => {
+    const letter = title.charAt(at);
+    depth += change;
+    if (openAscii) {
+      if (letter === "[" || letter === "(") asciiDepth++;
+      else if (letter === "]" || letter === ")") asciiDepth = Math.max(0, asciiDepth - 1);
+    }
+    return (depth > 0 || asciiDepth > 0) && "-–—".includes(letter) ? "_" : letter;
+  }).join("");
+}
 
 /** Where "Artist - Song" splits, but not at a dash inside brackets: "NOFX [Reggae & Ska - 2014 Mixtape]" is one name. */
-function artistSeparator(title: string): number {
-  let depth = 0;
-  for (let at = 0; at < title.length; at++) {
-    const letter = title[at];
-    if (letter === "[" || letter === "(") depth++;
-    else if (letter === "]" || letter === ")") depth = Math.max(0, depth - 1);
-    if (depth === 0 && DASHES.some((dash) => title.startsWith(dash, at))) return at;
-  }
-  return -1;
+function artistSeparator(title: string, allowGlued = false): number {
+  const spaced = creditDashes(title, true).search(spacedDash);
+  if (!allowGlued || spaced > 0) return spaced;
+  // Only a single "Artist- Song" split is unambiguous. By itself it does not identify a music video.
+  const [first, second] = creditDashes(title, false).matchAll(gluedDash);
+  return first && !second ? first.index : -1;
 }
 
 const japaneseLetter = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
@@ -136,7 +176,7 @@ export function beforeItInJapanese(title: string): string | null {
 
 /** A song from a video's title and channel, which often put "Artist - Song" in the title. */
 export function youtubeVideo(title: string, channel: string): Metadata | null {
-  let raw = title.replace(subtitlesTagRegex, "").replace(videoNoiseRegex, "").trim();
+  let raw = withoutVideoNoise(title.replace(subtitlesTagRegex, "")).trim();
   // Removing one suffix can expose another: "Song Official Video HD" or "Song HD (Lyrics)".
   for (;;) {
     const previous = raw;
@@ -155,12 +195,15 @@ export function youtubeVideo(title: string, channel: string): Metadata | null {
   }
   // Topic channels title songs by name alone, so a dash there is part of it, e.g. "Song - Remastered 2011";
   // anywhere, a dash before only such a tag is.
-  const untagged = withoutEditionTag(raw);
-  const tagOnly = untagged !== raw && !untagged.includes(" - ");
-  const separator = channel.endsWith(" - Topic") || tagOnly ? -1 : artistSeparator(raw);
+  // A recording after a guest, "Song feat. A - Remix", has no artist separator either.
+  // Read past a wide video label when checking for an edition. Keep the label on the displayed title.
+  const read = withoutVideoNoise(raw, true);
+  const untagged = withoutEditionTag(read, false);
+  const tagOnly = untagged !== read && !spacedDash.test(untagged);
+  const separator = channel.endsWith(" - Topic") || tagOnly ? -1 : artistSeparator(raw, true);
   if (separator <= 0) return { title: raw, artist: author, type: "track" };
   const left = raw.slice(0, separator).trim();
-  const right = raw.slice(separator + 3).trim();
+  const right = raw.slice(separator + (raw[separator] === " " ? 3 : 1)).trim();
   // "Song - Artist" when the artist is the channel and the left isn't: "Luz - Ciro y los Persas".
   if (author !== "" && same((right.split(" - ")[0] ?? "").trim(), author) && !same(left, author)) {
     return { title: left, artist: author, type: "track" };
@@ -168,9 +211,6 @@ export function youtubeVideo(title: string, channel: string): Metadata | null {
   const song = beforeItInJapanese(right) ?? right;
   return { title: removeSurrounding(song.replace(paddedTrackRegex, ""), '"').trim(), artist: left, type: "track" };
 }
-
-const musicTagRegex = new RegExp(String.raw`\s*[(\[][^)\]]*(?:${MUSIC_TAG_WORDS})[^)\]]*[)\]]`, "i");
-const musicVideoSign = /\b(official|lyrics?|visuali[sz]er|mv|m\/v|audio|music\s+video|remaster(ed)?|remix|feat\.|ft\.)(\b|\s|$)/i;
 
 /**
  * A video that says it's music, read as its song: "Artist - Song", "Artist「Song」", a tag like
@@ -181,7 +221,7 @@ export function musicVideo(title: string, channel: string): Metadata | null {
   const song = youtubeVideo(title, channel);
   if (song === null) return null;
   const says = channel.endsWith(" - Topic") || channel.endsWith("VEVO") || musicVideoSign.test(title) || bracketedSongRegex.test(title) ||
-    artistSeparator(title) > 0 || musicTagRegex.test(title) || trailingVideoNoiseRegex.test(title);
+    artistSeparator(title) > 0 || hasMusicTag(title) || trailingVideoNoiseRegex.test(title);
   return says ? song : null;
 }
 
@@ -240,15 +280,22 @@ export function youtubeMusicPage(answer: unknown, type: ItemType): Metadata | nu
 const APPLE_EXPLICITNESS: Partial<Record<string, boolean>> = { explicit: true, cleaned: false, notExplicit: false };
 
 export function appleMusic(answer: unknown, type: ItemType): Metadata | null {
-  const result = objects(obj(answer)?.["results"])[0];
+  const [result, ...songs] = objects(obj(answer)?.["results"]);
   if (result === undefined) return null;
   const artist = str(result["artistName"]);
   let found: Metadata;
   if (type === "track") {
     const length = num(result["trackTimeMillis"]);
     found = { title: str(result["trackName"]), artist, type, ...(length > 0 ? { lengthMs: length } : {}) };
+    const album = str(result["collectionName"]).trim();
+    if (album !== "") found.album = album;
   } else if (type === "album") {
-    found = { title: removeSuffix(removeSuffix(str(result["collectionName"]), " - Single"), " - EP"), artist, type };
+    const name = str(result["collectionName"]);
+    found = { title: removeSuffix(removeSuffix(name, " - Single"), " - EP"), artist, type };
+    if (name.endsWith(" - Single")) found.releaseType = "single";
+    if (name.endsWith(" - EP")) found.releaseType = "ep";
+    const tracks = songs.filter((row) => row["wrapperType"] === "track").map((row) => str(row["trackName"]));
+    if (tracks.length > 0) found.appleTracks = tracks;
     const explicit = APPLE_EXPLICITNESS[str(result["collectionExplicitness"])];
     if (explicit !== undefined) found.explicit = explicit;
   } else {
@@ -284,7 +331,11 @@ export function deezer(answer: unknown, type: ItemType): Metadata | null {
     const value = json[key];
     if (typeof value === "string" && value.trim() !== "") found[key] = value.trim();
   }
-  if (type === "track" && length > 0) found.lengthMs = length * 1000;
+  if (type === "track") {
+    const album = str(obj(json["album"])?.["title"]).trim();
+    if (album !== "") found.album = album;
+    if (length > 0) found.lengthMs = length * 1000;
+  }
   return found;
 }
 

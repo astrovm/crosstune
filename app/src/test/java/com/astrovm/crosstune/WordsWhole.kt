@@ -53,6 +53,9 @@ internal fun SemanticsNodeInteractionsProvider.assertWordsWhole(where: String, s
 internal fun TextLayoutResult.lettersWide(line: Int): Float {
     val input = layoutInput
     val start = getLineStart(line)
-    val end = getLineEnd(line, visibleEnd = true)
+    // Android counts the trailing space in a paragraph's last line, unlike a soft wrap.
+    // Measure that space too, or the extra width looks like a hyphen.
+    val stop = getLineEnd(line)
+    val end = if (input.text.paragraphStyles.any { it.end == stop }) stop else getLineEnd(line, visibleEnd = true)
     return Paragraph(input.text.text.substring(start, end), input.style, Constraints(), input.density, input.fontFamilyResolver, input.defaultLocaleList, spanStyles = input.text.subSequence(start, end).spanStyles).maxIntrinsicWidth
 }

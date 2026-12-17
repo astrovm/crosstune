@@ -31,7 +31,7 @@ class ChatGptSignInService : Service() {
     override fun onTimeout(startId: Int) = stopSelf()
 
     companion object {
-        private const val CHANNEL = "chatgpt_sign_in"
+        internal const val CHANNEL = "chatgpt_sign_in"
         private const val NOTIFICATION_ID = 3
 
         fun start(context: Context) = ContextCompat.startForegroundService(context, Intent(context, ChatGptSignInService::class.java))

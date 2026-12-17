@@ -218,6 +218,7 @@
     <string name="player_sleep_off">बंद करें</string>
     <string name="lyrics_jump">यहाँ जाएँ</string>
     <string name="lyrics_sync">समय ठीक करें</string>
+    <string name="lyrics_sync_reason">इन बोलों का समय दूसरी रिकॉर्डिंग के अनुसार सेट किया गया था।</string>
     <string name="lyrics_sync_hint">जो पंक्ति अभी सुन रहे हैं, उस पर टैप करें</string>
     <string name="lyrics_sync_line">अभी गाई जा रही</string>
     <string name="lyrics_sync_reset">रीसेट करें</string>
@@ -370,6 +371,7 @@
     <string name="lyrics_stop_repeating">दोहराना बंद करें</string>
     <string name="lyrics_save_line">लाइन सेव करें</string>
     <string name="lyrics_line_saved">सेव हो गई</string>
+    <string name="lyrics_use_line_time">इस समय का उपयोग करें</string>
     <string name="lyrics_word_failed">अभी इसका मतलब नहीं मिला।</string>
     <string name="lyrics_word_unknown">इस शब्द के लिए कोई शब्दकोश प्रविष्टि नहीं है।</string>
     <string name="lyrics_word_modern">%1$s की पुरानी वर्तनी</string>

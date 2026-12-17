@@ -17,6 +17,17 @@ class ChordAlignTest {
     private val second = "klmnopqrst"
     private val third = "uvwxyzabcd"
 
+    @Test(timeout = 2_000)
+    fun aChorusSheetKeepsTheRepeatEvenWhenOnlyTheFirstLineHasChords() {
+        // The sheet has just the English chorus. Its second line is sung again, not a reading of the verse.
+        val chorus = ChordSheets.fromUltimateGuitar("[Chorus]\n[ch]Am[/ch]      [ch]G[/ch]\nSing it again\nSing it again")
+        val words = listOf("يا ليل خذني إلى ضوء القمر البعيد", "Sing it again", "Sing it again")
+        assertEquals(
+            listOf(LineChords(), LineChords(over = listOf(Chord(0, "Am"), Chord(8, "G"))), LineChords()),
+            ChordSheets.place(sheet(*chorus.toTypedArray()), words)
+        )
+    }
+
     @Test
     fun aSheetNeedsSixTenthsOfItsLettersAndFourTenthsInRunsAndGetsThemAtExactlyThat() {
         // 6 of 10 letters line up, in 4 pairs that follow each other. Both are exactly what's asked.

@@ -1,6 +1,8 @@
 package com.astrovm.crosstune
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl
@@ -19,7 +21,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.io.IOException
+import java.net.BindException
 import java.net.ConnectException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -278,6 +282,21 @@ class ChatGptTest {
     }
 
     @Test
+    fun anIncompleteSignInDoesNotKeepTheAccountOrItsTokens() {
+        val chatGpt = chatGpt()
+        val complete = openAi.tokenAnswer
+        openAi.tokenAnswer = { 200 to JSONObject(openAi.tokens()).apply { remove("expires_in") }.toString() }
+        assertEquals(ChatGptSignInResult.FAILED, signIn(chatGpt))
+        assertNull(runBlocking { chatGpt.email() })
+        assertNull(runBlocking { chatGpt.accessToken() })
+
+        openAi.tokenAnswer = complete
+        assertEquals(ChatGptSignInResult.SIGNED_IN, signIn(chatGpt))
+        assertEquals("dynamic_agent_client", openAi.authorize.queryParameter("client_id"))
+        assertNull(openAi.authorize.queryParameter("login_hint"))
+    }
+
+    @Test
     fun aBrowserThatNeverComesBackRunsOutOfTime() {
         assertEquals(ChatGptSignInResult.FAILED, signIn(timeoutMs = 1_500) { null })
     }
@@ -291,6 +310,30 @@ class ChatGptTest {
             assertThrows(ConnectException::class.java) {
                 Socket().use { it.connect(InetSocketAddress("127.0.0.1", callback.port), 1_000) }
             }
+        }
+    }
+
+    @Test
+    fun cancellingWhileOpeningTheListenerFreesThePortBeforeTheBrowserStarts() = runBlocking {
+        val loopback = InetAddress.getByName("127.0.0.1")
+        val port = ServerSocket(0, 1, loopback).use { it.localPort }
+        val io = Gate()
+        val chatGpt = ChatGpt(fake.client(), file, "com.example.crosstune", io, callbackPort = port)
+        assertNull(chatGpt.email()) // Load the account so the next work on IO is opening the listener.
+        for (opened in listOf(false, true)) {
+            io.held = true
+            val attempt = launch(start = CoroutineStart.UNDISPATCHED) {
+                chatGpt.signIn(open = { error("Cancelled before opening the browser") })
+            }
+            if (opened) {
+                io.letGo() // The listener opened, but the caller hasn't resumed yet.
+                assertThrows(BindException::class.java) { ServerSocket(port, 1, loopback).close() }
+            }
+            attempt.cancel()
+            io.letGo()
+            withTimeout(5_000) { attempt.join() }
+            assertTrue(attempt.isCancelled)
+            ServerSocket(port, 1, loopback).close()
         }
     }
 
@@ -411,6 +454,19 @@ class ChatGptTest {
         assertNull(runBlocking { chatGpt.email() })
         // The registration stays, for signing in again.
         assertEquals("oaiapp_1", saved().getString("client_id"))
+    }
+
+    @Test
+    fun anIncompleteRenewalLeavesBothTokensUsable() {
+        val chatGpt = signedIn()
+        val complete = openAi.tokenAnswer
+        openAi.tokenAnswer = { 200 to """{"access_token":"unfinished","refresh_token":"also unfinished"}""" }
+        assertNull(runBlocking { chatGpt.accessToken(renew = true) })
+        assertEquals("access-1", runBlocking { chatGpt.accessToken() })
+
+        openAi.tokenAnswer = complete
+        assertEquals("access-2", runBlocking { chatGpt.accessToken(renew = true) })
+        assertEquals("refresh-1", tokenForms().last()["refresh_token"])
     }
 
     @Test
@@ -720,11 +776,19 @@ class ChatGptTest {
         assertEquals(reply, runBlocking { tutor.explain(song, lines, 1, "es") { written += it } })
         assertEquals(1, openAi.asked.size)
         assertTrue(written.isEmpty())
+        // A blank line changes the number, but this is still the same part of the song.
+        val spaced = listOf("Shock!", "", lines[1], "Shock!")
+        assertEquals(reply, runBlocking { tutor.explain(song, spaced, 2, "es") { written += it } })
+        assertEquals(1, openAi.asked.size)
+        assertTrue(written.isEmpty())
         // The same words elsewhere in the song are another line, asked about on their own.
         answering("A cry at the start.")
         runBlocking { tutor.explain(song, lines, 0, "es") {} }
         answering("A cry again at the end.")
         assertEquals(ChatGptReply.Answer("A cry again at the end."), runBlocking { tutor.explain(song, lines, 2, "es") {} })
+        val calls = openAi.asked.size
+        assertEquals(ChatGptReply.Answer("A cry again at the end."), runBlocking { tutor.explain(song, spaced, 3, "es") {} })
+        assertEquals(calls, openAi.asked.size)
         // What couldn't be explained isn't kept, so it's asked again; a line that isn't there isn't asked.
         openAi.reply = { 429 to "" }
         assertEquals(ChatGptReply.LimitReached, runBlocking { tutor.explain(song.copy(title = "Other"), lines, 0, "es") {} })
@@ -1271,6 +1335,70 @@ class ChatGptTest {
         assertTrue(!openAi.asked.last().getJSONArray("input").getJSONObject(0).getString("content").contains("What you said"))
     }
 
+
+    @Test
+    fun restoringOneLineCannotInsertAnExtraRowOrKeepTheBrokenReply() {
+        val tutor = tutor()
+        val lines = listOf("ashita no sora wa aoi kara", "kimi to aruku michi de", "boku wa zutto matte iru yo")
+        val answer = listOf("明日の空は青いから", "君と歩く道で", "僕はずっと待っているよ")
+        for (separator in listOf("\n", "\r", "\r\n")) {
+            answering(JSONArray(listOf("明日の空は${separator}青いから") + answer.drop(1)).toString())
+            assertNull(runBlocking { tutor.fromRomaji(aSong, lines) })
+        }
+        answering(JSONArray(answer).toString())
+        assertEquals(answer, runBlocking { tutor.fromRomaji(aSong, lines) })
+        assertEquals(4, openAi.asked.size)
+    }
+
+    @Test
+    fun aRestorationCachedBeforeWeCheckedForExtraLinesIsReplacedOnce() {
+        val chat = signedIn()
+        val cache = LookupCache(File(folder.root, "answers.json"), Dispatchers.Unconfined)
+        val tutor = ChatGptTutor(chat, cache)
+        val model = runBlocking { chat.model() }
+        for ((script, prefix) in listOf(Script.JAPANESE to "romaji", Script.KOREAN to "hangul")) {
+            val lines = listOf("kimi", "uta")
+            val key = "$prefix|$model|Song|Band|${lines.hashCode()}"
+            runBlocking { cache.keep(key, JSONArray(listOf("君\nの", "歌")).toString()) }
+            val answer = if (script == Script.JAPANESE) listOf("君", "歌") else listOf("그대", "노래")
+            answering(JSONArray(answer).toString())
+            assertEquals(answer, runBlocking { tutor.fromRomaji(aSong, lines, script) })
+            assertEquals(JSONArray(answer).toString(), runBlocking { cache.peek(key) })
+            assertEquals(answer, runBlocking { tutor.fromRomaji(aSong, lines, script) })
+        }
+        assertEquals(2, openAi.asked.size)
+    }
+
+    @Test
+    fun keepingASongOfflineAlsoKeepsAnAlreadyCachedRestoration() {
+        val chat = signedIn()
+        val kept = File(folder.root, "kept.json")
+        fun openTutor(cache: String) = ChatGptTutor(chat, LookupCache(File(folder.root, cache), Dispatchers.Unconfined, pinnedFile = kept))
+        val tutor = openTutor("answers.json")
+        val lines = listOf("kimi")
+        answering("""["君"]""")
+        assertEquals(listOf("君"), runBlocking { tutor.fromRomaji(aSong, lines) })
+        assertEquals(listOf("君"), runBlocking(Pinning("song")) { tutor.fromRomaji(aSong, lines) })
+
+        // Restart offline after Android has cleared the ordinary cache.
+        openAi.reply = { throw IOException("offline") }
+        assertEquals(listOf("君"), runBlocking { openTutor("empty.json").fromRomaji(aSong, lines) })
+        assertEquals(1, openAi.asked.size)
+    }
+
+    @Test
+    fun lineBreaksAroundAWholeRestoredVerseAreTrimmed() {
+        val tutor = tutor()
+        answering(JSONArray(listOf(" \r\n君\n", "\n歌\r\n ")).toString())
+        assertEquals(listOf("君", "歌"), runBlocking { tutor.fromRomaji(aSong, listOf("kimi", "uta")) })
+    }
+
+    @Test
+    fun anExtraBreakInAnExistingGapDoesNotDiscardTheSong() {
+        val tutor = tutor()
+        answering(JSONArray(listOf("君", "\n", "歌")).toString())
+        assertEquals(listOf("君", " ", "歌"), runBlocking { tutor.fromRomaji(aSong, listOf("kimi", " ", "uta")) })
+    }
 
     @Test
     fun japaneseInRomajiIsWrittenInJapaneseLineByLine() {

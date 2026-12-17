@@ -119,6 +119,7 @@ import androidx.glance.appwidget.runComposition
 import androidx.glance.ExperimentalGlanceApi
 import org.junit.Test
 import kotlin.concurrent.thread
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.runner.RunWith
@@ -2476,6 +2477,42 @@ class MainActivityTest {
     }
 
     @Test
+    fun aRecentAppleAlbumDoesNotKeepDeezersFirstReleaseWhileAppleIsDown() {
+        val recent = HistoryStore(prefs())
+        prefs().edit().putString("default_target", "DEEZER").putBoolean("play_right_away", true).putString(
+            HistoryStore.KEY_HISTORY,
+            """[{"service":"APPLE_MUSIC","type":"ALBUM","id":"700050905","url":"https://music.apple.com/us/album/clocks-single/700050905",
+                "title":"Clocks","artist":"Coldplay","destinations":{"DEEZER":{
+                "url":"https://www.deezer.com/album/303447","exact":true,"matchingEnabled":true,"matcher":31}}}]"""
+        ).commit()
+        val clocks = JSONObject(tidalFixture("clocks"))
+        var down = true
+        fake.handler = { request ->
+            val url = request.url
+            val key = when {
+                url.queryParameter("upc") == "724355209153" -> "726126509"
+                url.host == "itunes.apple.com" -> "700050905"
+                url.encodedPath == "/search/album" -> "search"
+                else -> url.encodedPath.removePrefix("/album/")
+            }
+            if (down && url.host == "itunes.apple.com") FakeSpotify.html(request, "{}", code = 503)
+            else FakeSpotify.html(request, clocks.getJSONObject(key).toString())
+        }
+        launch()
+        click(string(R.string.history_open, "Clocks"))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertFalse(checkNotNull(nextStartedActivity()).dataString.orEmpty().startsWith("https://www.deezer.com/album/"))
+        val unread = recent.load().single()
+        assertFalse(unread.albumChecked)
+        assertFalse(unread.destinationLinks["DEEZER"]?.exact == true)
+        down = false
+        click(string(R.string.history_open, "Clocks"))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://www.deezer.com/album/303446", checkNotNull(nextStartedActivity()).dataString)
+        assertTrue(recent.load().single().albumChecked)
+    }
+
+    @Test
     fun aRecentAlbumWhoseEditionDeezerDidntGiveOpensNoEditionOnTidalUntilItDoes() {
         val recent = keepDamnAsBeforeEditionsCounted()
         // Deezer failing for the album itself, while its search and TIDAL answer.
@@ -2573,6 +2610,26 @@ class MainActivityTest {
     }
 
     @Test
+    fun misfitsLinksOpenDifferentAlbumsOnDeezer() =
+        openMisfits("DEEZER", "https://www.deezer.com/album/882427662", "https://www.deezer.com/album/881980942")
+
+    @Test
+    fun misfitsLinksOpenDifferentAlbumsOnTidal() =
+        openMisfits("TIDAL", "https://tidal.com/browse/album/483996215", "https://tidal.com/browse/album/483838869")
+
+    private fun openMisfits(target: String, standard: String, deluxe: String) {
+        prefs().edit().putString("default_target", target).putBoolean("play_right_away", true).commit()
+        val replies = org.json.JSONObject(tidalFixture("misfits"))
+        fake.handler = { request -> FakeSpotify.html(request, misfitsAnswer(replies, request)) }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        for ((id, destination) in listOf("1642495688" to standard, "1530142463" to deluxe)) {
+            resolveTyped("https://music.apple.com/us/album/misfits/$id")
+            waitForDestinationReady()
+            assertEquals(destination, model.destinationUrl())
+        }
+    }
+
+    @Test
     fun twoAppleAlbumsOfOneNameAreEachLookedUpOnTidal() = assertTwoAppleAlbumsOfOneNameAreLookedUpApart("TIDAL", "https://tidal.com/browse/album/8")
 
     @Test
@@ -2620,7 +2677,7 @@ class MainActivityTest {
     fun aRecentTidalAlbumSavedAt21IsLookedUpAgain() {
         val expected = "https://tidal.com/browse/album/8"
         assertRecentAlbumOpens(storedAt = 21, opened = expected, searches = 1)
-        assertEquals(MATCH_VERSION, recentRecordsVersion())
+        assertEquals(APPLE_ALBUM_MATCH_VERSION, recentRecordsVersion())
         assertEquals(expected, openRecentRecord())
         assertEquals(1, recordSearches())
     }
@@ -2681,8 +2738,7 @@ class MainActivityTest {
         fake.handler = ::recordOnTidal
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
-        // A TIDAL album's version is past every album's, as TIDAL looks for its edition too.
-        assertEquals(maxOf(MATCH_VERSION, HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION), recentRecordsVersion())
+        assertEquals(APPLE_ALBUM_MATCH_VERSION, recentRecordsVersion())
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
     }
@@ -2754,23 +2810,23 @@ class MainActivityTest {
     private val recordsSearch = PreparedLink("https://listen.tidal.com/search?q=Record%20Band", exact = false, matchingEnabled = true)
 
     @Test
-    fun aRecentTidalPlaylistKeptAtAnAlbumsVersionOpensWhatItKept() {
-        // A SoundCloud set with no songs listed is looked up as an album, but TIDAL looks for no edition of a playlist, so
-        // what it found at an album's version is current: it opens, and nothing is asked.
+    fun aRecentTidalPlaylistFoundBeforeBarcodesCountedIsLookedUpOnceMore() {
+        // A SoundCloud set with no songs listed goes through the same barcode check as an album.
         prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).commit()
         val link = checkNotNull(MusicLinks.linkFor("https://soundcloud.com/band/sets/record"))
         val kept = PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true)
-        // An album's version now, on any service but TIDAL.
-        val albumsVersion = maxOf(BASE_MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
         HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Record", "Band", ItemType.PLAYLIST), mapOf("TIDAL" to kept)))
         val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
-        stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", albumsVersion)
+        stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", 32)
         prefs().edit().putString(HistoryStore.KEY_HISTORY, stored.toString()).commit()
         fake.handler = ::recordOnTidal
         launch()
-        assertEquals(kept.url, openRecentRecord())
-        assertEquals(0, recordSearches())
-        assertEquals(albumsVersion, recentRecordsVersion())
+        val expected = "https://tidal.com/browse/album/8"
+        assertEquals(expected, openRecentRecord())
+        assertEquals(BARCODE_ALBUM_MATCH_VERSION, recentRecordsVersion())
+        assertEquals(1, recordSearches())
+        assertEquals(expected, openRecentRecord())
+        assertEquals(1, recordSearches())
     }
 
     /**
@@ -2870,6 +2926,61 @@ class MainActivityTest {
 
     private fun answerRecentSong(request: okhttp3.Request): okhttp3.Response =
         FakeSpotify.html(request, """{"contents":[${recentSongRow("Song", "Studio", "studio00000")}]}""")
+
+    private fun keepRecentSpotifySong(): String {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).commit()
+        val source = "https://open.spotify.com/track/$TRACK_ID"
+        val saved = PreparedLink("https://music.youtube.com/watch?v=studio00000", exact = true, matchingEnabled = true)
+        HistoryStore(prefs()).add(HistoryEntry(
+            checkNotNull(MusicLinks.linkFor(source)), MusicMetadata("Song", "Artist", lengthMs = 90_000),
+            mapOf("YOUTUBE_MUSIC" to saved), albumChecked = false
+        ))
+        return source
+    }
+
+    private fun openRecentSong(): String? {
+        click(string(R.string.history_open, "Song"))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        return nextStartedActivity()?.dataString
+    }
+
+    @Test
+    fun aRecentSpotifySongUsesItsAlbumToReplaceAStudioMatchWithTheRemix() {
+        val source = keepRecentSpotifySong()
+        val studio = recentSongRow("Song", "Hits", "studio00000")
+        val remix = recentSongRow("Song", "Hits (Remix)", "remix000000")
+        fake.handler = { request ->
+            val body = when {
+                request.url.toString() == source -> FakeSpotify.trackPage("Song", "Artist · Hits (Remix) · Song · 2026")
+                request.url.host == "music.youtube.com" -> """{"contents":[$studio,$remix]}"""
+                else -> """{"results":[]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        launch()
+        repeat(2) { assertEquals("https://music.youtube.com/watch?v=remix000000", openRecentSong()) }
+        assertEquals("Hits (Remix)", HistoryStore(prefs()).load().single().metadata.album)
+        assertEquals(1, fake.requestedUrls.count { it == source })
+    }
+
+    @Test
+    fun aRecentSpotifySongRetriesAnOutageButKeepsAnAnswerWithNoAlbum() {
+        val source = keepRecentSpotifySong()
+        var down = true
+        fake.handler = { request ->
+            if (request.url.toString() == source && !down) FakeSpotify.html(request, FakeSpotify.trackPage("Song", "Artist · Song · 2026"))
+            else FakeSpotify.html(request, "", code = 503)
+        }
+        launch()
+        val studio = "https://music.youtube.com/watch?v=studio00000"
+        assertEquals(studio, openRecentSong())
+        assertFalse(HistoryStore(prefs()).load().single().albumChecked)
+        down = false
+        repeat(2) { assertEquals(studio, openRecentSong()) }
+        assertTrue(HistoryStore(prefs()).load().single().albumChecked)
+        assertEquals(2, fake.requestedUrls.count { it == source })
+        assertTrue(fake.requestedUrls.none { "music.youtube.com" in it })
+    }
 
     @Test
     fun recentReplacesTheOldKaraokeAnswerWithTheSong() {
@@ -3395,7 +3506,9 @@ class MainActivityTest {
         waitUntil(TIMEOUT_MS) { dynamicShortcuts().size == 4 }
         fun labels() = dynamicShortcuts().sortedBy { it.rank }.map { it.shortLabel.toString() }
         val drawn = java.util.concurrent.LinkedBlockingQueue<android.widget.RemoteViews>()
-        val widget = CoroutineScope(Dispatchers.Default).launch {
+        // The test drives the activity on Main. Give Glance a serial dispatcher of its own so it
+        // can't copy the widget in the middle of composing it (Issue #1594).
+        val widget = CoroutineScope(Dispatchers.Default.limitedParallelism(1)).launch {
             LyricsWidget().runComposition(app, sizes = listOf(DpSize(40.dp, 40.dp))).collect { drawn.put(it) }
         }
         try {
@@ -3418,7 +3531,7 @@ class MainActivityTest {
             waitUntil(TIMEOUT_MS) { labels() == listOf("No Cover", "Deezer", "Link teilen", "Song zeigen") }
             waitUntil(TIMEOUT_MS) { says("Songtext") }
         } finally {
-            widget.cancel()
+            runBlocking { widget.cancelAndJoin() }
             prefs().edit().remove("language").commit()
         }
     }

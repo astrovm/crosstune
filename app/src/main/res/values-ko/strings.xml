@@ -218,6 +218,7 @@
     <string name="player_sleep_off">끄기</string>
     <string name="lyrics_jump">여기로 이동</string>
     <string name="lyrics_sync">타이밍 맞추기</string>
+    <string name="lyrics_sync_reason">이 가사는 다른 녹음에 맞춰져 있어요.</string>
     <string name="lyrics_sync_hint">지금 들리는 줄을 탭하세요</string>
     <string name="lyrics_sync_line">지금 부르는 중</string>
     <string name="lyrics_sync_reset">초기화</string>
@@ -370,6 +371,7 @@
     <string name="lyrics_stop_repeating">반복 중지</string>
     <string name="lyrics_save_line">줄 저장</string>
     <string name="lyrics_line_saved">저장됨</string>
+    <string name="lyrics_use_line_time">이 타이밍 사용</string>
     <string name="lyrics_word_failed">지금은 뜻을 찾을 수 없습니다.</string>
     <string name="lyrics_word_unknown">이 단어의 사전 항목이 없어요.</string>
     <string name="lyrics_word_modern">%1$s의 옛 표기</string>

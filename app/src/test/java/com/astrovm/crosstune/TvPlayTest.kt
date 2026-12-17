@@ -42,7 +42,9 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.isNotFocusable
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
@@ -494,6 +496,147 @@ class TvPlayTest {
         assertFalse(cover.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)))
     }
 
+    // The words' screen, told by their song at the top, as the player shows their lines too.
+    private fun onWords() = composeRule.onAllNodes(hasTestTag(LYRICS_SONG_TAG)).fetchSemanticsNodes().isNotEmpty()
+
+    /** Select on the song at the top of the words, which goes down to its player. */
+    private fun selectTheWordsSong() {
+        val song = composeRule.onNodeWithTag(LYRICS_SONG_TAG)
+        song.requestFocus()
+        song.performKeyInput { pressKey(Key.DirectionCenter) }
+        waitUntil { onPlayer() }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun onATvTheWordsSongOpensItsPlayerOnPlayAndBackGoesBackUpToTheWordsOnTheSong() {
+        launch()
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        // Opened from the card, with no player under them: the song at their top opens one (Issue #1523).
+        val words = composeRule.onNode(hasText(string(R.string.lyrics_button)) and hasClickAction())
+        words.requestFocus()
+        words.performKeyInput { pressKey(Key.DirectionCenter) }
+        waitUntil { onWords() && shown("Demo two") }
+        selectTheWordsSong()
+        // The remote is on the player's main button, rather than nowhere.
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_play)) and hasClickAction()).assertIsFocused()
+        // Back goes back to the words it came from, on the song that opened it.
+        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
+        afterBack { onWords() && !onPlayer() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(LYRICS_SONG_TAG).assertIsFocused()
+        // From there Back goes down through the layers as ever, to the player under the words and on to the card, rather than round again.
+        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
+        afterBack { onPlayer() && !onWords() }
+        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
+        afterBack { !onPlayer() && !onWords() }
+        composeRule.waitForIdle()
+        assertTrue(shown(string(R.string.lyrics_button)))
+    }
+
+    @Test
+    fun selectingTheSongResetsTheRemoteEvenIfItLeftThePlayerOnTheLyricsPreview() {
+        launch()
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        val words = composeRule.onNode(hasText(string(R.string.lyrics_button)) and hasClickAction())
+        words.requestFocus()
+        words.performKeyInput { pressKey(Key.DirectionCenter) }
+        waitUntil { onWords() && shown("Demo two") }
+        selectTheWordsSong()
+        // Leave the remote on the line in the player, where Back would normally return it.
+        val preview = composeRule.onNode(hasContentDescription(string(R.string.lyrics_button)) and hasClickAction())
+        preview.requestFocus()
+        preview.assertIsFocused()
+        preview.performKeyInput { pressKey(Key.DirectionCenter) }
+        waitUntil { onWords() && !onPlayer() }
+        selectTheWordsSong()
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_play)) and hasClickAction()).assertIsFocused()
+    }
+
+    @Test
+    fun onATvTheSongOverTheWordsOfWhatPlaysGoesDownToItsPlayerOnPauseAndBackComesBackUp() {
+        launch()
+        val floating = playCovered()
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        playing()
+        waitUntil { onWords() && shown("Demo one") }
+        // Played, the player is under the words already: the song goes down to it, as Back would, on its main button.
+        selectTheWordsSong()
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_pause)) and hasClickAction()).assertIsFocused()
+        // Went down to by the song, Back from it goes back up to the words, on the song.
+        pressBack(floating.get())
+        afterBack { onWords() && !onPlayer() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(LYRICS_SONG_TAG).assertIsFocused()
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+        // Then down as ever: the player, the card, and out to YouTube.
+        pressBack(floating.get())
+        afterBack { onPlayer() }
+        composeRule.waitForIdle()
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_pause)) and hasClickAction()).assertIsFocused()
+        pressBack(floating.get())
+        afterBack { !onPlayer() }
+        pressBack(floating.get())
+        afterBack { shadowOf(floating.get()).isStoppedBySelf }
+    }
+
+    @Test
+    fun onATvBackFromTheWordsPlayerGoesToTheCardOnceTheNextVideoNamesNoSong() {
+        launch()
+        val floating = playCovered()
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        playing()
+        waitUntil { onWords() && shown("Demo one") }
+        selectTheWordsSong()
+        val video = "Making the video"
+        playback.unnamed.value = Unnamed(MusicService.YOUTUBE_TV, "YouTube", video, said = false)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.NAMELESS_NEXT_MS))
+        waitUntil { onPlayer() && shown(video) }
+        // The player no longer has a song whose words can open.
+        pressBack(floating.get())
+        afterBack { !onPlayer() && !onWords() }
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+        pressBack(floating.get())
+        afterBack { shadowOf(floating.get()).isStoppedBySelf }
+    }
+
+    @Test
+    fun onAPhoneATapOnTheWordsSongGoesDownToItsPlayerAndBackOnToTheCard() {
+        phone = Phone.PIXEL
+        launch(action = string(R.string.lyrics_button))
+        click(string(R.string.lyrics_button))
+        waitUntil { onWords() && shown("Demo two") }
+        composeRule.onNodeWithTag(LYRICS_SONG_TAG).performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil { onPlayer() }
+        // A phone's Back from the player goes down to the card, as it always has: the words are a swipe up away.
+        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
+        afterBack { !onPlayer() && !onWords() }
+    }
+
+    @Test
+    fun onATvSelectOnTheAppTheWordsFollowPausesThatAppAndItsBadgeSaysPlay() {
+        launch()
+        playCovered()
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        playing()
+        waitUntil { onWords() && shown("Demo one") }
+        val before = playback.plays.size
+        // The app does what it's asked, so its badge follows.
+        playback.obeys = true
+        playback.clock = SystemClock::elapsedRealtime
+        // Issue #1522: the app the words follow, which says so, and plays or pauses it.
+        val following = composeRule.onNode(hasContentDescription(string(R.string.lyrics_following_app, "YouTube")) and hasClickAction())
+        following.requestFocus()
+        following.performKeyInput { pressKey(Key.DirectionCenter) }
+        composeRule.waitForIdle()
+        assertEquals(listOf(false), playback.plays.drop(before))
+        // Told to the app it names, not whichever app has the song.
+        assertEquals(listOf<String?>(MusicService.YOUTUBE_TV), playback.playedApps.drop(before))
+        // Its badge says what Select does next.
+        waitUntil { composeRule.onAllNodes(hasContentDescription(string(R.string.lyrics_play)) and hasAnyAncestor(hasContentDescription(string(R.string.lyrics_following_app, "YouTube"))), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        following.assertIsFocused()
+    }
+
     @Test
     fun onATvTheWordsGoToThePlayerOnceTheAppGoesOnToWhatNamesNoSongAndTheRemoteLandsOnPause() {
         launch()
@@ -631,6 +774,8 @@ class TvPlayTest {
         composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
         playing()
         waitUntil { shown("Demo two") }
+        // The cover puts the remote on the first tool once the bar is measured.
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_learn))).assertIsFocused()
         click(string(R.string.lyrics_study))
         click(string(R.string.practice_song))
         waitUntil { !shown("Demo two") }
@@ -813,6 +958,16 @@ class TvPlayTest {
         more.requestFocus()
         more.performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
+        // Back puts the popup menu away before picking from it.
+        val menuWindow = (composeRule.onNode(isPopup()).fetchSemanticsNode().root as ViewRootForTest).view.rootView
+        composeRule.runOnUiThread {
+            menuWindow.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            menuWindow.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodes(hasText(string(R.string.copy_link_button))).fetchSemanticsNodes().size)
+        more.performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
         composeRule.onNode(hasText(string(R.string.copy_link_button))).performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         // The menu is gone, and the remote is where it was, not lost.
@@ -825,6 +980,15 @@ class TvPlayTest {
         launch()
         val button = composeRule.onAllNodes(hasContentDescription(play))[0]
         val chip = composeRule.onNode(hasTestTag(DEFAULT_MENU_TAG))
+        chip.performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        val menuWindow = (composeRule.onNode(isPopup()).fetchSemanticsNode().root as ViewRootForTest).view.rootView
+        composeRule.runOnUiThread {
+            menuWindow.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            menuWindow.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodes(isPopup()).fetchSemanticsNodes().size)
         button.requestFocus()
         button.performKeyInput { pressKey(Key.DirectionRight) }
         composeRule.waitForIdle()
@@ -1996,11 +2160,12 @@ class TvPlayTest {
     }
 
     /**
-     * Issue #1297, case 3: the player's menu over the cover is a popup, a window of its own, which takes the Back pressed
-     * on it and closes, leaving the player and the cover as they were.
+     * Issue #1297, case 3: the player's menu over the cover on a phone is drawn inside the cover as a sheet rather than
+     * a popup window, so a Back gesture closes only the menu and leaves the player and the cover as they were.
      */
     @Test
     fun onAPhoneBackOnThePlayersMenuOverTheCoverClosesOnlyTheMenu() {
+        val window = backWindow()
         val floating = coveredInFront()
         pressBack(floating.get())
         afterBack { onPlayer() }
@@ -2008,11 +2173,12 @@ class TvPlayTest {
         val before = windows().size
         composeRule.onNode(hasContentDescription(string(R.string.more_button))).performSemanticsAction(SemanticsActions.OnClick)
         waitUntil { shown(string(R.string.copy_link_button)) }
-        val menu = windows().last()
-        assertEquals(before + 1, windows().size)
-        assertEquals(WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL, (menu.layoutParams as WindowManager.LayoutParams).type)
-        assertTrue(menu.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)))
-        assertTrue(menu.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
+        assertEquals(before, windows().size)
+        assertTrue(shown(DRAG_HANDLE))
+        window.gesture(letGo = false)
+        composeRule.waitForIdle()
+        assertTrue(shown(string(R.string.copy_link_button)))
+        window.gesture(letGo = true)
         waitUntil { !shown(string(R.string.copy_link_button)) }
         assertTrue(onPlayer())
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)

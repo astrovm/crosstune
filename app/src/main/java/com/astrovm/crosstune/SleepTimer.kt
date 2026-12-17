@@ -47,11 +47,16 @@ internal class SleepTimer(
                 pauseWhatPlays()
                 return@collectLatest off()
             }
-            // Paused, or of no known length, it waits to hear more.
+            // A stream clock runs across songs. Wait for the title to change there, and for
+            // a song's own position when its title and clock are still arriving separately.
+            if (following.streamClock || !following.timingKnown) return@collectLatest
             val clock = following.clock.takeIf { it.playing } ?: return@collectLatest
             val duration = following.durationMs ?: return@collectLatest
+            // With no earlier observer, the first position can still belong to a longer song.
+            val position = clock.positionAt(now())
+            if (position > duration) return@collectLatest
             // A moment before its end, as the app may already be on to the next one at it.
-            delay(((duration - clock.positionAt(now())) / clock.speed).toLong() - SONG_END_EARLY_MS)
+            delay(((duration - position) / clock.speed).toLong() - SONG_END_EARLY_MS)
             playback.playPause(song, false, app, following.session)
             off()
         }
@@ -60,7 +65,7 @@ internal class SleepTimer(
     /** Pauses what plays first, a song or what names none, e.g. a radio station, even cast to a speaker: music to sleep to. */
     private fun pauseWhatPlays() {
         when (val first = playback.whatPlays()) {
-            is WhatPlays.Named -> playback.playPause(first.song.metadata, false)
+            is WhatPlays.Named -> playback.playPause(first.song.metadata, false, first.song.app, first.song.session)
             is WhatPlays.Nameless -> if (first.playing.reportsState) playback.playPause(first.playing.played, false, first.playing.app, first.playing.session)
             // An ad names no song to pause by: its app is paused, which stops what plays after it too.
             is WhatPlays.Ad -> playback.pauseApp(first.app)

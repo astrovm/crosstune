@@ -15,6 +15,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
@@ -102,6 +104,30 @@ class BidiRowsTest {
 
     /** Each of [parts] a unit of its own. */
     private fun units(vararg parts: Ruby) = parts.map { listOf(it) }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aRightToLeftWordInTheStudySheetLeavesTheSpaceItHasBetweenLetters() {
+        var space = 0f
+        var alone = 0f
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                val style = TextStyle(fontSize = 20.sp, letterSpacing = 0.25.sp)
+                val measurer = rememberTextMeasurer()
+                val line = measurer.measure("a a", style)
+                space = line.getHorizontalPosition(2, true) - line.getHorizontalPosition(1, true)
+                alone = measurer.measure(" ", style).multiParagraph.maxIntrinsicWidth
+                StudyRows(units(Ruby("a "), Ruby("אב "), Ruby("b")), style, READING_SCALE, Modifier) { _, piece ->
+                    AnnotatedString(piece.text)
+                }
+            }
+        }
+        fun bounds(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        // The Hebrew piece draws its trailing space on the left. Only its letters start after "a ".
+        val inset = bounds("a ").right - bounds("אב ").left
+        assertTrue("alone $alone, inside $space", alone.roundToInt() != space.roundToInt())
+        assertEquals("alone $alone, inside $space", space.roundToInt(), inset.roundToInt())
+    }
 
     @Test
     fun aUnitOfPartsIsCutPartByPart() {
@@ -219,7 +245,7 @@ class BidiRowsTest {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
                 val style = TextStyle(fontSize = 40.sp)
                 val measurer = rememberTextMeasurer()
-                val space = measurer.measure(" ", style).multiParagraph.maxIntrinsicWidth.roundToInt()
+                val space = measurer.spaceInLine(style)
                 Box(Modifier.width(width.dp)) {
                     BidiRows(line, space, Modifier.testTag("rows")) { piece -> Text(piece.text, style = style.copy(textDirection = piece.direction), modifier = Modifier.testTag(piece.text)) }
                 }

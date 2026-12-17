@@ -2,8 +2,8 @@
 """Collect real data to replay the YouTube Music matcher on (replay.py), read-only.
 
 For each artist in ARTISTS, Apple's US store gives songs with Latin names, as a link from
-another service would. Apple's JP, KR and TW stores give the same recordings under their own
-names, found by the same length to the millisecond. For each song, YouTube Music's song and
+another service would. Apple's JP, KR and TW stores give possible translations by the same
+artist and length. Only an identical track ID can answer a lookup. For each song, YouTube Music's song and
 video search and Deezer's search are asked as the app asks them. Every answer is kept in
 OUT/raw, so replay.py can serve it again without the network.
 
@@ -147,7 +147,7 @@ def main():
         for store in STORES:
             for r in apple_search(args.out, artist, store):
                 if r.get("kind") == "song" and r.get("artistId") and r.get("trackTimeMillis") and not latin(r.get("trackName", "")):
-                    native.setdefault(recording_key(r), []).append({"store": store, "title": r["trackName"], "artist": r["artistName"], "album": r.get("collectionName", "")})
+                    native.setdefault(recording_key(r), []).append({"store": store, "trackId": r.get("trackId"), "title": r["trackName"], "artist": r["artistName"], "album": r.get("collectionName", "")})
         picked = []
         for r in us:
             key = recording_key(r)

@@ -8,6 +8,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.alpha
@@ -41,6 +42,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -83,7 +85,6 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.annotation.DrawableRes
@@ -104,7 +105,6 @@ import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -116,6 +116,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -173,6 +174,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -361,6 +363,7 @@ internal data class ScreenActions(
     val onRetryChords: () -> Unit = {},
     val onChordsChange: (Boolean) -> Unit = {},
     val onToggleSavedLine: (Int) -> Unit = {},
+    val onUseLineTime: (SavedLine, Int, LyricLine) -> Unit = { _, _, _ -> },
     /** Looks up a word, in the line it's in, by the line's index. */
     val onLookUpWord: (Word, Int) -> Unit = { _, _ -> },
     val onExplainLine: (Int) -> Unit = {},
@@ -488,14 +491,19 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     // A link from another app on its way out shows just that, the fixes waiting till after.
     val fixes = state.fixes?.takeIf { !state.handingOff }
     val screen = screenOf(state, fixes, showSettings, showPracticeList)
+    val tv = state.phone == Phone.TV
+    // On a TV, Back from the player can return to the words that opened it (Issue #1523).
+    val playerFromWords = rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(screen) { if (screen == Screen.LYRICS || screen == Screen.MAIN) playerFromWords.value = false }
+    // The app may have moved on to an ad or a video with no song. Back then goes to the card.
+    val backToWords = playerFromWords.value && state.player?.songless == false
     val layers = remember { LayerSwipe() }
-    updateLayerSwipe(layers, screen, state, fixes, showSettings, showPracticeList, actions)
+    updateLayerSwipe(layers, screen, state, fixes, showSettings, showPracticeList, actions, backToWords)
     // A song opened here goes with Back, back to Recent, and on a TV the remote to its row. One from another app
     // leaves Back to Android, which goes back to that app. First, so whatever is over the card goes before it.
     var closedSong by remember { mutableStateOf<String?>(null) }
     BackHandler(enabled = screen == Screen.MAIN && !state.idle && !state.fromAnotherApp) {
-        // Only one Recent lists, as no row would take the remote and clear it otherwise.
-        closedSong = state.link?.url?.takeIf { url -> state.phone == Phone.TV && state.history.any { it.link.url == url } }
+        closedSong = state.recentToFocus()
         actions.onClear()
     }
     // Another song shown, the one put away no longer wants the remote, even if its row was hidden by a search.
@@ -507,10 +515,13 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     layers.flick = with(density) { 500.dp.toPx() }
     val kept = rememberSaveableStateHolder()
     val moving = rememberLayerTransition(screen, layers, state, actions, kept)
-    val (focuses, overlays) = rememberRemoteScreenFocus(screen, layers, moving, isTv = state.phone == Phone.TV)
+    val (focuses, overlays) = rememberRemoteScreenFocus(screen, layers, moving, isTv = tv)
+    val wordsAndPlayer = remember(actions, focuses, playerFromWords, tv) {
+        WordsAndPlayer(actions, focuses, playerFromWords, tv)
+    }
     CompositionLocalProvider(LocalCovers provides actions.covers, LocalMainFocus provides focuses.of(Screen.MAIN)) {
     // Covering another app, the screen is in a service's window, where a dialog's own window would crash Crosstune.
-    WithOverlays(inside = state.phone == Phone.TV || !inAnActivity(), overlays, touch = state.phone != Phone.TV) {
+    WithOverlays(inside = tv || !inAnActivity(), overlays, touch = !tv) {
     CompositionLocalProvider(LocalLayerSwipe provides layers) {
     rememberTransition(moving, label = "screen").AnimatedContent(
         transitionSpec = { screenTransition(layers) }
@@ -521,6 +532,8 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
                 shown = shown,
                 state = state,
                 actions = actions,
+                wordsActions = wordsAndPlayer.words,
+                playerBack = wordsAndPlayer.playerBack(backToWords),
                 openSource = openSource,
                 onOpenSource = { openSource = it },
                 licenseCache = licenseCache,
@@ -543,6 +556,32 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     state.notFoundOffer?.let { NotFoundDialog(it, state, actions) }
     }
     }
+}
+
+/** Only a row still in Recent can take the TV remote and clear the pending focus request. */
+private fun UiState.recentToFocus() = link?.url?.takeIf { url -> phone == Phone.TV && history.any { it.link.url == url } }
+
+/** Keep both directions of the trip between lyrics and the player with the same set of screen actions. */
+private class WordsAndPlayer(
+    private val actions: ScreenActions,
+    focuses: ScreenFocuses,
+    fromWords: MutableState<Boolean>,
+    tv: Boolean
+) {
+    // The remote can have been on a different button the last time the player was open.
+    val words = if (tv) actions.copy(onLyricsToPlayer = {
+        fromWords.value = true
+        focuses.of(Screen.PLAYER).goBackTo(MAIN_FOCUS)
+        actions.onLyricsToPlayer()
+    }) else actions
+
+    // The song button is already gone when the lyrics screen closes. Remember it for the return trip.
+    private val toWords = {
+        focuses.of(Screen.LYRICS).goBackTo(LYRICS_SONG_TAG)
+        actions.onPlayerLyrics()
+    }
+
+    fun playerBack(backToWords: Boolean): () -> Unit = if (backToWords) toWords else actions.onClosePlayer
 }
 
 /** What's shown, and so what Back goes back to, without what it closes. */
@@ -582,12 +621,13 @@ private fun updateLayerSwipe(
     fixes: Fixes?,
     showSettings: Boolean,
     showPracticeList: Boolean,
-    actions: ScreenActions
+    actions: ScreenActions,
+    playerFromWords: Boolean
 ) {
     layers.up = layerUp(screen, state, actions)
     val down = layerDown(screen, state, actions)
     layers.down = down
-    layers.backTo = layerBackTo(screen, state, fixes, showSettings, showPracticeList, down)
+    layers.backTo = layerBackTo(screen, state, fixes, showSettings, showPracticeList, down, playerFromWords)
 }
 
 private fun layerUp(screen: Screen, state: UiState, actions: ScreenActions): Layer? = when {
@@ -611,7 +651,8 @@ private fun layerBackTo(
     fixes: Fixes?,
     showSettings: Boolean,
     showPracticeList: Boolean,
-    down: Layer?
+    down: Layer?,
+    playerFromWords: Boolean
 ): Screen? = when (screen) {
     Screen.LISTENING -> screenOf(state, fixes, showSettings, showPracticeList, listening = false)
     // Back to the list, when the step was opened from it.
@@ -620,8 +661,8 @@ private fun layerBackTo(
     Screen.SETTINGS -> screenOf(state, fixes, showSettings, showPracticeList, settings = false)
     Screen.PRACTICE -> screenOf(state, fixes, showSettings, showPracticeList, practice = false)
     Screen.PRACTICE_LIST -> screenOf(state, fixes, showSettings, showPracticeList, practiceList = false)
-    Screen.LYRICS, Screen.PLAYER -> down?.to
-    else -> null
+    // Only the player and the words have a layer below them. Back usually goes the same way as swiping down.
+    else -> if (screen == Screen.PLAYER && playerFromWords) Screen.LYRICS else down?.to
 }
 
 @Composable
@@ -702,7 +743,9 @@ private fun rememberRemoteScreenFocus(
         val from = settled
         val now = moving.currentState
         settled = now
-        if (!remote || now != backOf[from]) return@LaunchedEffect
+        // The words sink into their song's player whether it was under them or their song opened it as they went (Issue #1523).
+        val back = now == backOf[from] || from == Screen.LYRICS && now == Screen.PLAYER
+        if (!remote || !back) return@LaunchedEffect
         // Not by whether something has it, as Android hands it to the link field once what had it is gone.
         // A station's player, as it closes, makes the bar what it goes back to.
         if (overlays.any) waiting = now else focuses.of(now).restore()
@@ -727,6 +770,10 @@ private fun ScreenContent(
     shown: Screen,
     state: UiState,
     actions: ScreenActions,
+    /** What the words do, whose song on a TV opens a player that goes back up to them. */
+    wordsActions: ScreenActions,
+    /** What Back does from the player. */
+    playerBack: () -> Unit,
     openSource: String?,
     onOpenSource: (String?) -> Unit,
     licenseCache: LicenseCache?,
@@ -752,9 +799,9 @@ private fun ScreenContent(
     } else if (shown == Screen.LISTENING) {
         ListeningScreen(actions)
     } else if (shown == Screen.LYRICS) {
-        LyricsScreen(state, actions)
+        LyricsScreen(state, wordsActions)
     } else if (shown == Screen.PLAYER) {
-        PlayerScreen(state, actions)
+        PlayerScreen(state, actions, onBack = playerBack)
     } else if (shown == Screen.PRACTICE) {
         PracticeScreen(state, actions)
     } else if (shown == Screen.PRACTICE_LIST) {
@@ -879,11 +926,11 @@ internal fun Page(
 ) {
     var shown by remember { mutableIntStateOf(0) }
     val end = remember { PageEnd() }
-    val moveWith = { room: Int, bar: Int, laidOut: Int ->
+    val pinned = { room: Int, bar: Int, laidOut: Int ->
         // And room for its last row, as the last song in Recent, to show whole.
-        scrollState.takeUnless { topBarPinned(room - (bottomBars?.invoke() ?: laidOut), bar, maxOf(keeps(), end.last)) }
+        topBarPinned(room - (bottomBars?.invoke() ?: laidOut), bar, maxOf(keeps(), end.last))
     }
-    PageFrame(title, titleLeading, navigationIcon, actions, bottomBar, snackbarHost, floatingActionButton, room, moveWith) { top, entered ->
+    PageFrame(title, titleLeading, navigationIcon, actions, bottomBar, snackbarHost, floatingActionButton, room, PageScroll(scrollState), pinned) { top, entered ->
         // How much of the page is in sight at once.
         Spacer(Modifier.fillMaxHeight().onSizeChanged { shown = it.height })
         Column(
@@ -917,17 +964,32 @@ internal fun LazyPage(
     title: String,
     navigationIcon: @Composable () -> Unit,
     listState: LazyListState,
+    keeps: Int = 0,
     content: LazyListScope.() -> Unit
 ) {
-    // Its rows are found again by their place in the list, so the top bar stays pinned here, and the list has no room for it.
-    PageFrame(title, null, navigationIcon, {}, {}, {}, {}, Modifier, { _, _, _ -> null }) { _, _ ->
+    val scroll = remember(listState) { PageScroll(listState) }
+    val pinned = { room: Int, bar: Int, bottom: Int -> topBarPinned(room - bottom, bar, keeps) }
+    PageFrame(title, null, navigationIcon, {}, {}, {}, {}, Modifier, scroll, pinned) { top, entered ->
         LazyColumn(
-            modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().then(entered),
             state = listState,
             contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 32.dp),
-            content = content
+            // Keep the bar's place even at zero height, so a resize never renumbers the works.
+            content = remember(content) {
+                { item { top() }; content() }
+            }
         )
     }
+}
+
+/** How far the bar has scrolled with the page, and how to bring it back for the remote. */
+private class PageScroll private constructor(val offset: (Int) -> Int, val toTop: suspend () -> Unit) {
+    constructor(state: ScrollState) : this({ state.value }, { state.animateScrollTo(0) })
+
+    constructor(state: LazyListState) : this(
+        { bar -> if (state.firstVisibleItemIndex == 0) state.firstVisibleItemScrollOffset else bar },
+        { state.animateScrollToItem(0) }
+    )
 }
 
 /** Where a page's top bar is: how much of the page's top it takes as it scrolls with the page, none while pinned. */
@@ -936,7 +998,13 @@ private class TopBarInPage {
     var height by mutableIntStateOf(0)
 
     /** The page's scroll it moves with, null while pinned. */
-    var scroll: ScrollState? = null
+    var scroll: PageScroll? = null
+
+    /**
+     * Whether the keyboard leaves it no room over the page, and the window none beside it, as [givesWayTo] says: it then
+     * scrolls with the page.
+     */
+    var withKeyboard by mutableStateOf(false)
 
     /** The page, where the remote goes down from the top bar while it's in the page, over it. */
     val page = FocusRequester()
@@ -953,17 +1021,23 @@ private fun PageFrame(
     snackbarHost: @Composable () -> Unit,
     floatingActionButton: @Composable () -> Unit,
     room: Modifier,
+    /** The page's scroll, which the top bar moves with where it isn't pinned. */
+    pageScroll: PageScroll,
     /**
-     * The page's scroll the top bar moves with, or null to stay pinned, given the room under the window's top, the bar's
-     * height, and what the bars at the bottom take as they're laid out.
+     * Whether the top bar stays pinned, given the room under the window's top, the bar's height, and what the bars at the
+     * bottom take as they're laid out.
      */
-    moveWith: (room: Int, bar: Int, bottom: Int) -> ScrollState?,
+    pinned: (room: Int, bar: Int, bottom: Int) -> Boolean,
     /** The page, which leaves the top bar its [top] room at its start, as the bar scrolls with it, and is [entered] around its scroll. */
     body: @Composable (top: @Composable () -> Unit, entered: Modifier) -> Unit
 ) {
     val top = remember { TopBarInPage() }
     val scope = rememberCoroutineScope()
     val barHeight = remember { mutableIntStateOf(0) }
+    val short = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < ShortWindow
+    val titleText: @Composable (String) -> Unit = { title ->
+        if (short) ShortWindowTitle(title, MaterialTheme.typography.titleLarge) else LabelText(title, style = MaterialTheme.typography.titleLarge)
+    }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.surface,
@@ -980,12 +1054,12 @@ private fun PageFrame(
                     if (title != null) {
                         Surface(
                             modifier = Modifier
-                                .givesWayTo(WindowInsets.ime, keeps = TopAppBarDefaults.windowInsets, page = ContentMaxWidth, full = barHeight)
+                                .givesWayTo(WindowInsets.ime, keeps = TopAppBarDefaults.windowInsets, page = ContentMaxWidth, full = barHeight, top = top)
                                 // Over the page, the page isn't under it for the remote to find: it's sent there.
                                 .focusProperties { down = if (top.scroll != null) top.page else FocusRequester.Default }
                                 // Scrolled out of sight with the page, the remote going to it brings it back.
                                 .onFocusChanged { focus ->
-                                    top.scroll?.takeIf { focus.hasFocus }?.let { scroll -> scope.launch { scroll.animateScrollTo(0) } }
+                                    top.scroll?.takeIf { focus.hasFocus }?.let { scroll -> scope.launch { scroll.toTop() } }
                                 },
                             color = MaterialTheme.colorScheme.surface
                         ) {
@@ -999,11 +1073,9 @@ private fun PageFrame(
                             ) {
                                 LabelAndValue(label = {
                                     if (titleLeading != null) {
-                                        LeadAndWords(lead = { Box { titleLeading() } }) {
-                                            LabelText(title, style = MaterialTheme.typography.titleLarge)
-                                        }
+                                        LeadAndWords(lead = { Box { titleLeading() } }) { titleText(title) }
                                     } else {
-                                        LabelText(title, style = MaterialTheme.typography.titleLarge)
+                                        titleText(title)
                                     }
                                 }) { Row { actions() } }
                             }
@@ -1030,13 +1102,13 @@ private fun PageFrame(
         ) { (bars, pages), constraints ->
             val bar = bars.firstOrNull()?.measure(constraints.copy(minHeight = 0))
             val height = bar?.height ?: 0
-            val scroll = moveWith(constraints.maxHeight, height, innerPadding.calculateBottomPadding().roundToPx())
+            val scroll = pageScroll.takeIf { top.withKeyboard || !pinned(constraints.maxHeight, height, innerPadding.calculateBottomPadding().roundToPx()) }
             top.scroll = scroll
             top.height = if (scroll != null) height else 0
             val page = pages.first().measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight - height + top.height))
             layout(constraints.maxWidth, constraints.maxHeight) {
                 page.place(0, height - top.height)
-                bar?.place(0, -(scroll?.value ?: 0))
+                bar?.place(0, -(scroll?.offset(height) ?: 0))
             }
         }
     }
@@ -1069,24 +1141,33 @@ internal fun Modifier.asWideAs(width: () -> Int): Modifier = layout { measurable
  * Where the window is wider than the [page], the bar goes beside it instead, in the room at its start, if
  * the bar fits there at its narrowest: its back arrow and actions stay in reach, for a remote, a keyboard
  * or the screen reader, and its title is still read, with nothing over the page (Issue #1555).
+ *
+ * Where it doesn't, as in a split screen both short and narrow, the bar goes into the [top] of the page and
+ * scrolls with it: the field typed in scrolls into sight under it, and the arrow is a scroll back up away,
+ * or a press of the remote, which brings it back (Issue #1625).
  */
-private fun Modifier.givesWayTo(keyboard: WindowInsets, keeps: WindowInsets, page: Dp, full: MutableIntState): Modifier = layout { measurable, constraints ->
+private fun Modifier.givesWayTo(keyboard: WindowInsets, keeps: WindowInsets, page: Dp, full: MutableIntState, top: TopBarInPage): Modifier = layout { measurable, constraints ->
     val covered = keyboard.getBottom(this)
     // How tall it is across the whole window, as it was last laid out there: once that's known, it's laid out again.
     val tall = full.intValue
     // The page frame already leaves room for the status bar above this layout, so it and the bar are what the page gives up.
     val kept = keeps.getTop(this)
-    if (covered == 0 || constraints.maxHeight - covered - tall >= tall + kept) {
+    val stays = covered == 0 || constraints.maxHeight - covered - tall >= tall + kept
+    val beside = (constraints.maxWidth - page.roundToPx()) / 2
+    val fits = !stays && beside >= measurable.minIntrinsicWidth(constraints.maxHeight)
+    top.withKeyboard = !stays && !fits
+    if (!fits) {
         val bar = measurable.measure(constraints)
-        full.intValue = bar.height
+        if (stays) full.intValue = bar.height
         return@layout layout(bar.width, bar.height) { bar.place(0, 0) }
     }
-    val beside = (constraints.maxWidth - page.roundToPx()) / 2
-    val fits = beside >= measurable.minIntrinsicWidth(constraints.maxHeight)
-    val bar = measurable.measure(Constraints(maxWidth = beside.coerceAtLeast(0)))
+    val bar = measurable.measure(Constraints(maxWidth = beside))
     // Over the start of the page's room, where the page draws nothing.
-    layout(constraints.maxWidth, 0) { if (fits) bar.placeRelative(0, 0) }
+    layout(constraints.maxWidth, 0) { bar.placeRelative(0, 0) }
 }
+
+/** Under this, a window is short, as Android's window size classes have it: a phone on its side, or half a split screen. */
+private val ShortWindow = 480.dp
 
 /** Filling in a linked card's details doesn't replace the card or the control the remote is on. */
 private val UiState.resultCardKey: Any?
@@ -1134,7 +1215,7 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         titleLeading = { AppLogo() },
         actions = { MainTopActions(state, actions, onOpenPractice, onOpenSettings) },
         bottomBar = { MainBottomBar(toFix, fixBarInPage, bar, fixPlace, actions) },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { UndoHost(snackbar) },
         floatingActionButton = { if (floats) PlayButton(songList, state, actions, visible = !mainButtonShown) },
         scrollState = scroll,
         room = fixPlace.page,
@@ -1846,11 +1927,21 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
             if (losesTool) focus.focusOn(MAIN_FOCUS)
         }
         RemoteBackAfterMatch(state, buttons, focus)
-        MainButton(buttons.first(), state, actions, onMainButtonShown)
+        // Only the width matters here. A change in the room left above the keyboard leaves the label alone.
+        LineRoom(Modifier, Alignment.TopStart) {
+            MainButton(buttons.first(), state, actions, onMainButtonShown)
+        }
         QueueProgress(state.queueProgress)
         if (destination != state.defaultDestination) {
-            TextButton(onClick = actions.onMakeDefault, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text(stringResource(R.string.make_default_named, destination.label()))
+            TextButton(
+                onClick = actions.onMakeDefault,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                shape = RoundedCornerShape(24.dp)
+            ) {
+                SettingLabel(
+                    stringResource(R.string.make_default_named, destination.label()),
+                    style = MaterialTheme.typography.labelLarge.copy(textAlign = TextAlign.Center)
+                )
             }
         }
         ResultToolsRow(result, state, destination, destinationReady, buttons, actions)
@@ -2075,9 +2166,15 @@ private class Tool(
 private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions, onShown: (Boolean) -> Unit) {
     val press = rememberPress()
     val labelStyle = MaterialTheme.typography.labelLarge
+    // The app picker, divider, padding, icon and gap used to leave 21 dp for "Play all" in a split screen.
+    // When even the smallest label would be cut off, let it have the width under its icon.
+    val widthOf = rememberTextWidth()
+    val beside = with(LocalDensity.current) { lineRoom - (72.dp + 1.dp + 48.dp + 24.dp + ButtonDefaults.IconSpacing).roundToPx() }
+    val compact = widthOf(main.label, labelStyle.copy(fontSize = 8.sp)) > beside
     // While it can't be pressed, the whole button is grey as any disabled one is. The app can still be picked.
     val ink = if (main.enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val fill = if (main.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val menuButton = remember { RemoteTarget() }
     var expanded by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -2086,7 +2183,7 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
             .padding(top = 12.dp)
             .height(IntrinsicSize.Min)
             .then(press.modifier)
-            .clip(CircleShape)
+            .clip(if (compact) RoundedCornerShape(24.dp) else CircleShape)
             .background(fill)
             // Once it scrolls away, a floating copy of it takes over.
             .onGloballyPositioned { onShown(it.boundsInWindow().height > 0f) }
@@ -2101,25 +2198,30 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
         ) {
             // The icon and word say what it does, the app at its end where; screen readers hear the app's name too.
             AnimatedContent(targetState = main, transitionSpec = { swap() }, contentKey = { Triple(it.icon, it.label, it.description) }, contentAlignment = Alignment.Center, label = "main") { shown ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .padding(horizontal = 24.dp, vertical = 8.dp)
-                        .then(if (shown.description != shown.label) Modifier.clearAndSetSemantics { contentDescription = shown.description } else Modifier)
-                ) {
-                    shown.icon?.let { DestinationIcon(it, state.installed, size = 24.dp) }
-                        ?: AppIcon(shown.drawable, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                    // Whole on one line: smaller only where even the whole width is too narrow for it.
-                    Text(
-                        shown.label,
-                        style = labelStyle,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = labelStyle.fontSize),
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
+                val words = Modifier.clearAndSetSemantics { contentDescription = shown.description }
+                if (compact) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = words.padding(8.dp)) {
+                        MainIcon(shown, state.installed)
+                        Spacer(Modifier.height(2.dp))
+                        Text(shown.label, style = labelStyle, lineHeight = 1.3.em, textAlign = TextAlign.Center, autoSize = TitleSize(labelStyle))
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = words.padding(horizontal = 24.dp, vertical = 8.dp)
+                    ) {
+                        MainIcon(shown, state.installed)
+                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                        Text(
+                            shown.label,
+                            style = labelStyle,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = labelStyle.fontSize),
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
                 }
             }
         }
@@ -2131,17 +2233,18 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
                 onClick = { expanded = true },
                 color = Color.Transparent,
                 contentColor = ink,
-                modifier = Modifier.fillMaxHeight().testTag(DEFAULT_MENU_TAG).semantics {
+                modifier = Modifier.fillMaxHeight().remoteTarget(menuButton).testTag(DEFAULT_MENU_TAG).semantics {
                     contentDescription = app
                     role = Role.Button
                 }
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 12.dp)) {
+                val inset = if (compact) Modifier.padding(horizontal = 8.dp) else Modifier.padding(start = 14.dp, end = 12.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = inset) {
                     DestinationIcon(state.resultDestination, state.installed, size = 24.dp)
                     AppIcon(R.drawable.ic_expand_more, contentDescription = stringResource(R.string.choose_app_button), modifier = Modifier.padding(start = 4.dp).size(18.dp).flipWhen(expanded))
                 }
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            ScreenMenu(menuButton, expanded = expanded, onDismissRequest = { expanded = false }) {
                 DestinationChoices(state.destinations, state.installed, state.resultDestination) { destination ->
                     expanded = false
                     actions.onResultTargetChange(destination)
@@ -2151,16 +2254,24 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
     }
 }
 
+@Composable
+@NonRestartableComposable
+private fun MainIcon(shown: MainAction, installed: Set<MusicService>) {
+    shown.icon?.let { DestinationIcon(it, installed, size = 24.dp) }
+        ?: AppIcon(shown.drawable, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+}
+
 /** The tools a song needs less often, behind ⋮: each said whole, with its icon. */
 @Composable
 private fun MoreTools(tools: List<Tool>) {
+    val menuButton = remember { RemoteTarget() }
     var expanded by remember { mutableStateOf(false) }
     Box {
         Surface(
             onClick = { expanded = true },
             shape = MaterialTheme.shapes.medium,
             color = Color.Transparent,
-            modifier = Modifier.returnsFocus(MORE_FOCUS).semantics { role = Role.Button }
+            modifier = Modifier.remoteTarget(menuButton).returnsFocus(MORE_FOCUS).semantics { role = Role.Button }
         ) {
             // As wide as a tool with a word, its icon on their icons' line.
             Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.widthIn(min = 72.dp).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -2172,7 +2283,7 @@ private fun MoreTools(tools: List<Tool>) {
                 )
             }
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ScreenMenu(menuButton, expanded = expanded, onDismissRequest = { expanded = false }) {
             tools.forEach { tool ->
                 DropdownMenuItem(
                     text = { Text(tool.description) },
@@ -2452,11 +2563,8 @@ private fun HistorySection(history: List<HistoryEntry>, state: UiState, actions:
                 )
                 LaunchedEffect(Unit) { focusRequester.requestFocus() }
             } else {
-                Text(
-                    text = stringResource(R.string.history_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                // Beside its two buttons in a narrow window at a big font, smaller rather than broken inside the word (Issue #1528).
+                SettingLabel(stringResource(R.string.history_title), style = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface))
             }
         }
         IconButton(onClick = { if (searchExpanded) closeSearch() else searchExpanded = true }) {

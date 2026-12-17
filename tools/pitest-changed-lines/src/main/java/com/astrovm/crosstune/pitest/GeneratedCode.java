@@ -341,17 +341,16 @@ final class GeneratedCode {
         return false;
     }
 
-    /** At equality there are no missing samples. The resampler already drained every complete sample. */
+    /**
+     * At equality there are no missing samples, so `take(IntArray(expected - read), 0)` gets an empty array. It adds no
+     * sample, and every earlier take already made each whole step and trimmed what it used, so it changes nothing.
+     */
     static boolean emptyOutputMixGap(AbstractInsnNode instruction) {
         if (!(instruction instanceof JumpInsnNode noGap) || noGap.getOpcode() != Opcodes.IF_ICMPLE ||
             !(previousCode(noGap) instanceof VarInsnNode read) || read.getOpcode() != Opcodes.ILOAD ||
             !(previousCode(read) instanceof VarInsnNode expected) || expected.getOpcode() != Opcodes.ILOAD) return false;
-        var size = nextCode(noGap);
-        for (int argument : new int[] {Opcodes.ALOAD, Opcodes.ALOAD, Opcodes.ALOAD, Opcodes.ILOAD, Opcodes.ALOAD, Opcodes.DLOAD, Opcodes.ALOAD}) {
-            if (size == null || size.getOpcode() != argument) return false;
-            size = nextCode(size);
-        }
-        if (!(size instanceof VarInsnNode count) || count.getOpcode() != Opcodes.ILOAD || count.var != expected.var ||
+        if (!(nextCode(noGap) instanceof VarInsnNode receiver) || receiver.getOpcode() != Opcodes.ALOAD || receiver.var != 0 ||
+            !(nextCode(receiver) instanceof VarInsnNode count) || count.getOpcode() != Opcodes.ILOAD || count.var != expected.var ||
             !(nextCode(count) instanceof VarInsnNode recorded) || recorded.getOpcode() != Opcodes.ILOAD || recorded.var != read.var) return false;
         var subtract = nextCode(recorded);
         if (subtract == null || subtract.getOpcode() != Opcodes.ISUB ||
@@ -359,9 +358,8 @@ final class GeneratedCode {
         var start = nextCode(array);
         if (start == null || start.getOpcode() != Opcodes.ICONST_0) return false;
         var take = nextCode(start);
-        return methodCall(take, "com/astrovm/crosstune/PlayedSound", "access$open$take",
-            "(Ljava/util/ArrayList;Lkotlin/jvm/internal/Ref$IntRef;Lkotlin/jvm/internal/Ref$IntRef;ILkotlin/jvm/internal/Ref$DoubleRef;DLkotlin/collections/ArrayDeque;[II)V") &&
-            take.getOpcode() == Opcodes.INVOKESTATIC && nextCode(take) == nextCode(noGap.label);
+        return methodCall(take, "com/astrovm/crosstune/PlayedSound$TapRecording", "take", "([II)V") &&
+            take.getOpcode() == Opcodes.INVOKESPECIAL && nextCode(take) == nextCode(noGap.label);
     }
 
     /** Whether this is the check Kotlin puts before `for (i in list.indices.reversed())`, that skips the loop for an empty list. */

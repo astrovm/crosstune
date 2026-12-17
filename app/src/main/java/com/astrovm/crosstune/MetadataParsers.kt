@@ -239,11 +239,35 @@ internal object MetadataParsers {
      * "Artist · album · Year · N songs", with a title like "Name - Album by Artist | Spotify".
      * Artist and playlist descriptions are free text, so only their title is used.
      */
-    fun spotify(html: String, type: ItemType): MusicMetadata? {
+    fun spotify(html: String, type: ItemType): MusicMetadata? = spotify(html, type, openGraphTags(html))
+
+    /** [video] is false for confirmed audio and null when the page doesn't say. */
+    internal class SpotifyTrack(val song: MusicMetadata, val video: Boolean?)
+
+    /** ListenBrainz can list the music video before the song. Both use Spotify track links. */
+    fun spotifyTrack(html: String, id: String, url: String): SpotifyTrack? {
         val tags = openGraphTags(html)
+        val song = spotify(html, ItemType.TRACK, tags) ?: return null
+        // The kind precedes the year. A record or artist called Music Video says nothing about the kind.
+        val description = tags["og:description"].orEmpty().split(" · ")
+        val kind = description.getOrNull(description.lastIndex - 1)
+        val video = when (kind) {
+            "Music video" -> true
+            "Song" -> false
+            else -> when (spotifyEntities(html)?.optJSONObject("spotify:track:$id")?.optString("mediaType")) {
+                "VIDEO" -> true
+                "AUDIO" -> false
+                else -> null
+            }
+        }
+        return SpotifyTrack(song.copy(url = url), video)
+    }
+
+    private fun spotify(html: String, type: ItemType, tags: Map<String, String>): MusicMetadata? {
         val rawTitle = tags["og:title"]?.removeSuffix(" | Spotify")?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val description = tags["og:description"].orEmpty().split(" · ")
         val artist = when (type) {
-            ItemType.TRACK, ItemType.ALBUM -> tags["og:description"]?.split(" · ")?.first()?.trim().orEmpty()
+            ItemType.TRACK, ItemType.ALBUM -> description.first().trim()
             ItemType.ARTIST, ItemType.PLAYLIST -> ""
         }
         val byArtist = " by $artist"
@@ -257,8 +281,10 @@ internal object MetadataParsers {
         // A song's page says how long it is, in seconds, which tells its versions apart.
         val length = songLengthRegex.find(html)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { type == ItemType.TRACK }?.times(1000)
         // An album's page says its kind of release second: "Kendrick Lamar · Album · 2017 · 14 songs".
-        val release = releaseType(tags["og:description"]?.split(" · ")?.getOrNull(1)).takeIf { type == ItemType.ALBUM }
-        return MusicMetadata(title, artist, type, tags.image(), trackCount = count, lengthMs = length, releaseType = release)
+        val release = releaseType(description.getOrNull(1)).takeIf { type == ItemType.ALBUM }
+        // A song with no album says "Artist · Song · Year". A music video can put its own name in the album's place.
+        val album = if (type == ItemType.TRACK && description.getOrNull(2) == "Song") description[1].trim().ifEmpty { null } else null
+        return MusicMetadata(title, artist, type, tags.image(), trackCount = count, lengthMs = length, album = album, releaseType = release)
     }
 
     /** A kind of release as Deezer names them, from how a service says it, or none for what isn't one. */
@@ -533,6 +559,10 @@ internal object MetadataParsers {
      */
     private fun songInArtist(title: String, artist: String): MusicMetadata? {
         if (title.isBlank() || title.codePoints().anyMatch(Character::isLetterOrDigit)) return null
+        return creditedSong(artist)
+    }
+
+    internal fun creditedSong(artist: String): MusicMetadata? {
         // Trimmed, a spaced dash has a name on each side of it.
         val named = artist.trim()
         val dash = artistSeparator(named).takeIf { it != -1 } ?: return null
@@ -690,7 +720,7 @@ internal object MetadataParsers {
         // Remastered 2011" and "Artist — Song — Remastered 2011" still have their artist's dash. The tag is read past what
         // a full-width bracket says of the video, as past "[4K]", which is cut before: "Song - Remastered 2011 【4K】".
         val read = withoutVideoNoise(rawTitle, TitleDelimiters.versionOpens, TitleDelimiters.versionCloses)
-        val untagged = SongNames.withoutEditionTag(read)
+        val untagged = SongNames.withoutVideoTags(read)
         val tagOnly = untagged != read && SPACED_DASHES.none { it in untagged }
         val separator = if (channel.endsWith(TOPIC) || tagOnly && !sessionCaption) null else artistSeparatorRange(rawTitle)
         if (separator == null) return MusicMetadata(rawTitle, author)
@@ -740,7 +770,7 @@ internal object MetadataParsers {
     private fun artistSeparatorRange(title: String): IntRange? {
         val spaced = artistSeparator(title)
         if (spaced > 0) return spaced until spaced + SEPARATOR_WIDTH
-        return gluedDash.matchesIn(title).singleOrNull()?.range
+        return gluedDash.matchesIn(creditDashes(title, openAscii = false)).singleOrNull()?.range
     }
 
     /** A dash after a name's last letter and before a space, "Artist- Song"; one in a name has none after it. */
@@ -752,20 +782,44 @@ internal object MetadataParsers {
     private const val TOPIC = " - Topic"
 
     /** Where "Artist - Song" splits, but not at a dash inside brackets: "NOFX [Reggae & Ska - 2014 Mixtape]" is one name. */
-    private fun artistSeparator(title: String): Int {
-        var depth = 0
+    private fun artistSeparator(title: String): Int = creditDashes(title, openAscii = true).indexOfAny(SPACED_DASHES)
+
+    /**
+     * Hide dashes inside matched brackets from both ways of finding the artist, and when [openAscii] is set, inside
+     * unclosed ASCII brackets too. Keep offsets into the original title.
+     */
+    private fun creditDashes(title: String, openAscii: Boolean): String {
+        val opens = Array(TitleDelimiters.versionOpens.length) { ArrayDeque<Int>() }
+        val covered = IntArray(title.length + 1)
         for (at in title.indices) {
-            when (title[at]) {
-                '[', '(' -> depth++
-                ']', ')' -> depth = (depth - 1).coerceAtLeast(0)
+            val open = TitleDelimiters.versionOpens.indexOf(title[at])
+            if (open >= 0) {
+                opens[open].addLast(at)
+            } else {
+                val close = TitleDelimiters.versionCloses.indexOf(title[at])
+                val start = if (close >= 0) opens[close].removeLastOrNull() else null
+                if (start != null) {
+                    covered[start + 1]++
+                    covered[at]--
+                }
             }
-            if (depth == 0 && dashes.any { title.startsWith(it, at) }) return at
         }
-        return -1
+        val credit = StringBuilder(title)
+        var depth = 0
+        var asciiDepth = 0
+        for (at in title.indices) {
+            depth += covered[at]
+            if (openAscii) asciiDepth = nextAsciiDepth(asciiDepth, title[at])
+            if (depth > 0 || asciiDepth > 0) credit[at] = '_'
+        }
+        return credit.toString()
     }
 
-    /** A hyphen, or the en or em dash some apps write, as NewPipe does "Queen – Bohemian Rhapsody", each as wide. */
-    private val dashes = listOf(" - ", " – ", " — ")
+    private fun nextAsciiDepth(depth: Int, letter: Char): Int = when (letter) {
+        '[', '(' -> depth + 1
+        ']', ')' -> (depth - 1).coerceAtLeast(0)
+        else -> depth
+    }
 
     /** YouTube's page data: from its `{` to the first `};</script>` after it, what's between read as main read it. */
     internal val youtubeData = PageParts(phoneRegex("""var ytInitialData = \{"""), phoneRegex("""\};</script>"""), tagEnd = null)
@@ -882,11 +936,17 @@ internal object MetadataParsers {
         }
 
     /** Spotify's embed page lists an album's, playlist's or artist's first songs, each with its title, artists and length. */
-    fun spotifyEmbedTracks(html: String): List<MusicMetadata> = spotifyEmbedList(html).objects().mapNotNull { track ->
-        MusicMetadata(
-            track.optString("title").ifBlank { return@mapNotNull null }, track.optString("subtitle"),
-            url = spotifyTrackUrl(track.optString("uri")), lengthMs = track.positiveLong("duration")
-        )
+    fun spotifyEmbedTracks(html: String): List<MusicMetadata> = spotifyTrackList(html).orEmpty()
+
+    /** A missing list is different from an empty list when deciding whether to retry the lookup. */
+    fun spotifyTrackList(html: String): List<MusicMetadata>? {
+        val tracks = spotifyEmbedList(html) ?: return null
+        return tracks.objects().mapNotNull { track ->
+            MusicMetadata(
+                track.optString("title").ifBlank { return@mapNotNull null }, track.optString("subtitle"),
+                url = spotifyTrackUrl(track.optString("uri")), lengthMs = track.positiveLong("duration"), explicit = track.opt("isExplicit") as? Boolean
+            )
+        }
     }
 
     /**

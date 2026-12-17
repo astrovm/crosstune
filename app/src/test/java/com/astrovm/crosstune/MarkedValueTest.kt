@@ -94,6 +94,46 @@ class MarkedValueTest {
         assertEquals(10f * dp, top, 0.5f)
     }
 
+    @Test
+    fun aRowNarrowerThanTheMarkAndArrowStillHasRoomForItsWords() {
+        var room = -1
+        composeRule.setContent {
+            Box(Modifier.width(64.dp).testTag("row")) {
+                MarkedValue(80, { Box(Modifier.size(42.dp).testTag("mark")) }, { Box(Modifier.size(24.dp).testTag("arrow")) }) { given ->
+                    room = given
+                    Text("Live", modifier = Modifier.testTag("words"))
+                }
+            }
+        }
+        fun box(name: String) = composeRule.onNodeWithTag(name).fetchSemanticsNode().boundsInRoot
+        assertEquals(box("row").width.toInt(), room)
+        assertTrue(box("words").width > 0)
+        assertTrue(box("mark").bottom <= box("words").top)
+        assertTrue(box("words").bottom <= box("arrow").top)
+        assertEquals(box("row").right, box("arrow").right, 0f)
+    }
+
+    @Test
+    fun withoutAMarkTheArrowMovesBelowTheWordsOnlyWhenTheyRunOutOfRoom() {
+        composeRule.setContent {
+            Row {
+                for (width in listOf(47, 48)) {
+                    Box(Modifier.width(width.dp).testTag("row$width")) {
+                        MarkedValue(1000, null, { Box(Modifier.size(24.dp).testTag("arrow$width")) }) {
+                            Box(Modifier.size(40.dp, 24.dp).testTag("words$width"))
+                        }
+                    }
+                }
+            }
+        }
+        fun box(tag: String) = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        assertEquals(box("row47").top, box("words47").top, 0f)
+        assertEquals(box("words47").bottom, box("arrow47").top, 0f)
+        assertEquals(box("row47").right, box("arrow47").right, 0f)
+        assertEquals(box("words48").top, box("arrow48").top, 0f)
+        assertEquals(box("words48").right, box("arrow48").left, 0f)
+    }
+
     /** A row that is as wide as it likes, as one in a horizontal scroll is, gives the words as much room as they ask: on one line, and no room is worked out of what has no end. */
     @Test
     fun aRowWithNoLimitToItsWidthLaysItsWordsOutOnOneLine() {

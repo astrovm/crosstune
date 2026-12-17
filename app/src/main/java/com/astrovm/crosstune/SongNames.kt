@@ -37,48 +37,85 @@ internal object SongNames {
      * or the end. Read in code as the pattern `\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]|(?<!\d)\s+(?:feat\.?|ft\.?|
      * featuring)\s+[^()\[\]]*?(?=\s*[(\[]|$)` read it, from the left, as that pattern read on to the next bracket from
      * each place, and took time squared on a long title. A guest marked in wide or styled letters, "ｆｅａｔ．", "（feat. Guest）"
-     * or "𝐟𝐞𝐚𝐭.", is cut too (Issues #1471 and #1472), and what's left is as written.
+     * or "𝐟𝐞𝐚𝐭.", is cut too (Issues #1471 and #1472). A recording after a spaced dash stays, as written.
      */
-    fun withoutFeaturing(title: String): String = withoutGuestsIn(title, credit = false)
+    fun withoutFeaturing(title: String): String = withoutGuestsIn(title, GuestIn.TITLE)
 
     /** [credit] without its guests, as [withoutFeaturing], but a credit has no feet: "112 feat. Guest" is 112's (Issue #1430). */
-    fun withoutGuests(credit: String): String = withoutGuestsIn(credit, credit = true)
+    fun withoutGuests(credit: String): String = withoutGuestsIn(credit, GuestIn.CREDIT)
 
-    /** [text] without its guests, found in its [NarrowText] reading and cut as written: a [credit]'s or a title's. */
-    private fun withoutGuestsIn(text: String, credit: Boolean): String {
+    private enum class GuestIn { TITLE, CREDIT, VIDEO }
+
+    /** [text] without its guests, found in its [NarrowText] reading and cut as written: a credit's or a title's. */
+    private fun withoutGuestsIn(text: String, context: GuestIn): String {
         val narrow = NarrowText(text)
         // Read as written, it has no wide bracket to put back, and the cut text is the text kept.
         val asWritten = narrow.read === text
         // A guest is cut only between characters as a person sees them: never a mark from its letter.
-        val cut = CutTitle(if (asWritten) text else guestBracketsOnly(narrow), TitleDelimiters.tagOpens, TitleDelimiters.tagCloses).apply {
-            cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit)?.takeIf { end -> narrow.breaksAt(at) && narrow.breaksAt(end) } }
-        }
+        val read = if (asWritten) text else guestBracketsOnly(narrow, takes = context == GuestIn.TITLE)
+        // A title can put the take after the guest in 【】 or 〔〕. An artist credit can put the guest's other name there.
+        val cut = if (context == GuestIn.TITLE) CutTitle(read, TitleDelimiters.guestOpens, TitleDelimiters.guestCloses)
+        else CutTitle(read, TitleDelimiters.tagOpens, TitleDelimiters.tagCloses)
+        cut.cutGuests(narrow, context)
         return if (asWritten) cut.toString() else narrow.kept(cut)
+    }
+
+    private fun CutTitle.cutGuests(narrow: NarrowText, context: GuestIn, since: Int = CutTitle.ALL) {
+        cutEach(since) { at, word -> guestEnd(this, at, word, context)?.takeIf { end -> narrow.breaksAt(at) && narrow.breaksAt(end) } }
     }
 
     /**
      * [narrow]'s reading with each bracket it made of a wide one written as in its text again, but one that opens a guest,
      * "（ｆｅａｔ． Guest）", and the one that closes it. A wide bracket after the marker is part of the guest's name,
-     * "feat. 나비（NAVi）", which is cut with it, as before wide letters were read. No character NFKC reads as a bracket
-     * takes two letters, so each one put back takes the one place it was read in.
+     * "feat. 나비（NAVi）", which is cut with it, as before wide letters were read. Given [takes], as a title's guest is read,
+     * one outside every bracket that [namesRecordingIn] says holds a take or an edition stays a bracket too, so it ends the
+     * guest written out before it, as "(Remix)" does: "Song ft. X（Remix）" is "Song（Remix）". No character NFKC reads as a
+     * bracket takes two letters, so each one put back takes the one place it was read in.
      */
-    private fun guestBracketsOnly(narrow: NarrowText): String {
+    private fun guestBracketsOnly(narrow: NarrowText, takes: Boolean): String {
         val read = narrow.read
         val letters = read.toCharArray()
         val opened = ArrayDeque<Boolean>()
+        // How many of the brackets the guest reader reads are open here: within one, a wide bracket is the guest's.
+        var depth = 0
         for (at in letters.indices) {
             val bracket = letters[at]
             val written = narrow.text[narrow.start(at)]
-            if (bracket == written) continue
-            val wraps = when (bracket) {
-                in TitleDelimiters.tagOpens -> opensGuest(read, at + 1).also(opened::addLast)
-                in TitleDelimiters.tagCloses -> opened.removeLastOrNull() == true
+            val wraps = when {
+                bracket == written -> true
+                bracket in TitleDelimiters.tagOpens ->
+                    (opensGuest(read, at + 1) || takes && depth == 0 && namesRecordingIn(narrow, at)).also(opened::addLast)
+                bracket in TitleDelimiters.tagCloses -> opened.removeLastOrNull() == true
                 else -> true
             }
             if (!wraps) letters[at] = written
+            if (letters[at] in TitleDelimiters.guestOpens) depth++
+            if (letters[at] in TitleDelimiters.guestCloses && depth > 0) depth--
         }
         return String(letters)
     }
+
+    /**
+     * Whether the wide bracket [narrow] reads at [open], "（" or "［", holds a take, "（Remix）" or "（ライブ）", or an edition,
+     * "（Remastered 2011）", up to the one of its kind that closes it, with no bracket between. Read up to the next bracket, so
+     * each letter is read for one bracket at most.
+     */
+    private fun namesRecordingIn(narrow: NarrowText, open: Int): Boolean {
+        val kind = WIDE_OPENS.indexOf(narrow.text[narrow.start(open)])
+        if (kind < 0) return false
+        val read = narrow.read
+        var close = open + 1
+        while (close < read.length && read[close] !in GUEST_BRACKETS) close++
+        if (close == read.length || narrow.text[narrow.start(close)] != WIDE_CLOSES[kind]) return false
+        val tag = "(" + read.substring(open + 1, close) + ")"
+        return Takes.takesInTags(SongNames.narrow(tag), includeUnclearLive = false).isNotEmpty() ||
+            editionTag.matches(asEditionReads(tag, IntArray(tag.length)).first)
+    }
+
+    /** The wide brackets a guest's name can hold, which a take or an edition is written in too, and how each closes. */
+    private const val WIDE_OPENS = "（［"
+    private const val WIDE_CLOSES = "）］"
+    private val GUEST_BRACKETS = TitleDelimiters.guestOpens + TitleDelimiters.guestCloses
 
     /** Whether a guest marker starts at [from] in [read], or after the spaces there. */
     private fun opensGuest(read: String, from: Int): Boolean {
@@ -88,8 +125,8 @@ internal object SongNames {
     }
 
     /** Where a guest from [at] in [title] ends, [word] being where the spaces from there end, or null. */
-    private fun guestEnd(title: CutTitle, at: Int, word: Int, credit: Boolean): Int? =
-        guestInBrackets(title, word) ?: if (word > at) guestWrittenOut(title, at, word, credit) else null
+    private fun guestEnd(title: CutTitle, at: Int, word: Int, context: GuestIn): Int? =
+        guestInBrackets(title, word) ?: if (word > at) guestWrittenOut(title, at, word, context) else null
 
     /** "(feat. A)", at [open]: where it ends, or null. */
     private fun guestInBrackets(title: CutTitle, open: Int): Int? {
@@ -102,18 +139,40 @@ internal object SongNames {
     }
 
     /** " ft. A", from the spaces at [at] before [word]: up to the spaces before the next tag, or to the end. Where it ends, or null. */
-    private fun guestWrittenOut(title: CutTitle, at: Int, word: Int, credit: Boolean): Int? {
-        if (!title.beginsWith(word, 'f') || !credit && title.afterDigit(at)) return null
+    private fun guestWrittenOut(title: CutTitle, at: Int, word: Int, context: GuestIn): Int? {
+        if (!title.beginsWith(word, 'f') || context != GuestIn.CREDIT && title.afterDigit(at)) return null
         val said = featuringSaid.matchAt(title.letters(word, LONGEST_WORD), 0) ?: return null
         val guest = title.spacesEnd(title.after(word, said.value.length - 1))
         val bracket = title.nextBracket(guest)
-        return when {
+        val end = when {
             // A guest starts on a letter that's no space, so past the line break that ends the title only at its end.
             bracket >= title.end -> maxOf(title.lineEnd(), guest)
-            title[bracket] in title.closes -> null
+            title[bracket] in title.closes -> return null
             else -> title.spacesStart(bracket, guest)
         }
+        if (context != GuestIn.TITLE) return end
+        val dash = title.guestDash(guest, end) ?: return end
+        // A bracket can hide the edition from the end check, as in "ft. X - Remastered (Live)".
+        // A second dash starts another tag. Stop there so each guest reads at most one tag ahead.
+        if (bracket < title.end && title.guestDash(title.spacesEnd(dash + 1), end) == null && editionBeforeBracket(title.letters(dash + 1 until end))) return end
+        return title.spacesStart(dash, guest)
     }
+
+    private fun CutTitle.guestDash(after: Int, until: Int): Int? {
+        var at = next(after + 1)
+        while (at < until) {
+            val following = next(at + 1)
+            val dash = this[at] in GUEST_DASHES && following < until
+            if (dash && isPatternSpace(this[previous(at - 1)]) && isPatternSpace(this[following])) return at
+            at = following
+        }
+        return null
+    }
+
+    private const val GUEST_DASHES = TitleDelimiters.DASHES + "－"
+
+    private fun editionBeforeBracket(tag: String) =
+        editionTag.matches(" -$tag") && words(tag).none { it in OTHER_RECORDING }
 
     private val featuringWord = phoneRegex("""(?:feat|ft|featuring)\b""", RegexOption.IGNORE_CASE)
     private val featuringSaid = phoneRegex("""(?:feat\.?|ft\.?|featuring)\s""", RegexOption.IGNORE_CASE)
@@ -338,10 +397,31 @@ internal object SongNames {
      * "Song - Remastered 2012", "Song (2003 Remaster)" and "Song (feat. A)" are the song itself; "Song
      * (Live; 2013 Remaster)" and "Song - Stereo MC's Remix" are other recordings, so they keep their tags.
      */
-    fun withoutEditionTag(title: String): String = withoutEditionTag(CutTitle(title))
+    fun withoutEditionTag(title: String): String = withoutEditionTag(title, GuestIn.TITLE)
+
+    /** When looking for an artist separator, a dash in "Song feat. A - Remix" belongs to the title. */
+    fun withoutVideoTags(title: String): String = withoutEditionTag(title, GuestIn.VIDEO)
+
+    private fun withoutEditionTag(title: String, context: GuestIn): String {
+        val narrow = NarrowText(title)
+        // A styled letter elsewhere in the title must not change the order in which guests and editions are cut.
+        val wideGuest = narrow.read !== title && featuringWord.matchesIn(narrow.read).any { !title.startsWith(it.value, narrow.start(it.range.first)) || narrow.read.startsWith(".", it.range.last + 1) && title[narrow.start(it.range.last + 1)] != '.' }
+        if (!wideGuest) return withoutEditionTag(CutTitle(title), context)
+        val cut = CutTitle(narrow.read)
+        var since = CutTitle.ALL
+        do {
+            val pass = cut.cuts
+            cut.cutGuests(narrow, context, since)
+            since = pass
+        } while (cut.cuts != since)
+        val kept = if (cut.isBlank()) title else narrow.kept(cut)
+        return withoutEditionTag(CutTitle(kept), context)
+    }
 
     /** [withoutEditionTag] on [cut], which counts the steps it takes. */
-    internal fun withoutEditionTag(cut: CutTitle): String {
+    internal fun withoutEditionTag(cut: CutTitle): String = withoutEditionTag(cut, GuestIn.TITLE)
+
+    private fun withoutEditionTag(cut: CutTitle, context: GuestIn): String {
         var guestsSince = CutTitle.ALL
         var marksSince = CutTitle.ALL
         var look: TagLook? = null
@@ -350,7 +430,7 @@ internal object SongNames {
         // "Song - 2012 Remaster (Mono)" has two, and a title that's only a tag is left as it is.
         while (true) {
             val pass = cut.cuts
-            cut.cutEach(guestsSince) { at, word -> guestEnd(cut, at, word, credit = false) }
+            cut.cutEach(guestsSince) { at, word -> guestEnd(cut, at, word, context) }
             guestsSince = pass
             val marks = cut.cuts
             cut.cutEach(marksSince) { at, mark -> markEnd(cut, at, mark) }
@@ -360,7 +440,9 @@ internal object SongNames {
             look = tag
             val range = tag.tag
             if (range != null && words(cut.letters(range)).any { it in OTHER_RECORDING }) return cut.toString()
-            if (range != null) cut.cut(range.first, range.last + 1)
+            // An em dash after another reads as one with the spaces it lacks, so a tag can start at the dash past the spaces
+            // before it, "Song —— Remastered 2011": those spaces go with the tag, as they do before one dash.
+            if (range != null) cut.cut(cut.spacesStart(range.first), range.last + 1)
             if (cut.cuts == pass || cut.isBlank()) return cut.before(pass)
         }
     }
@@ -453,7 +535,8 @@ internal object SongNames {
      */
     fun artists(credit: String): Set<String> {
         val narrow = narrowName(credit)
-        return (namesIn(narrow) + artistName(narrow)).filter { it.isNotEmpty() }.toSet()
+        val list = if (knownBand.containsMatchIn(narrow)) asList(narrow) else narrow
+        return (namesIn(list) + artistName(narrow)).filter { it.isNotEmpty() }.toSet()
     }
 
     /** Each name in a credit read [narrowName], as [artists] reads them, but not the whole of it. */
@@ -469,7 +552,8 @@ internal object SongNames {
     fun artists(credit: String, whole: String?): Set<String> {
         val name = wholeArtist(whole.orEmpty())
         if (name.isEmpty()) return artists(credit)
-        val narrow = narrowName(credit)
+        val written = narrowName(credit)
+        val narrow = if (knownBand.containsMatchIn(written)) asList(written) else written
         val cuts = separatorsIn(narrow)
         // Where each name between the separators starts, and where it ends.
         val starts = listOf(0) + cuts.map { it.last + 1 }
@@ -482,11 +566,36 @@ internal object SongNames {
             names += if (last == null) narrow.substring(starts[at], ends[at]).trim().split(conjunction) else listOf(narrow.substring(starts[at], ends[last]))
             at = (last ?: at) + 1
         }
-        return (names + narrow).map(::artistName).filter { it.isNotEmpty() }.toSet()
+        return (names + written).map(::artistName).filter { it.isNotEmpty() }.toSet()
     }
 
     /** All of [credit] as one name, as [artists] reads the whole credit, whatever width, accents, case or spaces write it. */
     fun wholeArtist(credit: String): String = artistName(narrowName(credit))
+
+    /**
+     * A service may have no result to tell us that a separator belongs to a band. Keep these groups together even then,
+     * without a network request per lookup (MusicBrainz groups 66c662b6-6e2f-4930-8610-912e24c63ed1 and
+     * 5d02f264-e225-41ff-83f7-d9b1f0b1874a). Keep the sign in the comparison: "AC/DC" says nothing about "A/CDC".
+     */
+    private val knownBand = phoneRegex("""\b(?:AC\s*+/\s*+DC|Simon\s*+&\s*+Garfunkel)\b""", RegexOption.IGNORE_CASE)
+
+    fun bandName(credit: String): String? {
+        if (credit.none { it in "/&／＆" }) return null
+        val lead = withoutGuests(credit).trim()
+        return lead.takeIf { knownBand.matches(withoutArticle(narrowName(it))) }
+    }
+
+    // Hide the separator only while finding cuts. Their places still point into the credit as written.
+    private fun keepBands(read: String) = knownBand.replaceEach(read) { it.value.replace('/', '-').replace('&', '-') }
+
+    /** A lookup by name needs the band itself, never a piece of its name. */
+    fun lookupArtists(credit: String): List<String> {
+        val band = bandName(credit) ?: leadArtist(credit)?.let(::bandName)
+        return if (band == null) artistNames(credit) else listOf(band)
+    }
+
+    /** What to ask for where a service indexes the first artist only. */
+    fun firstArtist(credit: String): String? = lookupArtists(credit).firstOrNull()
 
     /** Each name in a credit, split on the separators services use between them, wide ones too, as "＆" or "ｆｅａｔ．". */
     fun artistNames(credit: String): List<String> {
@@ -519,7 +628,7 @@ internal object SongNames {
         // Where the last name ends: a separator past it has no name after it.
         val ended = credit.indexOfLast { !it.isWhitespace() }
         val separators = ArrayList<IntRange>()
-        for (found in artistSeparator.matchesIn(narrow.read)) {
+        for (found in artistSeparator.matchesIn(keepBands(narrow.read))) {
             val range = found.range
             val start = narrow.start(range.first)
             val end = narrow.start(range.last + 1)
@@ -584,11 +693,17 @@ internal object SongNames {
         if (same(title, candidate)) return true
         val named = withoutEditionTag(title).trim()
         val bare = bareTitle(named)
-        if (bare == named || !sameName(bare, bareTitle(withoutEditionTag(candidate)))) return false
+        val song = withoutEditionTag(candidate)
+        if (bare == named || !sameName(bare, bareTitle(song))) return false
         // What the tags say, "(Remix)", has to be said there too.
-        val version = words(named.removePrefix(bare))
-        return version.isNotEmpty() && (words(candidate) + words(album)).containsAll(version)
+        val version = wordList(named.removePrefix(bare))
+        val track = wordList(candidate)
+        if (version.isEmpty() || !(track.toSet() + words(album)).containsAll(version)) return false
+        // "Song" on "Song (Part 2)" can leave the part to the album. "Hits 1" cannot change a track's part.
+        return parts(track).containsAll(parts(version)) || sameName(bare, song) && same(named, album)
     }
+
+    private fun parts(words: List<String>) = words.zipWithNext().filter { (label) -> label == "pt" || label == "part" }.toSet()
 
     /**
      * The song a cover covers, when its title says it's one: "Song (Cyberpunk Shamisen Cover)", "Song -
@@ -676,25 +791,37 @@ internal object SongNames {
     }
 
     /**
-     * Whether what's before each dash of [name] is by the artist [by], as [sameArtist] says of [name] up to it, asked of its
+     * Whether what's before each dash of [name] is by the artist [by], including any artist it names up to it, asked of its
      * dashes in order, those after a space and the tildes that [dashTag] finds. On a phone each look copies what it reads,
      * and reading the title up to each of many dashes again took time squared: this reads each part of it once. A dash or
      * a tilde starts no letter, mark or word of what's before it, so what's before one reads as the start of what's before
      * the next: the names that end before it stay, and the last name and the whole only go on.
      */
-    internal class ArtistBefore(private val name: String, by: String) {
+    internal class ArtistBefore private constructor(
+        private val name: String,
+        private val by: String,
+        withBandJoins: Boolean,
+    ) {
+        constructor(name: String, by: String) : this(name, by, withBandJoins = false)
+
         private val theirs = artists(by).toList()
         private val longest = theirs.map(String::length).maxOrNull() ?: 0
+        private val bandAt = if (withBandJoins) null else bandEnd(name)
+        private var withBand: ArtistBefore? = null
 
         /** Once a name ended by a separator or a conjunction is theirs, it's before each later dash too. */
         private var settled = theirs.isEmpty()
         private val whole = Letters(leadingArticle.find(name)?.value?.length ?: 0)
-        private val separators = separatorsIn(name).iterator()
+        private val separators = (if (withBandJoins) bandSeparatorsIn(name) else separatorsIn(name)).iterator()
         private var separator = separators.nextOrNull()
         private var piece = Piece(0)
 
         /** Whether what's before [dash], the next dash asked of, is by them. */
         fun isTheirs(dash: Int): Boolean {
+            if (bandAt != null && dash >= bandAt) {
+                val split = withBand ?: ArtistBefore(name, by, withBandJoins = true).also { withBand = it }
+                return split.isTheirs(dash)
+            }
             var ended = separator
             // A separator that ends where the dash starts ends a name before it too: "A, B x - Song".
             while (!settled && ended != null && ended.last + 1 <= dash) {
@@ -1001,7 +1128,7 @@ internal object SongNames {
      * near where the song is it's heard.
      */
     fun releasesOfOneSong(one: MusicMetadata, other: MusicMetadata): Boolean =
-        same(bareTitle(one.title), bareTitle(other.title)) && (sameArtist(one.artist, other.artist) || sameArtist(other.artist, one.artist))
+        same(bareTitle(one.title), bareTitle(other.title)) && compatibleArtists(one.artist, other.artist)
 
     /**
      * Whether what a player names by [title] and [artist] is [song]. A video's title names more, e.g.
@@ -1015,15 +1142,19 @@ internal object SongNames {
         val named = MetadataParsers.youtubeVideo(title, artist)
         val inferred = named?.let { same(it.title, song.title) && (titleWordsMatch(title, song.title) || namesWithArtist(title, song, artist)) } == true
         if (!(same(title, song.title) || wordsMatch(title, song.title) || inferred)) return false
-        return artist.isBlank() || artistInside(artist, song.artist) || sameArtist(song.artist, artist) ||
-            artistNames(song.artist).map(::words).any { it.isNotEmpty() && words(title).containsAll(it) }
+        if (compatibleArtists(artist, song.artist)) return true
+        // A guest must be credited by name. The word "Lantern" in "Lantern Band" isn't a credit for Lantern.
+        val namedArtist = named?.let { sameArtist(it.artist, song.artist) || same(it.artist, song.title) && sameArtist(it.title, song.artist) }
+        if (namedArtist == true) return true
+        val lead = words(firstArtist(song.artist).orEmpty())
+        return lead.isNotEmpty() && words(title).containsAll(lead)
     }
 
     /** A guessed artist/title split needs the artist too: "Live Forever - Live" may be a song with a live tag. */
     private fun namesWithArtist(title: String, song: MusicMetadata, artist: String): Boolean {
         val named = MetadataParsers.videoName(MetadataParsers.comparisonTitle(title), artist)
         val by = song.artist.ifBlank { artist.takeUnless(MetadataParsers::noArtist).orEmpty() }
-        return named.artist.isNotBlank() && by.isNotBlank() && (artistInside(named.artist, by) || sameArtist(by, named.artist)) &&
+        return named.artist.isNotBlank() && by.isNotBlank() && compatibleArtists(named.artist, by) &&
             titleWordsMatch(named.title, song.title)
     }
 
@@ -1084,15 +1215,19 @@ internal object SongNames {
     private const val MIN_SOUNDS = 3
     private const val FUZZY_SOUNDS = 5
 
-    /** Two credits for one artist, near enough: "Randy" is in "Randy Nota Loca". */
-    fun sameArtist(one: String, other: String): Boolean {
-        val theirs = artists(other)
-        if (theirs.isEmpty()) return true
-        return artists(one).any { isOneOf(it, theirs) }
-    }
+    /** Two credits can share an exact name anywhere, but only leads can stand for longer names.
+     * With no artist to check against, even a credit of signs alone counts. */
+    fun sameArtist(one: String, other: String): Boolean =
+        one == other || artists(other).isEmpty() || leadInside(one, other)
+
+    /** Whether the old artist check could accept only part of a name in this credit. */
+    fun couldMatchPart(credit: String): Boolean = artists(credit).any { it.length >= MIN_PARTIAL_ARTIST }
+
+    /** Playback and readings can be missing the artist on either side. */
+    fun compatibleArtists(one: String, other: String) = sameArtist(one, other) || artists(one).isEmpty()
 
     /** Whether [candidate] is one of [theirs], or one of them is in it, or it's in one of them, when both are long enough to say so. */
-    private fun isOneOf(candidate: String, theirs: Collection<String>) = theirs.any { wanted ->
+    internal fun isOneOf(candidate: String, theirs: Collection<String>) = theirs.any { wanted ->
         wanted == candidate || (minOf(candidate.length, wanted.length) >= MIN_PARTIAL_ARTIST && (candidate in wanted || wanted in candidate))
     }
 
@@ -1194,7 +1329,7 @@ internal object SongNames {
         notes.addLast(from until until)
     }
 
-    private data class NoteToken(val start: Int, val end: Int, val letters: String)
+    private data class NoteToken(val start: Int, val letters: String)
 
     /** A recording label with only known words, such as "Live 2024" or "Radio Edit". */
     internal fun isRecordingLabel(text: String): Boolean = RecordingNotes(text).isLabel()
@@ -1216,7 +1351,7 @@ internal object SongNames {
             val token = text.substring(start, at)
             // ASCII letters and digits need no decomposition or mark removal.
             val letters = if (token.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }) token.lowercase(Locale.ROOT) else normalize(token)
-            words += NoteToken(start, at, letters)
+            words += NoteToken(start, letters)
         }
         return words
     }
@@ -1321,9 +1456,9 @@ internal object SongNames {
             val ending = lastWord[end]
             if (ending <= first || tokens[ending].letters !in NOTE_ENDS) return false
             if (tokens[first].letters in NOTE_DESCRIPTORS && unknown[end] == unknown[first]) return true
+            // "Taylor's Version": a version its first word owns. A note in brackets that ends so is bracketRecording's.
             val owner = possessive[ending]
-            val bracketed = from > 0 && text[from - 1] in NAME_TAG_OPENS
-            return owner > first && (owner == first + 1 || bracketed) && unknown[end] == unknown[owner + 1]
+            return owner == first + 1 && unknown[end] == unknown[owner + 1]
         }
 
         private fun credit(first: Int, end: Int, from: Int, until: Int): Boolean =
@@ -1340,7 +1475,7 @@ internal object SongNames {
     /** A mark can join scripts, as カバーLive, without lending its Latin part to the song title. */
     private fun noteWord(word: String): Boolean {
         if (word in noteMarks || MetadataParsers.videoCaptionWord(word)) return true
-        if (word.isEmpty()) return false
+        // A token's letters are never empty: each of its letters or numbers stays when it's normalized.
         if (word[0] !in noteMarkStarts) return languageVersion(word)
         val reached = BooleanArray(word.length + 1)
         reached[0] = true
@@ -1355,7 +1490,7 @@ internal object SongNames {
     private fun languageVersion(word: String): Boolean {
         val label = withoutNoteYear(word)
         val language = label.removeSuffix("version")
-        return language != label && language.isNotEmpty() && language in noteLanguages
+        return language != label && language in noteLanguages
     }
 
     private fun withoutNoteYear(word: String): String {
@@ -1438,16 +1573,8 @@ internal object SongNames {
         Character.UnicodeScript.HANGUL to "KR", Character.UnicodeScript.HIRAGANA to "JP", Character.UnicodeScript.KATAKANA to "JP", Character.UnicodeScript.HAN to "TW"
     )
 
-    /** [name] is one of [credit]'s artists, or is written inside one of them. */
-    fun artistInside(name: String, credit: String): Boolean {
-        val theirs = artists(name)
-        if (theirs.isEmpty()) return false
-        val ours = artists(credit)
-        return ours.isEmpty() || ours.any { isOneOf(it, theirs) }
-    }
-
     /**
-     * As [artistInside], but a name written inside another counts only when each of the two leads its credit: the
+     * A name written inside another counts only when each of the two leads its credit: the
      * shorter is the first name of its credit or the whole of it, and the longer is the first name of its own, as the
      * rest of a whole credit is its later names. "Randy" is in "Randy Nota Loca", while the guest of "Band feat. Nicki"
      * is no "Nicki Minaj" (Issue #1355), nor is the "Nicki" of "Band, Nicki", nor the "Nicki Minaj" of
@@ -1474,54 +1601,81 @@ internal object SongNames {
     }
 
     /**
-     * [one] is [other]'s artist, as [sameArtist] says, but a name inside another counts only as [leadInside] reads it: a
-     * guest's name in a longer one proves nothing (Issue #1388). As [sameArtist], a credit of signs alone, as "!!!", says
-     * no one, so anyone is its artist.
-     */
-    fun sameLead(one: String, other: String) = artists(other).isEmpty() || leadInside(one, other)
-
-    /**
      * [credit]'s artists as [artists] reads them, and each name of it read as a list ([asList]). Not the whole of that list,
      * as it drops the word that joined it: "DJ vs. Ozo" read as one name is no "DJ Ozo".
      */
-    private fun listedArtists(credit: String) = artists(credit) + namesIn(narrowName(asList(credit))).filter(String::isNotEmpty)
+    private fun listedArtists(credit: String): Set<String> {
+        bandName(credit)?.let { return artists(credit, it) }
+        val listed = asList(credit)
+        val names = artists(credit)
+        return if (listed == credit) names else names + namesIn(narrowName(listed)).filter(String::isNotEmpty)
+    }
 
     /**
-     * [credit] with each "with", "vs.", "versus", "con" and "×" between spaces, after its first letter, written as a list's
+     * [text] with a join after the lead, even one inside brackets or written in wide letters, written as a list's
      * comma: "Fake Duo with Corvo", "DJ vs. Band" and "Corvo con Lantern" are a lead and a later name to [leadInside].
      * [artists] keeps such a credit whole, as a band may be named with the word, so only that check reads it as a list.
      * Read letter by letter, as a pattern would read it with `\s`, but with no pattern of its own to measure on a phone.
      */
-    private fun asList(credit: String): String {
+    private fun asList(text: String): String {
+        val credit = NarrowText(text).read
         val listed = StringBuilder(credit.length)
         var named = false
-        var at = 0
-        while (at < credit.length) {
+        var resume = 0
+        for (at in credit.indices) {
+            if (at < resume) continue
             val end = if (named) laterNameJoinEnd(credit, at) else null
             if (end != null) {
                 listed.append(',')
-                at = end
+                resume = end
             } else {
                 // The word that starts a credit is its name's own, as "With Corvo", however many spaces come first.
                 named = named || !isPatternSpace(credit[at])
-                listed.append(credit[at++])
+                listed.append(credit[at])
             }
         }
         return listed.toString()
     }
 
-    /** Where the joining word at [at] in [credit] ends, when a space is right before it and right after it. */
-    private fun laterNameJoinEnd(credit: String, at: Int): Int? {
-        if (!isPatternSpace(credit[at - 1])) return null
-        val join = LATER_NAME_JOINS.firstOrNull { credit.regionMatches(at, it, 0, it.length, ignoreCase = true) } ?: return null
+    /** End offset in [name] of its first [knownBand] match, or null when none appears. */
+    private fun bandEnd(name: String): Int? {
+        val narrow = NarrowText(name)
+        val found = knownBand.find(narrow.read) ?: return null
+        return narrow.start(found.range.last + 1)
+    }
+
+    /** Separators in [name], plus the joins [asList] replaces with commas when a known band appears. */
+    private fun bandSeparatorsIn(name: String): List<IntRange> {
+        val narrow = NarrowText(name)
+        val credit = narrow.read
+        val joins = ArrayList<IntRange>()
+        var named = false
+        var resume = 0
+        for (at in credit.indices) {
+            if (at < resume) continue
+            val end = if (named) laterNameJoinEnd(credit, at) else null
+            if (end != null) {
+                joins += narrow.start(at) until narrow.start(end)
+                resume = end
+            } else {
+                named = named || !isPatternSpace(credit[at])
+            }
+        }
+        return (separatorsIn(name) + joins).sortedBy { it.first }
+    }
+
+    /** A sign joins without spaces. A word can follow an opening bracket, as in "(with Guest)". */
+    private fun laterNameJoinEnd(credit: String, at: Int, words: List<String> = LATER_NAME_JOINS): Int? {
+        if (credit[at] == '×') return at + 1
+        val before = credit[at - 1]
+        if (!isPatternSpace(before) && before !in TitleDelimiters.versionOpens) return null
+        // A capital V. is a middle initial, as in "Corvo V. Lantern".
+        val join = if (credit.startsWith("v.", at)) "v."
+        else words.firstOrNull { credit.regionMatches(at, it, 0, it.length, ignoreCase = true) } ?: return null
         return (at + join.length).takeIf { it < credit.length && isPatternSpace(credit[it]) }
     }
 
-    /**
-     * "vs." before "vs", so the dot is read as the word's. Not "v.", which is also a middle initial, as in "Corvo V.
-     * Lantern".
-     */
-    private val LATER_NAME_JOINS = listOf("with", "versus", "vs.", "vs", "con", "×")
+    private val LATER_NAME_JOINS = listOf("with", "versus", "vs.", "vs", "con")
 
     /**
      * Whether [short], the first name of its credit or the whole of it ([shortNames]), is written inside [long], the
@@ -1536,6 +1690,7 @@ internal object SongNames {
      * later names.
      */
     private fun firstNames(credit: String): List<String> {
+        if (bandName(leadArtist(credit) ?: credit) != null) return emptyList()
         val guestless = withoutGuests(credit)
         // The first name of the credit read as a list ([asList]), and the whole of it as it's written.
         val listed = asList(guestless)
@@ -1621,21 +1776,22 @@ internal object SongNames {
         return (close + 1).takeIf { normalize(read.substring(guestStart, close)).isNotEmpty() }
     }
 
-    /** Whether a written-out guest marker after the space at [at] in [read] names a real guest. */
+    /**
+     * Whether a written-out guest marker right after the space at [at] in [read] names a real guest. Of more spaces, the
+     * last is the one before the marker: withoutLeadGuests tries each, and trims the ones it keeps.
+     */
     private fun hasWrittenGuest(read: String, at: Int): Boolean {
-        var start = at + 1
-        while (start < read.length && isPatternSpace(read[start])) start++
-        val guestStart = guestMarkerEnd(read, start) ?: return false
+        val guestStart = guestMarkerEnd(read, at + 1) ?: return false
         return normalize(read.substring(guestStart)).isNotEmpty()
     }
 
     /** The first artist before a list separator (",", "&", "+", "/", ";", "、", and wide forms) with an artist on both sides. */
     private fun firstListArtist(credit: String): String {
         val narrow = NarrowText(credit)
-        val read = narrow.read
+        val read = keepBands(narrow.read)
         val firstContent = read.indexOfFirst { !isPatternSpace(it) && it !in LEAD_SEPARATORS }
         val lastContent = read.indexOfLast { !isPatternSpace(it) && it !in LEAD_SEPARATORS }
-        if (firstContent < 0) return credit
+        // With no content both are -1, and there's nothing between them.
         for (at in (firstContent + 1) until lastContent) {
             if (read[at] in LEAD_SEPARATORS && narrow.breaksAt(at) && narrow.breaksAt(at + 1)) {
                 return credit.substring(0, narrow.start(at)).trim(::isPatternSpace)
@@ -1644,16 +1800,15 @@ internal object SongNames {
         return credit
     }
 
-    /** The first artist before a joining word ("x", "×", "and", "y", "und", "et", "with", "vs.", "vs", "versus", "con") between spaces. */
+    /** The first artist before a join, as written, without a bracket that introduces the next name. */
     private fun firstBeforeJoiner(credit: String): String {
         val narrow = NarrowText(credit)
         val read = narrow.read
         for (at in 1 until read.length) {
-            if (!isPatternSpace(read[at - 1])) continue
-            val join = LEAD_WORD_JOINS.firstOrNull { read.regionMatches(at, it, 0, it.length, ignoreCase = true) } ?: continue
-            val after = at + join.length
-            if (after >= read.length || !isPatternSpace(read[after])) continue
-            if (narrow.breaksAt(at) && narrow.breaksAt(after)) return credit.substring(0, narrow.start(at)).trim(::isPatternSpace)
+            val after = laterNameJoinEnd(read, at, LEAD_WORD_JOINS) ?: continue
+            if (narrow.breaksAt(at) && narrow.breaksAt(after)) {
+                return credit.substring(0, narrow.start(at)).trimEnd { isPatternSpace(it) || it in TitleDelimiters.versionOpens }
+            }
         }
         return credit
     }

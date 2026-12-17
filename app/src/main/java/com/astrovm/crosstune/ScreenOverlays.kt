@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -47,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -61,9 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -74,7 +74,9 @@ import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dialog
@@ -133,7 +135,7 @@ private val LocalSheetsDrag = staticCompositionLocalOf { false }
  * an opener of its own to give the remote back to, and says whether it gave the remote somewhere itself.
  */
 internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
-    val screen = FocusRequester()
+    val screen = RemoteTarget()
     val shown = mutableStateListOf<Overlay>()
 
     /**
@@ -148,11 +150,19 @@ internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
     /** Whether a dialog or sheet is shown now, rather than as of the last recomposition. */
     val any get() = shown.isNotEmpty()
 
+    /** Where the remote belongs when a button inside the top sheet has gone away. */
+    val top: RemoteTarget
+        get() {
+            val overlay = shown.lastOrNull() ?: return screen
+            return overlay.focus
+        }
+
     /** [overlay] put away: the remote goes back to its opener, unless the last one, with none of its own, was given somewhere. */
     fun gone(overlay: Overlay) {
-        val own = overlay.opener !== screen
+        // A screen can close with its sheet. Its opener has gone too, so let the screen underneath take the remote.
+        val own = overlay.opener !== screen && overlay.opener.attached
         if (shown.isEmpty() && putAway(own)) return
-        overlay.opener.requestFocus()
+        if (!overlay.opener.requestFocus()) top.requestFocus()
     }
 }
 
@@ -203,8 +213,8 @@ private suspend fun PointerInputScope.tellsTheSheets(overlays: Overlays) = await
 }
 
 /** One dialog or sheet shown, and what to give the remote back to when it's put away. */
-internal class Overlay(val content: State<@Composable () -> Unit>, val opener: FocusRequester) {
-    val focus = FocusRequester()
+internal class Overlay(val content: State<@Composable () -> Unit>, val opener: RemoteTarget) {
+    val focus = RemoteTarget()
 }
 
 /** Whether this is drawn in an activity's window, over which a dialog or sheet can open a window of its own. */
@@ -221,7 +231,7 @@ internal fun WithOverlays(inside: Boolean, overlays: Overlays, touch: Boolean, c
     CompositionLocalProvider(LocalOverlays provides overlays, LocalSheetsDrag provides touch) {
         // Seen above the screen and its sheets alike, so a tap that lands beside a sheet going out still reaches what it's on.
         Box(if (touch) Modifier.pointerInput(overlays) { tellsTheSheets(overlays) } else Modifier) {
-            Box(Modifier.focusRequester(overlays.screen).focusGroup()) { content() }
+            Box(Modifier.remoteTarget(overlays.screen).focusGroup()) { content() }
             overlays.shown.forEach { key(it) { OverlayFrame(it) } }
         }
     }
@@ -243,7 +253,7 @@ private fun OverlayFrame(overlay: Overlay) {
             // Said to be a dialog, as the window it stands in for is.
             .semantics { dialog() }
             .onFocusChanged { focused = it.hasFocus }
-            .focusRequester(overlay.focus)
+            .remoteTarget(overlay.focus)
             .keepsTheRemote()
     ) { overlay.content.value() }
 }
@@ -260,16 +270,20 @@ private val MOVES = setOf(FocusDirection.Up, FocusDirection.Down, FocusDirection
 
 /** Shows [content] in [overlays] for as long as this is in the composition. */
 @Composable
-private fun InOverlay(overlays: Overlays, opener: FocusRequester?, content: @Composable () -> Unit) {
+@NonRestartableComposable
+private fun InOverlay(overlays: Overlays, opener: RemoteTarget?, content: @Composable () -> Unit) {
     val latest = rememberUpdatedState(content)
+    val touch = LocalSheetsDrag.current
+    val input = LocalInputModeManager.current
     DisposableEffect(overlays) {
-        val overlay = Overlay(latest, opener ?: overlays.shown.lastOrNull()?.focus ?: overlays.screen)
+        val overlay = Overlay(latest, opener ?: overlays.top)
         overlays.shown.add(overlay)
         // Once it's gone, the remote goes back to what opened it, before what gives it somewhere else once it's gone,
         // like the song picker, which so has the last word. Gone with the screen it was over, when it's that that put it away.
         onDispose {
             overlays.shown.remove(overlay)
-            overlays.gone(overlay)
+            // After a tap on the cover, focusing the screen would open the keyboard in its first text field.
+            if (!touch || input.inputMode == InputMode.Keyboard) overlays.gone(overlay)
         }
     }
 }
@@ -286,7 +300,7 @@ internal fun ScreenAlert(
     icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
-    opener: FocusRequester? = null
+    opener: RemoteTarget? = null
 ) {
     val overlays = LocalOverlays.current
     if (overlays == null) {
@@ -300,7 +314,8 @@ internal fun ScreenAlert(
 /** A [ModalBottomSheet], or on a TV its place in the screen, which gives the remote back to [opener] once it's put away. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ScreenSheet(onDismiss: () -> Unit, opener: FocusRequester? = null, content: @Composable ColumnScope.() -> Unit) {
+@NonRestartableComposable
+internal fun ScreenSheet(onDismiss: () -> Unit, opener: RemoteTarget? = null, content: @Composable ColumnScope.() -> Unit) {
     val overlays = LocalOverlays.current
     if (overlays == null) {
         // Open all the way, so one back closes it rather than lowering it halfway first. Kept clear of the
@@ -572,8 +587,8 @@ internal class SheetPull(private val scope: CoroutineScope) {
     private var settling: Job? = null
 
     /** Let go to go out: from there it is on its way out of sight, and stays out of sight, as what shows it drops it. */
-    var goingOut by mutableStateOf(false)
-        private set
+    private var dismiss by mutableStateOf<(() -> Unit)?>(null)
+    val goingOut get() = dismiss != null
 
     /** This touch moved the sheet: a fling is the sheet's to let go only then, not one of the content's while an earlier pull settles. */
     private var moved = false
@@ -595,6 +610,10 @@ internal class SheetPull(private val scope: CoroutineScope) {
     private var taken = false
 
     fun touchStarted() {
+        // Hold the sheet under a finger that landed on it. Even between the down and
+        // up of one tap the spring can move a button past the finger. A lift puts the sheet
+        // away, a pull catches it, and a finger left resting on it lets it continue out.
+        dismiss?.let { settle(0f, it, waitForTap = true) }
         onIt.clear()
         touching = true
         taken = false
@@ -615,7 +634,7 @@ internal class SheetPull(private val scope: CoroutineScope) {
     /** Pulls it [px] further down, or back up, no higher than open, and returns how much of that it took. */
     fun by(px: Float): Float {
         settling?.cancel()
-        goingOut = false
+        dismiss = null
         val from = down
         down = (from + px).coerceIn(0f, maxOf(tall, from))
         moved = true
@@ -626,7 +645,7 @@ internal class SheetPull(private val scope: CoroutineScope) {
     fun back() {
         if (down <= 0f) return
         settling?.cancel()
-        goingOut = false
+        dismiss = null
         scope.launchKept({ settling = it }) { animate(down, 0f) { value, _ -> fall(value) } }
     }
 
@@ -645,12 +664,16 @@ internal class SheetPull(private val scope: CoroutineScope) {
         away = true
         gone()
         scope.launch {
-            val from = withFrameNanos { it }
-            var now = from
-            while (now - from < KEPT_NANOS) now = withFrameNanos { it }
+            waitForPress()
             away = false
             if (goingOut) back()
         }
+    }
+
+    private suspend fun waitForPress() {
+        val from = withFrameNanos { it }
+        var now = from
+        while (now - from < KEPT_NANOS) now = withFrameNanos { it }
     }
 
     /**
@@ -668,14 +691,19 @@ internal class SheetPull(private val scope: CoroutineScope) {
      */
     fun letGo(velocity: Float, far: Float, flick: Float, gone: () -> Unit) {
         val out = velocity >= flick || (velocity > -flick && down >= far)
+        settle(velocity, if (out) gone else null, waitForTap = false)
+    }
+
+    private fun settle(velocity: Float, gone: (() -> Unit)?, waitForTap: Boolean) {
         settling?.cancel()
-        goingOut = out
+        dismiss = gone
         scope.launchKept({ settling = it }) {
+            if (waitForTap) waitForPress()
             var arrived = false
             // Put away as soon as it's drawn out of sight, as its offset is rounded to a pixel, not once its spring has settled
             // there, which it only nears. It stays there: what shows it drops it.
             fun arrive() {
-                if (out && !arrived && down.roundToInt() >= tall) {
+                if (gone != null && !arrived && down.roundToInt() >= tall) {
                     arrived = true
                     putAway(gone)
                 }
@@ -684,9 +712,9 @@ internal class SheetPull(private val scope: CoroutineScope) {
                 fall(value)
                 arrive()
             }
-            animate(down, if (out) tall else 0f, velocity, block = follow)
+            animate(down, if (gone != null) tall else 0f, velocity, block = follow)
             // The sheet may be taller by the time it's down there, as a long answer arriving makes it: on to its height now.
-            while (out && !arrived) animate(down, tall, block = follow)
+            while (gone != null && !arrived) animate(down, tall, block = follow)
         }
     }
 
@@ -734,4 +762,26 @@ private fun Scrim(onDismiss: () -> Unit, closeLabel: String?, taps: Boolean, fad
             .then(if (taps) Modifier.pointerInput(onDismiss) { detectTapGestures { onDismiss() } } else Modifier)
             .then(if (closeLabel == null) Modifier else Modifier.semantics { contentDescription = closeLabel; traversalIndex = 1f; onClick { onDismiss(); true } })
     )
+}
+
+/**
+ * A [DropdownMenu], or in a touch cover an inline sheet so a predictive Back gesture puts away only
+ * the menu instead of hitting Android 16's popup Back crash over a service window. It only hands its
+ * parts to [InlineSheet] or [DropdownMenu], so it has no scope of its own to restart.
+ */
+@Composable
+@NonRestartableComposable
+internal fun ScreenMenu(opener: RemoteTarget?, expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val overlays = LocalOverlays.current
+    if (overlays != null && LocalSheetsDrag.current) {
+        if (expanded) {
+            InOverlay(overlays, opener) {
+                InlineSheet(onDismissRequest, overlays, drags = true) {
+                    Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), content = content)
+                }
+            }
+        }
+    } else {
+        DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest, content = content)
+    }
 }

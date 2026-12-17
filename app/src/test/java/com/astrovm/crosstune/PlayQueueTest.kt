@@ -1,6 +1,8 @@
 package com.astrovm.crosstune
 
 import android.app.Application
+import android.content.Intent
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -27,6 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -61,8 +64,8 @@ class PlayQueueTest {
     private val missing = mutableSetOf<MusicMetadata>()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun queue(file: File = this.file, scope: CoroutineScope = this.scope, wakes: Boolean = false) = PlayQueue(
-        phone,
+    private fun queue(file: File = this.file, scope: CoroutineScope = this.scope, wakes: Boolean = false, source: PlaybackSource = phone) = PlayQueue(
+        source,
         { _, songs -> looked += songs; if (finds) YouTubeQueue("https://music.youtube.com/watch?v=${songs.first().title}&list=TL", songs) else null },
         { _, song -> linkOf(song) },
         file,
@@ -87,6 +90,17 @@ class PlayQueueTest {
     private fun plays(number: Int, id: Long? = null, ended: Boolean = false) = plays("Song $number", id, ended)
 
     private fun PlayQueue.playing(to: Int = 50) = runBlocking { play(tracks, MusicService.YOUTUBE_MUSIC, music, to, tracks.subList(to - 50, to)) }
+
+    @Test
+    fun guestCreditDoesNotPutAnotherBandInTheQueue() {
+        val queue = queue()
+        val list = tracks.map { it.copy(artist = "Corvo feat. Lantern") }
+        runBlocking { queue.play(list, MusicService.YOUTUBE_MUSIC, music, 50, list.take(50), "Road Trip") }
+        phone.playing.value = Following(PlaybackClock(0, 0), "YouTube Music", canSeek = true, appPackage = music)
+        fun from(artist: String) = runBlocking { queue.skipping(phone).follow(list.first().copy(artist = artist)).first() }?.from
+        assertEquals("Road Trip", from("Corvo"))
+        assertNull(from("Lantern Band"))
+    }
 
     @Test
     fun aLongListPlaysOnPartByPartByTheNumbersYouTubeMusicGivesItsSongs() {
@@ -1328,9 +1342,9 @@ class PlayQueueTest {
 
     /** A list in Spotify of [count] songs, on its second, which Spotify was just opened on: its first played, then its album. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun spotifyOnSecond(count: Int = 4): PlayQueue {
+    private fun spotifyOnSecond(count: Int = 4, source: PlaybackSource = phone): PlayQueue {
         spotifyPlays("Before", 2)
-        val queue = queue(scope = timed())
+        val queue = queue(scope = timed(), source = source)
         runBlocking { queue.play(tracks.take(count), MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
         spotifyPlays("Song 1", 3)
         spotifyPlays("Album", 4)
@@ -1576,6 +1590,28 @@ class PlayQueueTest {
         spotifyPlays("Song 2", 5)
         playsOn()
         assertEquals(0, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun openingRecentAppsDuringAdsSkipsThatReturnAndTheListStillPlaysOn() {
+        val media = MediaSessionPlayback(app)
+        spotifyOnSecond(source = object : PlaybackSource by phone {
+            override fun lockCount() = media.lockCount()
+        })
+        phone.playsAd = spotify
+        time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1_000)
+        app.sendBroadcast(Intent(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS).putExtra("reason", "recentapps"))
+        shadowOf(Looper.getMainLooper()).idle()
+        phone.playsAd = null
+        spotifyPlays("Song 2", 5)
+        playsOn()
+        assertEquals(0, phone.cameBack)
+        spotifyPlays("Album", 6)
+        assertEquals(listOf("Song 2", "Song 3"), phone.opened.map { it.second.substringAfterLast('/') })
+        spotifyPlays("Song 3", 7)
+        playsOn()
+        assertEquals(1, phone.cameBack)
     }
 
     @Test

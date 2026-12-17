@@ -177,6 +177,34 @@ class PlaybackCaptureTest {
     }
 
     @Test
+    fun androidRestoresThePermissionScreenWithoutAskingAgain() {
+        val restored = mutableListOf<Activity>()
+        val events = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, state: Bundle?) {
+                if (state != null) restored += activity
+            }
+
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        }
+        app.registerActivityLifecycleCallbacks(events)
+        try {
+            Robolectric.buildActivity(CaptureAsk::class.java).create(Bundle()).use { permission ->
+                val screen = permission.get()
+                assertEquals(listOf(screen), restored)
+                assertNull(shadowOf(screen).nextStartedActivityForResult)
+                assertFalse(screen.isFinishing)
+            }
+        } finally {
+            app.unregisterActivityLifecycleCallbacks(events)
+        }
+    }
+
+    @Test
     fun whenAndroidDoesNotAnswerInTimeTheNextReadDoesNotAskAgain() {
         PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
@@ -312,6 +340,8 @@ class PlaybackCaptureTest {
                 }
                 assertEquals(AudioRecord.STATE_UNINITIALIZED, checkNotNull(record).state)
                 assertTrue(ShadowLog.getLogsForTag(TIMING_LOG).any { it.msg == "captured 2 samples, loudest 32768" })
+                // Another listen during the minute gets the same grant and a fresh minute when it closes.
+                ShadowLooper.idleMainLooper(20, TimeUnit.SECONDS)
                 val next = checkNotNull(PlaybackCapture(app).open())
                 try {
                     val buffer = shortArrayOf(Short.MIN_VALUE, 0, Short.MIN_VALUE)
@@ -323,7 +353,9 @@ class PlaybackCaptureTest {
                     assertThrows(IllegalStateException::class.java) { next.close() }
                 }
                 assertTrue(ShadowLog.getLogsForTag(TIMING_LOG).any { it.msg == "captured 1 samples, loudest 19" })
-                ShadowLooper.idleMainLooper(60, TimeUnit.SECONDS)
+                ShadowLooper.idleMainLooper(59, TimeUnit.SECONDS)
+                assertNull(shadowOf(app).nextStoppedService)
+                ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
                 assertEquals(CaptureService::class.java.name, shadowOf(app).nextStoppedService?.component?.className)
             } finally {
                 ShadowLooper.idleMainLooper(60, TimeUnit.SECONDS)
@@ -382,7 +414,7 @@ class PlaybackCaptureTest {
     }
 
     /** The projection service says this granted projection can capture audio. A bare Binder cannot answer that. */
-    private fun givenAudioProjection(): GrantedProjection {
+    private fun givenAudioProjection(stopped: () -> Unit = {}): GrantedProjection {
         val binder = Binder()
         val type = Class.forName("android.media.projection.IMediaProjection")
         var callbacks: Any? = null
@@ -395,7 +427,11 @@ class PlaybackCaptureTest {
                     callbacks = arguments.first()
                     null
                 }
-                "stop", "registerCallback", "unregisterCallback" -> null
+                "stop" -> {
+                    stopped()
+                    null
+                }
+                "registerCallback", "unregisterCallback" -> null
                 else -> error("Unexpected projection call ${method.name}")
             }
         }
@@ -496,21 +532,25 @@ class PlaybackCaptureTest {
     }
 
     @Test
+    @Config(sdk = [29])
+    fun android10KeepsTheProjectionForAMinuteFromWhenTheCoverGoes() {
+        var stops = 0
+        withKeptProjection(givenAudioProjection { stops++ }) {
+            ShadowLooper.idleMainLooper(20, TimeUnit.SECONDS)
+            PlaybackCapture.letGo()
+            // A minute from the grant would only leave 40 seconds for the next listen.
+            ShadowLooper.idleMainLooper(59_999, TimeUnit.MILLISECONDS)
+            assertEquals(0, stops)
+            assertNull(shadowOf(app).nextStoppedService)
+            ShadowLooper.idleMainLooper(1, TimeUnit.MILLISECONDS)
+            assertEquals(1, stops)
+            assertEquals(CaptureService::class.java.name, shadowOf(app).nextStoppedService?.component?.className)
+        }
+    }
+
+    @Test
     fun keptItStaysWhileNothingListensAndGoesAMinuteAfterItsLetGoOf() {
-        PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
-        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
-        val listening = Executors.newSingleThreadExecutor()
-        try {
-            val kept = listening.submit { PlaybackCapture.keep(app) }
-            val asked = waitFor { shadowOf(app).nextStartedActivity }
-            val ask = Robolectric.buildActivity(CaptureAsk::class.java, asked).create().get()
-            // Android gives it, to the service that holds it.
-            val given = Intent().putExtras(Bundle().apply { putBinder("android.media.projection.extra.EXTRA_MEDIA_PROJECTION", Binder()) })
-            shadowOf(ask).receiveResult(shadowOf(ask).nextStartedActivityForResult.intent, Activity.RESULT_OK, given)
-            val holds = shadowOf(app).nextStartedService
-            assertEquals(CaptureService::class.java.name, holds.component?.className)
-            Robolectric.buildService(CaptureService::class.java, holds).create().startCommand(0, 1)
-            kept.get(1, TimeUnit.SECONDS)
+        withKeptProjection(givenAudioProjection()) {
             // Kept again, as under the same cover, it asks nothing more.
             shadowOf(app).clearNextStartedActivities()
             PlaybackCapture.keep(app)
@@ -524,6 +564,28 @@ class PlaybackCaptureTest {
             assertNull(shadowOf(app).nextStoppedService)
             ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS)
             assertEquals(CaptureService::class.java.name, shadowOf(app).nextStoppedService.component?.className)
+        }
+    }
+
+    private fun withKeptProjection(grant: GrantedProjection, check: () -> Unit) {
+        PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val listening = Executors.newSingleThreadExecutor()
+        try {
+            val kept = listening.submit { PlaybackCapture.keep(app) }
+            val asked = waitFor { shadowOf(app).nextStartedActivity }
+            Robolectric.buildActivity(CaptureAsk::class.java, asked).create().use { grantFromAndroid(it.get(), grant) }
+            val holds = checkNotNull(shadowOf(app).nextStartedService)
+            assertEquals(CaptureService::class.java.name, holds.component?.className)
+            val service = Robolectric.buildService(CaptureService::class.java, holds).create().startCommand(0, 1)
+            try {
+                kept.get(1, TimeUnit.SECONDS)
+                check()
+            } finally {
+                PlaybackCapture.letGo()
+                ShadowLooper.idleMainLooper(60, TimeUnit.SECONDS)
+                service.destroy()
+            }
         } finally {
             listening.shutdownNow()
         }

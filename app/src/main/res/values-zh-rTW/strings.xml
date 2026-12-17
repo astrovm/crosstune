@@ -218,6 +218,7 @@
     <string name="player_sleep_off">關閉</string>
     <string name="lyrics_jump">跳到這裡</string>
     <string name="lyrics_sync">校準時間</string>
+    <string name="lyrics_sync_reason">歌詞時間與另一版錄音同步。</string>
     <string name="lyrics_sync_hint">輕觸你現在聽到的那一行</string>
     <string name="lyrics_sync_line">正在唱</string>
     <string name="lyrics_sync_reset">重設</string>
@@ -370,6 +371,7 @@
     <string name="lyrics_stop_repeating">停止重複</string>
     <string name="lyrics_save_line">儲存這一行</string>
     <string name="lyrics_line_saved">已儲存</string>
+    <string name="lyrics_use_line_time">使用這個時間點</string>
     <string name="lyrics_word_failed">暫時找不到它的意思。</string>
     <string name="lyrics_word_unknown">字典裡沒有這個詞。</string>
     <string name="lyrics_word_modern">%1$s的舊寫法</string>

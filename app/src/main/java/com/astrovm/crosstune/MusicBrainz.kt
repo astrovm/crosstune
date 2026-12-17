@@ -74,9 +74,9 @@ internal class MusicBrainz(
 
     /** [song]'s facts; null when MusicBrainz isn't sure which song it is, or couldn't be asked. */
     suspend fun release(song: MusicMetadata): ReleaseFacts? {
-        val artist = SongNames.artistNames(song.artist).firstOrNull() ?: return null
+        val artist = SongNames.firstArtist(song.artist) ?: return null
         val title = SongNames.withoutEditionTag(song.title).trim().ifEmpty { return null }
-        val key = "release|${song.title}|${song.artist}"
+        val key = "release|${song.title}|${song.artist}" + if (SongNames.bandName(artist) != null) "|band" else ""
         cache.get(key)?.let { return read(it) }
         val facts = try {
             find(song, title, artist)
@@ -93,29 +93,60 @@ internal class MusicBrainz(
 
     /**
      * The Spotify id of the artist called [name], from the links MusicBrainz keeps of them; null when it
-     * has none, knows no artist of that name, or couldn't be asked. Kept in [cache] like the facts.
+     * has none or knows no such artist. Let a failed request reach the matcher so it won't cache a miss.
      */
     suspend fun spotifyArtist(name: String): String? {
         val key = "spotify-artist|$name"
         cache.get(key)?.let { return it.ifEmpty { null } }
-        val id = try {
-            findSpotifyArtist(name)
-        } catch (_: IOException) {
-            return null
-        } catch (_: JSONException) {
-            return null
-        }
+        val id = findSpotifyArtist(name)
         cache.keep(key, id.orEmpty())
         return id
     }
+
+    /**
+     * Find the recording by title and artist, then compare the source ISRC here on the phone. A release on
+     * Spotify must be both that recording's and the same album. Don't pick between conflicting album links.
+     */
+    suspend fun spotifyAlbum(song: MusicMetadata): String? {
+        val code = song.isrc?.takeIf { it.isNotBlank() } ?: return null
+        val title = song.album?.takeIf(String::isNotBlank) ?: return null
+        if ((song.lengthMs ?: 0) <= 0 || song.artist.isBlank()) return null
+        val recording = recordingIdFor(song, code) ?: return null
+        return spotifyAlbumOnReleases(recording, albumKey(title))
+    }
+
+    private suspend fun recordingIdFor(song: MusicMetadata, code: String): String? {
+        val wanted = SongNames.artists(song.artist)
+        return recordings("recording:${quoted(song.title)} AND artist:${quoted(song.artist)}", ISRC_RECORDINGS)
+            .filter {
+                code in it.optJSONArray("isrcs").strings() && SongNames.sameVersion(song.title, it.optString("title")) &&
+                    credited(it).any(wanted::contains)
+            }
+            .mapNotNull { it.nonBlankString("id") }.distinct().singleOrNull()
+    }
+
+    private suspend fun spotifyAlbumOnReleases(recording: String, title: String): String? {
+        val url = "$API/release".toHttpUrl().newBuilder()
+            .addQueryParameter("recording", recording).addQueryParameter("inc", "url-rels")
+            .addQueryParameter("limit", "100").build()
+        return get(url).getJSONArray("releases").objects()
+            .filter { it.optString("status") == "Official" && albumKey(it.optString("title")) == title }
+            .flatMap { it.optJSONArray("relations").objects() }
+            .mapNotNull(::spotifyAlbumId)
+            .distinct().singleOrNull()
+    }
+
+    private fun spotifyAlbumId(relation: JSONObject): String? =
+        MusicLinks.linkFor(relation.optJSONObject("url")?.optString("resource").orEmpty())
+            ?.takeIf { it.service == MusicService.SPOTIFY && it.type == ItemType.ALBUM }?.id
 
     private suspend fun findSpotifyArtist(name: String): String? {
         val search = "$API/artist".toHttpUrl().newBuilder().addQueryParameter("query", "artist:${quoted(name)}").addQueryParameter("limit", "5").build()
         // The first called just that, not one with more to their name, as a tribute act has. Should it be another artist
         // who goes by it, the song isn't among their songs, so none is found.
-        val artist = get(search).optJSONArray("artists").objects().firstOrNull { SongNames.normalize(it.optString("name")) == SongNames.normalize(name) } ?: return null
+        val artist = get(search).getJSONArray("artists").objects().firstOrNull { SongNames.normalize(it.optString("name")) == SongNames.normalize(name) } ?: return null
         val links = get("$API/artist/${artist.getString("id")}".toHttpUrl().newBuilder().addQueryParameter("inc", "url-rels").build())
-        return links.optJSONArray("relations").objects()
+        return links.getJSONArray("relations").objects()
             .firstNotNullOfOrNull { SPOTIFY_ARTIST.matchEntire(it.optJSONObject("url")?.optString("resource").orEmpty())?.groupValues?.get(1) }
     }
 
@@ -165,7 +196,7 @@ internal class MusicBrainz(
         kept.takeIf { it.isNotEmpty() }?.let { JSONObject(it) }?.let { ReleaseFacts(it.getInt("year"), it.optString("album").ifEmpty { null }) }
 
     private suspend fun find(song: MusicMetadata, title: String, artist: String): ReleaseFacts? {
-        val wanted = SongNames.artists(song.artist)
+        val wanted = SongNames.artists(song.artist, SongNames.bandName(song.artist))
         // The same recordings of the song by the same artist, the earliest out first. The first of them is
         // where the song first came out: its live takes, remixes and covers come after it.
         val found = search(title, artist).filter { isTheSong(it, song.title, wanted) }.sortedBy { it.getString("first-release-date") }
@@ -182,12 +213,15 @@ internal class MusicBrainz(
     }
 
     /** The recordings MusicBrainz has of [title] by [artist] on official albums, singles and EPs, 100 at most. */
-    private suspend fun search(title: String, artist: String): List<JSONObject> {
+    private suspend fun search(title: String, artist: String): List<JSONObject> =
+        recordings("recording:${quoted(title)} AND artist:${quoted(artist)} AND status:official AND primarytype:(album OR single OR ep)", 100)
+
+    private suspend fun recordings(query: String, limit: Int): List<JSONObject> {
         val url = "$API/recording".toHttpUrl().newBuilder()
-            .addQueryParameter("query", "recording:${quoted(title)} AND artist:${quoted(artist)} AND status:official AND primarytype:(album OR single OR ep)")
-            .addQueryParameter("limit", "100")
+            .addQueryParameter("query", query)
+            .addQueryParameter("limit", limit.toString())
             .build()
-        return get(url).optJSONArray("recordings").objects()
+        return get(url).getJSONArray("recordings").objects()
     }
 
     /**
@@ -261,7 +295,7 @@ internal class MusicBrainz(
                         turn.waitFor(maxOf(busyFor(response), again))
                         null
                     }
-                    !response.isSuccessful -> throw IOException("MusicBrainz returned ${response.code}")
+                    !response.isSuccessful -> throw ServiceApis.ServiceException(response.code)
                     else -> JSONObject(response.body.stringAtMost())
                 }
             }

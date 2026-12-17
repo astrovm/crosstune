@@ -14,6 +14,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -115,7 +123,7 @@ class BarInReachTest {
 
     /**
      * Beside the page there must be room for the bar at its narrowest, here an arrow 48 dp wide with 4 dp at each side and
-     * no title: with less, it gives way whole.
+     * no title: with less, it's over the page, and scrolls with it (Issue #1625).
      */
     @Test
     fun theBarStaysBesideThePageWhereItHasRoomAtItsNarrowest() {
@@ -133,12 +141,66 @@ class BarInReachTest {
         val arrow = hasContentDescription("Arrow")
         room.keyboard(SHORT_KEYBOARD)
         assertTrue("placed with 56 dp beside the page", placed(arrow))
+        val words = composeRule.onNode(hasText("Page")).getUnclippedBoundsInRoot()
+        assertTrue("beside the page's words at $words", composeRule.onNode(arrow).getUnclippedBoundsInRoot().bottom > words.top)
         composeRule.runOnIdle { width -= 2 }
         composeRule.waitForIdle()
-        assertFalse("gone with less", placed(arrow))
+        val over = composeRule.onNode(arrow).getUnclippedBoundsInRoot()
+        val under = composeRule.onNode(hasText("Page")).getUnclippedBoundsInRoot()
+        assertTrue("with less, the arrow at $over, over the page's words at $under", placed(arrow) && over.bottom <= under.top)
+    }
+
+    /**
+     * In a window too narrow for the bar beside the page, as a split screen 500 dp wide, it scrolls with the page while
+     * the keyboard is up: the field typed in shows over the keyboard, and the back arrow is a scroll back up away by touch,
+     * or the remote's way up, which brings it back in sight (Issue #1625). It went away whole, out of reach.
+     */
+    @Test
+    @Config(qualifiers = "w500dp-h411dp")
+    fun inAWindowTooNarrowForTheBarBesideThePageItScrollsWithThePage() {
+        lateinit var focus: FocusManager
+        show {
+            focus = LocalFocusManager.current
+            SettingsScreen(UiState(), ScreenActions(), onBack = {}, openSource = "sources")
+        }
+        composeRule.onNode(hasText(string(R.string.add_custom_destination_button)) and hasClickAction()).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val name = hasSetTextAction() and hasText(string(R.string.custom_name_label))
+        val arrowHeight = room.heightOf(back)
+        composeRule.onNode(name).requestFocus()
+        val height = room.heightOf(name)
+        room.keyboard(SHORT_KEYBOARD)
+        room.assertShows("Name", name, SHORT_KEYBOARD, height)
+        assertTrue("the back arrow placed", placed(back))
+        assertTrue("the title placed", placed(hasText(string(R.string.settings_links_title))))
+        assertFalse("the back arrow scrolled out of sight with the page", room.shows(back, SHORT_KEYBOARD, arrowHeight))
+        // By touch: the page dragged back down to its top brings the bar with it.
+        val page = composeRule.onNode(hasScrollAction() and hasAnyDescendant(name))
+        repeat(MOST_SWIPES) {
+            if (!room.shows(back, SHORT_KEYBOARD, arrowHeight)) {
+                page.performTouchInput { swipeDown() }
+                composeRule.waitForIdle()
+            }
+        }
+        room.assertShows("the back arrow, the page at its top", back, SHORT_KEYBOARD, arrowHeight)
+        // By the remote: the field, still typed in, back in sight, then up, field by field, to the arrow, which comes back in sight.
+        composeRule.onNode(name).performScrollTo()
+        composeRule.waitForIdle()
+        room.assertShows("Name, typed in again", name, SHORT_KEYBOARD, height)
+        // Over the form, the page lists every app and site: up through each of them.
+        var moved = true
+        while (moved && composeRule.onAllNodes(back and isFocused()).fetchSemanticsNodes().isEmpty()) {
+            moved = composeRule.runOnIdle { focus.moveFocus(FocusDirection.Up) }
+            composeRule.waitForIdle()
+        }
+        composeRule.onNode(back).assertIsFocused()
+        room.assertShows("the back arrow, reached by the remote", back, SHORT_KEYBOARD, arrowHeight)
     }
 
     private companion object {
+        /** More swipes than it takes from Name to the top of the page. */
+        const val MOST_SWIPES = 20
+
         /** Leaves 120 dp of the 411 over it. */
         val SHORT_KEYBOARD = 291.dp
     }

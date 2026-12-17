@@ -69,7 +69,7 @@ class HistoryStoreTest {
         // TIDAL songs and albums and the songs YouTube Music finds have their own versions.
         val kinds = listOf(ItemType.ALBUM, ItemType.PLAYLIST, ItemType.TRACK, ItemType.ARTIST)
         val services = listOf(
-            MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE, MusicService.APPLE_MUSIC, MusicService.QOBUZ
+            MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE, MusicService.APPLE_MUSIC, MusicService.QOBUZ, MusicService.SPOTIFY
         )
         val targets = services.map { Destination.Service(it) } + listOf(
             Destination.Service(MusicService.YOUTUBE_MUSIC, "app.morphe.android.apps.youtube.music"),
@@ -81,25 +81,25 @@ class HistoryStoreTest {
         val versions = kinds.map { type ->
             targets.associate { target ->
                 target.key to when (type) {
-                    ItemType.ALBUM -> if (target.matchService == MusicService.TIDAL) MATCH_VERSION else albumsVersion
-                    ItemType.PLAYLIST -> albumsVersion
+                    ItemType.ALBUM, ItemType.PLAYLIST -> if (target.matchService == MusicService.TIDAL) tidalAlbumsVersion else albumsVersion
                     ItemType.TRACK -> when (target.matchService) {
                         MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE -> YOUTUBE_SEARCH_MATCH_VERSION
                         MusicService.TIDAL -> MATCH_VERSION
+                        MusicService.SPOTIFY -> 33
                         else -> BASE_MATCH_VERSION
                     }
                     ItemType.ARTIST -> if (target.matchService == MusicService.TIDAL) tidalArtistsVersion else BASE_MATCH_VERSION
                 }
             }
         }
-        // This PR's version is past the one every kind has, which is past every kind's own floor.
-        assertEquals(listOf(31, 30, 29, 29), listOf(MATCH_VERSION, YOUTUBE_SEARCH_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
+        // The artist rules apply to every destination, past every kind's own floor.
+        assertEquals(listOf(32, 34, 32, 32), listOf(MATCH_VERSION, YOUTUBE_SEARCH_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
         store.replace(entries)
         // Kept now, each stays.
         assertEquals(entries, HistoryStore(preferences).load())
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
-        // Albums and playlists as kept before answers were kept by their link; songs and artists at the version every kind has.
-        val kept = kinds.map { if (it == ItemType.ALBUM || it == ItemType.PLAYLIST) beforeLinksCounted else BASE_MATCH_VERSION }
+        // Albums and playlists before answers were kept by their link, songs and artists before wide guest markers.
+        val kept = kinds.map { if (it == ItemType.ALBUM || it == ItemType.PLAYLIST) beforeLinksCounted else BASE_MATCH_VERSION - 1 }
         for (index in 0 until old.length()) {
             val destinations = old.getJSONObject(index).getJSONObject("destinations")
             for ((service, current) in versions[index]) {
@@ -111,11 +111,44 @@ class HistoryStoreTest {
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
-        // Each is old where it's kept below its version now: every album and playlist, and songs on TIDAL and the YouTube services.
+        // All those answers need another lookup.
         assertEquals(
             versions.mapIndexed { index, current -> current.mapValues { (_, version) -> kept[index].takeIf { it != version } } },
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }
         )
+    }
+
+    @Test
+    fun recentChecksAppleAlbumLinksAgainOnlyForDeezerAndTidal() {
+        val found = PreparedLink("https://example.com/found", exact = true, matchingEnabled = true)
+        val answers = listOf("DEEZER", "TIDAL", "YOUTUBE_MUSIC").associateWith { found }
+        val album = entry(1, ItemType.ALBUM, MusicService.APPLE_MUSIC).copy(destinationLinks = answers)
+        val song = entry(2, ItemType.TRACK, MusicService.APPLE_MUSIC).copy(destinationLinks = answers)
+        store.replace(listOf(album, song))
+        val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        val kept = stored.getJSONObject(0).getJSONObject("destinations")
+        assertEquals(listOf(36, 36, 32), answers.keys.map { kept.getJSONObject(it).getInt("matcher") })
+        assertEquals(32, stored.getJSONObject(1).getJSONObject("destinations").getJSONObject("TIDAL").getInt("matcher"))
+        for (version in listOf(32, 35)) {
+            listOf("DEEZER", "TIDAL").forEach { kept.getJSONObject(it).put("matcher", version) }
+            preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
+            val loaded = HistoryStore(preferences).load()
+            val expected = mapOf("DEEZER" to version, "TIDAL" to version, "YOUTUBE_MUSIC" to null)
+            assertEquals(expected, loaded.first().destinationLinks.mapValues { it.value.olderMatcher })
+            assertEquals(answers, loaded.last().destinationLinks)
+        }
+    }
+
+    @Test
+    fun recentRetriesOldSpotifySearchesOnlyWhenMatchingWasOn() {
+        val search = PreparedLink("https://open.spotify.com/search/demo", exact = false, matchingEnabled = true)
+        val key = MusicService.SPOTIFY.name
+        for (n in 1..2) store.add(entry(n).copy(destinationLinks = mapOf(key to search.copy(matchingEnabled = n == 1))))
+        val saved = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        for (i in 0..1) saved.getJSONObject(i).getJSONObject("destinations").getJSONObject(key).put("matcher", 29)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, saved.toString()) }
+        val again = HistoryStore(preferences).load().map { it.destinationLinks.getValue(key) }
+        assertEquals(listOf(search.copy(matchingEnabled = false), search.copy(olderMatcher = 29)), again)
     }
 
     @Test
@@ -130,7 +163,7 @@ class HistoryStoreTest {
         val saved = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         val destinations = saved.getJSONObject(0).getJSONObject("destinations")
         val previous = YOUTUBE_SEARCH_MATCH_VERSION - 1
-        for (key in listOf(music, video, other)) destinations.getJSONObject(key).put("matcher", previous)
+        for (key in listOf(music, video)) destinations.getJSONObject(key).put("matcher", previous)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, saved.toString()) }
 
         val older = miss.copy(olderMatcher = previous)
@@ -285,6 +318,19 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun aTidalAlbumFoundBeforeBarcodesWereComparedIsCheckedAgainEvenFromDeezer() {
+        val wrong = PreparedLink("https://tidal.com/browse/album/1442815", true, true)
+        val album = entry(303446, ItemType.ALBUM).copy(destinationLinks = mapOf("TIDAL" to wrong))
+        store.replace(listOf(album))
+        val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", 32)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
+        val kept = HistoryStore(preferences).load().single().destinationLinks.getValue("TIDAL")
+        assertEquals(32, kept.olderMatcher)
+        assertEquals(wrong.url, kept.url)
+    }
+
+    @Test
     fun aTidalBuildsAlbumsKeptBeforeEditionsCountedAreFoundAgain() {
         // A TIDAL build found by the links it opens is kept as TIDAL@ its package, and finds an album's edition as TIDAL does.
         val build = "${MusicService.TIDAL.name}${Destination.BUILD_SEPARATOR}com.example.tidal"
@@ -306,14 +352,19 @@ class HistoryStoreTest {
     }
 
     @Test
-    fun tidalPlaylistsKeptAtAnAlbumsVersionStay() {
-        // A playlist is looked up as an album, by name, but TIDAL looks for no edition of it: an album's version is current.
+    fun tidalPlaylistsFoundAsAlbumsAreCheckedAgainForTheirBarcode() {
         val found = PreparedLink("https://tidal.com/browse/album/1", true, true)
         val playlist = entry(1, ItemType.PLAYLIST, MusicService.SOUNDCLOUD).copy(destinationLinks = mapOf(MusicService.TIDAL.name to found))
         store.replace(listOf(playlist))
         val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
-        assertEquals(albumsVersion, stored.getJSONObject(0).getJSONObject("destinations").getJSONObject(MusicService.TIDAL.name).getInt("matcher"))
+        val destination = stored.getJSONObject(0).getJSONObject("destinations").getJSONObject(MusicService.TIDAL.name)
+        assertEquals(tidalAlbumsVersion, destination.getInt("matcher"))
         assertEquals(playlist, HistoryStore(preferences).load().single())
+        destination.put("matcher", 32)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
+        val older = HistoryStore(preferences).load().single().destinationLinks.getValue(MusicService.TIDAL.name)
+        assertEquals(32, older.olderMatcher)
+        assertEquals(found.url, older.url)
     }
 
     @Test
@@ -599,6 +650,35 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun anOldSpotifyTrackIsCheckedOnceEvenWhenItHasNoAlbum() {
+        val id = "05CjWFAcAlY6O9po6Qwakk"
+        val url = "https://open.spotify.com/track/$id"
+        // The first versions of Recent saved Spotify alone, without the service or URL.
+        for (source in listOf("", """"service":"SPOTIFY","url":"$url",""")) {
+            preferences.edit {
+                putString(HistoryStore.KEY_HISTORY, """[{${source}"type":"TRACK","id":"$id","title":"Be Her","artist":"Ella Langley"}]""")
+            }
+            val old = store.load().single()
+            assertEquals(MusicLinks.linkFor(url), old.link)
+            assertFalse(old.albumChecked)
+            store.update(url, old.metadata)
+            assertFalse(HistoryStore(preferences).load().single().albumChecked)
+            store.update(url, old.metadata, albumChecked = true)
+            assertEquals(old.copy(albumChecked = true), HistoryStore(preferences).load().single())
+        }
+    }
+
+    @Test
+    fun aSpotifyCollectionDoesNotNeedAnAlbumLookupForItsSongs() {
+        for (type in listOf("ALBUM", "PLAYLIST")) {
+            preferences.edit {
+                putString(HistoryStore.KEY_HISTORY, """[{"service":"SPOTIFY","type":"$type","id":"1","title":"List","explicit":null,"tracks":[["One","Band"]]}]""")
+            }
+            assertTrue(store.load().single().albumChecked)
+        }
+    }
+
+    @Test
     fun oldCollectionsAreCheckedOnceWhenAnyTrackLacksAnAlbum() {
         for ((service, type) in listOf("DEEZER" to "PLAYLIST", "DEEZER" to "ALBUM", "APPLE_MUSIC" to "ALBUM", "APPLE_MUSIC" to "PLAYLIST")) {
             preferences.edit {
@@ -791,6 +871,21 @@ class HistoryStoreTest {
     private fun believe(said: String) {
         words.seen(said, "Daft Punk")
         words.seen(said, "Justice")
+    }
+
+    @Test
+    fun aRecommendationMustHaveACreditAndTheAlbumMustNameTheWholeLeadToTeachRecent() {
+        val label = "Recommended for you"
+        for ((artist, album) in listOf(" • $label" to " ", "Daft Punk • $label" to "Daft", "Solo • $label" to " ")) {
+            assertEquals(artist, words.credit(artist, album, label))
+        }
+        assertEquals(emptySet<String>(), words.known())
+        assertEquals("Justice", words.credit("Justice • $label", "Justice", label))
+        assertEquals(emptySet<String>(), words.known())
+        assertEquals("Daft Punk", words.credit("Daft Punk • $label", "Daft Punk", label))
+        assertEquals(setOf(label), words.known())
+        stored(savedWithSpotifysWords("Kira • Lumen"), savedWithSpotifysWords("Nova • Lumen", "Another Song"))
+        assertEquals(listOf("Kira • Lumen", "Nova • Lumen"), store.load().map { it.metadata.artist })
     }
 
     @Test

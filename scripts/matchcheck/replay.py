@@ -13,7 +13,7 @@
 
 Each song is looked for on YouTube Music as a link from another service would ask for it: by its
 US store name and artist. Apple's US search answers with its editions, Apple's lookups in the JP,
-KR and TW stores with the names they give the same recording, Deezer with what it found, and YouTube
+KR and TW stores with the names they give the same track ID, Deezer with what it found, and YouTube
 Music with the songs and videos it gave. Four ways:
 1. "names": the JP, KR and TW names served; "latin": not, as when a store has no other name.
 2. "alone": no ChatGPT; "asked": ChatGPT picks a right result when it's shown one, and none otherwise.
@@ -81,6 +81,8 @@ ARTIST_ALIASES = {"fairouz": {"fairuz"}, "fairuz": {"fairouz"}}
 # "featuring" are whole words, so "FTISLAND" is no "ft" and "featuring" no "feat".
 LEADING_ARTICLE = re.compile(r"^the\s+", re.IGNORECASE)
 CREDIT_SEPARATOR = re.compile(r"\s*(?:,|&|\+|/|\bx\b|\b(?:featuring|feat|ft)(?=[.\s()\[\]]|$)\.?)\s*", re.IGNORECASE)
+KNOWN_BAND = re.compile(r"\b(?:AC\s*/\s*DC|Simon\s*&\s*Garfunkel)\b", re.IGNORECASE)
+LATER_NAME_JOIN = re.compile(r"(?<=[\s(\[【〔])(?:(?i:with|versus|vs\.?|con)|v\.)(?=\s)|×")
 CONJUNCTION = re.compile(r"\s+(?:and|y|und|et)\s+", re.IGNORECASE)
 
 
@@ -116,7 +118,9 @@ def separator_spans(credit):
     named = len(credit) - len(credit.lstrip())
     ended = len(credit.rstrip())
     spans = []
-    for found in CREDIT_SEPARATOR.finditer(credit):
+    # Keep positions in the credit unchanged while skipping the separator in a band's name.
+    protected = KNOWN_BAND.sub(lambda band: band.group().replace("/", "-").replace("&", "-"), credit)
+    for found in CREDIT_SEPARATOR.finditer(protected):
         if not (breaks_at(credit, found.start()) and breaks_at(credit, found.end())):
             continue
         if named < found.start() or sum(c.isalpha() for c in found.group()) > 1 or ended <= found.end():
@@ -166,9 +170,12 @@ def credited(credit, whole=None):
     separators and all, so "AC / DC & Guest" and "ＡＣ／ＤＣ ＆ Guest" hold an "AC/DC", and "MAC/DC" none."""
     name = whole_name(whole or "")
     narrow = narrow_name(credit)
+    written = narrow
+    if KNOWN_BAND.search(narrow):
+        narrow = LATER_NAME_JOIN.sub(",", narrow)
     if not name:
         names = [part for piece in artist_names(narrow) for part in CONJUNCTION.split(piece)]
-        return {artist_name(n) for n in [*names, narrow]} - {""}
+        return {artist_name(n) for n in [*names, written]} - {""}
     cuts = separator_spans(narrow)
     starts = [0] + [end for _, end in cuts]
     ends = [start for start, _ in cuts] + [len(narrow)]
@@ -177,7 +184,7 @@ def credited(credit, whole=None):
         last = next((i for i in range(at, len(starts)) if artist_name(narrow[starts[at]:ends[i]]) == name), None)
         names += CONJUNCTION.split(narrow[starts[at]:ends[at]].strip()) if last is None else [narrow[starts[at]:ends[last]]]
         at = (at if last is None else last) + 1
-    return {artist_name(n) for n in [*names, narrow]} - {""}
+    return {artist_name(n) for n in [*names, written]} - {""}
 
 
 # What SongNames.withoutEditionTag cuts from a title, as it reads a name the same song's, in the patterns its comments give.
@@ -226,7 +233,7 @@ def without_edition_tag(title):
 def without_guests(credit):
     """SongNames.withoutGuests: a credit without its guests, wherever they are, "Band & Other" of "Band (feat. Guest) &
     Other"; one that's all guest leaves nothing."""
-    return CREDIT_GUEST.sub("", credit)
+    return CREDIT_GUEST.sub("", narrow_name(credit))
 
 
 def same_name(one, other):
@@ -273,6 +280,9 @@ def whole_credit(artist, credits):
     song, is all of it before theirs, as a row credited "AC/DC" says it's one band (Issue #1474). Else None, and for no
     artist. A guest's song credited to its lead alone, "Band" for "Band feat. Guest", is the lead's, not a part's."""
     lead = without_guests(artist)
+    # SongNames.bandName also knows these groups when the service only returns a namesake.
+    if KNOWN_BAND.fullmatch(LEADING_ARTICLE.sub("", lead.strip())):
+        return lead.strip()
     whole = whole_name(lead)
     one = any(whole_name(without_guests(credit)) == whole for credit in credits)
     return lead if whole and one else None
@@ -452,12 +462,26 @@ def as_long(row, song, tolerance):
     return not wanted or length is None or abs(length - wanted) <= tolerance
 
 
+def part_numbers(title):
+    """Both halves of a bilingual title can name the same part, as in "歌 Pt.2 - Song (Part 2)"."""
+    return set(re.findall(r"(?<![a-z0-9])(?:pt|part)\.?\s*(\d+)\b", analyze.composed(title)))
+
+
 def right_ids(song, results, videos):
     """The videoIds of the song results and videos that are the song: named so, and as long as its recording, as a
     1:35 TV edit is no 4:56 recording, whatever its name."""
-    native = {analyze.bare(n["title"]) for n in song["native"]} | {analyze.normalize(n["title"]) for n in song["native"]}
-    wanted = analyze.artists(song["artist"]) | {a for n in song["native"] for a in analyze.artists(n["artist"])}
-    wanted |= {alias for artist in wanted for alias in ARTIST_ALIASES.get(artist, set())}
+    # A capture groups tracks by artist and duration. A lookup gives the first matching ID in each store.
+    regional = {}
+    for track in song["native"]:
+        if track.get("trackId") and track["trackId"] == song.get("id"):
+            regional.setdefault(track["store"], track)
+    titles = [song["title"], *(n["title"] for n in regional.values())]
+    names = {analyze.normalize(t) for t in titles}
+    bare = {analyze.bare(t) for t in titles}
+    credits = [song["artist"], *(n["artist"] for n in regional.values())]
+    # A translation can omit the number. The link itself says which part is wanted.
+    source_numbers = part_numbers(song["title"])
+    numbers = [source_numbers] if source_numbers else [part_numbers(title) for title in titles]
     source_title = title_takes(song["title"])
     source_release = album_takes(song.get("album", ""), song["title"], song.get("artist", ""), release=True) - ({"studio"} if source_title else set())
     source_takes = (source_title | source_release) or {"studio"}
@@ -469,25 +493,28 @@ def right_ids(song, results, videos):
             album -= {"studio"}
         return album <= source_takes
 
-    def by_eye(row):
-        return (song["artist"], row["name"]) in analyze.RIGHT_BY_EYE or (
-            song["artist"] == "Toshiki Kadomatsu" and (song["title"], row["name"]) in analyze.RIGHT_MEDLEYS)
+    def checked(row):
+        return (
+            (song.get("id"), row["id"]) in analyze.RIGHT_BY_AUDIO
+            or (song["artist"], row["name"]) in analyze.RIGHT_BY_EYE
+            or (song["artist"] == "Toshiki Kadomatsu" and (song["title"], row["name"]) in analyze.RIGHT_MEDLEYS)
+        )
 
     def parts(row):
         return analyze.title_names(row["name"]) + [p for p in QUOTED.split(row["name"]) if p.strip()]
 
-    def titled(row):
-        # Named as the link's own title, in one of the names the row's title holds.
-        return any(analyze.normalize(n) == analyze.normalize(song["title"]) or analyze.bare(n) == analyze.bare(song["title"]) for n in parts(row))
-
     def named(row):
-        return titled(row) or any(analyze.bare(n) in native or analyze.normalize(n) in native for n in parts(row))
+        # Named as the link's own title, in one of the names the row's title holds.
+        return any(analyze.normalize(n) in names or analyze.bare(n) in bare for n in parts(row))
 
-    def says_another(row):
+    def says_another(row, *, video=False):
         # What the song's names say together is no other version: "(シングルver.)" for "(Single Version)", as the matcher has it.
-        # The names the matcher is served: the first a store gave, as one lookup gives one.
-        titles = [song["title"]] + list({n["store"]: n["title"] for n in reversed(song["native"])}.values())
-        return analyze.says_another_version_of(row["name"], titles, song["artist"])
+        found = part_numbers(row["name"])
+        # A plain "Song" can be the track on "Song (Part 2)". A video has no album column.
+        if (source_numbers and not found and not video and len(row["details"]) > 1
+                and same_name(row["details"][1], song["title"]) and same_name(row["name"], analyze.bare_title(song["title"]))):
+            found = source_numbers
+        return found not in numbers or analyze.says_another_version_of(row["name"], titles, song["artist"])
 
     # A result that is the song, credited to all of its artist, says the credit is one name, as the matcher reads it: then a
     # result by a part of it, "DC" for "AC/DC", is another's (Issue #1474). Only one the matcher would open says so: one
@@ -497,6 +524,16 @@ def right_ids(song, results, videos):
     evidence = [r["details"][0] for r in results if r["id"] and same_version(song["title"], r["name"], (r["details"][1:2] or [""])[0])
                 and not says_another(r) and as_long(r, song, SONG_LENGTH_MS)]
     whole = whole_credit(song["artist"], evidence)
+    wanted = {name for credit in credits for name in credited(credit, whole)}
+    wanted |= {alias for artist in wanted for alias in ARTIST_ALIASES.get(artist, set())}
+    leads = {name for credit in credits for name in credited(without_guests(credit))}
+    leads |= {alias for artist in leads for alias in ARTIST_ALIASES.get(artist, set())}
+
+    def shares_lead(credit):
+        # As ExactMatcher.sharesLead, a guest alone cannot identify two different leads written in the same script.
+        shared = credited(credit, whole) & wanted
+        other = credited(without_guests(credit))
+        return bool(shared) and (bool(shared & (leads | other)) or not leads_in_one_script(leads, other))
 
     def by_whole(row):
         # As ExactMatcher.byWholeCredit: a credit whose leads are in another script, "リード feat. Guest" for "Lead", may be
@@ -504,16 +541,18 @@ def right_ids(song, results, videos):
         credit = row["details"][0]
         return whole is None or whole_name(whole) in credited(credit, whole) or not leads_in_one_script(credited(without_guests(credit)), {whole_name(whole)})
 
-    # Checked by eye, it's the song, whatever its name says: "(Directors Edit Version)" for "(Director's Edit Version)".
+    # A checked recording can have another name, e.g. "(Directors Edit Version)" for "(Director's Edit Version)".
     ids = {r["id"] for r in results if r["id"] and fits_album(r) and as_long(r, song, SONG_LENGTH_MS) and (
-        by_eye(r) or (named(r) and analyze.artists(r["details"][0]) & wanted and by_whole(r) and not says_another(r)))}
+        checked(r) or (named(r) and shares_lead(r["details"][0]) and by_whole(r) and not says_another(r)))}
     # A recording whose album says it is another take does not become right in the videos tab.
     different = {r["id"] for r in results if not fits_album(r)} - ids
     named_only = set()
     for v in videos:
-        if not v["id"] or v["id"] in different or not named(v) or says_another(v) or not as_long(v, song, VIDEO_LENGTH_MS):
+        if (song.get("id"), v["id"]) in analyze.OTHER_VIDEOS:
             continue
-        if own_channel(v["details"][0], [song["artist"]] + [n["artist"] for n in song["native"]] + ([] if whole else list(wanted)), whole):
+        if not v["id"] or v["id"] in different or not named(v) or says_another(v, video=True) or not as_long(v, song, VIDEO_LENGTH_MS):
+            continue
+        if own_channel(v["details"][0], credits + ([] if whole else list(wanted)), whole):
             ids.add(v["id"])
         elif any(a in analyze.normalize(v["name"]) for a in wanted):
             named_only.add(v["id"])
@@ -590,13 +629,18 @@ def prepare(out, require_answers=False, also_latin=False, *, apple_down=False, s
         videos = analyze.rows(answers["videos"]) if paths["videos"] else []
         names = {r["id"]: f"{r['name']} | {' • '.join(r['details'])}" for r in results + videos if r["id"]}
         native = {}
+        # One store can list several tracks by the same artist of exactly the same length.
+        # Old captures without regional IDs cannot answer a lookup by track ID.
         for n in song["native"]:
-            native.setdefault(n["store"], {"trackId": song["id"], "trackName": n["title"], "artistName": n["artist"], "collectionName": n["album"], "trackTimeMillis": song["lengthMs"]})
+            if n.get("trackId"):
+                native.setdefault(n["store"], []).append({"trackId": n["trackId"], "trackName": n["title"], "artistName": n["artist"],
+                                                         "collectionName": n["album"], "trackTimeMillis": song["lengthMs"]})
         replay.append({
             "title": song["title"], "artist": song.get("askedArtist", song["artist"]), "lengthMs": song["lengthMs"], "query": query,
             "capturedQuery": captured,
             "appleDown": apple_down, "sourceLengthMs": song["lengthMs"] if source_length else None,
-            "us": [{"trackId": song["id"], "trackName": song["title"], "artistName": song["artist"], "collectionName": song["album"], "trackTimeMillis": ms}
+            "us": [{"trackId": song["id"] if ms == song["lengthMs"] else None, "trackName": song["title"], "artistId": song.get("artistId"),
+                    "artistName": song["artist"], "collectionName": song["album"], "trackTimeMillis": ms}
                    for ms in (song["editionsMs"] or [song["lengthMs"]])],
             "native": native,
             "deezer": [deezer_row(row) for row in tracks], "deezerArtists": song.get("deezerArtists", []),
@@ -636,7 +680,7 @@ def capture_queries(out):
 
 
 def capture_proofs(out):
-    """Capture the exact additional Apple searches the probe replay needed."""
+    """Capture the additional Apple searches and regional artist lookups the probe replay needed."""
     missing = read_json(os.path.join(out, "missing-proofs.json"))
     path = os.path.join(out, "candidate-proofs.json")
     proofs = read_json(path) if os.path.exists(path) else {}
@@ -644,9 +688,12 @@ def capture_proofs(out):
         store, term = key.split("|", 1)
         if isinstance(proofs.get(key), list):
             continue
-        # OkHttp uses %20 for spaces. Apple can reject the same search when it uses +.
-        query = urllib.parse.urlencode({"term": term, "entity": "song", "limit": 10, "country": store}, quote_via=urllib.parse.quote)
-        answer = collect.fetch(out, "https://itunes.apple.com/search?" + query, pause=0.3)
+        if store.startswith("artist:"):
+            path_and_query = "lookup?" + urllib.parse.urlencode({"id": term, "country": store.removeprefix("artist:")})
+        else:
+            # OkHttp uses %20 for spaces. Apple can reject the same search when it uses +.
+            path_and_query = "search?" + urllib.parse.urlencode({"term": term, "entity": "song", "limit": 10, "country": store}, quote_via=urllib.parse.quote)
+        answer = collect.fetch(out, "https://itunes.apple.com/" + path_and_query, pause=0.3)
         if answer is None or not isinstance(answer.get("results"), list):
             raise ValueError(f"Apple did not answer candidate search {key}")
         proofs[key] = answer["results"]

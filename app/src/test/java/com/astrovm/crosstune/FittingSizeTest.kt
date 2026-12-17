@@ -1,12 +1,17 @@
 package com.astrovm.crosstune
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.sp
@@ -32,6 +37,7 @@ class FittingSizeTest {
     private lateinit var style: TextStyle
     private lateinit var widthOf: (String, TextStyle) -> Int
     private lateinit var endsOf: (String, TextStyle, Int) -> List<Int>
+    private lateinit var measurer: TextMeasurer
     private var fontScale = 0f
 
     private fun measure() {
@@ -40,6 +46,7 @@ class FittingSizeTest {
                 style = MaterialTheme.typography.bodyMedium
                 widthOf = rememberTextWidth()
                 endsOf = rememberLineEnds()
+                measurer = rememberTextMeasurer()
                 fontScale = LocalDensity.current.fontScale
             }
         }
@@ -162,18 +169,58 @@ class FittingSizeTest {
         assertTrue(endsAtWords(japanese, listOf(japanese.indexOf('オ'))))
         assertEquals(false, endsAtWords(japanese, listOf(japanese.lastIndexOf('個'))))
 
-        for (text in listOf("App-Sprache", "YouTube에서 재생", "한국어 (韓國語)")) {
-            assertEquals(text, joinValueWords(text))
-        }
+        assertEquals("App-Sprache", joinValueWords("App-Sprache"))
+        assertEquals("YouTube${WORD_JOINER}에${WORD_JOINER}서 재${WORD_JOINER}생", joinValueWords("YouTube에서 재생"))
+        val korean = "한${WORD_JOINER}국${WORD_JOINER}어"
+        assertEquals("$korean (${joinValueWords("韓國語")})", joinValueWords("한국어 (韓國語)"))
+        val names = "Nederlands, 日本語, 한국어"
+        assertEquals("Nederlands, ${joinValueWords("日本語")}, $korean", joinValueWords(names))
+        assertTrue(WORD_JOINER in joinValueWords("日本語"))
         val chinese = joinValueWords("在 YouTube Music 中播放")
         assertEquals("在 YouTube Music 中播${WORD_JOINER}放", chinese)
     }
 
     @Test
     @Config(sdk = [32])
-    fun android12LJoinsTheCounterToItsNumberInTheLayoutOnly() {
-        val drawn = fittedLayout("6個オン")
-        assertTrue(drawn.layoutInput.text.text.startsWith("6${WORD_JOINER}個"))
+    fun android12LDisplaysEachLetterWhereAccessibilityExpectsIt() {
+        val value = "6個オン"
+        val drawn = fittedLayout(value)
+        assertEquals(value, drawn.layoutInput.text.text)
+        for (i in value.indices) assertTrue("no ink at $i", drawn.getBoundingBox(i).width > 0)
+    }
+
+    @Test
+    @Config(sdk = [26, 32])
+    fun aWrappedValueHasTheSameOffsetsForDrawingAndReading() {
+        val value = "バイオレット 6個オン 5個オフ"
+        val drawn = fittedLayout(value, 84)
+        assertTrue(drawn.lineCount > 1)
+        assertEquals(value, drawn.layoutInput.text.text)
+        for (i in value.indices) {
+            if (value[i] != ' ') assertTrue("no ink at $i", drawn.getBoundingBox(i).width > 0)
+        }
+        val cuts = (1 until drawn.lineCount).map(drawn::getLineStart)
+        for (counter in value.indices.filter { value[it] == '個' }) assertTrue("cut at $counter", counter !in cuts)
+    }
+
+    @Test
+    @Config(sdk = [26, 32])
+    fun anExplicitLineBreakBetweenCountersDoesNotAddABlankLine() {
+        val value = "6個\n5個"
+        val drawn = fittedLayout(value)
+        assertEquals(value, drawn.layoutInput.text.text)
+        assertEquals(2, drawn.lineCount)
+        assertEquals(value.indexOf('5'), drawn.getLineStart(1))
+        assertTrue(drawn.getBoundingBox(1).bottom <= drawn.getBoundingBox(3).top)
+    }
+
+    @Test
+    @Config(sdk = [26, 32])
+    fun aJoinerNeverGetsALineOfItsOwnEvenWhenOneLetterCannotFit() {
+        val value = "6個"
+        val drawn = fittedLayout(value, room = 1)
+        assertEquals(value, drawn.layoutInput.text.text)
+        assertEquals(listOf(0, 1), (0 until drawn.lineCount).map(drawn::getLineStart))
     }
 
     @Test
@@ -182,12 +229,35 @@ class FittingSizeTest {
         val value = "6個オン"
         val drawn = fittedLayout(value)
         assertEquals(value, drawn.layoutInput.text.text)
+        assertTrue("added synthetic breaks on API 33: ${drawn.layoutInput.text.paragraphStyles}", drawn.layoutInput.text.paragraphStyles.isEmpty())
         assertEquals(LineBreak.WordBreak.Phrase, drawn.layoutInput.style.lineBreak.wordBreak)
     }
 
-    private fun fittedLayout(value: String): TextLayoutResult {
+    @Test
+    @Config(sdk = [34])
+    fun android14StillNeedsBreaksBetweenKoreanWords() {
+        val drawn = fittedLayout("한국어 메뉴")
+        assertEquals("한국어 메뉴", drawn.layoutInput.text.text)
+        assertTrue(drawn.layoutInput.text.paragraphStyles.isNotEmpty())
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun android16BreaksKoreanByPhraseWithoutExtraParagraphs() {
+        val drawn = fittedLayout("한국어 메뉴")
+        assertEquals("한국어 메뉴", drawn.layoutInput.text.text)
+        assertTrue(drawn.layoutInput.text.paragraphStyles.isEmpty())
+        assertEquals(LineBreak.WordBreak.Phrase, drawn.layoutInput.style.lineBreak.wordBreak)
+    }
+
+    private fun fittedLayout(value: String, room: Int = 300): TextLayoutResult {
         composeRule.setContent {
-            CrosstuneTheme { FittedValueText(value, MaterialTheme.typography.bodyMedium, room = 300) }
+            CrosstuneTheme {
+                // Give the text the same width it was measured for, as the menu row does.
+                Box(Modifier.width(with(LocalDensity.current) { room.toDp() })) {
+                    FittedValueText(value, MaterialTheme.typography.bodyMedium, room)
+                }
+            }
         }
         return composeRule.onNodeWithTag(MENU_VALUE_TAG).assertTextEquals(value).textLayout()
     }
@@ -227,5 +297,16 @@ class FittingSizeTest {
         val kingdom = widthOf("Kingdom", style)
         assertEquals(listOf(7, 14), endsOf("Kingdom United States", style, kingdom).take(2))
         assertEquals(emptyList<Int>(), endsOf("Kingdom United States", style, 100_000))
+    }
+
+    @Test
+    fun fittedValueStyleShrinksAndHyphenatesLatinWordsWhenRoomIsTooSmall() {
+        measure()
+        val kingdom = widthOf("Kingdom", style)
+        val shrunk = fittedValueStyle("Kingdom", style, kingdom - 1, fontScale, measurer)
+        assertTrue("${shrunk.fontSize} >= ${style.fontSize}", shrunk.fontSize < style.fontSize)
+        assertEquals(Hyphens.None, shrunk.hyphens)
+        val tight = fittedValueStyle("Kingdom", style, 1, fontScale, measurer)
+        assertEquals(Hyphens.Auto, tight.hyphens)
     }
 }

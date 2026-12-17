@@ -234,6 +234,25 @@ class PagesReadAsMainReadTest {
         }
     }
 
+    @Test(timeout = 2_000)
+    fun aJTotalSheetUsesTheFontOfItsOwnSelector() {
+        // The tt in button is part of the name. The sheet's rule follows it.
+        val style = """<style>button { font-family: sans-serif } tt { font-family: 'Inconsolata', monospace }</style>"""
+        assertTrue(ChordSheets.jTotalMonospace(style))
+    }
+
+    @Test(timeout = 2_000)
+    fun anEmptyJTotalLinkLeavesTheNextChordWithItsBassAndItsOwnLineOfWords() {
+        val empty = """<a href="../../../cd/G.html"></a>"""
+        val row = """$empty<a href="../../../cd/D.html">D</a>onF#"""
+        assertEquals(ChordSheets.ChordLink(empty.length..row.lastIndex, "D", "F#"), ChordSheets.chordLinks(row).single())
+        val sheet = """$row<br>朝の風が吹く<br><a href="../../../cd/Em.html">Em</a><br>夜の海を渡る"""
+        assertEquals(
+            listOf(SheetLine("朝の風が吹く", listOf(Chord(0, "D/F#"))), SheetLine("夜の海を渡る", listOf(Chord(0, "Em")))),
+            ChordSheets.fromJTotal(sheet)
+        )
+    }
+
     @Test
     fun tagsAndSpacesAreCutAsMainCutThem() {
         val tag = main("""<[^>]+>""")

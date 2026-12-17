@@ -470,14 +470,15 @@ internal data class Practice(
 ) {
     val line: SavedLine? get() = queue.firstOrNull()
 
-    /**
-     * This session's lines as [saved] keeps them now: only how they read. A refresh while the session
-     * runs then shows the new reading. The order and each card's schedule stay as the session has them.
-     */
-    fun withReadings(saved: List<SavedLine>): Practice {
+    fun withReadings(saved: List<SavedLine>) = refreshed(saved, SavedLine::withReadingFrom)
+
+    fun withTiming(saved: List<SavedLine>) = refreshed(saved, SavedLine::withTimingFrom)
+
+    /** A new reading or timing leaves this session's order, sides and schedules alone. */
+    private fun refreshed(saved: List<SavedLine>, update: SavedLine.(SavedLine) -> SavedLine): Practice {
         val fresh = { line: SavedLine ->
             val stored = saved.find { it.isSame(line) }
-            if (stored == null) line else line.withReadingFrom(stored)
+            if (stored == null) line else line.update(stored)
         }
         return copy(queue = queue.map(fresh), lastSong = lastSong?.let(fresh))
     }
@@ -590,6 +591,8 @@ internal data class Learning(
     val katakanaAsHiragana: Boolean = false,
     /** Set when the words were found in Latin letters, and ChatGPT wrote them in Japanese or Korean. */
     val fromRomaji: Boolean = false,
+    /** A line keeps the remote when its Latin letters are replaced with Japanese or Korean. */
+    val originalLineKeys: List<Pair<String, Int>> = emptyList(),
     /** The words most worth learning from the song, as ChatGPT finds them. */
     val wordsToKnow: Asking<List<KeyWord>>? = null,
     /** How hard the song's words are, and what it covers or samples, once ChatGPT found out. */

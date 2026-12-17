@@ -1,6 +1,8 @@
 package com.astrovm.crosstune
 
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -14,6 +16,8 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 
 /** No lookup should keep the user waiting longer than this, however slowly a server answers. */
 private const val CALL_TIMEOUT_SECONDS = 20L
@@ -75,13 +79,31 @@ internal fun OkHttpClient.downloadClient(
     }
     .build()
 
+/** A lookup that can stop waiting for a response while another page is still being read. */
+internal class CancelBodyReads : AbstractCoroutineContextElement(CancelBodyReads) {
+    companion object Key : CoroutineContext.Key<CancelBodyReads>
+}
+
 /**
  * Asks [this], hands the answer to [read], and closes it, all on [io]. Android stops the app for any
  * use of the network on the main thread, and closing an answer that wasn't read to its end, as an
  * error, a redirect or one too big isn't, still sends the server word to stop.
  */
 internal suspend fun <T> Call.answer(io: CoroutineDispatcher, read: suspend (Response) -> T): T =
-    withContext(io) { executeAsync().use { read(it) } }
+    withContext(io) {
+        val response = executeAsync()
+        if (coroutineContext[CancelBodyReads] == null) return@withContext response.use { read(it) }
+
+        // executeAsync stops listening for cancellation at the headers. A child job can cancel
+        // the socket even while this coroutine is blocked reading or closing the body.
+        val reading = Job(coroutineContext.job)
+        reading.invokeOnCompletion { cause -> if (cause != null) this@answer.cancel() }
+        try {
+            response.use { read(it) }
+        } finally {
+            reading.complete()
+        }
+    }
 
 /** Like [ResponseBody.bytes], but fails instead of reading more than [maxBytes] into memory. */
 internal fun ResponseBody.bytesAtMost(maxBytes: Long = MAX_RESPONSE_BYTES): ByteArray {

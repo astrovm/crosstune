@@ -22,6 +22,15 @@ class LineWindowTest {
     }
 
     @Test
+    fun aVideoThatCutsTheOpeningPlaysOnlyThePartThatRemains() {
+        val opening = line(start = 1_000, end = 3_000, next = 3_500)
+        assertEquals(LineWindow(0, 1_500), LineWindow.of(opening, lead = -2_000).within(60_000))
+        assertEquals(LineWindow(0, 1), LineWindow.of(opening, lead = -3_499).within(null))
+        assertEquals(null, LineWindow.of(opening, lead = -3_500).within(null))
+        assertEquals(null, LineWindow.of(opening, lead = -4_000).within(60_000))
+    }
+
+    @Test
     fun aLineWithNoTimesIsTakenFromTheStart() {
         assertEquals(LineWindow(0, MainViewModel.LINE_TAIL_MS), LineWindow.of(line(start = null, end = null), lead = 0))
     }
@@ -78,10 +87,11 @@ class LineWindowTest {
         val window = LineWindow(43_270, 48_270)
         val slack = LineWindow.SEEK_SLACK_MS
         fun paused(at: Long) = PlaybackClock(at, atMs = 1_000, playing = false)
-        fun short(clock: PlaybackClock, vararg was: PlaybackClock) = window.stoppedShort(clock, was.toList())
+        fun short(clock: PlaybackClock, vararg was: PlaybackClock) = window.stoppedShort(clock, 1_000, was.toList())
         // TIDAL, sent from its start past its 30 s preview, paused at the preview's end.
         val playingItsStart = PlaybackClock(65, atMs = 800)
         assertTrue(short(paused(29_952), playingItsStart))
+        assertFalse(short(paused(29_952).copy(atMs = 999), playingItsStart))
         // Just short of where the line counts as reached, and no nearer.
         assertTrue(short(paused(43_270 - slack - 1), playingItsStart))
         assertFalse(short(paused(43_270 - slack), playingItsStart))

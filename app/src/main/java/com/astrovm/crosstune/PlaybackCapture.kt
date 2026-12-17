@@ -167,6 +167,8 @@ private object Projections {
                 if (asking === latch) refused()
                 return null
             }
+            // Cancel the timeout for an unclaimed grant. The last listener starts a fresh minute on close.
+            main.removeCallbacks(end)
             users++
             return given
         }
@@ -292,7 +294,7 @@ class CaptureService : Service() {
     }
 
     companion object {
-        private const val CHANNEL = "hearing"
+        internal const val CHANNEL = "hearing"
         private const val NOTIFICATION_ID = 4
         private const val EXTRA_DATA = "data"
 

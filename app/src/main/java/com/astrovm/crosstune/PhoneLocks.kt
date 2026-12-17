@@ -5,33 +5,44 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-/** An unlock can hide a lock that happened while an app waited to play or come back. */
+/** A lock followed by an unlock, Home or Recent apps cancels a return already in progress. */
 internal fun PlaybackSource.unlockGuard(): () -> Boolean {
     val atStart = lockCount()
     val startedUnlocked = unlocked()
     return { startedUnlocked && unlocked() && lockCount() == atStart }
 }
 
-/** One counter for the app, even if the player and list have separate playback sources. */
+/** The player and the list must both notice when someone leaves during a wait. */
 internal class PhoneLocks private constructor(context: Context) {
     private val versions = AtomicLong()
 
     init {
         // A TV has no lock screen. Keep its existing check for whether it is in use.
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
-            val events = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            val lockEvents = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
                 // Dismissing the lock screen can be the only sign of a lock while the screen stayed on.
                 addAction(Intent.ACTION_USER_PRESENT)
             }
-            // Both actions can only come from Android, so no receiver permission is needed.
+            // Only Android can send these. System UI need not have Crosstune's private permission.
             context.registerReceiver(object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     versions.incrementAndGet()
                 }
-            }, events)
+            }, lockEvents)
+            // On older phones other apps can also ask to close system dialogs.
+            val leftTheApp = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.getStringExtra(FloatingLyricsService.CLOSE_REASON) in FloatingLyricsService.LEFT_THE_APP) {
+                        versions.incrementAndGet()
+                    }
+                }
+            }
+            val dialogs = IntentFilter(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS)
+            ContextCompat.registerReceiver(context, leftTheApp, dialogs, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
     }
 

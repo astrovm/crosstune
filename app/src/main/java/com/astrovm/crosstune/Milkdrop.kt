@@ -8,7 +8,9 @@ import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
+import android.opengl.EGLDisplay
 import android.opengl.EGLExt
+import android.opengl.EGLSurface
 import android.opengl.GLES20
 import android.opengl.GLES30
 import android.os.SystemClock
@@ -490,6 +492,12 @@ internal class MilkdropRenderer(
 
     /** How many pixels across and down it draws at now, in a view [width] by [height]. */
     fun drawnSize(width: Int, height: Int) = drawn(width, size) to drawn(height, size)
+
+    /** Held by each [GlThread] given it, which waits here both for its turn to draw and to be told to finish. */
+    internal val threads = ReentrantLock()
+    internal val threadsChanged = threads.newCondition()
+    /** Whether a [GlThread] draws it now, which only one does at a time. */
+    internal var drawing = false
 
     private var benching = bench
     private var benchFrames = 0
@@ -997,9 +1005,10 @@ internal class GlThread(
     private val release: () -> Unit = {},
     private val frames: FrameSizes? = null
 ) : Thread("Milkdrop") {
-    private val lock = ReentrantLock()
-    /** Told whenever the size, a pause or finishing changes, which the thread waits on between frames. */
-    private val changed = lock.newCondition()
+    /** Shared with the other threads given [renderer], so waiting for its turn, one hears of being told to finish. */
+    private val lock = renderer.threads
+    /** Told whenever a size, a pause, finishing or whose turn it is changes, which the threads wait on. */
+    private val changed = renderer.threadsChanged
     private var width = 0
     private var height = 0
     private var sized = false
@@ -1024,10 +1033,35 @@ internal class GlThread(
         changed.signalAll()
     }
 
-    override fun run() = try {
+    override fun run() {
+        try {
+            // The previous surface must stop its visuals before this one starts using the same renderer.
+            if (takeTurn()) drawInTurn()
+        } catch (_: InterruptedException) {
+            // An interrupt can end either wait. Preserve it when we release the surface.
+            interrupt()
+        } finally {
+            release()
+        }
+    }
+
+    /** A surface removed before its turn can go away without opening the visuals. */
+    private fun takeTurn() = lock.withLock {
+        while (!done && renderer.drawing) changed.await()
+        if (!done) renderer.drawing = true
+        !done
+    }
+
+    /** Draws, then gives the next thread its turn, however drawing ends. */
+    private fun drawInTurn() = try {
         draw()
     } finally {
-        release()
+        passTurn()
+    }
+
+    private fun passTurn() = lock.withLock {
+        renderer.drawing = false
+        changed.signalAll()
     }
 
     private fun draw() {
@@ -1054,14 +1088,29 @@ internal class GlThread(
         } else {
             EGL14.EGL_NO_SURFACE
         }
-        // Without OpenGL ES 3, or with visuals that fail to start, there are just no visuals.
-        if (window != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, window, window, context)) try {
+        try {
+            // Without OpenGL ES 3, or with visuals that fail to start, there are just no visuals.
+            if (window != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, window, window, context)) {
+                drawFrames(display, window)
+            }
+        } finally {
+            // A wait between frames may be interrupted. Tear down EGL before handing the renderer on.
+            if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
+            if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+            EGL14.eglTerminate(display)
+        }
+    }
+
+    private fun awaitFrameSize(): Pair<Int, Int>? = lock.withLock {
+        while (!done && (paused || !sized)) changed.await()
+        if (done) null else Pair(width, height)
+    }
+
+    private fun drawFrames(display: EGLDisplay, window: EGLSurface) {
+        try {
             renderer.created()
             while (true) {
-                val size = lock.withLock {
-                    while (!done && (paused || !sized)) changed.await()
-                    if (done) null else Pair(width, height)
-                } ?: break
+                val size = awaitFrameSize() ?: break
                 val asked = frames?.next(size.first, size.second) ?: size
                 // The surface's own size, which Android may change back behind the view's back, as when
                 // the app comes back from another one; what was asked for is only the fallback.
@@ -1082,9 +1131,6 @@ internal class GlThread(
             }
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         }
-        if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
-        if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
-        EGL14.eglTerminate(display)
     }
 }
 

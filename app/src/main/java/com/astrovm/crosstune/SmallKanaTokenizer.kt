@@ -334,9 +334,10 @@ internal class SmallKanaTokenizer(private val words: () -> Readings.OldKana) : T
         return null
     }
 
+    /** Whether [candidate], at [start] in [text], reaches past [at]. A candidate longer than the text left is no match there. */
     private fun crossingCandidate(text: String, start: Int, at: Int, candidate: String, known: Readings.OldKana): Boolean =
-        start + candidate.length > at && start + candidate.length <= text.length &&
-            text.regionMatches(start, candidate, 0, candidate.length) && (candidate !in known.today || text[at] in "っッ")
+        start + candidate.length > at && text.regionMatches(start, candidate, 0, candidate.length) &&
+            (candidate !in known.today || text[at] in "っッ")
 
     /**
      * A word at [at] that starts on a small kana after another kana. Not small vowels alone that draw out the word

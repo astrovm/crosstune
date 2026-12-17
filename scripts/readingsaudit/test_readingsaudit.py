@@ -292,7 +292,37 @@ def glossed(kanji, kana, senses):
 
 
 class ReadingMeanings(unittest.TestCase):
+    def test_a_comparison_can_be_tapped_as_one_word_or_as_the_less_common_reading_of_its_last_word(self):
+        words = [glossed([("一枚上手", [], False)], [("いちまいうわて", [], False, ["*"])], [(["one step higher"], ["*"], ["*"])]),
+                 glossed([("上手", [], True)], [("じょうず", [], True, ["*"])], [(["skillful"], ["*"], ["*"])]),
+                 glossed([("上手", [], False)], [("うわて", [], False, ["*"]), ("かみて", [], False, ["*"])],
+                         [(["upper part"], ["*"], ["*"]), (["stage right"], ["*"], ["かみて"]),
+                          (["skillful (in comparisons)"], ["*"], ["うわて"])])]
+        self.assertEqual({"一枚上手": {"いちまいうわて": ["one step higher"]},
+                          "上手": {"じょうず": ["skillful"], "うわて": ["upper part", "skillful (in comparisons)"],
+                                 "かみて": ["upper part", "stage right"]}}, readingsaudit.reading_meanings(words))
+
     """Each reading of a written form whose readings are different words, with what it means (Issue #1452)."""
+
+    def test_a_gloss_without_a_part_of_speech_keeps_its_words(self):
+        words = [glossed([("印", [], True)], [(kana, [], True, ["*"])], [([meaning], ["*"], ["*"])])
+                 for kana, meaning in [("しるし", "sign"), ("いん", "seal")]]
+        self.assertEqual({"印": {"しるし": ["sign"], "いん": ["seal"]}}, readingsaudit.reading_meanings(words))
+
+    def test_a_noun_translated_as_a_verb_gets_an_article_only_when_it_stands_alone(self):
+        def entry_for(word, kana, pos, meanings):
+            entry = glossed([(word, [], True)], [(kana, [], True, ["*"])], [([meaning], ["*"], ["*"]) for meaning in meanings])
+            entry["sense"][0]["partOfSpeech"] = [pos]
+            return entry
+
+        words = [entry_for("店", "てん", "n-suf", ["store"]), entry_for("店", "みせ", "n", ["store"]),
+                 entry_for("店", "たな", "n", ["merchant's home", "rented home", "store"]),
+                 entry_for("寒気", "さむけ", "n", ["chill"]), entry_for("寒気", "かんき", "n", ["cold"]),
+                 entry_for("印", "しるし", "n", ["sign"]), entry_for("印", "いん", "n", ["seal"]),
+                 entry_for("例", "れい", "v1", ["sign"]), entry_for("例", "ためし", "n", ["sign", "mark"])]
+        self.assertEqual({"店": {"てん": ["a store"], "みせ": ["a store"], "たな": ["merchant's home", "rented home", "store"]},
+                          "寒気": {"さむけ": ["a chill"], "かんき": ["cold"]}, "印": {"しるし": ["a sign"], "いん": ["seal"]},
+                          "例": {"れい": ["sign"], "ためし": ["sign", "mark"]}}, readingsaudit.reading_meanings(words))
 
     def test_a_form_whose_common_readings_are_different_words_lists_each_with_the_first_gloss_of_its_first_senses(self):
         # 日 read にち is a Sunday, a day and a counter: the translator sees more than its first sense. Each sense's first gloss, the first 3.

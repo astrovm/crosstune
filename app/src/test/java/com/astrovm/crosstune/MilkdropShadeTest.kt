@@ -6,6 +6,7 @@ import android.opengl.GLES30
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +23,16 @@ class MilkdropShadeTest {
 
     @Before
     fun newContext() = FrameGl.reset()
+
+    @Test
+    fun finishingAFrameWaitsForTheGpuToDrawIt() {
+        val milkdrop = NativeMilkdrop(app)
+        milkdrop.darken(shade = 0.25f, ceiling = 1f)
+        assertTrue(FrameGl.draws > 0)
+        assertEquals(0, FrameGl.finished)
+        milkdrop.finish()
+        assertEquals(FrameGl.draws, FrameGl.finished)
+    }
 
     @Test
     fun theShadeDarkensAllColorsBeforeTheCeilingLimitsTheBrightest() {
@@ -70,6 +81,7 @@ class MilkdropShadeTest {
             var linkedPrograms = 0
             var rejectShader = false
             var draws = 0
+            var finished = 0
             var vertexArray = 9
             private var equation = GLES30.GL_FUNC_ADD
             private var blend = 0 to 0
@@ -89,6 +101,7 @@ class MilkdropShadeTest {
                 linkedPrograms = 0
                 rejectShader = false
                 draws = 0
+                finished = 0
                 vertexArray = 9
                 equation = GLES30.GL_FUNC_ADD
                 blend = GLES30.GL_ONE to GLES30.GL_ZERO
@@ -102,6 +115,7 @@ class MilkdropShadeTest {
                 linked = false
             }
 
+            @JvmStatic @Implementation fun glFinish() { finished = draws }
             @JvmStatic @Implementation fun glCreateProgram() = 1
             @JvmStatic @Implementation fun glCreateShader(type: Int) = type
             @JvmStatic @Implementation fun glShaderSource(shader: Int, text: String) { if (text.isNotEmpty()) sources += shader }

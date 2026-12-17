@@ -123,7 +123,7 @@ internal class SungReadings(
      * and without its ! and ?, which UtaTen may write otherwise, ！ for !, and then finds nothing by.
      */
     private fun titlesOf(title: String): List<String> =
-        (SongNames.titleNames(title) + SongNames.bareTitle(title) + title.split(titleMark)).map(String::trim).filter(String::isNotEmpty)
+        (SongNames.titleNames(title) + SongNames.bareTitle(title) + title.split(titleMark)).map(String::trim)
             .flatMap { listOf(it, it.replace(exclaimed, "").trim()) }.filter(String::isNotEmpty).distinct()
 
     private fun linesFixed(fixes: List<ReadingFix>) = fixes.map { it.line }.distinct().size
@@ -139,7 +139,7 @@ internal class SungReadings(
         val rows = searchRows(found).map { (path, artist) -> path to ChordFinder.unescape(artist).trim() }.toList()
         // Neither songs nor its "no words found": another page, one asking whether it's a person, say, which says nothing of the song.
         if (rows.isEmpty() && NONE_FOUND !in found) throw IOException("UtaTen answered its search with a page it doesn't write")
-        return rows.sortedByDescending { (_, by) -> SongNames.sameArtist(by, singer) || SongNames.artistInside(singer, by) }.map { (page, _) -> SITE_URL + page }
+        return rows.sortedByDescending { (_, by) -> SongNames.compatibleArtists(by, singer) }.map { (page, _) -> SITE_URL + page }
     }
 
     /** [url], or null when readings are no longer wanted, before the request leaves. */

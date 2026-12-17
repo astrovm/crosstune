@@ -44,50 +44,85 @@ public class ExcludedLinesTest {
     private static final String[][] LINES = {
         {"ShazamSignature.kt", "76", "if (processed >= DELAY) pickPeaks("},
         {"ShazamSignature.kt", "90", "for (k in 10..1014)"},
-        {"SongNames.kt", "1143", "if (ours.size <= theirs.size) ours to theirs"},
-        {"SungTiming.kt", "368", "chain.getOrNull(k - 1), chain.getOrNull(k + 1)"},
-        {"SungTiming.kt", "453", "for (i in 1..n) for (j in 1..m)"},
-        {"SungTiming.kt", "589", "for (i in 1..heard.length)"},
-        {"SungTiming.kt", "592", "for (j in 1..written.length)"},
-        {"MetadataParsers.kt", "496", "spotifyPageSeparators.maxOf { page.lastIndexOf(it) }.takeIf { it > 0 }"},
-        {"MetadataParsers.kt", "723", "artistSeparator(title).takeIf { it > 0 }"},
-        {"MetadataParsers.kt", "725", "first.indexOfFirst(::japanese).takeIf { it > 0 }"},
+        {"SmallKanaTokenizer.kt", "326", "val first = maxOf(0, at - known.longestSearch + 1)"},
+        {"SmallKanaTokenizer.kt", "310", "val limit = maxOf(0, at - known.longestSearch + 1)"},
+        {"SmallKanaTokenizer.kt", "311", "var first = at - 1"},
+        {"SmallKanaTokenizer.kt", "312", "while (first > limit && Readings.isKana(text[first - 1])) first--"},
+        {"SongNames.kt", "1252", "if (ours.size <= theirs.size) ours to theirs"},
+        {"SongNames.kt", "1278", "if (ours.size <= theirs.size) ours to theirs"},
+        {"SongNames.kt", "1328", "notes.last().first >= from"},
+        {"SongNames.kt", "1382", "private val lastWord = IntArray(tokens.size + 1) { -1 }"},
+        {"SongNames.kt", "1383", "private val possessive = IntArray(tokens.size + 1) { -1 }"},
+        {"SongNames.kt", "1388", "counts[i + 1] = counts[i] + if (known(i) || languages[i]) 0 else 1"},
+        {"SongNames.kt", "1396", "for (at in 0..text.length)"},
+        {"SongNames.kt", "1407", "unknown[i + 1] = unknown[i] + if (known(i)) 0 else 1"},
+        {"SongNames.kt", "187", "at < end && readsAs(this[at], letter)"},
+        {"SongNames.kt", "295", "if (letter.code > 127) return true"},
+        {"SongNames.kt", "296", "if (wordStart && letter.lowercaseChar() in \"amorst\") return true"},
+        {"SongNames.kt", "297", "wordStart = letter !in 'a'..'z' && letter !in 'A'..'Z' && letter !in '0'..'9'"},
+        {"SongNames.kt", "299", "return false"},
+        {"SongNames.kt", "370", "if (code < ASCII_END || Character.isWhitespace(code)"},
+        {"SongNames.kt", "1079", "for (at in text.indices.reversed()) stop[at]"},
+        {"SongNames.kt", "1452", "lead + 2 < end && places[lead + 1]"},
+        {"SongNames.kt", "1457", "if (ending <= first || tokens[ending].letters !in NOTE_ENDS) return false"},
+        {"SongNames.kt", "1471", "return version > first && versionLabels[version] && languages[first]"},
+        {"SongNames.kt", "1775", "if (close < 0) return null"},
+        {"SongNames.kt", "1795", "for (at in (firstContent + 1) until lastContent)"},
+        {"SungTiming.kt", "73", "if (letter < '\\u0250')"},
+        {"SungTiming.kt", "288", "for (line in lines - 2 downTo 0)"},
+        {"SungTiming.kt", "293", "if (sorted[k].line >= line) continue"},
+        {"SungTiming.kt", "390", "weights[a] == weights[b] && a < b"},
+        {"SungTiming.kt", "399", "chain.getOrNull(k - 1), chain.getOrNull(k + 1)"},
+        {"SungTiming.kt", "471", "matchScore(word.text, it) >= MIN_SUPPORT"},
+        {"SungTiming.kt", "485", "for (i in 1..n) for (j in 1..m)"},
+        {"SungTiming.kt", "535", "abs(best[i][j] - best[i - 1][j - 1] - score[i - 1][j - 1]) < 1e-9"},
+        {"SungTiming.kt", "536", "abs(best[i][j] - best[i - 1][j] + SKIP_HEARD) < 1e-9"},
+        {"SungTiming.kt", "703", "for (i in 1..heard.length)"},
+        {"SungTiming.kt", "706", "for (j in 1..written.length)"},
+        {"RadioGarden.kt", "181", "code <= Char.MAX_VALUE.code && Character.isLetter(code)"},
+        {"MetadataParsers.kt", "522", "spotifyPageSeparators.maxOf { page.lastIndexOf(it) }.takeIf { it > 0 }"},
+        {"MetadataParsers.kt", "753", "artistSeparator(title).takeIf { it > 0 }"},
+        {"MetadataParsers.kt", "755", "first.indexOfFirst(::japanese).takeIf { it > 0 }"},
         {"Chords.kt", "412", "distance < bestDistance - JTOTAL_TIE_DISTANCE"},
         {"Chords.kt", "414", "start > bestStart + JTOTAL_TIE_DISTANCE"},
         {"Chords.kt", "883", "for (at in start + 1 until end) offsets[at]"},
         {"Chords.kt", "933", "if (letter in '！'..'～')"},
-        {"SungWords.kt", "183", "val (file, heard) = recording.use {"},
+        {"SungWords.kt", "182", "val (file, heard) = recording.use {"},
         {"LyricsFinder.kt", "548", "letter.code > 0x7F && letter.isLetter()"},
         {"LyricsFinder.kt", "563", "written.first().isUpperCase() -> replaceFirstChar(Char::uppercaseChar)"},
-        {"Readings.kt", "911", "while (i < pieces.size && j < theirs.size)"},
-        {"Readings.kt", "914", "if (a.last().end < b.last().end) a += pieces[i++]"},
-        {"Readings.kt", "1032", "(maxOf(0, at - longest + 1)..at)"},
-        {"Readings.kt", "1059", "tokens.first { at < it.position + it.surface.length }"},
-        {"Readings.kt", "1081", "val longest = modern.maxOf { it.length }"},
-        {"Readings.kt", "1125", "start <= change && change < ends[i]"},
-        {"Readings.kt", "1212","val there = spelling.getOrElse(at) { ' ' }"},
-        {"Readings.kt", "1215", "kana == 'ー' && out.isNotEmpty()"},
-        {"Readings.kt", "1237", "while (i < ours.size && j < theirs.size)"},
-        {"Readings.kt", "1242", "if (a.last().end < b.last().end) a += ours[i++]"},
-        {"Readings.kt", "1377", "val cut = reading.end - at - (part.text.length - rest.text.length)"},
-        {"Readings.kt", "1382", "if (rest.text.isNotEmpty()) out += rest"},
-        {"Readings.kt", "2605", "over.length > 1 && over.last() == 'れ' && after == 'る'"},
-        {"Readings.kt", "2729", "stem.surface.length > 1 && stem.surface.last() == 'し'"},
-        {"Readings.kt", "2877", "line.indexOf(kanji, it + 1).takeIf { at -> at >= 0 }"},
-        {"Readings.kt", "3524", "fun isKana(c: Char) = c in 'ぁ'..'ゟ' || c in '゠'..'ヿ'"},
-        {"Readings.kt", "3694","ends.getOrElse(i - 1) { \"\" }"},
-        {"ExactMatcher.kt", "2998", "row.name.none { it.isLetter() && it.code > 0x7f }"},
-        {"ExactMatcher.kt", "3211", "letters.any { it.code > 0x7f }"},
-        {"ExactMatcher.kt", "2461", "search.names.lengthsMs.minOfOrNull"},
-        {"ExactMatcher.kt", "2040", "eligible.minOfOrNull { SongNames.artists(it.details.first()).size }"},
-        {"ExactMatcher.kt", "2108", "if (live || !names.appleFound) return emptySet()"},
-        {"ExactMatcher.kt", "2111", "if (primary != null && group.size > 1)"},
-        {"ExactMatcher.kt", "2798", "deezerArtistId(first) ?: return emptyList()"},
-        {"ExactMatcher.kt", "2526", "if (start < 1 || !isPatternSpace(this[start - 1])"},
-        {"ExactMatcher.kt", "1681", "if (videoNamesDifferentEdition(row.name, names)) return false"},
-        {"ExactMatcher.kt", "3060", "if (open < 1 || !title.endsWith(')')) return title"},
-        {"ExactMatcher.kt", "3061", "if (!title[open - 1].isWhitespace()) return title"},
-        {"ExactMatcher.kt", "3063", "if (')' in credit) return title"},
+        {"Readings.kt", "809", "if (a.last().end < b.last().end) a += drawn[i++]"},
+        {"Readings.kt", "878", "if (kana.any { it !in 'ぁ'..'ゖ' }) return null"},
+        {"Readings.kt", "922", "if (it in 'ぁ'..'ゖ') it + KATAKANA_TO_HIRAGANA"},
+        {"Readings.kt", "1024", "while (i < pieces.size && j < theirs.size)"},
+        {"Readings.kt", "1027", "if (a.last().end < b.last().end) a += pieces[i++]"},
+        {"Readings.kt", "1145", "(maxOf(0, at - longest + 1)..at)"},
+        {"Readings.kt", "1172", "tokens.first { at < it.position + it.surface.length }"},
+        {"Readings.kt", "1238", "start <= change && change < ends[i]"},
+        {"Readings.kt", "1325","val there = spelling.getOrElse(at) { ' ' }"},
+        {"Readings.kt", "1328", "kana == 'ー' && out.isNotEmpty()"},
+        {"Readings.kt", "1350", "while (i < ours.size && j < theirs.size)"},
+        {"Readings.kt", "1355", "if (a.last().end < b.last().end) a += ours[i++]"},
+        {"Readings.kt", "1499", "val cut = reading.end - at - (part.text.length - rest.text.length)"},
+        {"Readings.kt", "1504", "if (rest.text.isNotEmpty()) out += rest"},
+        {"Readings.kt", "2209", "at = maxOf(match.end, at + 1)"},
+        {"Readings.kt", "3843", "val end = maxOf(afterLongMarks(hira, i + 1), i + 1)"},
+        {"Readings.kt", "2875", "over.length > 1 && over.last() == 'れ' && after == 'る'"},
+        {"Readings.kt", "3006", "stem.surface.length > 1 && stem.surface.last() == 'し'"},
+        {"Readings.kt", "3800", "fun isKana(c: Char) = c in 'ぁ'..'ゟ' || c in '゠'..'ヿ'"},
+        {"Readings.kt", "3970","ends.getOrElse(i - 1) { \"\" }"},
+        {"ExactMatcher.kt", "3666", "row.name.none { it.isLetter() && it.code > 0x7f }"},
+        {"ExactMatcher.kt", "3880", "letters.any { it.code > 0x7f }"},
+        {"ExactMatcher.kt", "3061", "search.names.lengthsMs.minOfOrNull"},
+        {"ExactMatcher.kt", "2569", "eligible.minOfOrNull { SongNames.artists(it.details.first()).size }"},
+        {"ExactMatcher.kt", "2637", "if (live || !names.appleFound) return emptySet()"},
+        {"ExactMatcher.kt", "2640", "if (primary != null && group.size > 1)"},
+        {"ExactMatcher.kt", "3417", "deezerArtistId(first) ?: return emptyList()"},
+        {"ExactMatcher.kt", "3126", "if (start < 1 || !isPatternSpace(this[start - 1])"},
+        {"ExactMatcher.kt", "2051", "if (videoNamesDifferentEdition(row.name, names)) return false"},
+        {"ExactMatcher.kt", "3729", "if (open < 1 || !title.endsWith(')')) return title"},
+        {"FixCenter.kt", "600", "} else if (need == Need.Links) {"},
+        {"ExactMatcher.kt", "3730", "if (!title[open - 1].isWhitespace()) return title"},
+        {"ExactMatcher.kt", "3732", "if (')' in credit) return title"},
     };
 
     @Test
@@ -188,8 +223,8 @@ public class ExcludedLinesTest {
     }
 
     /**
-     * Every mutant PIT makes, with the mutators it runs (its defaults), of the classes the Kotlin compiler writes for the
-     * debug build: the app has no Java, so they're all the app's code PIT mutates. A rule that matches one outside its
+     * Every mutant PIT makes, with the mutators it runs when the build names none, of the classes the Kotlin compiler
+     * writes for the debug build: the app has no Java, so they're all the app's code PIT mutates. A rule that matches one outside its
      * places matches other code than it was written for, as a lambda's or a singleton's name went to other code; a place
      * that leaves nothing out is for code that's gone; and what each place leaves out is held to excluded-mutants.tsv,
      * so a mutant a rule newly leaves out, as of code added inside a place, fails here till it's looked at and listed.
@@ -201,7 +236,9 @@ public class ExcludedLinesTest {
         Path app = Path.of(System.getProperty("appSources"));
         Path classes = Path.of(System.getProperty("appClasses"));
         assertEquals("", stale(Path.of(System.getProperty("appCompiled")), Path.of(System.getProperty("appInputsNow")), classes));
-        Mutater mutater = new GregorEngineFactory().createEngine(EngineArguments.arguments().withMutators(List.of("DEFAULTS")))
+        // The app names no mutators, and PIT then negates conditions. Its group named DEFAULTS removes them instead, so it
+        // would hold the rules for negated conditions to nothing.
+        Mutater mutater = new GregorEngineFactory().createEngine(EngineArguments.arguments().withMutators(List.of()))
             .createMutator(new ClassPathByteArraySource(new ClassPath(new DirectoryClassPathRoot(classes.toFile()))));
         Map<String, Integer> lengths = new HashMap<>();
         List<String> astray = new ArrayList<>();
@@ -211,8 +248,15 @@ public class ExcludedLinesTest {
         try (Stream<Path> files = Files.walk(classes)) {
             for (Path file : (Iterable<Path>) files.filter(it -> it.toString().endsWith(".class"))::iterator) {
                 String name = classes.relativize(file).toString().replace(".class", "").replace('\\', '/');
+                // Check the coverage selection against every mutation PIT can make of the compiled app,
+                // including the ones no exclusion applies to.
+                Set<String> covered = ChangedLinesFactory.sourceLines(Files.readAllBytes(file));
                 for (MutationDetails mutation : mutater.findMutations(ClassName.fromString(name))) {
                     mutants++;
+                    if (mutation.getLineNumber() > 0) {
+                        String row = name.substring(0, name.lastIndexOf('/') + 1) + mutation.getFilename() + ":" + mutation.getLineNumber();
+                        assertTrue(name + " misses " + row, covered.contains(row));
+                    }
                     if (!AppMutationExclusions.matches(mutation)) continue;
                     int length = lengths.computeIfAbsent(mutation.getFilename(), source -> lines(app.resolve(source)));
                     if (mutation.getLineNumber() < 1 || mutation.getLineNumber() > length) continue;

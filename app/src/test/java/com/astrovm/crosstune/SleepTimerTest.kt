@@ -87,6 +87,78 @@ class SleepTimerTest {
     }
 
     @Test
+    fun aStreamPassingTheLengthOfTheSongIsNotTheEndOfTheSong() {
+        plays(199_000)
+        phone.playing.value = phone.playing.value?.copy(appPackage = "com.ilv.vradio")
+        timer.afterSong(song)
+        passes(30_000)
+        assertTrue(phone.plays.isEmpty())
+        assertEquals(Sleep(), timer.set.value)
+        phone.playing.value = null
+        passes(0)
+        assertEquals(listOf(false), phone.plays)
+        assertNull(timer.set.value)
+    }
+
+    @Test
+    fun itDoesNotCountDownFromAPositionThatCouldBelongToThePreviousSong() {
+        plays(199_000)
+        phone.playing.value = phone.playing.value?.copy(timingKnown = false)
+        timer.afterSong(song)
+        passes(5_000)
+        assertTrue(phone.plays.isEmpty())
+        assertEquals(Sleep(), timer.set.value)
+        plays(198_000)
+        passes(1_499)
+        assertTrue(phone.plays.isEmpty())
+        passes(1)
+        assertEquals(listOf(false), phone.plays)
+        assertNull(timer.set.value)
+    }
+
+    @Test
+    fun aTimerWithNoEarlierReportWaitsForAPositionInsideTheSong() {
+        plays(60_000, durationMs = 30_000)
+        timer.afterSong(song)
+        passes(3_000)
+        assertTrue(phone.plays.isEmpty())
+        assertEquals(Sleep(), timer.set.value)
+        plays(0, durationMs = 30_000)
+        passes(29_499)
+        assertTrue(phone.plays.isEmpty())
+        passes(1)
+        assertEquals(listOf(false), phone.plays)
+        assertNull(timer.set.value)
+    }
+
+    @Test
+    fun aPositionThatHasRunPastTheNewSongsLengthWaitsForTheNextReport() {
+        plays(10_000, durationMs = 30_000)
+        passes(50_000)
+        timer.afterSong(song)
+        passes(1_000)
+        assertEquals(Sleep(), timer.set.value)
+        assertTrue(phone.plays.isEmpty())
+        // The timer still follows a skip while waiting for a usable position.
+        phone.playing.value = null
+        passes(0)
+        assertEquals(listOf(false), phone.plays)
+        assertNull(timer.set.value)
+    }
+
+    @Test
+    fun aShortSongReallyAtItsEndStillPausesAtOnce() {
+        for ((position, length) in listOf(29_900L to 30_000L, 30_000L to 30_000L, 0L to 400L)) {
+            phone.plays.clear()
+            plays(position, durationMs = length)
+            timer.afterSong(song)
+            passes(0)
+            assertEquals(listOf(false), phone.plays)
+            assertNull(timer.set.value)
+        }
+    }
+
+    @Test
     fun theSongSkippedOrStoppedPausesWhatPlaysInstead() {
         plays(10_000)
         timer.afterSong(song)
@@ -132,6 +204,22 @@ class SleepTimerTest {
         phone.playing.value = null
         passes(0)
         return station
+    }
+
+    @Test
+    fun whenAStationChangesSongTheTimerPausesThatSessionEvenIfAnotherPlaysTheSameSong() {
+        plays(10_000)
+        timer.afterSong(song)
+        val next = MusicMetadata("Next song", "Band")
+        // The radio can have two streams. The one that just named the song comes first in whatPlays.
+        phone.onThePhone = Heard.Song(next, null, app = "com.ilv.vradio", session = 42)
+        phone.playing.value = null
+        passes(0)
+        assertEquals(listOf(false), phone.plays)
+        assertEquals(listOf(next), phone.playedSongs)
+        assertEquals(listOf("com.ilv.vradio"), phone.playedApps)
+        assertEquals(listOf(42), phone.playedSessions)
+        assertNull(timer.set.value)
     }
 
     @Test

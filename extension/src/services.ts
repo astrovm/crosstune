@@ -16,6 +16,16 @@ export interface Metadata {
   type: ItemType;
   /** How long a song lasts, when its service says, to tell its versions apart. */
   lengthMs?: number;
+  /** A track's own release, when the source names it. */
+  album?: string;
+  /** Spotify's embed omits the release. The track page can name it while YouTube searches. */
+  spotifyTrackUrl?: string;
+  /** A link to an Apple collection, for checking which release a barcode names in that store. */
+  appleAlbum?: { id: string; country: string | undefined };
+  /** Ordered titles from an Apple album lookup, to check a barcode shared by several releases. */
+  appleTracks?: string[];
+  /** The release kind Apple writes at the end of a collection name. */
+  releaseType?: "single" | "ep";
   /** A Deezer link's own item, as TIDAL finds a Deezer artist by it. */
   deezerId?: string;
   /** Where MusicBrainz may know another service's artist link by, as TIDAL finds an artist Deezer doesn't name by it. */

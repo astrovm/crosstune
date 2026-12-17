@@ -403,6 +403,9 @@ object CompileNote {
     // The compile's settings that change the classes it writes, one a line, an unset one empty.
     fun settings(task: org.jetbrains.kotlin.gradle.tasks.KotlinCompile): Provider<String> {
         val options = task.compilerOptions
+        // Compose gives the stability file's absolute path. The build cache can restore this note
+        // in another checkout, so name files here as inputs() does. It still hashes their contents.
+        val checkout = task.project.rootDir.path + File.separator
         val parts: List<Provider<String>> = listOf(
             options.freeCompilerArgs.map { "freeCompilerArgs=$it" },
             options.optIn.map { "optIn=$it" },
@@ -415,7 +418,11 @@ object CompileNote {
             options.moduleName.map { "moduleName=$it" },
             task.kotlinJavaToolchain.javaVersion.map { "jdk=$it" },
             task.pluginOptions.map { configs ->
-                "plugins=" + configs.flatMap { config -> config.allOptions().flatMap { (plugin, options) -> options.map { "$plugin:${it.key}=${it.value}" } } }.sorted()
+                "plugins=" + configs.flatMap { config ->
+                    config.allOptions().flatMap { (plugin, options) ->
+                        options.map { "$plugin:${it.key}=${it.value.removePrefix(checkout)}" }
+                    }
+                }.sorted()
             },
         )
         return parts.map { it.orElse("") }.reduce { all, part -> all.zip(part) { a, b -> "$a\n$b" } }
@@ -727,17 +734,40 @@ pitest {
     outputFormats.set(listOf("XML", "HTML"))
     timestampedReports.set(false)
     verbose.set(providers.gradleProperty("mutateVerbose").map { it.toBoolean() }.orElse(false))
+    // A weekly part runs every test before it changes anything, and one that fails then, once in a while on a slow
+    // runner, stopped the whole part (Issue #1676). There PIT leaves that test out and goes on, and the part names it
+    // (FailingTests, in tools/pitest-changed-lines), as what only it catches then reads as lived.
+    skipFailingTests.set(providers.gradleProperty("mutateSkipFailing").map { it.toBoolean() }.orElse(false))
     // The process collecting coverage indexes the Android classpath and keeps the coverage of
     // the whole suite, even when only one part is mutated. Its heap is separate from the test JVMs.
-    mainProcessJvmArgs.set(listOf("-Xmx5g"))
+    // Once the tests have run, the collector waits for the workers. Let G1 give back the space
+    // used to build the index while it waits. On Linux also return free native pages after each
+    // Android runtime is discarded. The two workers share the runner with the collector and Gradle.
+    val trimPages = if (providers.systemProperty("os.name").get() == "Linux") listOf("-XX:TrimNativeHeapInterval=5000") else emptyList()
+    // PIT keeps a sorted set of covering tests for each block and line until the run ends.
+    // On JDK 25 compact headers cut each entry from 40 to 32 bytes, saving 0.5 GB on a large run.
+    val compactHeaders = if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_25)) {
+        listOf("-XX:+UseCompactObjectHeaders")
+    } else {
+        emptyList()
+    }
+    mainProcessJvmArgs.set(
+        trimPages + compactHeaders + listOf("-Xmx5g", "-XX:G1PeriodicGCInterval=20000", "-XX:MinHeapFreeRatio=12", "-XX:MaxHeapFreeRatio=22"),
+    )
     // Each mutant's tests run on Robolectric, with the Android runtimes the test task is told of.
     // Each mutant's classes are loaded again, and their adapters and stubs fill the JIT's small code
     // heap for them long before the Java heap fills, which PIT reports as a MEMORY_ERROR. One code
-    // cache, unsplit, gives them the room.
+    // cache, unsplit, gives them the room. The workers discard those classes as soon as they have
+    // tried the tests. Stop after the first compiler tier so they spend less time optimizing them.
     // MatcherCasesTest's matrix and made-up searches take over a minute for each change that lives, so here only its
     // fixed cases run: the matcher job in CI runs all of them whenever the matcher or what it calls changes.
     // The fuzz tests read a few titles there, not thousands (Fuzz.kt).
-    jvmArgs.set(robolectricJvmArgs + listOf("-Dcrosstune.mutationRun=true", "-Xmx3g", "-XX:-SegmentedCodeCache", "-XX:ReservedCodeCacheSize=512m", "-Drobolectric-deps.properties=" + layout.buildDirectory.file("robolectric-deps.properties").get().asFile.path))
+    jvmArgs.set(
+        robolectricJvmArgs + trimPages + listOf(
+            "-Dcrosstune.mutationRun=true", "-Xmx3g", "-XX:TieredStopAtLevel=1", "-XX:-SegmentedCodeCache", "-XX:ReservedCodeCacheSize=512m",
+            "-Drobolectric-deps.properties=" + layout.buildDirectory.file("robolectric-deps.properties").get().asFile.path,
+        ),
+    )
 }
 
 // After the plugin's own setup, which gives the tests only what they compile against.

@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import com.astrovm.crosstune.LyricsFinder.Lyrics
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,6 +52,217 @@ class LyricsFinderShapesTest {
 
     private fun words(result: Lyrics) = (result as? Lyrics.Found)?.words
 
+    private val doubledTitle = MusicMetadata("夜空色", "夜空色 - 星の声")
+
+    /** Only the search with this exact credit can find the song. */
+    private fun onlyUnder(artist: String, named: String = doubledTitle.title, by: String = artist) {
+        route(lyric = """{"lrc":{"lyric":"[00:03.00]one\n[00:06.00]two"}}""")
+        val answer = fake.handler
+        fake.handler = { request ->
+            if (request.url.queryParameter("s") == "${doubledTitle.title} $artist") {
+                FakeSpotify.html(request, netEaseSong(name = named, artists = """[{"name":"$by"}]"""))
+            } else answer(request)
+        }
+    }
+
+    @Test
+    fun aPlayerMayRepeatTheSongTitleBeforeTheArtist() {
+        onlyUnder("星の声")
+        for (dash in listOf(" - ", " – ", " — ")) {
+            val result = lookUp(doubledTitle.copy(artist = "夜空色${dash}星の声")) as Lyrics.Found
+            assertEquals("one\ntwo", result.words)
+            assertEquals(listOf(3_000L, 6_000L), result.lines.map { it.timeMs })
+        }
+    }
+
+    @Test
+    fun theWholeCreditHasTheFirstChanceEvenWhenTheSongHasTheSameName() {
+        onlyUnder(doubledTitle.artist)
+        assertEquals("one\ntwo", words(lookUp(doubledTitle)))
+        assertTrue(fake.requestedUrls.none { it.toHttpUrl().queryParameter("s") == "夜空色 星の声" })
+    }
+
+    @Test
+    fun takingOffTheTitleStillChecksTheSingerAndTheTake() {
+        onlyUnder("星の声", by = "別の歌手")
+        assertEquals(Lyrics.None, lookUp(doubledTitle))
+        onlyUnder("星の声", named = "夜空色 (Live)")
+        assertEquals(Lyrics.None, lookUp(doubledTitle))
+    }
+
+    @Test
+    fun anUnrelatedCreditOrRecordingNoteIsNotASinger() {
+        for ((credit, artist) in listOf("夜空 - 星の声" to "星の声", "星の声" to "歌手", "夜空色 – Topic" to "Topic") +
+            listOf("Topic", "Live", "Unknown Artist", "群星", "♪").map { "夜空色 - $it" to it }) {
+            onlyUnder(artist)
+            assertEquals(credit, Lyrics.None, lookUp(doubledTitle.copy(artist = credit)))
+            assertTrue(credit, fake.requestedUrls.none { it.toHttpUrl().queryParameter("s") == "夜空色 $artist" })
+        }
+    }
+
+    private val line = "Copper lanterns drift"
+    private val credit = MusicMetadata("Paper Meadow (From Blue Hill - A New Dawn) Extended", "Mira Vale, North Quay & Star Loom")
+    private val caption = MusicMetadata(line, "${credit.title} - ${credit.artist}")
+
+    private fun sheet(song: MusicMetadata, words: String, seconds: Int = 210) =
+        """{"trackName":"${song.title}","artistName":"${song.artist}","duration":$seconds,"plainLyrics":${quote(words)}}"""
+
+    @Test
+    fun theWholeLineInThePlayerConfirmsTheSongInTheCredit() {
+        val verse = "Along the glass tide\n$line\nBeyond the orchard"
+        route(lrclib = "[${sheet(credit, verse)}]")
+        for (title in listOf(line, "Along the glass tide")) {
+            val played = checkNotNull(MetadataParsers.sessionSong(title, caption.artist))
+            assertEquals(verse, words(lookUp(played)))
+        }
+    }
+
+    @Test
+    fun aShortPhraseOrOnlyPartOfALineIsInsufficient() {
+        for (short in listOf("One red sky", "Silver meadows", credit.artist, credit.title.lowercase())) {
+            route()
+            val other = fake.handler
+            fake.handler = { request ->
+                if (request.url.queryParameter("track_name") == credit.title && request.url.queryParameter("artist_name") == credit.artist) {
+                    FakeSpotify.html(request, "[${sheet(credit, "Old verse\n$short")}]")
+                } else other(request)
+            }
+            assertEquals(short, Lyrics.None, lookUp(caption.copy(title = short)))
+        }
+        val exact = "Red sky dawn"
+        route(lrclib = "[${sheet(credit, exact)}]")
+        assertEquals(exact, words(lookUp(caption.copy(title = exact))))
+        for (verse in listOf("$line tonight", "When $line", "Copper lanterns\ndrift", "Copper lanterns dríft")) {
+            route(lrclib = "[${sheet(credit, verse)}]")
+            assertEquals(verse, Lyrics.None, lookUp(caption))
+        }
+    }
+
+    @Test
+    fun aLyricLineCannotChangeAValidMatchOrProveAnotherTake() {
+        route(lrclib = "[${sheet(credit, line)},${sheet(caption, "Player wins")}]")
+        assertEquals("Player wins", words(lookUp(caption)))
+        assertTrue(fake.requestedUrls.none { it.toHttpUrl().queryParameter("track_name") == credit.title })
+        for (copy in listOf(credit.copy(artist = "North Quay"), credit.copy(title = "${credit.title} (Live)"), credit)) {
+            route(lrclib = "[${sheet(copy, line)}]")
+            assertEquals(Lyrics.None, lookUp(caption.copy(lengthMs = if (copy == credit) 250_000 else 210_000)))
+        }
+    }
+
+    @Test
+    fun aTimedSheetMustContainTheLineBeingShownToo() {
+        for (timed in listOf("Another line", line)) {
+            val sheet = sheet(credit, line).dropLast(1) + ""","syncedLyrics":"[00:05.00]Across the trees\n[00:12.00]$timed"}"""
+            route(lrclib = "[$sheet]")
+            val found = lookUp(caption)
+            if (timed == line) assertEquals(line, (found as Lyrics.Found).lines.last().text)
+            else assertEquals(Lyrics.None, found)
+        }
+    }
+
+    @Test
+    fun anInstrumentalAlbumCheckComesBeforeAPlayerLine() {
+        val player = caption.copy(artist = "Copper Gate - Lake Choir")
+        val artist = player.artist
+        val track = """{"wrapperType":"track","kind":"song","trackName":"A Different Track","trackId":5,"artistName":"$artist","artistId":51}"""
+        val profiles = """{"results":[{"artistName":"$artist","artistId":51,"amgArtistId":9,"primaryGenreName":"New Age"},
+            {"artistName":"$artist","artistId":52,"primaryGenreName":"Rock"},{"artistName":"$artist","artistId":53,"primaryGenreName":"Pop"}]}"""
+        fun album(id: Int) = """{"wrapperType":"collection","collectionType":"Album","collectionId":$id,"artistId":51,"trackCount":5,"primaryGenreName":"Jazz"}"""
+        for (instrumental in listOf(true, false)) {
+            val albums = if (instrumental) """{"results":[${album(1)},${album(2)}]}""" else "{}"
+            route(lrclib = "[${sheet(MusicMetadata("Copper Gate", "Lake Choir"), line)}]")
+            val other = fake.handler
+            fake.handler = { request ->
+                when (request.url.queryParameter("entity")) {
+                    "musicArtist" -> FakeSpotify.html(request, profiles)
+                    "album" -> FakeSpotify.html(request, albums)
+                    "song" -> FakeSpotify.html(request, """{"results":[$track]}""")
+                    else -> other(request)
+                }
+            }
+            val result = lookUp(player)
+            if (instrumental) assertEquals(Lyrics.LikelyInstrumental, result) else assertEquals(line, words(result))
+        }
+    }
+
+    private val master = MusicMetadata("Copper Carousel (2021 Master)", "Lake Choir")
+    private val translated = master.copy(artist = "銅色の回転木馬 (2021 Master)")
+    private val us = """{"trackName":"${master.title}","artistName":"Lake Choir","trackId":71,"artistId":5,"trackTimeMillis":210000}"""
+    private val japan = """{"trackName":"${translated.artist}","artistName":"湖の合唱団","trackId":71,"artistId":5,"trackTimeMillis":210000}"""
+
+    private fun masterWords(
+        played: MusicMetadata = translated, search: String = us, home: String = """{"results":[$japan]}""",
+        song: MusicMetadata = master, seconds: Int = 210
+    ): String? {
+        route(lrclib = "[${sheet(song, "A silver pine", seconds)}]")
+        val other = fake.handler
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.queryParameter("term") == played.title && url.queryParameter("country") == "us" && url.queryParameter("entity") == "song" ->
+                    FakeSpotify.html(request, """{"results":[$search]}""")
+                url.encodedPath == "/lookup" && url.queryParameter("country") == "jp" && url.queryParameter("id") == "71" ->
+                    FakeSpotify.html(request, home)
+                else -> other(request)
+            }
+        }
+        return words(lookUp(played))
+    }
+
+    @Test
+    fun oneMasterUnderBothNamesCanSupplyTheMissingSinger() {
+        assertEquals("A silver pine", masterWords())
+        assertEquals(1, fake.requestedUrls.count { it.toHttpUrl().queryParameter("term") == master.title })
+        assertEquals(null, masterWords(seconds = 188))
+        assertEquals(null, masterWords(seconds = 0))
+        assertEquals(null, masterWords(played = translated.copy(lengthMs = 245_000)))
+        assertEquals(null, masterWords(song = master.copy(artist = "North Quay")))
+    }
+
+    @Test
+    fun bothStoresMustIdentifyTheSameTrackAndArtistWithTheExactTitles() {
+        for (bad in listOf(
+            "", "$us,$us", us.replace("2021", "1998"), us.replace("71", "0"), us.replace(":5,", ":0,"), us.replace("210000", "0"),
+            us.replace("Lake Choir", ""), us.replace("Lake Choir", "Unknown Artist"), us.replace("Lake Choir", "♪")
+        )) {
+            assertEquals(null, masterWords(search = bad))
+        }
+        for (bad in listOf(
+            "[]", "{}", """{"results":[]}""", """{"results":[$japan,$japan]}""",
+            """{"results":[${japan.replace("71", "72")}]}""", """{"results":[${japan.replace(":5,", ":6,")}]}""",
+            """{"results":[${japan.replace("2021", "1998")}]}"""
+        )) {
+            assertEquals(null, masterWords(home = bad))
+        }
+    }
+
+    @Test
+    fun aMasterNeedsBothScriptsAndTheSameYearBeforeAskingForItsOtherTitle() {
+        assertEquals(
+            "A silver pine",
+            masterWords(
+                played = MusicMetadata("Copper Carousel (2009 Master)", "銅色の回転木馬 (2009 Master)"),
+                search = us.replace("2021", "2009"),
+                home = """{"results":[${japan.replace("2021", "2009")}]}""",
+                song = master.copy(title = "Copper Carousel (2009 Master)")
+            )
+        )
+        for (played in listOf(
+            translated.copy(artist = translated.artist.replace("2021", "2022")),
+            translated.copy(artist = "Silver Harbor (2021 Master)"),
+            translated.copy(title = "七色の街 (2021 Master)"),
+            MusicMetadata("Copper Carousel (2021 Master) Extra", "銅色の回転木馬 (2021 Master) Extra"),
+            MusicMetadata("Copper Carousel (12021 Master)", "銅色の回転木馬 (12021 Master)"),
+            MusicMetadata("Copper Carousel (20/9 Master)", "銅色の回転木馬 (20/9 Master)"),
+            MusicMetadata("Copper Carousel (20:9 Master)", "銅色の回転木馬 (20:9 Master)"),
+            MusicMetadata("Copper Carousel (202a Master)", "銅色の回転木馬 (202a Master)")
+        )) {
+            fake.requestedUrls.clear()
+            assertEquals(null, masterWords(played, search = us.replace(master.title, played.title)))
+            assertTrue(fake.requestedUrls.none { it.toHttpUrl().encodedPath == "/lookup" })
+        }
+    }
+
     @Test
     fun answersLrclibSendsThatArentSongsOrHaveNoNamesAreLeftOut() {
         val named = """{"trackName":"初恋","artistName":"三田寛子","plainLyrics":"Words"}"""
@@ -99,6 +311,58 @@ class LyricsFinderShapesTest {
         assertEquals("五月雨は緑色\n悲しくさせたよ", words(lookUp()))
         route(search = netSong(extra = ""","album":5"""), lyric = """{"lrc":{"lyric":${quote(lrc)}}}""")
         assertEquals("五月雨は緑色\n悲しくさせたよ", words(lookUp()))
+    }
+
+    /** The first hit and lyric format in the extension's NetEase fixtures. */
+    private fun toto(title: String, lines: String, lrclib: String = "[]") {
+        val hit = """{"id":2016009,"name":"$title","duration":295000,"artists":[{"name":"TOTO"}],"album":{"name":"Africa"}}"""
+        route(
+            lrclib = lrclib,
+            search = """{"result":{"songs":[$hit]},"code":200}""",
+            lyric = """{"sgc":false,"lrc":{"version":1,"lyric":${quote(lines)}},"code":200}"""
+        )
+    }
+
+    @Test
+    fun aSongNamedAfterItsBandCanHaveJustOneHeadingLineOnNetEase() {
+        fun read(title: String, lines: String): Lyrics {
+            toto(title, lines)
+            return lookUp(MusicMetadata(title, "TOTO"))
+        }
+
+        // With the instrumental mark removed, only one line remains.
+        assertEquals(Lyrics.Instrumental, read("TOTO", "[00:00.00]TOTO\n[00:01.00][Instrumental]"))
+        val sung = "Paper boats along the river"
+        val expected = Lyrics.Found(sung, listOf(LyricLine(10_500, sung)), lengthMs = 295_000, source = LyricsFinder.NETEASE)
+        assertEquals(expected, read("TOTO", "[00:00.00]TOTO\n[00:01.00]\n[00:02.00]TOTO\n[00:10.50]$sung"))
+        assertEquals(expected, read("Africa", "[00:00.00]TOTO\n[00:01.00]Africa\n[00:10.50]$sung"))
+    }
+
+    @Test
+    fun aNoteUnderTheTitleCanFollowABlankLineAndTheVerseAndChorusAreSung() {
+        val verse = "Verse: Paper boats along the river"
+        val chorus = "Chorus: We sang until the morning came"
+        toto("Africa", "[00:00.00]Africa\n[00:01.00]\n[00:02.00](Some Writer)\n[00:10.50]$verse\n[00:15.50]$chorus")
+        val lines = listOf(LyricLine(10_500, verse), LyricLine(15_500, chorus))
+        assertEquals(Lyrics.Found("$verse\n$chorus", lines, lengthMs = 295_000, source = LyricsFinder.NETEASE), lookUp(MusicMetadata("Africa", "TOTO")))
+    }
+
+    @Test
+    fun theRecordingPlayingWinsEvenWhenOnlyOneCopyHasTimes() {
+        val playing = MusicMetadata("Africa", "TOTO", lengthMs = 295_000)
+        val sung = "Paper boats along the river"
+        fun first(liveTimes: String?, studio: String): Lyrics {
+            val live = """{"id":2,"name":"Africa","trackName":"Africa","artistName":"Toto","albumName":"Live in Somewhere",
+                "duration":340.0,"instrumental":false,"hasWordSync":false,"plainLyrics":"$sung","syncedLyrics":${liveTimes?.let(::quote)}}"""
+            toto("Africa", studio, lrclib = "[$live]")
+            return runBlocking { LyricsFinder(fake.client(), "test", busyPauseMs = 0).firstLook(playing).lyrics }
+        }
+
+        val words = Lyrics.Found(sung, lengthMs = 295_000, source = LyricsFinder.NETEASE)
+        val timed = words.copy(lines = listOf(LyricLine(10_500, sung)))
+        assertEquals(timed, first("[00:40.50] $sung", "[00:10.50]$sung"))
+        assertEquals(timed, first(null, "[00:10.50]$sung"))
+        assertEquals(words, first("[00:40.50] $sung", sung))
     }
 
     @Test

@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -13,15 +14,22 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -37,6 +45,7 @@ import java.io.File
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Words found with no timing, timed by the singing heard in what the phone plays. */
@@ -180,7 +189,7 @@ class UntimedSingingTest {
 
     private fun shows(text: String) = composeRule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 
-    private fun recordedChorusWithPlayerDuration(durationMs: Long?) {
+    private fun keepRecordedChorus(durationMs: Long?, fresh: Boolean = false, save: Int? = null) {
         val stretches = mutableListOf<HeardStretch>()
         val recorded = mutableListOf<String>()
         checkNotNull(javaClass.getResourceAsStream("/syncreplay/wrong-chorus.tsv")).bufferedReader().useLines { rows ->
@@ -196,16 +205,502 @@ class UntimedSingingTest {
         lines = recorded
         untimedWords(seconds = 283)
         openLyrics()
+        save?.let { composeRule.runOnIdle { model().toggleSavedLine(it) } }
         plays(durationMs = durationMs)
         val song = checkNotNull(state().lyricsFor)
         val words = state().lyrics
+        waitUntil { model().wordsReadyToKeep() }
         checkNotNull(controller).destroyAndSettle()
         kotlinx.coroutines.runBlocking {
             val cache = LookupCache(File(app.cacheDir, "heard_untimed.json"), Dispatchers.Unconfined)
             HeardSongs(cache).save(song, words, stretches)
         }
+        // A fresh lookup can time the saved singing before the player reports its length.
+        val sheet = File(app.cacheDir, "kept_words.json")
+        assertTrue(if (fresh) sheet.delete() else sheet.isFile)
+    }
+
+    private fun recordedChorusWithPlayerDuration(durationMs: Long?, fresh: Boolean = false) {
+        keepRecordedChorus(durationMs, fresh)
+        reopenAndHear()
+    }
+
+    private val cards get() = SavedLinesStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+
+    // The next hearing starts only once the player is followed and the saved singing has been timed.
+    private fun reopenAndHear() {
+        val before = singing.hears
         openLyrics()
-        waitUntil { state().lyricsTimedByEar }
+        waitUntil { state().lyricsTimedByEar && singing.hears > before }
+    }
+
+    private fun reportDuration(durationMs: Long?) {
+        playback.playing.value = checkNotNull(playback.playing.value).copy(durationMs = durationMs)
+        waitUntil { state().following?.durationMs == durationMs }
+    }
+
+    @Test
+    fun aDurationDuringAHearingCorrectsTheRecordedChorusEvenWhenNothingMoreIsHeard() {
+        keepRecordedChorus(null)
+        val answer = CompletableDeferred<Sung?>()
+        singing.answer = { answer.await() }
+        reopenAndHear()
+        val hearings = singing.hears
+        assertEquals(176_490L, lineStarts()[27])
+        reportDuration(283_000)
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+        answer.complete(null)
+        composeRule.waitForIdle()
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+        assertEquals(hearings, singing.hears)
+    }
+
+    @Test
+    fun aDurationWithoutMicAccessCorrectsTheRecordedChorus() {
+        keepRecordedChorus(null, fresh = true, save = 27)
+        shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        val before = singing.hears
+        openLyrics()
+        assertEquals(176_490L, lineStarts()[27])
+        // Alternate a complete play with one just beyond the end margin. Each answer must stand alone.
+        repeat(5) {
+            reportDuration(283_000)
+            assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+            assertEquals(null, cards.load().single().startMs)
+            reportDuration(284_001)
+            assertEquals(176_490L, lineStarts()[27])
+            assertEquals(176_490L, cards.load().single().startMs)
+        }
+        assertEquals(before, singing.hears)
+    }
+
+    @Test
+    fun aMissingLengthInTheSamePlayDoesNotBringTheRejectedChorusBack() {
+        keepRecordedChorus(null, fresh = true, save = 27)
+        shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        openLyrics()
+        assertEquals(176_490L, lineStarts()[27])
+        for (ms in listOf(283_000L, 0L, null)) {
+            reportDuration(ms)
+            assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+            assertNull(cards.load().single().startMs)
+        }
+        // A new recording with no duration can use the saved hearing on its own.
+        playback.playing.value = checkNotNull(playback.playing.value).copy(appPackage = "other.music", recording = "new")
+        waitUntil { state().following?.recording == "new" }
+        assertEquals(176_490L, lineStarts()[27])
+    }
+
+    @Test
+    fun aDurationDuringTimingSupersedesTheEarlierLength() {
+        val gate = Gate()
+        MainActivity.systemDispatcher = gate
+        recordedChorusWithPlayerDuration(null)
+        gate.held = true
+        reportDuration(284_001)
+        waitUntil { gate.queued.isNotEmpty() }
+        reportDuration(283_000)
+        gate.letGo()
+        composeRule.waitForIdle()
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+    }
+
+    @Test
+    fun aRestartHeardDuringTheCorrectionSupersedesTheFirstPlay() {
+        restartDuringCorrection()
+        assertEquals(176_490L, cards.load().single().startMs)
+    }
+
+    @Test
+    fun aRestartLeavesAnIndependentTimeForTheSameLineAlone() {
+        restartDuringCorrection {
+            val kept = cards.load().single()
+            cards.timed(kept.copy(startMs = 170_000, endMs = 172_000, heardFor = null), again = true)
+        }
+        assertEquals(170_000L, cards.load().single().startMs)
+        assertEquals(cards.load(), state().savedLines)
+    }
+
+    private fun restartDuringCorrection(whileHeld: () -> Unit = {}) {
+        val gate = Gate()
+        MainActivity.systemDispatcher = gate
+        keepRecordedChorus(null, save = 27)
+        val answer = CompletableDeferred<Sung>()
+        singing.answer = { answer.await() }
+        singing.most = singing.hears + 1
+        reopenAndHear()
+        gate.held = true
+        reportDuration(283_000)
+        waitUntil { gate.queued.isNotEmpty() }
+        whileHeld()
+        // The old calculation sees a single play. The next hearing starts the song again.
+        answer.complete(Sung(startedAt, emptyList()))
+        waitUntil { gate.queued.size >= 2 }
+        val latest = gate.queued.last()
+        assertTrue(gate.queued.remove(latest))
+        latest.run()
+        waitUntil { singing.hears > singing.most }
+        gate.letGo()
+        composeRule.waitForIdle()
+        assertEquals(176_490L, lineStarts()[27])
+    }
+
+    @Test
+    fun aDurationWithdrawsTheChorusFromPracticeAlreadyOpen() {
+        keepRecordedChorus(null, save = 27)
+        reopenAndHear()
+        composeRule.runOnIdle { model().practiseSong() }
+        val practice = checkNotNull(state().practice)
+        assertEquals(176_490L, practice.line?.startMs)
+        reportDuration(283_000)
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+        val corrected = checkNotNull(state().practice)
+        assertEquals(null, checkNotNull(corrected.line).startMs)
+        assertEquals(LineSound.NONE, corrected.sound)
+        val seeks = playback.seeks.toList()
+        composeRule.runOnIdle { model().replayLine() }
+        composeRule.waitForIdle()
+        assertEquals(seeks, playback.seeks.toList())
+        // Once the hearing supports the line again, the same card can play it.
+        reportDuration(284_001)
+        val restored = checkNotNull(state().practice)
+        assertEquals(176_490L, restored.line?.startMs)
+        assertEquals(practice.line?.cardType, restored.line?.cardType)
+        assertEquals(LineSound.PLAYED, restored.sound)
+        composeRule.runOnIdle { model().stopPractice() }
+    }
+
+    @Test
+    fun aDurationStopsRepeatingOnlyWhenTheChorusLosesItsTiming() {
+        recordedChorusWithPlayerDuration(null)
+        composeRule.runOnIdle { model().repeatLine(27) }
+        assertEquals(176_490L, playback.seeks.last())
+        reportDuration(284_001)
+        assertEquals(27, state().repeating)
+        assertEquals(listOf(176_490L), playback.seeks.toList())
+        reportDuration(283_000)
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+        assertEquals(null, state().repeating)
+        plays(positionMs = 200_000, durationMs = 283_000)
+        composeRule.mainClock.advanceTimeBy(2_000L)
+        assertEquals(listOf(176_490L), playback.seeks.toList())
+    }
+
+    @Test
+    fun aLineRepeatedAsItsTimedAgainRepeatsOnlyTillTheNextLineHeard() {
+        val gate = Gate()
+        MainActivity.systemDispatcher = gate
+        // The second line is sung just before the first while heard ends, and the third just after it.
+        playsOn(mapOf(0 to 2_000L, 1 to 17_000L, 2 to 19_600L))
+        val heardSo = singing.answer
+        val second = CompletableDeferred<Unit>()
+        singing.answer = {
+            if (singing.hears == 2) second.await()
+            heardSo()
+        }
+        singing.most = 2
+        openLyrics()
+        plays(durationMs = 200_000)
+        waitUntil { state().lyricsTimedByEar && singing.hears == 2 }
+        assertEquals(listOf(2_000L, 17_000L) + List(4) { LyricLine.NOT_HEARD }, lineStarts())
+        // The second while is worked out as the second line is repeated: till then, it's repeated till it's sung through.
+        gate.held = true
+        second.complete(Unit)
+        waitUntil { gate.queued.isNotEmpty() }
+        composeRule.runOnIdle { model().repeatLine(1) }
+        assertEquals(listOf(17_000L), playback.seeks.toList())
+        gate.letGo()
+        waitUntil { lineStarts()[2] == 19_600L }
+        // Timed again, it's repeated still, from its start.
+        assertEquals(1, state().repeating)
+        assertEquals(listOf(17_000L, 17_000L), playback.seeks.toList())
+        // In the line, the app plays on.
+        plays(positionMs = 18_000, durationMs = 200_000)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_100))
+        assertEquals(listOf(17_000L, 17_000L), playback.seeks.toList())
+        // Where the third line is heard to start, short of where the second was sung through, it goes back to the second's start.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(900))
+        assertEquals(listOf(17_000L, 17_000L, 17_000L), playback.seeks.toList())
+        assertEquals(1, state().repeating)
+    }
+
+    @Test
+    fun aSupersededDurationNeverReachesPractice() {
+        val gate = Gate()
+        MainActivity.systemDispatcher = gate
+        keepRecordedChorus(283_000, save = 27)
+        reopenAndHear()
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+        gate.held = true
+        reportDuration(284_001)
+        waitUntil { gate.queued.isNotEmpty() }
+        reportDuration(282_999)
+        // Run just the obsolete calculation. The new one is still waiting.
+        gate.queued.remove().run()
+        waitUntil { gate.queued.isNotEmpty() }
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+        assertEquals(null, state().savedLines.single().startMs)
+        gate.letGo()
+        composeRule.waitForIdle()
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+    }
+
+    private fun holdDurationCorrection(paused: Boolean = false): Gate {
+        val gate = Gate()
+        MainActivity.systemDispatcher = gate
+        recordedChorusWithPlayerDuration(null)
+        if (paused) plays(playing = false, durationMs = null)
+        gate.held = true
+        reportDuration(283_000)
+        waitUntil { gate.queued.isNotEmpty() }
+        return gate
+    }
+
+    @Test
+    fun resumingPlaybackWaitsForTheCorrectionStartedWhilePaused() {
+        val gate = holdDurationCorrection(paused = true)
+        val before = singing.hears
+        plays(durationMs = 283_000)
+        assertEquals(before, singing.hears)
+        gate.letGo()
+        waitUntil { singing.hears > before }
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+    }
+
+    @Test
+    fun aCorrectionStoppedOutOfSightRunsWhenTheWordsReturn() {
+        val gate = holdDurationCorrection()
+        composeRule.runOnIdle { model().pauseFollowingNext() }
+        gate.letGo()
+        composeRule.waitForIdle()
+        assertEquals(176_490L, lineStarts()[27])
+        composeRule.runOnIdle { model().resumeFollowingNext() }
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+    }
+
+    @Test
+    fun anotherPlayerDoesNotWaitForTheFirstPlayersCorrection() {
+        val gate = holdDurationCorrection()
+        // Leave the previous calculation queued. Only the new player's work can finish.
+        gate.held = false
+        playback.playing.value = checkNotNull(playback.playing.value).copy(appPackage = "other.player")
+        waitUntil { state().following?.appPackage == "other.player" }
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+        gate.letGo()
+        composeRule.waitForIdle()
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+    }
+
+    @Test
+    fun aCardKeptFromRestoredLinesBeforePlaybackStillBelongsToTheHearing() {
+        recordedChorusWithPlayerDuration(null)
+        waitUntil { model().wordsReadyToKeep() }
+        checkNotNull(controller).destroyAndSettle()
+        playback.playing.value = null
+        openLyrics()
+        composeRule.runOnIdle { model().toggleSavedLine(27) }
+        assertEquals(176_490L, cards.load().single().startMs)
+        plays(durationMs = 283_000)
+        waitUntil { lineStarts()[27] == LyricLine.NOT_HEARD }
+        assertEquals(null, cards.load().single().startMs)
+    }
+
+    @Test
+    fun closingTheLyricsRefreshesThePlayersPreviewAfterTheChorusLostItsTiming() {
+        recordedChorusWithPlayerDuration(null)
+        waitUntil { model().wordsReadyToKeep() }
+        composeRule.runOnIdle { model().lyricsToPlayer() }
+        waitUntil { state().player?.lines?.getOrNull(27)?.timeMs == 176_490L }
+        composeRule.runOnIdle { model().playerLyrics() }
+        waitUntil { state().lyricsTimedByEar && state().following != null }
+        reportDuration(283_000)
+        waitUntil { lineStarts()[27] == LyricLine.NOT_HEARD }
+        composeRule.runOnIdle { model().dismissLyrics() }
+        assertEquals(LyricLine.NOT_HEARD, state().player?.lines?.get(27)?.timeMs)
+    }
+
+    @Test
+    fun writingTheWordsInJapaneseKeepsTheOriginalHearingForPractice() {
+        recordedChorusWithPlayerDuration(null)
+        waitUntil { model().wordsReadyToKeep() }
+        val source = checkNotNull(state().lyricsFor)
+        val key = HeardSongs.keyOf(source, state().lyrics)
+        checkNotNull(controller).destroyAndSettle()
+        playback.playing.value = null
+        // The stored sheet retains the source text and a separately restored display.
+        val disk = LookupCache(File(app.cacheDir, "kept_words.json"), Dispatchers.Unconfined)
+        val verse = "明日の空は青いから"
+        kotlinx.coroutines.runBlocking {
+            val (id, json) = disk.entries().single()
+            val sheet = checkNotNull(KeptWords.from(json))
+            val written = sheet.wordLines.toMutableList().apply { set(27, verse) }
+            val shown = sheet.lines.mapIndexed { index, cue -> cue.copy(text = written[index]) }
+            disk.keep(id, sheet.copy(lyrics = written.joinToString("\n"), lines = shown, japanese = written).json())
+            disk.flush()
+        }
+        openLyrics()
+        assertEquals(verse, state().lyricLines[27].text)
+        composeRule.runOnIdle { model().toggleSavedLine(27) }
+        assertEquals(key, cards.load().single().heardFor)
+        plays(durationMs = 283_000)
+        waitUntil { lineStarts()[27] == LyricLine.NOT_HEARD }
+        assertNull(cards.load().single().startMs)
+    }
+
+    @Test
+    fun aFirstLookupWithSynchronizedWordsReplacesTheTimeSavedByEar() {
+        singing.answer = { sung() }
+        openLyrics()
+        plays()
+        waitUntil { state().lyricsTimedByEar && model().wordsReadyToKeep() }
+        composeRule.runOnIdle { model().toggleSavedLine(0) }
+        assertEquals(2_000L, cards.load().single().startMs)
+        checkNotNull(controller).destroyAndSettle()
+        playback.playing.value = null
+        listOf("lyrics.json", "kept_words.json").forEach { File(app.cacheDir, it).delete() }
+        val synced = lines.mapIndexed { index, line -> "[00:${index * 3 + 10}.00] $line" }.joinToString("\n")
+        val sheet = JSONObject().put("trackName", "Demo").put("artistName", "Band").put("syncedLyrics", synced)
+        fake.handler = { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[$sheet]" else """{"title":"Demo","author_name":"Band"}""")
+        }
+        openLyrics()
+        assertEquals(10_000L, lineStarts().first())
+        assertEquals(10_000L, cards.load().single().startMs)
+        assertNull(cards.load().single().heardFor)
+    }
+
+    @Test
+    fun reopeningUntimedWordsWithoutSavedHearingKeepsTheCardsTime() {
+        singing.answer = { sung() }
+        openLyrics()
+        plays()
+        waitUntil { state().lyricsTimedByEar && model().wordsReadyToKeep() }
+        composeRule.runOnIdle { model().toggleSavedLine(0) }
+        assertEquals(2_000L, cards.load().single().startMs)
+        checkNotNull(controller).destroyAndSettle()
+        playback.playing.value = null
+        listOf("lyrics.json", "kept_words.json", "heard_untimed.json").forEach { File(app.cacheDir, it).delete() }
+        openLyrics()
+        assertEquals(2_000L, cards.load().single().startMs)
+    }
+
+    @Test
+    fun returningToThePlayerStopsAnInFlightPreviewLookupFromOverwritingByEarTiming() {
+        recordedChorusWithPlayerDuration(null)
+        waitUntil { model().wordsReadyToKeep() }
+        val song = checkNotNull(state().lyricsFor)
+        checkNotNull(controller).destroyAndSettle()
+        controller = null
+        playback.playing.value = null
+        File(app.cacheDir, "lyrics.json").delete()
+
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val previous = fake.handler
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") {
+                arrived.countDown()
+                release.await()
+            }
+            previous(request)
+        }
+        val gate = Gate().apply { held = true }
+        MainActivity.systemDispatcher = gate
+        MainActivity.lookAheadLyrics = true
+        try {
+            playback.onThePhone = Heard.Song(song, null, app = "com.spotify")
+            controller = Robolectric.buildActivity(MainActivity::class.java, Intent(app, MainActivity::class.java)).setup()
+            waitUntil { state().playingNow != null }
+            composeRule.runOnIdle { model().openPlayingNow() }
+            assertTrue(arrived.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+            val peek = MainViewModel::class.java.getDeclaredField("peekJob").apply { isAccessible = true }.get(model()) as Job
+            gate.letGo()
+            waitUntil { state().player != null }
+            composeRule.runOnIdle { model().playerLyrics() }
+            waitUntil { state().lyricsTimedByEar }
+            composeRule.runOnIdle { model().dismissLyrics() }
+            release.countDown()
+            waitUntil { peek.isCompleted }
+            composeRule.waitForIdle()
+            assertEquals(176_490L, state().player?.lines?.getOrNull(27)?.timeMs)
+            assertTrue(state().player?.linesByEar == true)
+        } finally {
+            gate.letGo()
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun aDurationOnReopenClearsTheRejectedChorusFromPractice() {
+        keepRecordedChorus(283_000, fresh = true, save = 27)
+        val card = cards.load().single()
+        assertEquals(null, card.startMs)
+        assertEquals(SavedRepeat.of(lines, 27, 1, 3), card.repeat)
+        reopenAndHear()
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+        val saved = cards.load().single()
+        assertEquals(saved, state().savedLines.single())
+        assertEquals(null, saved.startMs)
+        assertEquals(null, saved.endMs)
+        assertEquals(null, saved.nextMs)
+        assertEquals(card.repeat, saved.repeat)
+    }
+
+    @Test
+    fun aDurationCorrectsACardTimedOnAnEarlierOpeningWithoutACaptureSource() {
+        keepRecordedChorus(null, save = 27)
+        reopenAndHear()
+        assertEquals(176_490L, cards.load().single().startMs)
+        waitUntil { model().wordsReadyToKeep() }
+        checkNotNull(controller).destroyAndSettle()
+
+        MainActivity.singingFactory = { _, _ -> null }
+        openLyrics()
+        reportDuration(283_000)
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+        val kept = cards.load().single()
+        assertEquals(null, kept.startMs)
+        assertEquals(null, kept.endMs)
+        assertEquals(null, kept.nextMs)
+        assertEquals(SavedRepeat.of(lines, 27, 1, 3), kept.repeat)
+    }
+
+    @Test
+    fun aDurationLeavesAnIndependentTimeForTheSameRepeatAlone() {
+        keepRecordedChorus(null, fresh = true, save = 27)
+        // Even a start that agrees with the provisional guess need not have come from this hearing.
+        val independent = cards.timed(cards.load().single().copy(startMs = 176_490, endMs = 180_000)).single()
+        openLyrics()
+        assertEquals(176_490L, lineStarts()[27])
+        reportDuration(283_000)
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+        assertEquals(independent, cards.load().single())
+    }
+
+    @Test
+    fun anIndependentTimeWrittenDuringTheCorrectionWins() {
+        val gate = Gate()
+        MainActivity.systemDispatcher = gate
+        recordedChorusWithPlayerDuration(null)
+        composeRule.runOnIdle { model().toggleSavedLine(27) }
+        val provisional = cards.load().single()
+        assertEquals(176_490L, provisional.startMs)
+        gate.held = true
+        reportDuration(283_000)
+        waitUntil { gate.queued.isNotEmpty() }
+        val other = SavedLine(provisional.text, title = "Demo", artist = "Band", startMs = 170_000, endMs = 172_000, repeat = provisional.repeat)
+        val independent = cards.timed(other, again = true).single()
+        gate.letGo()
+        composeRule.waitForIdle()
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+        assertEquals(independent, cards.load().single())
+        assertEquals(independent, state().savedLines.single())
+    }
+
+    @Test
+    fun aFreshLookupUsesThePlayerLengthForTheRecordedFirstPlay() {
+        recordedChorusWithPlayerDuration(283_000, fresh = true)
+        assertEquals(LyricLine.NOT_HEARD, state().lyricLines[27].timeMs)
     }
 
     @Test
@@ -218,6 +713,27 @@ class UntimedSingingTest {
     fun noPlayerLengthDoesNotMarkTheRecordedFirstPlayComplete() {
         recordedChorusWithPlayerDuration(null)
         assertEquals(176_490L, state().lyricLines[27].timeMs)
+    }
+
+    @Test
+    fun aStreamsDurationCannotMarkTheRecordedFirstPlayComplete() {
+        keepRecordedChorus(null, fresh = true, save = 27)
+        val started = SystemClock.elapsedRealtime()
+        playback.playing.value = Following(PlaybackClock(130_000, started), "VRadio", canSeek = false,
+            appPackage = "com.ilv.vradio", durationMs = 283_000)
+        val shazam = Channel<Heard>(Channel.UNLIMITED)
+        MainActivity.hearingFactory = { SongHearing { shazam.receive() } }
+        try {
+            val before = singing.hears
+            openLyrics()
+            waitUntil { state().following?.timingKnown == false }
+            shazam.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, 0, started))
+            waitUntil { state().following?.timingKnown == true && singing.hears > before }
+            assertEquals(176_490L, lineStarts()[27])
+            assertEquals(176_490L, state().savedLines.single().startMs)
+        } finally {
+            MainActivity.hearingFactory = null
+        }
     }
 
     @Test
@@ -273,13 +789,36 @@ class UntimedSingingTest {
         plays(durationMs = 200_000)
         waitUntil { state().lyricsTimedByEar }
         assertEquals(listOf(2_000L) + List(5) { LyricLine.NOT_HEARD }, lineStarts())
+        composeRule.runOnIdle { model().toggleSavedLine(0) }
+        assertEquals(2_000L, state().savedLines.single().startMs)
         second.complete(Unit)
         waitUntil { !state().lyricsTimedByEar }
         assertEquals(emptyList<Long>(), lineStarts())
+        assertEquals(null, state().savedLines.single().startMs)
     }
 
     @Test
-    fun aTimingWorkedOutAsTimedWordsAreFoundIsntShownOverThem() {
+    fun wordsFoundWithTimesStillListenForTheSinging() {
+        val synced = lines.mapIndexed { index, line -> "[00:${index * 3 + 10}.00] $line" }.joinToString("\n")
+        val sheet = JSONObject().put("trackName", "Demo").put("artistName", "Band").put("syncedLyrics", synced)
+        fake.handler = { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[$sheet]" else """{"title":"Demo","author_name":"Band"}""")
+        }
+        openLyrics()
+        assertFalse(state().lyricsTimedByEar)
+        assertEquals(10_000L, lineStarts().first())
+        plays(positionMs = lineStarts().first(), durationMs = null)
+        waitUntil { singing.hears > 0 }
+        assertEquals(10_000L, lineStarts().first())
+    }
+
+    @Test
+    fun aTimingWorkedOutAsTimedWordsAreFoundIsntShownOverThem() = timedCopy(heardFirst = false)
+
+    @Test
+    fun aTimedCopyReplacesTheTimeHeardForASavedLineInPractice() = timedCopy(heardFirst = true)
+
+    private fun timedCopy(heardFirst: Boolean) {
         // LRCLIB has the words with no timing when they're first looked up. Looked up again to time them
         // better, it has a copy timed line by line, from 10 s in, held till the test says.
         val timedMs = lines.indices.map { 10_000L + it * 4_000L }
@@ -301,12 +840,30 @@ class UntimedSingingTest {
         openLyrics()
         waitUntil { lookedUp.get() == 2 }
         // The singing heard meanwhile is timed away from the screen, and held there.
-        gate.held = true
-        plays()
-        waitUntil { gate.queued.isNotEmpty() }
-        // The timed copy comes first, and its lines show.
-        again.countDown()
+        gate.held = !heardFirst
+        try {
+            plays()
+            if (heardFirst) {
+                waitUntil { state().lyricsTimedByEar }
+                composeRule.runOnIdle {
+                    model().toggleSavedLine(0)
+                    model().startPractice()
+                }
+                assertEquals(2_000L, cards.load().single().startMs)
+                assertEquals(2_000L, state().practice?.line?.startMs)
+            } else {
+                waitUntil { gate.queued.isNotEmpty() }
+            }
+        } finally {
+            again.countDown()
+        }
         waitUntil { lineStarts() == timedMs }
+        if (heardFirst) {
+            assertEquals(10_000L, cards.load().single().startMs)
+            assertNull(cards.load().single().heardFor)
+            assertEquals(10_000L, state().practice?.line?.startMs)
+            composeRule.runOnIdle { model().stopPractice() }
+        }
         // What was heard then comes too late: the timed words stay.
         gate.letGo()
         composeRule.waitForIdle()
@@ -650,6 +1207,46 @@ class UntimedSingingTest {
     }
 
     @Test
+    fun withNoHearingCacheTheSongLengthStillLimitsTheHearingUntilThePlayerAnswers() {
+        // The song says thirty seconds, the words forty. Neither is evidence of a complete play.
+        untimedWords(seconds = 40)
+        playback.onThePhone = Heard.Song(MusicMetadata("Demo", "Band", lengthMs = 30_000), null, app = "com.spotify")
+        singing.answer = { sung() }
+        val client = fake.inlineClient()
+        val store = ViewModelStore()
+        val model = ViewModelProvider.create(store, viewModelFactory {
+            initializer {
+                MainViewModel(
+                    LinkResolver(client, Dispatchers.Unconfined), ExactMatcher(client, ioDispatcher = Dispatchers.Unconfined),
+                    lyricsFinder = LyricsFinder(client, "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined),
+                    playback = playback, preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE),
+                    interception = LinkInterception(app), artwork = ArtworkLoader(client, Dispatchers.Unconfined),
+                    listener = SongHearing { Heard.Nothing }, singing = singing, systemDispatcher = Dispatchers.Unconfined,
+                    translationLanguage = { "en" }, mayCalibrate = { true }, mayCapture = { false }, phone = Phone.OTHER, newLinePlayer = null
+                )
+            }
+        })[MainViewModel::class]
+        try {
+            model.viewModelScope.launch { model.watchPlayingNow() }
+            waitUntil { model.uiState.playingNow != null }
+            model.peekPlayingNow()
+            model.playerLyrics()
+            waitUntil { model.uiState.lyrics.isNotEmpty() }
+            startedAt = SystemClock.elapsedRealtime()
+            val playing = Following(PlaybackClock(0, startedAt, 1f, true), "Spotify", canSeek = true)
+            playback.playing.value = playing
+            waitUntil { singing.hears >= 3 }
+            assertEquals(3, singing.hears)
+            assertEquals(lines.indices.map(::lineMs), model.uiState.lyricLines.map { it.timeMs })
+            playback.playing.value = playing.copy(durationMs = 40_000)
+            waitUntil { singing.hears >= 4 }
+            assertEquals(4, singing.hears)
+        } finally {
+            store.clear()
+        }
+    }
+
+    @Test
     fun withNoLengthFromTheAppTheWordsSayIt() {
         untimedWords(seconds = 30)
         singing.answer = { sung() }
@@ -782,6 +1379,70 @@ class UntimedSingingTest {
     }
 
     @Test
+    fun pausingWhileTheFirstLinesAreTimedDoesNotStartAnotherHearing() {
+        val gate = Gate()
+        MainActivity.systemDispatcher = gate
+        singing.answer = {
+            if (singing.hears == 1) gate.held = true
+            sung(count = 4)
+        }
+        openLyrics()
+        plays()
+        waitUntil { gate.queued.isNotEmpty() }
+        plays(playing = false)
+        gate.letGo()
+        waitUntil { state().lyricsTimedByEar }
+        assertEquals(1, singing.hears)
+        assertEquals((0..3).map(::lineMs), lineStarts().take(4))
+    }
+
+    @Test
+    fun aStreamThatStopsDuringAHearingLeavesNoTimesForTheNextSong() {
+        MainActivity.hearingFactory = { SongHearing { Heard.Song(MusicMetadata("Demo", "Band"), null, 0, startedAt) } }
+        try {
+            val answer = CompletableDeferred<Sung>()
+            singing.answer = { answer.await() }
+            openLyrics()
+            startedAt = SystemClock.elapsedRealtime()
+            playback.playing.value = Following(PlaybackClock(364_000, startedAt), "VRadio", canSeek = false, appPackage = "com.ilv.vradio")
+            waitUntil { singing.hears == 1 }
+            playback.playing.value = null
+            composeRule.waitForIdle()
+            answer.complete(sung())
+            composeRule.waitForIdle()
+            assertTrue(state().lyricLines.isEmpty())
+        } finally {
+            MainActivity.hearingFactory = null
+        }
+    }
+
+    @Test
+    fun aStreamPlacesUntimedWordsFromTheSongHeardInIt() {
+        val shazam = Channel<Heard>(Channel.UNLIMITED)
+        MainActivity.hearingFactory = { SongHearing { shazam.receive() } }
+        try {
+            singing.answer = { sung(count = 4) }
+            openLyrics()
+            startedAt = SystemClock.elapsedRealtime()
+            playback.playing.value = Following(PlaybackClock(364_000, startedAt), "VRadio", canSeek = false,
+                appPackage = "com.ilv.vradio", durationMs = 540_000)
+            waitUntil { state().following?.timingKnown == false }
+            assertEquals(0, singing.hears)
+            shazam.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, 0, startedAt))
+            waitUntil { state().lyricsTimedByEar }
+            assertEquals((0..3).map(::lineMs), lineStarts().take(4))
+            playback.playing.value = playback.playing.value?.copy(durationMs = 600_000)
+            composeRule.waitForIdle()
+            assertEquals(0L, state().following?.clock?.positionAt(startedAt))
+            composeRule.runOnIdle { model().toggleSavedLine(1) }
+            assertEquals(lineMs(1), state().savedLines.single().startMs)
+            assertNull(state().savedLines.single().lengthMs)
+        } finally {
+            MainActivity.hearingFactory = null
+        }
+    }
+
+    @Test
     fun aVideoTimedByEarGoesByItsClock() {
         singing.answer = { sung(count = 4) }
         openLyrics()
@@ -816,6 +1477,10 @@ class UntimedSingingTest {
         // The last while heard is kept, and timed away from the screen, held there.
         waitUntil { gate.queued.isNotEmpty() }
         assertEquals(listOf(lineMs(0)) + List(5) { LyricLine.NOT_HEARD }, lineStarts())
+        // A duration change during the last calculation must not launch another one alongside it.
+        val pending = gate.queued.size
+        reportDuration(SONG_MS - 1)
+        assertEquals(pending, gate.queued.size)
         // Out of sight meanwhile, the timing is stopped.
         composeRule.runOnIdle { model().pauseFollowingNext() }
         gate.letGo()
