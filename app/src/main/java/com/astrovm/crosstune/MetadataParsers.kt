@@ -836,8 +836,14 @@ internal object MetadataParsers {
         return MusicMetadata(title, "", ItemType.PLAYLIST, tags.image(), videos)
     }
 
-    private fun youtubeVideos(value: Any?): List<MusicMetadata> = when (value) {
-        is JSONObject -> value.optJSONObject("lockupViewModel")?.takeIf { it.optString("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO" }?.let { lockup ->
+    private fun <T> collectObjects(value: Any?, extract: (JSONObject) -> List<T>?): List<T> = when (value) {
+        is JSONObject -> extract(value) ?: value.keys().asSequence().flatMap { collectObjects(value.opt(it), extract) }.toList()
+        is JSONArray -> (0 until value.length()).flatMap { collectObjects(value.opt(it), extract) }
+        else -> emptyList()
+    }
+
+    private fun youtubeVideos(value: Any?): List<MusicMetadata> = collectObjects(value) { obj ->
+        obj.optJSONObject("lockupViewModel")?.takeIf { it.optString("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO" }?.let { lockup ->
             val metadata = lockup.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel")
             val channel = metadata?.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")
                 ?.optJSONArray("metadataRows")?.optJSONObject(0)?.optJSONArray("metadataParts")?.optJSONObject(0)
@@ -849,9 +855,7 @@ internal object MetadataParsers {
                     url = id?.let { "https://www.youtube.com/watch?v=$it" }
                 )
             )
-        } ?: value.keys().asSequence().flatMap { youtubeVideos(value.opt(it)) }.toList()
-        is JSONArray -> (0 until value.length()).flatMap { youtubeVideos(value.opt(it)) }
-        else -> emptyList()
+        }
     }
 
     /** iTunes Lookup API result for a song, album or artist. */
@@ -891,7 +895,7 @@ internal object MetadataParsers {
     private val appleReleaseTypes = mapOf(" - Single" to "single", " - EP" to "ep")
 
     /** Apple's collectionExplicitness: the explicit edition, or a clean one, edited or never explicit. */
-    private val appleExplicitness = mapOf("explicit" to true, "cleaned" to false, "notExplicit" to false)
+    internal val appleExplicitness = mapOf("explicit" to true, "cleaned" to false, "notExplicit" to false)
 
     /**
      * Apple Music playlist pages title themselves "Name on Apple Music", and list their songs in
@@ -908,24 +912,18 @@ internal object MetadataParsers {
     internal val appleData = PageParts(phoneRegex("""<script type="application/json" id="serialized-server-data">"""), phoneRegex("</script>"), tagEnd = null)
 
     /** Every song found anywhere in Apple Music's page data, in page order. */
-    private fun appleSongs(value: Any?): List<MusicMetadata> = when (value) {
-        is JSONObject -> {
-            val descriptor = value.optJSONObject("contentDescriptor")
-            val title = value.optString("title")
-            if (descriptor != null && descriptor.optString("kind") == "song" && title.isNotBlank()) {
-                // The cover's address has its size left for the app to fill in.
-                val artwork = value.optJSONObject("artwork")?.optJSONObject("dictionary")
-                    ?.let { it.optString("url").replace("{w}x{h}bb.{f}", "300x300bb.jpg").ifBlank { null } }
-                listOf(MusicMetadata(
-                    title, value.optString("artistName"), artworkUrl = artwork, url = descriptor.nonBlankString("url"),
-                    lengthMs = value.positiveLong("duration"), album = applePlaylistAlbum(value)
-                ))
-            } else {
-                value.keys().asSequence().flatMap { appleSongs(value.opt(it)) }.toList()
-            }
-        }
-        is JSONArray -> (0 until value.length()).flatMap { appleSongs(value.opt(it)) }
-        else -> emptyList()
+    private fun appleSongs(value: Any?): List<MusicMetadata> = collectObjects(value) { obj ->
+        val descriptor = obj.optJSONObject("contentDescriptor")
+        val title = obj.optString("title")
+        if (descriptor != null && descriptor.optString("kind") == "song" && title.isNotBlank()) {
+            // The cover's address has its size left for the app to fill in.
+            val artwork = obj.optJSONObject("artwork")?.optJSONObject("dictionary")
+                ?.let { it.optString("url").replace("{w}x{h}bb.{f}", "300x300bb.jpg").ifBlank { null } }
+            listOf(MusicMetadata(
+                title, obj.optString("artistName"), artworkUrl = artwork, url = descriptor.nonBlankString("url"),
+                lengthMs = obj.positiveLong("duration"), album = applePlaylistAlbum(obj)
+            ))
+        } else null
     }
 
     /** The link after a playlist song's artist can name and link to its album. */
@@ -1058,12 +1056,7 @@ internal object MetadataParsers {
         val artwork = json.optString("thumbnail_url").ifBlank { null }
         if (type == ItemType.ARTIST) return MusicMetadata(author.ifEmpty { title }, "", type, artwork)
         // By no one, " by " can't end a title, as it's trimmed.
-        val byAuthor = " by $author"
-        return if (title.endsWith(byAuthor)) {
-            MusicMetadata(title.removeSuffix(byAuthor), author, type, artwork)
-        } else {
-            MusicMetadata(title, author, type, artwork)
-        }
+        return MusicMetadata(title.removeSuffix(" by $author"), author, type, artwork)
     }
 
     /** Bandcamp pages use og:title "Name, by Artist". */

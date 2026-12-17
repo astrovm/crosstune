@@ -162,12 +162,17 @@ internal class Reporting(
         autoReports.owedNothing(song)
     }
 
+    private fun oweReport(sender: ReportSender, song: MusicMetadata, problem: SongProblem): Report {
+        val report = reportOn(sender, song, problem = problem).copy(id = autoReports.idFor(song, problem))
+        autoReports.owe(song, problem, report.json())
+        return report
+    }
+
     private fun reportProblem(song: MusicMetadata, problem: SongProblem) {
         val sender = reports ?: return
         if (autoReports.reported(song, problem)) return
-        val report = reportOn(sender, song, problem = problem).copy(id = autoReports.idFor(song, problem))
         // On the phone at once, as it is so far, so nothing that ends the work below loses it: it goes at the next start.
-        autoReports.owe(song, problem, report.json())
+        val report = oweReport(sender, song, problem)
         scope.launch {
             // Found before it's followed, or before following it said anything, as a song with no words always is.
             val playing = if (report.app == null && playback != null && playback.hasAccess()) playback.follow(song).first() else null
@@ -238,8 +243,7 @@ internal class Reporting(
     /** Keep the original report until consent is decided, even if the screen later closes. */
     private fun keepFarReport(song: MusicMetadata) {
         val sender = reports ?: return
-        val report = reportOn(sender, song, problem = SongProblem.SUNG_OFF).copy(id = autoReports.idFor(song, SongProblem.SUNG_OFF))
-        autoReports.owe(song, SongProblem.SUNG_OFF, report.json())
+        oweReport(sender, song, SongProblem.SUNG_OFF)
     }
 
     /**
@@ -251,8 +255,7 @@ internal class Reporting(
         val song = uiState.lyricsFor ?: return
         val sender = reports ?: return
         if (!timedByHand()) return
-        val report = reportOn(sender, song, problem = SongProblem.TIMED_BY_HAND).copy(id = autoReports.idFor(song, SongProblem.TIMED_BY_HAND))
-        autoReports.owe(song, SongProblem.TIMED_BY_HAND, report.json())
+        oweReport(sender, song, SongProblem.TIMED_BY_HAND)
     }
 
     /**

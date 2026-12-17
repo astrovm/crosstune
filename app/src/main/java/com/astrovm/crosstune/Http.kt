@@ -5,6 +5,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import okhttp3.Call
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.ResponseBody
@@ -175,3 +176,22 @@ private fun HttpDateForm.millis(fields: List<String>, now: Long): Long? {
         null
     }
 }
+
+/** iTunes Search API URL with the standard query parameters. */
+internal fun itunesSearchUrl(term: String, entity: String, country: String = "us", limit: Int = 10): String =
+    LyricsFinder.ITUNES_SEARCH_URL.toHttpUrl().newBuilder()
+        .addQueryParameter("term", term)
+        .addQueryParameter("country", country)
+        .addQueryParameter("entity", entity)
+        .addQueryParameter("limit", "$limit")
+        .build().toString()
+
+/** iTunes Lookup API URL for [id] in [country], optionally narrowed to [entity] and [limit]. */
+internal fun itunesLookupUrl(id: Long, country: String, entity: String? = null, limit: Int? = null): String =
+    LyricsFinder.ITUNES_LOOKUP_URL.toHttpUrl().newBuilder()
+        .addQueryParameter("id", id.toString())
+        .addQueryParameter("country", country)
+        .apply {
+            entity?.let { addQueryParameter("entity", it) }
+            limit?.let { addQueryParameter("limit", "$it") }
+        }.build().toString()

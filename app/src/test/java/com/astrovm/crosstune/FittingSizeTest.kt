@@ -45,8 +45,8 @@ class FittingSizeTest {
             CrosstuneTheme {
                 style = MaterialTheme.typography.bodyMedium
                 widthOf = rememberTextWidth()
-                endsOf = rememberLineEnds()
                 measurer = rememberTextMeasurer()
+                endsOf = measurer::lineEnds
                 fontScale = LocalDensity.current.fontScale
             }
         }

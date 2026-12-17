@@ -191,25 +191,14 @@ internal fun PlayerScreen(state: UiState, actions: ScreenActions, onBack: () -> 
                 ) { opened ->
                     val moving = Morph(this@SharedTransitionLayout, this)
                     PlayerBody(
-                        beside = beside,
-                        opened = opened,
-                        moving = moving,
-                        state = state,
-                        player = player,
-                        cover = cover,
-                        following = following,
-                        app = app,
-                        listed = listed,
-                        hasWords = hasWords,
-                        words = words,
-                        tint = tint,
-                        ready = card && !state.isLoading && !state.isMatching,
-                        fromTop = fromTop,
-                        fromTools = fromTools,
-                        openStation = openStation,
-                        pull = pull,
-                        onOpenUpNext = openUpNext,
-                        onCloseUpNext = { upNext = false },
+                        PlayerBodyState(
+                            beside = beside, opened = opened, moving = moving, state = state, player = player,
+                            cover = cover, following = following, app = app, listed = listed,
+                            hasWords = hasWords, words = words, tint = tint,
+                            ready = card && !state.isLoading && !state.isMatching,
+                            fromTop = fromTop, fromTools = fromTools, openStation = openStation,
+                            pull = pull, onOpenUpNext = openUpNext, onCloseUpNext = { upNext = false }
+                        ),
                         actions = actions
                     )
                 }
@@ -289,76 +278,77 @@ private fun rememberUpNextMorph(
     return morph
 }
 
+private class PlayerBodyState(
+    val beside: Boolean,
+    val opened: Boolean,
+    val moving: Morph,
+    val state: UiState,
+    val player: PlayerState,
+    val cover: String?,
+    val following: Following?,
+    val app: String?,
+    val listed: Following?,
+    val hasWords: Boolean,
+    val words: List<LyricLine>,
+    val tint: Color,
+    val ready: Boolean,
+    val fromTop: FocusRequester,
+    val fromTools: FocusRequester,
+    val openStation: FocusRequester,
+    val pull: UpNextPull,
+    val onOpenUpNext: (Boolean) -> Unit,
+    val onCloseUpNext: () -> Unit
+)
+
 @Composable
-private fun PlayerBody(
-    beside: Boolean,
-    opened: Boolean,
-    moving: Morph,
-    state: UiState,
-    player: PlayerState,
-    cover: String?,
-    following: Following?,
-    app: String?,
-    listed: Following?,
-    hasWords: Boolean,
-    words: List<LyricLine>,
-    tint: Color,
-    ready: Boolean,
-    fromTop: FocusRequester,
-    fromTools: FocusRequester,
-    openStation: FocusRequester,
-    pull: UpNextPull,
-    onOpenUpNext: (Boolean) -> Unit,
-    onCloseUpNext: () -> Unit,
-    actions: ScreenActions
-) {
+private fun PlayerBody(body: PlayerBodyState, actions: ScreenActions) {
     val queue: @Composable (Modifier) -> Unit = { modifier ->
         // Only while it's open, which its list being there says.
-        if (listed != null) {
+        if (body.listed != null) {
             UpNextList(
-                player, cover, listed, actions, pull, onClose = onCloseUpNext,
+                body.player, body.cover, body.listed, actions, body.pull, onClose = body.onCloseUpNext,
                 // All the way, so pulled down, it goes with the finger.
-                modifier = with(moving.content) { modifier.animateEnterExit(enter = slideInVertically(tween(MORPH_MS, easing = LinearEasing)) { it }, exit = slideOutVertically(tween(MORPH_MS, easing = LinearEasing)) { it }) }
+                modifier = with(body.moving.content) { modifier.animateEnterExit(enter = slideInVertically(tween(MORPH_MS, easing = LinearEasing)) { it }, exit = slideOutVertically(tween(MORPH_MS, easing = LinearEasing)) { it }) }
             )
         }
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxSize().widthIn(max = if (beside) PLAYER_BESIDE_MAX_WIDTH else ContentMaxWidth)
+        modifier = Modifier.fillMaxSize().widthIn(max = if (body.beside) PLAYER_BESIDE_MAX_WIDTH else ContentMaxWidth)
     ) {
-        PlayerTopBar(moving, opened, listed, player.songless, ready = ready, fromTop, { onOpenUpNext(true) }, actions)
+        PlayerTopBar(body.moving, body.opened, body.listed, body.player.songless, ready = body.ready, body.fromTop, { body.onOpenUpNext(true) }, actions)
         when {
-            beside -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).padding(horizontal = 24.dp)) {
-                PlayerCoverArt(cover, following, actions, moving, Modifier.weight(1f).fillMaxHeight())
-                Column(modifier = Modifier.weight(1f).padding(start = 24.dp).then(if (opened) Modifier.fillMaxHeight() else Modifier)) {
-                    PlayerTitleRow(player, following, actions, moving, crossing = false)
-                    PlayerTransport(state, player, following, app, openStation, actions, moving)
-                    if (opened) queue(Modifier.weight(1f))
-                    else PlayerTools(state, player, following, app, listed, hasWords, words, tint, fromTools, { onOpenUpNext(false) }, actions)
+            body.beside -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).padding(horizontal = 24.dp)) {
+                PlayerCoverArt(body.cover, body.following, actions, body.moving, Modifier.weight(1f).fillMaxHeight())
+                Column(modifier = Modifier.weight(1f).padding(start = 24.dp).then(if (body.opened) Modifier.fillMaxHeight() else Modifier)) {
+                    PlayerTitleRow(body.player, body.following, actions, body.moving, crossing = false)
+                    PlayerTransport(body.state, body.player, body.following, body.app, body.openStation, actions, body.moving)
+                    if (body.opened) queue(Modifier.weight(1f))
+                    else PlayerTools(body.state, body.player, body.following, body.app, body.listed, body.hasWords, body.words, body.tint, body.fromTools, { body.onOpenUpNext(false) }, actions)
                 }
             }
             // The cover beside the song's name, small, with what plays next under the buttons; a tap on it puts that away.
-            opened -> Column(modifier = Modifier.weight(1f).padding(horizontal = 24.dp).widthIn(max = PLAYER_COVER_MAX)) {
-                PlayerTitleRow(player, following, actions, moving, crossing = true) {
+            body.opened -> Column(modifier = Modifier.weight(1f).padding(horizontal = 24.dp).widthIn(max = PLAYER_COVER_MAX)) {
+                PlayerTitleRow(body.player, body.following, actions, body.moving, crossing = true) {
                     CoverArt(
-                        cover, actions.loadArtwork, size = PLAYER_COVER_SMALL,
+                        body.cover, actions.loadArtwork, size = PLAYER_COVER_SMALL,
                         modifier = Modifier
-                            .moves("cover", moving)
+                            .moves("cover", body.moving)
                             .clip(MaterialTheme.shapes.small)
-                            .clickable(interactionSource = null, indication = focusRing(MaterialTheme.shapes.small), onClickLabel = stringResource(R.string.dismiss_button), onClick = onCloseUpNext)
+                            .clickable(interactionSource = null, indication = focusRing(MaterialTheme.shapes.small), onClickLabel = stringResource(R.string.dismiss_button), onClick = body.onCloseUpNext)
                     )
                     Spacer(Modifier.width(16.dp))
                 }
-                PlayerTransport(state, player, following, app, openStation, actions, moving)
+                PlayerTransport(body.state, body.player, body.following, body.app, body.openStation, actions, body.moving)
                 queue(Modifier.weight(1f))
             }
             else -> {
-                PlayerCoverArt(cover, following, actions, moving, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp))
+                PlayerCoverArt(body.cover, body.following, actions, body.moving, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp))
                 // As wide as the cover can be, so its edges, the progress bar's and the times' line up.
                 Column(modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = PLAYER_COVER_MAX)) {
-                    PlayerTitleRow(player, following, actions, moving, crossing = true)
-                    PlayerTransport(state, player, following, app, openStation, actions, moving)
-                    PlayerTools(state, player, following, app, listed, hasWords, words, tint, fromTools, { onOpenUpNext(false) }, actions)
+                    PlayerTitleRow(body.player, body.following, actions, body.moving, crossing = true)
+                    PlayerTransport(body.state, body.player, body.following, body.app, body.openStation, actions, body.moving)
+                    PlayerTools(body.state, body.player, body.following, body.app, body.listed, body.hasWords, body.words, body.tint, body.fromTools, { body.onOpenUpNext(false) }, actions)
                     Spacer(Modifier.size(16.dp))
                 }
             }
@@ -884,20 +874,47 @@ private fun UpNextHeader(from: String?, pull: UpNextPull, letGo: (Float) -> Unit
     }
 }
 
+@Composable
+private fun QueueTrackRow(
+    title: String,
+    subtitle: String,
+    cover: String?,
+    loadArtwork: suspend (String) -> androidx.compose.ui.graphics.ImageBitmap?,
+    titleColor: Color = Color.Unspecified,
+    showEmptySubtitle: Boolean = true,
+    modifier: Modifier = Modifier,
+    coverOverlay: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+            CoverArt(cover, loadArtwork, size = QUEUED_COVER)
+            if (coverOverlay != null) {
+                Box(Modifier.size(QUEUED_COVER).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.45f)))
+                coverOverlay()
+            }
+        }
+        Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (showEmptySubtitle || subtitle.isNotBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        trailing?.invoke()
+    }
+}
+
 /** The song playing, first in what plays next, its cover with bars moving to it, still while it's paused. */
 @Composable
 private fun PlayingRow(player: PlayerState, cover: String?, loadArtwork: suspend (String) -> androidx.compose.ui.graphics.ImageBitmap?) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Box(contentAlignment = Alignment.Center) {
-            CoverArt(cover, loadArtwork, size = QUEUED_COVER)
-            Box(Modifier.size(QUEUED_COVER).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.45f)))
-            SoundBars(playing = player.following?.clock?.playing == true)
-        }
-        Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
-            Text(player.song.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(player.byLine, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
+    QueueTrackRow(
+        title = player.song.title,
+        subtitle = player.byLine,
+        cover = cover,
+        loadArtwork = loadArtwork,
+        titleColor = MaterialTheme.colorScheme.primary,
+        coverOverlay = { SoundBars(playing = player.following?.clock?.playing == true) }
+    )
 }
 
 /**
@@ -923,32 +940,25 @@ private fun ReorderableCollectionItemScope.QueuedRow(
         shape = MaterialTheme.shapes.medium,
         shadowElevation = lift
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        QueueTrackRow(
+            title = next.title,
+            subtitle = next.artist,
+            cover = next.art,
+            loadArtwork = loadArtwork,
+            showEmptySubtitle = false,
             modifier = modifier
-                .fillMaxWidth()
                 .longPressDraggableHandle(onDragStarted = { picked() }, onDragStopped = { dropped() })
                 .clickable(onClick = onPlay)
-                .semantics { customActions = moves }
-                .padding(vertical = 6.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                CoverArt(next.art, loadArtwork, size = QUEUED_COVER)
-                if (asked) {
-                    Box(Modifier.size(QUEUED_COVER).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.45f)))
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                .semantics { customActions = moves },
+            coverOverlay = if (asked) {
+                { CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp)) }
+            } else null,
+            trailing = {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp).draggableHandle(onDragStarted = { picked() }, onDragStopped = { dropped() })) {
+                    AppIcon(R.drawable.ic_drag_handle, contentDescription = stringResource(R.string.player_move), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
-                Text(next.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (next.artist.isNotBlank()) {
-                    Text(next.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp).draggableHandle(onDragStarted = { picked() }, onDragStopped = { dropped() })) {
-                AppIcon(R.drawable.ic_drag_handle, contentDescription = stringResource(R.string.player_move), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        )
     }
 }
 

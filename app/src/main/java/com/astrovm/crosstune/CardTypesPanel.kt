@@ -27,7 +27,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -319,8 +318,10 @@ private fun WordsLayer(line: SavedLine, side: CardSide, wordsAs: List<WordsAs>, 
         menu = { menuButton ->
             ScreenMenu(menuButton, expanded = formats, onDismissRequest = { formats = false }) {
                 choices.forEach { shown ->
-                    DropdownMenuItem(text = { Text(nameOf(shown)) }, onClick = { onChange(side.copy(wordsAs = shown)); formats = false },
-                        trailingIcon = { if (side.wordsAs == shown) AppIcon(R.drawable.ic_check, contentDescription = null) })
+                    PickedChoice(nameOf(shown), side.wordsAs == shown, onClick = {
+                        onChange(side.copy(wordsAs = shown))
+                        formats = false
+                    })
                 }
             }
         }

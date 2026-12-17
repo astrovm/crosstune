@@ -1,5 +1,11 @@
 package com.astrovm.crosstune
 
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
+
 private val lyricWord = phoneRegex("""[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*""")
 
 /** More of a copy's words than this with a capital is title case. German's nouns stay well under it. */
@@ -81,3 +87,135 @@ internal fun lettersApart(a: String, b: String): Int {
     }
     return row[b.length]
 }
+
+/** A character NetEase lost, as it writes it: "Don't锟斤拷锟斤拷look". */
+private val lostCharacters = phoneRegex("""$SPACES_START\s*+(?:锟斤拷)++\s*+""")
+
+/** UTF-8 read once as Windows-1252 or Latin-1: "Ã¢" for "â", "â€™" for "’". */
+private val misread = phoneRegex("""[ÃÂâ][\u0080-\u00BF\u0152\u0153\u0160\u0161\u0178\u017D\u017E\u0192\u02C6\u02DC\u2013\u2014\u2018-\u201E\u2020-\u2022\u2026\u2030\u2039\u203A\u20AC\u2122]""")
+
+/**
+ * [line] as it was meant to read, where a site broke it in a way that can be undone: an apostrophe
+ * stored escaped, a space that never breaks, a lost character, or UTF-8 read once as Windows-1252 or Latin-1.
+ */
+internal fun mended(line: String): String {
+    // A space that never breaks would keep a long line from wrapping between its words.
+    var mended = line.replace("\\'", "'").replace('\u00a0', ' ')
+    if (lostCharacters.containsMatchIn(mended)) mended = mended.replace(lostCharacters, " ").trim()
+    if (misread.containsMatchIn(mended)) {
+        val bytes = strictly(mended, charset("windows-1252")) ?: strictly(mended, Charsets.ISO_8859_1)
+        mended = bytes?.let { readStrictly(it) } ?: mended
+    }
+    return mended
+}
+
+/**
+ * Whether [words] are in capitals, nearly every letter that has them, as some sites keep a whole song. Read letter by
+ * letter, a letter past U+FFFF whole.
+ */
+internal fun inCapitals(words: String): Boolean {
+    val cased = words.codePoints().filter { Character.isLetter(it) && Character.toLowerCase(it) != Character.toUpperCase(it) }.toArray()
+    return cased.size >= MIN_CASED_LETTERS && cased.count(Character::isUpperCase) >= cased.size * CAPITALS_SHARE
+}
+
+/**
+ * [line], written in capitals, as a sentence is written: a capital to start it and each sentence in
+ * it, and I. Letter for letter, a letter past U+FFFF whole, so words timed one by one can be cut from it again.
+ */
+internal fun inSentenceCase(line: String): String {
+    val letters = line.codePoints().map(Character::toLowerCase).toArray()
+    var capital = true
+    for (i in letters.indices) {
+        val letter = letters[i]
+        val alone = letters.getOrNull(i - 1)?.let(Character::isLetter) != true && letters.getOrNull(i + 1)?.let(Character::isLetter) != true
+        when {
+            letter in SENTENCE_ENDS -> capital = true
+            !Character.isLetter(letter) -> Unit
+            capital -> letters[i] = Character.toUpperCase(letter).also { capital = false }
+            letter == 'i'.code && alone -> letters[i] = 'I'.code
+        }
+    }
+    return String(letters, 0, letters.size)
+}
+
+/** What ends a sentence in a line: ".", "!" or "?". */
+private val SENTENCE_ENDS = ".!?".map(Char::code)
+
+/**
+ * Consecutive capital words are a phrase; spelled-out letters such as Y M C A aren't words. Read letter by letter, a
+ * letter past U+FFFF whole, "𐐀" (Deseret) too.
+ */
+private fun capitalWord(word: String) = word.codePoints().anyMatch(Character::isUpperCase) && word.codePoints().noneMatch(Character::isLowerCase)
+
+/** Where each letter of [line]'s capital phrases is, as `\S+` reads its words: between spaces a pattern reads. */
+internal fun capitalLetters(line: String): Set<Int> {
+    val words = mutableListOf<IntRange>()
+    var start = -1
+    // To the end too, which ends the last word.
+    var at = 0
+    while (at <= line.length) {
+        val space = at == line.length || isPatternSpace(line[at])
+        if (space && start != -1) words += start until at
+        if (space) start = -1 else if (start == -1) start = at
+        at++
+    }
+    return words.windowed(2).filter { pair -> pair.all { capitalWord(line.substring(it)) } && pair.any { line.substring(it).codePoints().filter(Character::isLetter).count() > 1 } }
+        .flatten().flatMap { it }.toSet()
+}
+
+internal fun capitalLine(line: String) = capitalLetters(line).isNotEmpty()
+
+internal fun needsSentenceCase(words: String) = inCapitals(words) || words.lines().any(::capitalLine)
+
+/** Nearly all-capital sheets cannot supply names, even when a contributor missed a letter. */
+internal fun caseEvidence(copy: String) = if (inCapitals(copy)) "" else copy.lines().joinToString("\n") { line ->
+    val capitals = capitalLetters(line)
+    if (line.codePoints().noneMatch(Character::isLowerCase)) "" else buildString {
+        var at = 0
+        while (at < line.length) {
+            val letter = line.codePointAt(at)
+            appendCodePoint(if (at in capitals) Character.toLowerCase(letter) else letter)
+            at += Character.charCount(letter)
+        }
+    }
+}
+
+/** Replaces each timed word's text with the matching slice of [line], which has the same character length. */
+internal fun List<TimedWord>.withTextsFrom(line: String): List<TimedWord> {
+    var at = 0
+    return map { word -> word.copy(text = line.substring(at, at + word.text.length)).also { at += word.text.length } }
+}
+
+/** Letters with a case a song needs, and the share of them in capitals, to count as written in capitals. */
+private const val MIN_CASED_LETTERS = 20
+private const val CAPITALS_SHARE = 0.9
+
+private fun strictly(text: String, charset: Charset): ByteArray? = try {
+    charset.newEncoder().onUnmappableCharacter(CodingErrorAction.REPORT).encode(CharBuffer.wrap(text)).let { buffer -> ByteArray(buffer.remaining()).also(buffer::get) }
+} catch (_: CharacterCodingException) {
+    null
+}
+
+private fun readStrictly(bytes: ByteArray): String? = try {
+    Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
+} catch (_: CharacterCodingException) {
+    null
+}
+
+/**
+ * Whether [words] are UTF-8 read as GBK and kept so, as NetEase has some Korean songs: "누군가" as
+ * "雸勱蛋臧". Read back, over half of them is Korean; real Chinese or Japanese, a tenth at most, and
+ * a few characters alone can be either.
+ */
+internal fun readAsGbk(words: String): Boolean {
+    val han = words.count { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+    if (han < GARBLED_MIN_HAN) return false
+    val korean = String(words.toByteArray(charset("GBK")), Charsets.UTF_8).count { it in '\uAC00'..'\uD7A3' }
+    return korean * 5 >= han * 2
+}
+
+/** How many Chinese characters it takes to tell garbled Korean from real Chinese or Japanese. */
+private const val GARBLED_MIN_HAN = 10
+
+/** Whether any of it is written in Latin letters. */
+internal fun String.hasLatin() = any { it in 'a'..'z' || it in 'A'..'Z' }
