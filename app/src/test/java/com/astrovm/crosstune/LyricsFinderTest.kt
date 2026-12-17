@@ -3366,16 +3366,16 @@ class LyricsFinderTest {
         val result = runBlocking { finder.firstLook(MusicMetadata("Song", "Band", recordingId = "")) }
         // Cleaned of the note on how it's played, as shown.
         assertEquals("Fresh sheet", (result.lyrics as Lyrics.Found).words)
-        // Looked up and cleaned on the matching dispatcher.
-        assertTrue("Expected matching dispatches for lookup and clean, got ${matching.dispatched.get()}", matching.dispatched.get() >= 2)
+        // Lookup dispatches carry Answers in the context; cleaning runs in its own matching dispatch outside Answers.
+        assertEquals(1, matching.outsideLookup.get())
     }
 
-    /** Runs each block where it's sent, counting how many were. */
+    /** Runs each block where it's sent, counting dispatches outside the Answers lookup context. */
     private class CountingDispatcher : CoroutineDispatcher() {
-        val dispatched = AtomicInteger()
+        val outsideLookup = AtomicInteger()
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
-            dispatched.incrementAndGet()
+            if ("Answers" !in context.toString()) outsideLookup.incrementAndGet()
             block.run()
         }
     }
