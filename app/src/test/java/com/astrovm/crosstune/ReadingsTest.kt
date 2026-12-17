@@ -2883,6 +2883,13 @@ class ReadingsTest {
     }
 
     @Test
+    fun aDrawingOutSmallVowelFollowedByAnotherSmallKanaIsStillBlocked() {
+        val tokenizer = SmallKanaTokenizer { Readings.oldKana }
+        // ェ and the ぇ before it draw out, but ャ does not: ェャ is still a wrong start.
+        assertNull(tokenizer.searched("ぇぇェャ", 0))
+    }
+
+    @Test
     fun consecutiveKanaSearchWindowsKeepTheirText() {
         val line = "もっともっともっと"
         fun check() = assertEquals(List(3) { "もっと" to "もっと" }, Readings.words(line, Script.JAPANESE).map { it.text to it.lookup })
