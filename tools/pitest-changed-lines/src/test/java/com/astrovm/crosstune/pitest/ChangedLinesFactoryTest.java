@@ -698,16 +698,16 @@ public class ChangedLinesFactoryTest {
 
     @Test
     public void onlyTheLostLetterBoundaryAtDelIsLeftOutOfTheLyricsFinder() {
-        assertTrue(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "changed conditional boundary", 551)));
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "negated conditional", 551)));
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "changed conditional boundary", 552)));
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 551)));
-        assertTrue(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 566, 184)));
+        assertTrue(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "changed conditional boundary", 546)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "negated conditional", 546)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "changed conditional boundary", 547)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 546)));
+        assertTrue(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 561, 184)));
         // The capitals' own boundary on the line before, and another index on the line, change what is read.
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 565, 114)));
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 566, 178)));
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "negated conditional", 566, 184)));
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinder", "isLostLetter", "changed conditional boundary", 551)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 560, 114)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 561, 178)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "negated conditional", 561, 184)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinder", "isLostLetter", "changed conditional boundary", 546)));
     }
 
     private static MutationDetails lyricsFinder(String owner, String method, String change, int line) {

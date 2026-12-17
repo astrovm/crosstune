@@ -338,7 +338,7 @@ internal class ExactMatcher(
      * which a single song is opened with.
      */
     private suspend fun matchForQueue(target: MusicService, metadata: MusicMetadata): String? {
-        if (metadata.type != ItemType.TRACK || target !in setOf(MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE)) {
+        if (!isYouTubeSearchSong(target, metadata.type)) {
             return (match(target, metadata).match as? Match.Found)?.url
         }
         metadata.url?.let(MusicLinks::linkFor)?.youtubeVideoOn(target)?.let { return it }
@@ -3998,7 +3998,7 @@ internal class ExactMatcher(
         private const val ARTIST_ALIAS_WAIT_MS = 1_000L + MusicBrainz.ASK_GAP_MS
 
         /** Apple's trackExplicitness: an explicit edition, or a clean one, edited or never explicit. */
-        private val EXPLICITNESS = mapOf("explicit" to true, "cleaned" to false, "notExplicit" to false)
+        private val EXPLICITNESS = MetadataParsers.appleExplicitness
         const val TIMEOUT_MS = 5_000L
 
         /** How many of the Spotify songs ListenBrainz knows by a name are read to find the one. */
@@ -4121,7 +4121,7 @@ internal class ExactMatcher(
         private val NAMING_STORES = listOf("JP", "KR", "TW", "HK", "CN")
 
         /** The scripts the stores in [NAMING_STORES] write names in. */
-        private val EAST_ASIAN = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.HANGUL)
+        private val EAST_ASIAN = SongNames.EAST_ASIAN
         private val NO_OTHER_SCRIPT = setOf(Character.UnicodeScript.LATIN, Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED, Character.UnicodeScript.UNKNOWN)
 
         /** Kana, the long vowel mark ー too, which a title written as it reads is all of. */

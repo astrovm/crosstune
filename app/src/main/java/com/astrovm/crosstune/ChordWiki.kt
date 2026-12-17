@@ -448,14 +448,14 @@ internal fun chordWikiTitles(title: String): List<String> = listOf(title, withou
 private fun withoutCredit(title: String): String {
     val close = title.indexOfLast { it in CREDIT_CLOSES }.takeIf { it != -1 } ?: return title
     // Only spaces may follow: each line break that a pattern's "$" ends before is a space too.
-    val end = spacesEnd(title, close + 1).takeIf { it == title.length } ?: return title
+    if (spacesEnd(title, close + 1) != title.length) return title
     val credit = if (bracketsInOrder(title, CREDIT_OPENS, CREDIT_CLOSES)) {
         bracketTags(title, CREDIT_OPENS, CREDIT_CLOSES).last().first.takeIf { creditAt(title, it) }
     } else {
         val after = title.lastIndexOfAny(CREDIT_CLOSES.toCharArray(), close - 1)
         (after + 1 until close).firstOrNull { creditAt(title, it) }
     } ?: return title
-    return title.substring(0, spacesStart(title, credit)) + title.substring(end)
+    return title.substring(0, spacesStart(title, credit))
 }
 
 private const val CREDIT_OPENS = "（("
@@ -485,7 +485,6 @@ private fun chordWikiHit(text: String, href: String): ChordWikiHit? {
 
 private val ANCHOR = phoneRegex("""<a\b""", RegexOption.IGNORE_CASE)
 private val ADDRESS = phoneRegex("""\bhref=${'"'}""", RegexOption.IGNORE_CASE)
-private val ANCHOR_CLOSE = phoneRegex("</a>", RegexOption.IGNORE_CASE)
 
 /**
  * Each link in [page], its address and what it shows, as main's `<a\b[^>]*\bhref="([^"]*)"[^>]*>(.*?)</a>` read them: of
@@ -496,10 +495,8 @@ private val ANCHOR_CLOSE = phoneRegex("</a>", RegexOption.IGNORE_CASE)
 internal fun chordWikiLinks(page: String): Sequence<Pair<String, String>> = sequence {
     val addresses = linkAddresses(page)
     val opens = ANCHOR.toPattern().matcher(page)
-    val closes = ANCHOR_CLOSE.toPattern().matcher(page)
+    val closes = NextFound(page, "</a>", ignoreCase = true)
     val firstCloses = NextFound(page, ">")
-    var closeStart = -1
-    var closeEnd = -1
     var last = -1
     var from = 0
     while (opens.find()) {
@@ -511,13 +508,9 @@ internal fun chordWikiLinks(page: String): Sequence<Pair<String, String>> = sequ
         val address = addresses.getOrNull(last)?.takeIf { (opens.end()..firstClose).contains(it[0]) } ?: continue
         val shown = address[3] + 1
         // A `</a>` comes after it, as it's one of [addresses].
-        while (closeStart < shown) {
-            closes.find()
-            closeStart = closes.start()
-            closeEnd = closes.end()
-        }
+        val closeStart = closes.from(shown)
         yield(page.substring(address[1], address[2]) to page.substring(shown, closeStart))
-        from = closeEnd
+        from = closeStart + "</a>".length
     }
 }
 

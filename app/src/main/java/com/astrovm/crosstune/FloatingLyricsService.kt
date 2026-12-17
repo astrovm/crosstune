@@ -35,6 +35,7 @@ import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.addCallback
 import androidx.annotation.VisibleForTesting
 import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.ComposeView
@@ -91,17 +92,20 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
     /** The screen and language the cover window was drawn for, so a new screen or picked language draws it again. */
     private var coverHost: FloatingHost? = null
     private var coverLanguage: String? = null
-    private val params = WindowManager.LayoutParams(
+    private fun overlayParams(width: Int, height: Int, flags: Int, format: Int = PixelFormat.TRANSLUCENT, aligned: Boolean = true) =
+        WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, format).apply {
+            if (aligned) gravity = Gravity.TOP or Gravity.START
+        }
+
+    private val params = overlayParams(
         WindowManager.LayoutParams.MATCH_PARENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             // Told of a touch anywhere else, which puts the buttons away.
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
             // Hardware drawn, which the visuals behind the words need.
-            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-        PixelFormat.TRANSLUCENT
-    ).apply { gravity = Gravity.TOP or Gravity.START }
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+    )
 
     /**
      * On a TV, the whole screen, over the app a song plays in, which stops once anything's in front of
@@ -109,12 +113,12 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
      * a TV shows the video on a plane of its own under the window, which any see-through pixel, as the
      * visuals have, would let through.
      */
-    private val coverParams = WindowManager.LayoutParams(
+    private val coverParams = overlayParams(
         WindowManager.LayoutParams.MATCH_PARENT,
         WindowManager.LayoutParams.MATCH_PARENT,
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-        PixelFormat.OPAQUE
+        PixelFormat.OPAQUE,
+        aligned = false
     )
 
     /**
@@ -122,26 +126,22 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
      * takes one: the way out that's always there, notification or not.
      */
     private var unlock: ImageView? = null
-    private val unlockParams = WindowManager.LayoutParams(
+    private val unlockParams = overlayParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-        PixelFormat.TRANSLUCENT
-    ).apply { gravity = Gravity.TOP or Gravity.START }
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+    )
 
     /**
      * Shown while the words are dragged, near the bottom: dropped on it, they close. It only marks the
      * spot; touches go through it.
      */
     private var closeTarget: ImageView? = null
-    private val closeParams = WindowManager.LayoutParams(
+    private val closeParams = overlayParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-        PixelFormat.TRANSLUCENT
-    ).apply { gravity = Gravity.TOP or Gravity.START }
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+    )
 
     /** The settings viewport owns its scrolling and slider gestures. */
     private var editor: Rect? = null
@@ -265,42 +265,50 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         windows.updateViewLayout(view, params)
     }
 
+    private fun themedComposeView(words: Context, host: FloatingHost, body: @Composable (UiState) -> Unit) =
+        ComposeView(words).apply {
+            setContent {
+                val state = host.state
+                CrosstuneTheme(darkTheme = host.dark, palette = state.palette, pureBlack = state.pureBlack) {
+                    body(state)
+                }
+            }
+        }
+
+    private fun attachOverlay(frame: FrameLayout, content: ComposeView, layoutParams: WindowManager.LayoutParams): FrameLayout {
+        frame.addView(content)
+        frame.setViewTreeLifecycleOwner(this)
+        frame.setViewTreeSavedStateRegistryOwner(this)
+        view = frame
+        registry.currentState = Lifecycle.State.RESUMED
+        windows.addView(frame, layoutParams)
+        return frame
+    }
+
     private fun show(host: FloatingHost) {
         // Taken back in Android's settings since Crosstune was left, so there's nothing to float on, and Crosstune is told.
         if (!Settings.canDrawOverlays(this)) return close()
         place(host.state.floating)
         val words = AppLanguage.words(applicationContext)
-        val content = ComposeView(words).apply {
-            setContent {
-                val state = host.state
-                CrosstuneTheme(darkTheme = host.dark, palette = state.palette, pureBlack = state.pureBlack) {
-                    FloatingOverApps(
-                        state,
-                        FloatingActions(
-                            onOpen = { startActivity(openIntent()) },
-                            onToggleListening = host::toggleListening,
-                            onPlayPause = host::playPause,
-                            onLock = { host.update(host.state.floating.copy(locked = true)) },
-                            onClose = ::close,
-                            onChange = host::update,
-                            onSave = { host.update(host.state.floating) },
-                            onEditorAt = { editor = it },
-                            learning = host.actions
-                        ),
-                        controls = controls.value,
-                        onControls = { controls.value = it }
-                    )
-                }
-            }
+        val content = themedComposeView(words, host) { state ->
+            FloatingOverApps(
+                state,
+                FloatingActions(
+                    onOpen = { startActivity(openIntent()) },
+                    onToggleListening = host::toggleListening,
+                    onPlayPause = host::playPause,
+                    onLock = { host.update(host.state.floating.copy(locked = true)) },
+                    onClose = ::close,
+                    onChange = host::update,
+                    onSave = { host.update(host.state.floating) },
+                    onEditorAt = { editor = it },
+                    learning = host.actions
+                ),
+                controls = controls.value,
+                onControls = { controls.value = it }
+            )
         }
-        val view = GestureFrame(words, host).apply {
-            addView(content)
-            setViewTreeLifecycleOwner(this@FloatingLyricsService)
-            setViewTreeSavedStateRegistryOwner(this@FloatingLyricsService)
-        }
-        this.view = view
-        registry.currentState = Lifecycle.State.RESUMED
-        windows.addView(view, params)
+        val view = attachOverlay(GestureFrame(words, host), content, params)
         // Locked, touches pass through to the app below, which Android only allows from a window it can see through.
         lifecycleScope.launch {
             snapshotFlow { host.state.floating.locked }.collect { locked ->
@@ -326,14 +334,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         coverHost = host
         coverLanguage = AppLanguage.current(this)
         val words = AppLanguage.words(applicationContext)
-        val content = ComposeView(words).apply {
-            setContent {
-                val state = host.state
-                CrosstuneTheme(darkTheme = host.dark, palette = state.palette, pureBlack = state.pureBlack) {
-                    CrosstuneScreen(state, host.actions)
-                }
-            }
-        }
+        val content = themedComposeView(words, host) { state -> CrosstuneScreen(state, host.actions) }
         // Back goes back in the screen covering another app, as it does in Crosstune, and from its main screen closes it. That
         // last step is a callback, always there, rather than the dispatcher's fallback, so Android always has one to ask.
         val back = OnBackPressedDispatcher().apply { addCallback { close() } }
@@ -341,19 +342,14 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
             override val onBackPressedDispatcher = back
             override val lifecycle: Lifecycle = registry
         }
-        val view = BackFrame(words, back).apply {
-            addView(content)
+        val frame = BackFrame(words, back).apply {
             // Said to scroll, so Android leaves the keyboard to the screen, which makes room for it itself, as in
             // MainActivity's window. Left to choose for a window with nothing said to scroll, Android slides it up as
             // well, so the keyboard is counted twice (Issue #1530).
             isScrollContainer = true
-            setViewTreeLifecycleOwner(this@FloatingLyricsService)
-            setViewTreeSavedStateRegistryOwner(this@FloatingLyricsService)
             setViewTreeOnBackPressedDispatcherOwner(owner)
         }
-        this.view = view
-        registry.currentState = Lifecycle.State.RESUMED
-        windows.addView(view, coverParams)
+        val view = attachOverlay(frame, content, coverParams)
         tieBack(view, back)
     }
 

@@ -539,7 +539,7 @@ internal object ChordSheets {
 
     /** The fret [value] names, when it's a guitar fret; words and a number past the neck are not. */
     private fun chordWikiCapo(value: String): Int? {
-        val number = phoneRegex("""\d+""").find(value)?.value?.toIntOrNull() ?: return null
+        val number = CAPO_NUMBER.find(value)?.value?.toIntOrNull() ?: return null
         return number.takeIf { it <= 24 }
     }
 
@@ -936,4 +936,6 @@ internal object ChordSheets {
             return base.lowercaseChar()
         }
     }
+
+    private val CAPO_NUMBER = phoneRegex("""\d+""")
 }

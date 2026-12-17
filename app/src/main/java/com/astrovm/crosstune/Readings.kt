@@ -1637,7 +1637,7 @@ internal object Readings {
      * The dictionary draws out おう as おー, but not えい, as in せんせい, said せんせー. The old ゑい too, which a reading put
      * right keeps as written.
      */
-    private fun drawnOutE(kana: String) = kana.replace("ゑい", "ゑー").replace(phoneRegex("([えけげせぜてでねへべぺめれ])い"), "$1ー")
+    private fun drawnOutE(kana: String) = kana.replace("ゑい", "ゑー").replace(DRAWN_OUT_E, "$1ー")
 
     /**
      * A word as the dictionary splits a line, with how it reads and what part of speech it is, and
@@ -3319,7 +3319,7 @@ internal object Readings {
     private fun inLine(at: Int, given: List<Given>) = at + given.filter { it.end <= at }.sumOf { it.brackets.length }
 
     /** A kanji's [kana] as it's said, せんせい as せんせー and しょう as しょー: drawn out, as romaji shows it. */
-    private fun longVowels(kana: String) = drawnOutE(kana).replace(phoneRegex("([おこごそぞとどのほぼぽもよろょ])う"), "$1ー")
+    private fun longVowels(kana: String) = drawnOutE(kana).replace(LONG_OU, "$1ー")
 
     /**
      * The line in romaji, as it's said or [typed]. A verb with its endings is one word, e.g.
@@ -3347,7 +3347,7 @@ internal object Readings {
             pending = if (continues) pending + text else text
             before = word.last()
         }
-        return line.append(romaji(pending, typed)).toString().replace(phoneRegex("""\s+"""), " ").trim()
+        return line.append(romaji(pending, typed)).toString().replace(WHITESPACE_RUN, " ").trim()
     }
 
     private val COMBINING = setOf('\u3099', '\u309a')
@@ -3774,9 +3774,9 @@ internal object Readings {
             // ड़ is typed d, as in "Ud Chala"; ऋ is ri, as in "kripa".
             word = word.replace("ṛ", "d").replace("r\u0325", "ri")
         }
-        return phoneRegex("ch?").replaceEach(word) { if (it.value == "ch") "chh" else "ch" }
+        return INDIC_CH.replaceEach(word) { if (it.value == "ch") "chh" else "ch" }
             .replace("ś", "sh").replace("ṣ", "sh")
-            .replace(phoneRegex("ṁ(?=[pbm])"), "m").replace("ṁ", "n").replace("m\u0310", "n")
+            .replace(INDIC_ANUSVARA, "m").replace("ṁ", "n").replace("m\u0310", "n")
     }
 
     private fun latinized(line: String): LineReading = latin(line).let { LineReading(listOf(Ruby(line)), it, it) }
@@ -4065,4 +4065,9 @@ internal object Readings {
         'ㅈ' to 'ㅊ', 'ㅊ' to 'ㅊ', 'ㅂ' to 'ㅍ', 'ㅍ' to 'ㅍ'
     )
     private val NASAL = mapOf('ㄱ' to 'ㅇ', 'ㄷ' to 'ㄴ', 'ㅂ' to 'ㅁ')
+    private val DRAWN_OUT_E = phoneRegex("([えけげせぜてでねへべぺめれ])い")
+    private val LONG_OU = phoneRegex("([おこごそぞとどのほぼぽもよろょ])う")
+    private val WHITESPACE_RUN = phoneRegex("""\s+""")
+    private val INDIC_CH = phoneRegex("ch?")
+    private val INDIC_ANUSVARA = phoneRegex("ṁ(?=[pbm])")
 }

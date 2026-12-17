@@ -333,9 +333,7 @@ internal data class UiState(
     /** What Copy and Share can give, once this result has a link for the destination. */
     fun destinationUrl(): String? {
         val destination = resultDestination
-        link?.takeIf { it.service != null && destination.matchService == it.service }?.let { return destination.adapt(it.url) }
-        // YouTube and YouTube Music play the same videos, so one is shared as itself in the other.
-        link?.takeIf { result?.type == ItemType.TRACK }?.youtubeVideoOn(destination.matchService)?.let { return destination.adapt(it) }
+        link?.directUrl(result?.type, destination, includePlaylist = false)?.let { return it }
         // A missing song is shared where it is, unless searching anyway was picked.
         link?.takeIf { resultMissing && notFoundAction != NotFoundAction.SEARCH && it.service != null }?.let { return it.url }
         return destinationUrls[destination]?.url?.let(TrackingLinks::clean)
@@ -346,6 +344,15 @@ internal data class UiState(
 
     /** Where links like [link] go unless changed for one result: their frontend's rule, then their service's. */
     fun ruleFor(link: MusicLink): Destination? = link.frontend?.let { frontendRules[it] } ?: rules[link.service]
+}
+
+/** The link's own URL on [destination] when it already belongs to it or shares a YouTube video or playlist. */
+internal fun MusicLink.directUrl(type: ItemType?, destination: Destination, includePlaylist: Boolean = true): String? {
+    val matchService = destination.matchService ?: return null
+    if (service == matchService) return destination.adapt(url)
+    if (includePlaylist) youtubePlaylistOn(matchService)?.let { return destination.adapt(it) }
+    if (type == ItemType.TRACK) youtubeVideoOn(matchService)?.let { return destination.adapt(it) }
+    return null
 }
 
 /** One-shot requests for the Activity, delivered even if they arrive while it is being recreated. */
@@ -398,12 +405,6 @@ internal data class ChatGptState(
     val model: String? = null
 )
 
-/**
- * Saved lines being practised as cards, [queue] the ones left, the one shown first. Each asks the
- * line as written, which plays in the music app as [sound] says, and shows how it reads and what it
- * means once [turned]. With none left, the session's done; with none at all, none was due: all are
- * caught up.
- */
 /** A song a music app plays on the phone, with where it is and what the app lets be done, when it says. */
 internal data class NowPlaying(val song: MusicMetadata, val following: Following? = null)
 
@@ -452,6 +453,12 @@ internal data class PlayerState(
     val byLine: String get() = if (songless) (following?.app ?: stationAppLabel).orEmpty() else song.artist
 }
 
+/**
+ * Saved lines being practised as cards, [queue] the ones left, the one shown first. Each asks the
+ * line as written, which plays in the music app as [sound] says, and shows how it reads and what it
+ * means once [turned]. With none left, the session's done; with none at all, none was due: all are
+ * caught up.
+ */
 internal data class Practice(
     val queue: List<SavedLine> = emptyList(),
     /** How many cards the session has, and how many are done, for how far along it is. */

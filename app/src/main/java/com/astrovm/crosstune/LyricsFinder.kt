@@ -22,11 +22,6 @@ import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.CharBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.Charset
-import java.nio.charset.CodingErrorAction
 import java.text.Normalizer
 import java.util.concurrent.ConcurrentLinkedQueue
 
@@ -566,140 +561,6 @@ private fun String.inCaseOf(written: String): String = when {
     written.first().isUpperCase() -> replaceFirstChar(Char::uppercaseChar)
     else -> this
 }
-
-/** A character NetEase lost, as it writes it: "Don't锟斤拷锟斤拷look". */
-private val lostCharacters = phoneRegex("""$SPACES_START\s*+(?:锟斤拷)++\s*+""")
-
-/** UTF-8 read once as Windows-1252 or Latin-1: "Ã¢" for "â", "â€™" for "’". */
-private val misread = phoneRegex("""[ÃÂâ][\u0080-\u00BF\u0152\u0153\u0160\u0161\u0178\u017D\u017E\u0192\u02C6\u02DC\u2013\u2014\u2018-\u201E\u2020-\u2022\u2026\u2030\u2039\u203A\u20AC\u2122]""")
-
-/**
- * [line] as it was meant to read, where a site broke it in a way that can be undone: an apostrophe
- * stored escaped, a space that never breaks, a lost character, or UTF-8 read once as Windows-1252 or Latin-1.
- */
-internal fun mended(line: String): String {
-    // A space that never breaks would keep a long line from wrapping between its words.
-    var mended = line.replace("\\'", "'").replace('\u00a0', ' ')
-    if (lostCharacters.containsMatchIn(mended)) mended = mended.replace(lostCharacters, " ").trim()
-    if (misread.containsMatchIn(mended)) {
-        val bytes = strictly(mended, charset("windows-1252")) ?: strictly(mended, Charsets.ISO_8859_1)
-        mended = bytes?.let { readStrictly(it) } ?: mended
-    }
-    return mended
-}
-
-/**
- * Whether [words] are in capitals, nearly every letter that has them, as some sites keep a whole song. Read letter by
- * letter, a letter past U+FFFF whole.
- */
-private fun inCapitals(words: String): Boolean {
-    val cased = words.codePoints().filter { Character.isLetter(it) && Character.toLowerCase(it) != Character.toUpperCase(it) }.toArray()
-    return cased.size >= MIN_CASED_LETTERS && cased.count(Character::isUpperCase) >= cased.size * CAPITALS_SHARE
-}
-
-/**
- * [line], written in capitals, as a sentence is written: a capital to start it and each sentence in
- * it, and I. Letter for letter, a letter past U+FFFF whole, so words timed one by one can be cut from it again.
- */
-internal fun inSentenceCase(line: String): String {
-    val letters = line.codePoints().map(Character::toLowerCase).toArray()
-    var capital = true
-    for (i in letters.indices) {
-        val letter = letters[i]
-        val alone = letters.getOrNull(i - 1)?.let(Character::isLetter) != true && letters.getOrNull(i + 1)?.let(Character::isLetter) != true
-        when {
-            letter in SENTENCE_ENDS -> capital = true
-            !Character.isLetter(letter) -> Unit
-            capital -> letters[i] = Character.toUpperCase(letter).also { capital = false }
-            letter == 'i'.code && alone -> letters[i] = 'I'.code
-        }
-    }
-    return String(letters, 0, letters.size)
-}
-
-/** What ends a sentence in a line: ".", "!" or "?". */
-private val SENTENCE_ENDS = ".!?".map(Char::code)
-
-/**
- * Consecutive capital words are a phrase; spelled-out letters such as Y M C A aren't words. Read letter by letter, a
- * letter past U+FFFF whole, "𐐀" (Deseret) too.
- */
-private fun capitalWord(word: String) = word.codePoints().anyMatch(Character::isUpperCase) && word.codePoints().noneMatch(Character::isLowerCase)
-
-/** Where each letter of [line]'s capital phrases is, as `\S+` reads its words: between spaces a pattern reads. */
-private fun capitalLetters(line: String): Set<Int> {
-    val words = mutableListOf<IntRange>()
-    var start = -1
-    // To the end too, which ends the last word.
-    var at = 0
-    while (at <= line.length) {
-        val space = at == line.length || isPatternSpace(line[at])
-        if (space && start != -1) words += start until at
-        if (space) start = -1 else if (start == -1) start = at
-        at++
-    }
-    return words.windowed(2).filter { pair -> pair.all { capitalWord(line.substring(it)) } && pair.any { line.substring(it).codePoints().filter(Character::isLetter).count() > 1 } }
-        .flatten().flatMap { it }.toSet()
-}
-
-private fun capitalLine(line: String) = capitalLetters(line).isNotEmpty()
-
-private fun needsSentenceCase(words: String) = inCapitals(words) || words.lines().any(::capitalLine)
-
-/** Nearly all-capital sheets cannot supply names, even when a contributor missed a letter. */
-private fun caseEvidence(copy: String) = if (inCapitals(copy)) "" else copy.lines().joinToString("\n") { line ->
-    val capitals = capitalLetters(line)
-    if (line.codePoints().noneMatch(Character::isLowerCase)) "" else buildString {
-        var at = 0
-        while (at < line.length) {
-            val letter = line.codePointAt(at)
-            appendCodePoint(if (at in capitals) Character.toLowerCase(letter) else letter)
-            at += Character.charCount(letter)
-        }
-    }
-}
-
-/** Words timed one by one, [texts], in sentence case as the line they make up. */
-private fun inSentenceCase(texts: List<String>, sentence: (String) -> String): List<String> {
-    val line = sentence(texts.joinToString(""))
-    var at = 0
-    return texts.map { text -> line.substring(at, at + text.length).also { at += text.length } }
-}
-
-/** Letters with a case a song needs, and the share of them in capitals, to count as written in capitals. */
-private const val MIN_CASED_LETTERS = 20
-private const val CAPITALS_SHARE = 0.9
-
-private fun strictly(text: String, charset: Charset): ByteArray? = try {
-    charset.newEncoder().onUnmappableCharacter(CodingErrorAction.REPORT).encode(CharBuffer.wrap(text)).let { buffer -> ByteArray(buffer.remaining()).also(buffer::get) }
-} catch (_: CharacterCodingException) {
-    null
-}
-
-private fun readStrictly(bytes: ByteArray): String? = try {
-    Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-} catch (_: CharacterCodingException) {
-    null
-}
-
-/**
- * Whether [words] are UTF-8 read as GBK and kept so, as NetEase has some Korean songs: "누군가" as
- * "雸勱蛋臧". Read back, over half of them is Korean; real Chinese or Japanese, a tenth at most, and
- * a few characters alone can be either.
- */
-internal fun readAsGbk(words: String): Boolean {
-    val han = words.count { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
-    if (han < GARBLED_MIN_HAN) return false
-    val korean = String(words.toByteArray(charset("GBK")), Charsets.UTF_8).count { it in '\uAC00'..'\uD7A3' }
-    return korean * 5 >= han * 2
-}
-
-/** How many Chinese characters it takes to tell garbled Korean from real Chinese or Japanese. */
-private const val GARBLED_MIN_HAN = 10
-
-/** Whether any of it is written in Latin letters. */
-internal fun String.hasLatin() = any { it in 'a'..'z' || it in 'A'..'Z' }
-
 
 /**
  * The lines up to the credits NetEase closes some songs with: at least two, with nothing sung after
@@ -1427,19 +1288,14 @@ internal class LyricsFinder(
         val track = songsNamed(metadata.title, lookup).singleOrNull { it.optString("trackName") == metadata.title } ?: return null
         val id = track.positiveLong("trackId") ?: return null
         val artist = track.positiveLong("artistId") ?: return null
-        val url = ITUNES_LOOKUP_URL.toHttpUrl().newBuilder().addQueryParameter("id", id.toString()).addQueryParameter("country", "jp").build()
-        val home = (parse(url.toString()) as? JSONObject)?.optJSONArray("results").objects().singleOrNull() ?: return null
+        val url = itunesLookupUrl(id, country = "jp")
+        val home = (parse(url) as? JSONObject)?.optJSONArray("results").objects().singleOrNull() ?: return null
         return track.takeIf { home.optLong("trackId") == id && home.optLong("artistId") == artist && home.optString("trackName") == metadata.artist }
     }
 
     /** Reuse the original title search when checking the other store's name for the recording. */
     private suspend fun songsNamed(song: String, lookup: Answers): List<JSONObject> {
-        val search = ITUNES_SEARCH_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("term", song)
-            .addQueryParameter("country", "us")
-            .addQueryParameter("entity", "song")
-            .addQueryParameter("limit", "$SONGS_OF_A_NAME")
-            .build().toString()
+        val search = itunesSearchUrl(song, entity = "song", limit = SONGS_OF_A_NAME)
         return (lookup.of(search) { parse(search) } as? JSONObject)?.optJSONArray("results").objects()
     }
 
@@ -1487,15 +1343,15 @@ internal class LyricsFinder(
 
     /** Words as kept: the plain words and each timed line, and whether they're still to be timed better. */
     private fun toCache(answer: Lyrics, provisional: Boolean = false): String? = (answer as? Lyrics.Found)?.let { found ->
-        JSONObject()
-            .put("words", found.words)
-            .apply { if (provisional) put("provisional", true) }
-            .apply { if (found.markedInstrumental) put("marked", true) }
-            .apply { found.lengthMs?.let { put("length", it) } }
-            .apply { found.source?.let { put("source", it) } }
-            .apply { if (found.timesBorrowed) put("borrowed", true) }
-            .put("lines", JSONArray().apply { found.lines.forEach { put(lineToCache(it)) } })
-            .toString()
+        JSONObject().apply {
+            put("words", found.words)
+            if (provisional) put("provisional", true)
+            if (found.markedInstrumental) put("marked", true)
+            found.lengthMs?.let { put("length", it) }
+            found.source?.let { put("source", it) }
+            if (found.timesBorrowed) put("borrowed", true)
+            put("lines", JSONArray().apply { found.lines.forEach { put(lineToCache(it)) } })
+        }.toString()
     }
 
     /** A line as kept: when, what, when each of its words is, when they're timed, and when it ends, when that's known. */
@@ -1717,13 +1573,7 @@ internal class LyricsFinder(
 
     /** The genre the US iTunes Store files [artist] under: null when it has no one by that name, or won't answer, and blank when it names none. */
     private suspend fun artistGenre(artist: String, tie: ArtistTie?): String? = answeredOr(null) {
-        val search = ITUNES_SEARCH_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("term", artist)
-            .addQueryParameter("country", "us")
-            .addQueryParameter("entity", "musicArtist")
-            .addQueryParameter("limit", "10")
-            .build()
-        val artists = (parse(search.toString()) as? JSONObject)?.optJSONArray("results").objects()
+        val artists = (parse(itunesSearchUrl(artist, entity = "musicArtist")) as? JSONObject)?.optJSONArray("results").objects()
         // Namesakes go by the genre more of them share than any other, as a DJ of a jazz trumpeter's name may be listed first.
         // Between two, keep the first listed. In a larger tie the first name might be a label (Issue #1324).
         val namesakes = artists.filter { SongNames.sameArtist(it.optString("artistName"), artist) }
@@ -1737,13 +1587,8 @@ internal class LyricsFinder(
 
     /** A singer may be filed under Jazz too. Require two or more of this artist's albums and a strict majority (Issue #1352). */
     private suspend fun wordlessAlbums(artist: Long, timeoutMs: Long): Boolean = answeredOr(false) {
-        val lookup = ITUNES_LOOKUP_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("id", artist.toString())
-            .addQueryParameter("country", "us")
-            .addQueryParameter("entity", "album")
-            .addQueryParameter("limit", "10")
-            .build()
-        val reply = withTimeoutOrNull(timeoutMs) { parse(lookup.toString()) }
+        val lookup = itunesLookupUrl(artist, country = "us", entity = "album", limit = 10)
+        val reply = withTimeoutOrNull(timeoutMs) { parse(lookup) }
         val albums = (reply as? JSONObject)?.optJSONArray("results").objects()
             .filter { it.optString("wrapperType") == "collection" && it.optString("collectionType") == "Album" }
             .take(10)
@@ -1949,13 +1794,7 @@ internal class LyricsFinder(
 
     /** [inStore] asked once, under [metadata]'s title as given. */
     private suspend fun recordingInStore(metadata: MusicMetadata, tie: ArtistTie?): Recording? = answeredOr(null) {
-        val search = ITUNES_SEARCH_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("term", "${metadata.title} ${metadata.artist}")
-            .addQueryParameter("country", "us")
-            .addQueryParameter("entity", "song")
-            .addQueryParameter("limit", "10")
-            .build()
-        val songs = (parse(search.toString()) as? JSONObject)?.optJSONArray("results").objects()
+        val songs = (parse(itunesSearchUrl("${metadata.title} ${metadata.artist}", entity = "song")) as? JSONObject)?.optJSONArray("results").objects()
         // A regional lookup can fail after the US search has already identified a rival.
         tie?.checkRivals(songs)
         // Null when the song's length isn't known.
@@ -2026,11 +1865,7 @@ internal class LyricsFinder(
     /** Whether the store of the country that writes [metadata]'s names so has recording [id] under them. */
     private suspend fun namedAtHome(metadata: MusicMetadata, id: Long): Boolean {
         val store = SongNames.homeStore(metadata.title + metadata.artist) ?: return false
-        val lookup = ITUNES_LOOKUP_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("id", id.toString())
-            .addQueryParameter("country", store)
-            .build()
-        val song = (parse(lookup.toString()) as? JSONObject)?.optJSONArray("results")?.optJSONObject(0) ?: return false
+        val song = (parse(itunesLookupUrl(id, country = store)) as? JSONObject)?.optJSONArray("results")?.optJSONObject(0) ?: return false
         return SongNames.same(song.optString("trackName"), metadata.title) && SongNames.sameArtist(song.optString("artistName"), metadata.artist)
     }
 
@@ -2043,11 +1878,7 @@ internal class LyricsFinder(
      * has no other names.
      */
     private suspend fun ownNames(metadata: MusicMetadata, id: Long): MusicMetadata? = answeredOr(null) {
-        val lookup = ITUNES_LOOKUP_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("id", id.toString())
-            .addQueryParameter("country", "jp")
-            .build()
-        (parse(lookup.toString()) as? JSONObject)?.optJSONArray("results")?.optJSONObject(0)?.let { song ->
+        (parse(itunesLookupUrl(id, country = "jp")) as? JSONObject)?.optJSONArray("results")?.optJSONObject(0)?.let { song ->
             val title = song.optString("trackName").trim()
             val artist = song.optString("artistName").trim()
             metadata.copy(title = title, artist = artist).takeIf {
@@ -2199,7 +2030,7 @@ internal class LyricsFinder(
         val alternate = SongNames.normalize(parts.groupValues[2])
         if (!GENIUS_LATIN_NAME.matches(wanted)) return false
         if (wanted == alternate) return true
-        return wanted.length in GENIUS_FUZZY_LENGTH..GENIUS_MAX_TITLE && SongNames.distance(wanted, alternate) == 1
+        return wanted.length in GENIUS_FUZZY_LENGTH..GENIUS_MAX_TITLE && SongNames.oneEditApart(wanted, alternate)
     }
 
     /**
@@ -2216,7 +2047,7 @@ internal class LyricsFinder(
         // The first box opens with the song's name and "Lyrics", and maybe how the page calls it.
         val opening = lines.firstOrNull()?.takeIf { it.startsWith(title) && " Lyrics" in it }
         val words = lines.drop(if (opening != null) 1 else 0).filterNot { geniusTag.matches(it) }
-            .joinToString("\n").replace(phoneRegex("""\n{3,}"""), "\n\n").trim()
+            .joinToString("\n").replace(blankLines, "\n\n").trim()
         return words.ifEmpty { null }
     }
 
@@ -2290,29 +2121,25 @@ internal class LyricsFinder(
     }
 
     /** What the service said, or null when it said something that isn't a list of answers. */
-    private suspend fun answersFor(metadata: MusicMetadata): List<Answer>? {
-        val url = SEARCH_URL.toHttpUrl().newBuilder()
+    private suspend fun answersFor(metadata: MusicMetadata): List<Answer>? = answersAt(
+        SEARCH_URL.toHttpUrl().newBuilder()
             .addQueryParameter("track_name", metadata.title)
             .addQueryParameter("artist_name", metadata.artist)
-            .build()
+            .build().toString()
+    )
+
+    /** What LRCLIB found for the words [said], wherever in a song's names they are; null as [answersFor]. */
+    private suspend fun answersFor(said: String): List<Answer>? =
+        answersAt(SEARCH_URL.toHttpUrl().newBuilder().addQueryParameter("q", said).build().toString())
+
+    private suspend fun answersAt(url: String): List<Answer>? {
         // LRCLIB answers with a plain list of what it found. Its errors come back as an object
         // naming itself, which is no list of answers, so the difference between "none" and
         // "wouldn't answer" rests on it.
-        val list = parse(url.toString()) as? JSONArray ?: return null
+        val list = parse(url) as? JSONArray ?: return null
         return list.objects().mapNotNull(Answer::of)
     }
 
-    /** What LRCLIB found for the words [said], wherever in a song's names they are; null as [answersFor]. */
-    private suspend fun answersFor(said: String): List<Answer>? {
-        val url = SEARCH_URL.toHttpUrl().newBuilder().addQueryParameter("q", said).build()
-        val list = parse(url.toString()) as? JSONArray ?: return null
-        return list.objects().mapNotNull(Answer::of)
-    }
-
-    /**
-     * NetEase's answer, asked once in a lookup: it's asked for the words it times word by word and
-     * again under the song's names. LRCLIB isn't kept so, as its answer can be that it's busy.
-     */
     /** A same-length cover can still be by someone else. Check the reading of an alternate credit. */
     private fun sameArtistInLatin(one: String, other: String): Boolean {
         val first = Normalizer.normalize(one, Normalizer.Form.NFKC)
@@ -2732,6 +2559,7 @@ internal class LyricsFinder(
         private val writerRole = phoneRegex("Songwriter|Composer|Lyricist")
         private val letrasStanza = phoneRegex("""(?:<br\s*/?>\s*)?</p>\s*<p>""")
         private val letrasBreak = phoneRegex("""<br\s*/?>""")
+        private val blankLines = phoneRegex("""\n{3,}""")
         const val NETEASE_SEARCH_URL = "https://music.163.com/api/search/get"
         const val NETEASE_LYRIC_URL = "https://music.163.com/api/song/lyric"
         const val NETEASE_REFERER = "https://music.163.com/"
@@ -2811,10 +2639,7 @@ internal class LyricsFinder(
             val texts = casing.apply(found.lines.map { it.text })
             val timed = casing.apply(found.lines.map { line -> line.words.joinToString("") { it.text } })
             return found.copy(words = casing.apply(found.words), lines = found.lines.mapIndexed { index, line ->
-                var at = 0
-                line.copy(text = texts[index], words = line.words.map { word ->
-                    word.copy(text = timed[index].substring(at, at + word.text.length)).also { at += word.text.length }
-                })
+                line.copy(text = texts[index], words = line.words.withTextsFrom(timed[index]))
             })
         }
 
@@ -2830,7 +2655,7 @@ internal class LyricsFinder(
             return found.copy(
                 words = found.words.lines().joinToString("\n", transform = ::sentence),
                 lines = found.lines.map { line ->
-                    if (whole || capitalLine(line.text)) line.copy(text = sentence(line.text), words = line.words.zip(inSentenceCase(line.words.map { it.text }, ::sentence)) { word, text -> word.copy(text = text) }) else line
+                    if (whole || capitalLine(line.text)) line.copy(text = sentence(line.text), words = line.words.withTextsFrom(sentence(line.words.joinToString("") { it.text }))) else line
                 }
             )
         }
@@ -2842,7 +2667,7 @@ internal class LyricsFinder(
         const val SAME_TAKE_LENGTH_MS = 15_000L
 
         /** How far apart two copies of the same take of a song may be in length. */
-        const val SAME_LENGTH_MS = 3_000L
+        const val SAME_LENGTH_MS = SAME_RECORDING_LENGTH_MS
 
         private val instrumentalTagWord = phoneRegex("""[\p{L}\p{N}]+""")
         private val INSTRUMENTAL_VERSION_WORDS = setOf("ver", "version", "versao")
@@ -2890,7 +2715,7 @@ private fun timing(answer: LyricsFinder.Lyrics): Int {
 }
 
 /** Whether any of it is written in Japanese: kana, or the kanji Japanese shares with Chinese. */
-private fun String.hasJapanese() = any { it in '\u3040'..'\u30FF' || it in '\u4E00'..'\u9FFF' }
+internal fun String.hasJapanese() = any { it in '\u3040'..'\u30FF' || it in '\u4E00'..'\u9FFF' }
 
 /** Whether any of it is written in Hangul. */
 private fun String.hasHangul() = any { it in '\uAC00'..'\uD7A3' }
@@ -2917,11 +2742,10 @@ private val latinWordBreak = phoneRegex("[^a-z']+")
 private fun latinWords(words: String) = words.lowercase().split(latinWordBreak).filter { it.isNotEmpty() }
 
 /** [isRomaji] for [all] the words of a text with no Japanese in it, as [latinWords] has them. */
-private fun isRomaji(all: List<String>): Boolean {
-    if (all.isEmpty()) return false
-    val japanese = all.count { romajiWord.matches(it) }
-    return japanese * 20 >= all.size * 9 && all.count { it in romajiParticles } >= 3
-}
+private fun isRomaji(all: List<String>): Boolean = all.isRomanized(romajiWord, romajiParticles)
+
+private fun List<String>.isRomanized(syllable: Regex, littleWords: Set<String>): Boolean =
+    isNotEmpty() && count(syllable::matches) * 20 >= size * 9 && count { it in littleWords } >= 3
 
 /** A word that could be Korean in Latin letters: syllables like "geu", "saek", "ttae", "jeong". */
 private val romanizedKoreanWord =
@@ -2941,11 +2765,7 @@ private val koreanLittleWords = setOf(
 internal fun isRomanizedKorean(words: String): Boolean = !words.hasHangul() && !words.hasJapanese() && isRomanizedKorean(latinWords(words))
 
 /** [isRomanizedKorean] for [all] the words of a text with no Hangul or Japanese in it, as [latinWords] has them. */
-private fun isRomanizedKorean(all: List<String>): Boolean {
-    if (all.isEmpty()) return false
-    val korean = all.count { romanizedKoreanWord.matches(it) }
-    return korean * 20 >= all.size * 9 && all.count { it in koreanLittleWords } >= 3
-}
+private fun isRomanizedKorean(all: List<String>): Boolean = all.isRomanized(romanizedKoreanWord, koreanLittleWords)
 
 /** What [words] are written in, when it's Japanese or Korean in Latin letters: Japanese first, when they'd read as either. Split into words once for both. */
 internal fun romanizedScript(words: String): Script? {

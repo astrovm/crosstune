@@ -487,9 +487,13 @@ private fun InlineSheet(onDismiss: () -> Unit, overlays: Overlays, drags: Boolea
                 .fillMaxWidth()
                 .onSizeChanged { pull.tallAs(it.height.toFloat()) }
                 .offset { IntOffset(0, pull.down.roundToInt()) }
-                .then(if (drags) Modifier.nestedScroll(remember(pull) { pull.pastTop { velocity -> letGo(velocity) } }) else Modifier)
-                .then(if (drags) Modifier.pointerInput(pull) { followsTheTouch(pull) } else Modifier)
-                .then(if (drags) Modifier.pointerInput(pull) { pullsDown(pull) { velocity -> letGo(velocity) } } else Modifier)
+                .then(
+                    if (drags) Modifier
+                        .nestedScroll(remember(pull) { pull.pastTop { velocity -> letGo(velocity) } })
+                        .pointerInput(pull) { followsTheTouch(pull) }
+                        .pointerInput(pull) { pullsDown(pull) { velocity -> letGo(velocity) } }
+                    else Modifier
+                )
                 .keepsTheRemote()
         ) {
             Column(modifier = Modifier.navigationBarsPadding().padding(top = if (drags) 0.dp else 24.dp)) {

@@ -1017,9 +1017,7 @@ internal class MediaSessionPlayback(
     private fun forSession(token: MediaSession.Token): PlaybackSource = object : PlaybackSource by this {
         override fun follow(song: MusicMetadata, app: String?, session: Int?) = followSession(song, app, token, session)
         override fun seekTo(song: MusicMetadata, positionMs: Long, app: String?, session: Int?) = seekIn(song, positionMs, app, token, session)
-        override fun playPause(song: MusicMetadata, play: Boolean, app: String?, session: Int?) {
-            if (play) playIn(song, app, token, session) else pauseIn(song, app, token, session)
-        }
+        override fun playPause(song: MusicMetadata, play: Boolean, app: String?, session: Int?) = playPauseIn(song, play, app, token, session)
         override fun pauseApp(app: String) = pauseSession(token, app)
     }
 
@@ -1190,8 +1188,9 @@ internal class MediaSessionPlayback(
      */
     private fun stalled(controller: MediaController, last: Following): Following {
         val state = controller.playbackStateNow
+        val at = now()
         return last.copy(
-            clock = last.clock.copy(positionMs = last.clock.positionAt(now()), atMs = now(), playing = false),
+            clock = last.clock.copy(positionMs = last.clock.positionAt(at), atMs = at, playing = false),
             canSeek = ((state?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L,
             shuffle = modes.shuffles(controller) ?: last.shuffle, repeat = modes.repeats(controller) ?: last.repeat,
             like = state?.let { controller.likeIn(it) }
@@ -1314,17 +1313,11 @@ internal class MediaSessionPlayback(
         }
     }
 
-    override fun playPause(song: MusicMetadata, play: Boolean, app: String?, session: Int?) {
-        if (play) playIn(song, app, null, session) else pauseIn(song, app, null, session)
-    }
+    override fun playPause(song: MusicMetadata, play: Boolean, app: String?, session: Int?) = playPauseIn(song, play, app, null, session)
 
-    private fun pauseIn(song: MusicMetadata, app: String?, token: MediaSession.Token?, session: Int?) {
-        controlling { appFor(song, app = app, token = token, session = session)?.clockCommand("pause") { pause() } }
-    }
-
-    private fun playIn(song: MusicMetadata, app: String?, token: MediaSession.Token?, session: Int?) {
+    private fun playPauseIn(song: MusicMetadata, play: Boolean, app: String?, token: MediaSession.Token?, session: Int?) {
         // Taken back meanwhile, the song just keeps on as it was.
-        controlling { appFor(song, app = app, token = token, session = session)?.clockCommand("play") { play() } }
+        controlling { appFor(song, app = app, token = token, session = session)?.clockCommand(if (play) "play" else "pause") { if (play) play() else pause() } }
     }
 
     override fun pauseApp(app: String) {
@@ -1567,7 +1560,7 @@ internal class MediaSessionPlayback(
 
     override suspend fun playSong(song: MusicMetadata, app: String?, link: String?, mustStart: Boolean, orLastPlayed: Boolean): Boolean {
         // Without the user's say-so Android shows none, and says so by throwing; an app can still be woken.
-        val apps = runCatching { activeSessions() }.getOrDefault(emptyList()).filter { it.packageName != context.packageName }
+        val apps = activeSessionsOrEmpty().filter { it.packageName != context.packageName }
         // Not running, the app's woken, as Android Auto wakes one; another app wouldn't have its link.
         val asked = apps.firstOrNull { sameApp(app, it.packageName, context::hasApp) }
             ?: app?.let { waker.wake(MusicService.appsFor(it)) }
@@ -1638,12 +1631,14 @@ internal class MediaSessionPlayback(
     // Opened, the app loads that song, and an error as it does is no answer to what was asked of it before.
     override fun openSong(app: String, link: String): Boolean = (openSearch(app, link) || MusicService.appLinksIn(app, link).any { (packageName, its) ->
         runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(its)).setPackage(packageName)
             // Qobuz may have to be opened again if the song doesn't start, see [QobuzNumbers].
-            if (MusicService.ofOwnApp(packageName) == MusicService.QOBUZ) {
-                context.openLeavingTimeToOpenAgain(Intent(Intent.ACTION_VIEW, Uri.parse(its)).setPackage(packageName)).also { if (it) opened = packageName }
+            val openedApp = if (MusicService.ofOwnApp(packageName) == MusicService.QOBUZ) {
+                context.openLeavingTimeToOpenAgain(intent)
             } else {
-                context.tryStartMusicActivity(Intent(Intent.ACTION_VIEW, Uri.parse(its)).setPackage(packageName)).also { if (it) opened = packageName }
+                context.tryStartMusicActivity(intent)
             }
+            openedApp.also { if (it) opened = packageName }
         }.getOrDefault(false)
     }).also { if (it) endRepeatWatch() }
 
@@ -1768,6 +1763,8 @@ internal class MediaSessionPlayback(
         }
     }
 
+    private fun activeSessionsOrEmpty(): List<MediaController> = runCatching { activeSessions() }.getOrDefault(emptyList())
+
     /**
      * The apps playing now, in no order: [whatPlays] ranks them, by [playsFirst] alone. Without the user's say-so Android shows none, and says so by
      * throwing. An app may still say it plays long after it stopped, e.g. a browser tab left behind, so one
@@ -1776,8 +1773,8 @@ internal class MediaSessionPlayback(
      */
     private fun playingApps(): List<MediaController> {
         val sounding = SessionReads.sounding(audio::isMusicActive)
-        val all = if (hasAccess()) runCatching { activeSessions() }.getOrNull() else null
-        val eligible = all.orEmpty().filter { it.packageName != context.packageName && !it.leftBehind() }
+        val all = if (hasAccess()) activeSessionsOrEmpty() else emptyList()
+        val eligible = all.filter { it.packageName != context.packageName && !it.leftBehind() }
         val playing = eligible.filter { it.playbackStateNow?.state == PlaybackState.STATE_PLAYING && (sounding || it.remote()) }
         if (playing.isNotEmpty() || !sounding) return playing
         // The phone's sound does not say whose it is: Android withholds the app from the audio playback
@@ -1800,7 +1797,7 @@ internal class MediaSessionPlayback(
 
     override fun recording(song: MusicMetadata): MusicMetadata? {
         if (!hasAccess()) return null
-        return runCatching { activeSessions() }.getOrNull().orEmpty()
+        return activeSessionsOrEmpty()
             .filter { it.packageName != context.packageName && it.plays(song) }
             .sortedWith(nearestFirst)
             // plays() already checked the session's title and artist. YouTube's video-title
@@ -1818,7 +1815,7 @@ internal class MediaSessionPlayback(
     private data class ActiveSong(val confirmed: AppPlays?)
 
     override fun plays(app: String): Flow<AppPlays?> = changes {
-        runCatching { activeSessions() }.getOrNull().orEmpty()
+        activeSessionsOrEmpty()
             .filter { sameApp(app, it.packageName, context::hasApp) }
             .firstNotNullOfOrNull(::appPlays)
     }.transform { active ->
@@ -1851,7 +1848,7 @@ internal class MediaSessionPlayback(
     override fun adUpdates(app: String): Flow<Boolean> = changes {
         // Only the app's own sessions: the other builds that stand for an app are all of YouTube or YouTube Music, whose ad
         // marks aren't believed.
-        runCatching { activeSessions() }.getOrNull().orEmpty().any {
+        activeSessionsOrEmpty().any {
             it.packageName == app && it.playsAd() && it.playbackStateNow?.state == PlaybackState.STATE_PLAYING
         }
     }.distinctUntilChanged()
@@ -1971,7 +1968,7 @@ internal class MediaSessionPlayback(
     }
 
     override suspend fun playList(app: String, link: String, mustStart: Boolean): Boolean {
-        val asked = runCatching { activeSessions() }.getOrDefault(emptyList()).firstOrNull { sameApp(app, it.packageName, context::hasApp) }
+        val asked = activeSessionsOrEmpty().firstOrNull { sameApp(app, it.packageName, context::hasApp) }
             ?: waker.wake(MusicService.appsFor(app))
             ?: return false
         return watchStart(asked, mustStart) { asked.askToPlay("play_from_uri") { playFromUri(Uri.parse(link), Bundle()) } }
@@ -2477,7 +2474,7 @@ internal fun Context.askToReturnToCard(launch: (String) -> Unit): Boolean {
     if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return false
     val prefs = appPreferences()
     if (prefs.getBoolean(KEY_ASKED_RETURN, false)) return false
-    prefs.edit().putBoolean(KEY_ASKED_RETURN, true).apply()
+    prefs.edit { putBoolean(KEY_ASKED_RETURN, true) }
     launch(android.Manifest.permission.POST_NOTIFICATIONS)
     return true
 }

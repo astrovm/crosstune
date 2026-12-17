@@ -210,7 +210,7 @@ internal class ChordFinder(
         // U-FRET and J-Total both want the song's other names, so this lookup asks for them once, and only if a step does.
         val otherNames = askedOnce { otherNames(song) }
         // Japanese words are likelier on U-FRET; any song may be on either.
-        val sites = if (texts.any(::japanese)) {
+        val sites = if (texts.any(String::hasJapanese)) {
             listOf(Site("ufret") { fromUFret(song, otherNames, it) }, Site("ug") { fromUltimateGuitar(song, it) }, Site("jtotal") { fromJTotal(song, otherNames, it) })
         } else {
             listOf(Site("ug") { fromUltimateGuitar(song, it) }, Site("cifra") { fromCifraClub(song, it) }, Site("lacuerda") { fromLaCuerda(song, it) }, Site("ufret") { fromUFret(song, otherNames, it) })
@@ -289,7 +289,7 @@ internal class ChordFinder(
 
     /** Japanese words, or a Japanese title or singer. Anything else never asks ChordWiki. */
     private fun wantsChordWiki(song: MusicMetadata, texts: List<String>): Boolean =
-        chordWiki != null && (texts.any(::japanese) || japanese(song.title) || japanese(song.artist))
+        chordWiki != null && (texts.any(String::hasJapanese) || song.title.hasJapanese() || song.artist.hasJapanese())
 
     private suspend fun wikiTried(song: MusicMetadata, texts: List<String>, otherNames: suspend () -> OtherNames, fits: (ChordSheet) -> Boolean, timeoutMs: Long): Tried {
         val key = wikiMissKey(song, texts)
@@ -404,11 +404,10 @@ internal class ChordFinder(
     private suspend fun openChordWiki(pages: ChordWikiPages, title: String, fits: (ChordSheet) -> Boolean): ChordSheet? {
         val opened = chordWikiSheet(pages, title)
         if (opened != null) return opened.takeIf(fits)
-        for (name in chordWikiSpellings(title)) {
+        return chordWikiSpellings(title).firstNotNullOfOrNull { name ->
             chordWikiPause()
-            chordWikiSheet(pages, name)?.takeIf(fits)?.let { return it }
+            chordWikiSheet(pages, name)?.takeIf(fits)
         }
-        return null
     }
 
     /** The search for [known], then for the name the song was given, then for either written another way. */
@@ -443,27 +442,18 @@ internal class ChordFinder(
      */
     private fun chordWikiSpellings(title: String): List<String> {
         val bare = SongNames.bareTitle(title)
-        return listOf(bare, chordWikiWide(title), chordWikiNarrow(title), chordWikiWide(bare), chordWikiNarrow(bare))
+        return listOf(bare, chordWikiPunctWidth(title, wide = true), chordWikiPunctWidth(title, wide = false), chordWikiPunctWidth(bare, wide = true), chordWikiPunctWidth(bare, wide = false))
             .map { it.trim() }
             .filter { it.isNotEmpty() && it != title }
             .distinct()
     }
 
-    private fun chordWikiWide(title: String): String = buildString(title.length) {
+    private fun chordWikiPunctWidth(title: String, wide: Boolean): String = buildString(title.length) {
         title.forEach { letter ->
-            append(if (letter.code in 0x21..0x7E && !letter.isLetterOrDigit()) (letter.code + 0xFEE0).toChar() else letter)
+            val ascii = if (wide) letter.code else letter.code - 0xFEE0
+            val shifted = if (ascii in 0x21..0x7E && !ascii.toChar().isLetterOrDigit()) (if (wide) letter.code + 0xFEE0 else ascii).toChar() else letter
+            append(shifted)
         }
-    }
-
-    private fun chordWikiNarrow(title: String): String = buildString(title.length) {
-        title.forEach { letter ->
-            append(if (chordWikiWidePunct(letter)) (letter.code - 0xFEE0).toChar() else letter)
-        }
-    }
-
-    private fun chordWikiWidePunct(letter: Char): Boolean {
-        val code = letter.code
-        return code in 0xFF01..0xFF0F || code in 0xFF1A..0xFF20 || code in 0xFF3B..0xFF40 || code in 0xFF5B..0xFF5E
     }
 
     // delay() of nothing returns at once, so a pause of none needs no check of its own.
@@ -473,10 +463,10 @@ internal class ChordFinder(
 
     /** The best title to try, and whether the catalogs could establish that no other name is needed. */
     private suspend fun chordWikiTitle(song: MusicMetadata, otherNames: suspend () -> OtherNames): WikiTitle {
-        if (japanese(song.title)) return WikiTitle(song.title, true)
+        if (song.title.hasJapanese()) return WikiTitle(song.title, true)
         return try {
             val names = otherNames()
-            WikiTitle(names.titles.firstOrNull(::japanese) ?: song.title, names.complete)
+            WikiTitle(names.titles.firstOrNull(String::hasJapanese) ?: song.title, names.complete)
         } catch (e: IOException) {
             WikiTitle(song.title, false)
         }
@@ -498,18 +488,18 @@ internal class ChordFinder(
      * "Lemon" by "米津玄師" for Kenshi Yonezu.
      */
     private suspend fun fromUFret(song: MusicMetadata, otherNames: suspend () -> OtherNames, fits: (ChordSheet) -> Boolean): ChordSheet? {
-        val parts = titleParts(song.title).filter(::japanese)
+        val parts = titleParts(song.title).filter(String::hasJapanese)
         searchUFret(song, "${song.title} ${song.artist}", song.title, otherNames, fits)?.let { return it }
-        for (name in parts) searchUFret(song, name, name, otherNames, fits)?.let { return it }
-        if (japanese(song.title) && japanese(song.artist)) return null
+        parts.firstNotNullOfOrNull { name -> searchUFret(song, name, name, otherNames, fits) }?.let { return it }
+        if (song.title.hasJapanese() && song.artist.hasJapanese()) return null
         val names = otherNames()
-        val artist = names.artists.firstOrNull(::japanese)
-        for (name in (names.titles + song.title + parts).distinct().take(MAX_NAMES + 1)) {
-            searchUFret(song, listOfNotNull(name, artist).joinToString(" "), name, otherNames, fits)?.let { return it }
-        }
+        val artist = names.artists.firstOrNull(String::hasJapanese)
+        (names.titles + song.title + parts).distinct().take(MAX_NAMES + 1).firstNotNullOfOrNull { name ->
+            searchUFret(song, listOfNotNull(name, artist).joinToString(" "), name, otherNames, fits)
+        }?.let { return it }
         // Known only by its name in katakana, it's among the artist's songs.
-        val japaneseArtist = song.artist.takeIf(::japanese) ?: artist ?: return null
-        return if (japanese(song.title)) null else soundAlikeOnUFret(song, japaneseArtist, fits)
+        val japaneseArtist = song.artist.takeIf(String::hasJapanese) ?: artist ?: return null
+        return if (song.title.hasJapanese()) null else soundAlikeOnUFret(song, japaneseArtist, fits)
     }
 
     /**
@@ -524,7 +514,7 @@ internal class ChordFinder(
             val ids = listed.filter { (_, _, named, by) ->
                 SongNames.sameArtist(unescape(by.trim()), artist) && SongNames.soundsAlike(song.title, unescape(withoutTagged(named).trim()))
             }.sortedBy { (kind) -> kind == "beginner" }.map { (_, id) -> id }.take(MAX_SHEETS)
-            for (id in ids) sheetOnUFret(id, fits)?.let { return it }
+            ids.firstNotNullOfOrNull { sheetOnUFret(it, fits) }?.let { return it }
             if (listed.size < U_FRET_PAGE) return null
         }
         return null
@@ -546,15 +536,14 @@ internal class ChordFinder(
         val search = U_FRET_SEARCH_URL.toHttpUrl().newBuilder().addQueryParameter("key", key).build()
         val found = uFretResults(fetch(search.toString())).asSequence()
             .filter { (_, _, named) -> SongNames.same(withoutTagged(named).trim(), title) }.toList()
-        val artists = if (found.any { (_, _, _, artist) -> SongNames.sameArtist(artist.trim(), song.artist) } || japanese(song.artist)) {
+        val artists = if (found.any { (_, _, _, artist) -> SongNames.sameArtist(artist.trim(), song.artist) } || song.artist.hasJapanese()) {
             listOf(song.artist)
         } else {
             listOf(song.artist) + otherNames().artists
         }
         val ids = found.map { (kind, id, _, artist) -> Triple(artists.none { SongNames.sameArtist(artist.trim(), it) }, kind == "beginner", id) }
             .sortedWith(compareBy({ it.first }, { it.second })).map { it.third }.take(MAX_SHEETS)
-        for (id in ids) sheetOnUFret(id, fits)?.let { return it }
-        return null
+        return ids.firstNotNullOfOrNull { sheetOnUFret(it, fits) }
     }
 
     /**
@@ -563,22 +552,25 @@ internal class ChordFinder(
      * "プラスティック・ラブ - Plastic Love", by its name in Latin letters.
      */
     private fun searchTitles(song: MusicMetadata): List<String> =
-        (listOf(song.title) + (listOf(SongNames.bareTitle(song.title)) + titleParts(song.title)).filterNot(::japanese)).distinct()
+        (listOf(song.title) + (listOf(SongNames.bareTitle(song.title)) + titleParts(song.title)).filterNot(String::hasJapanese)).distinct()
 
-    /** Ultimate Guitar's first chord sheet for the song that [fits], by any of its [searchTitles]. */
-    private suspend fun fromUltimateGuitar(song: MusicMetadata, fits: (ChordSheet) -> Boolean): ChordSheet? {
-        for (title in searchTitles(song)) searchUltimateGuitar(song, title, fits)?.let { return it }
-        return null
+    /** The first sheet that [fits] across [searchTitles], searching by title+artist then title alone. */
+    private suspend fun searchByTitle(
+        song: MusicMetadata,
+        fits: (ChordSheet) -> Boolean,
+        sheets: suspend (String, String) -> List<String>,
+        read: suspend (String) -> ChordSheet?
+    ): ChordSheet? = searchTitles(song).firstNotNullOfOrNull { title ->
+        firstSheet(listOf("$title ${song.artist}".trim(), title), { key -> sheets(title, key) }, fits, read)
     }
 
     /**
-     * Ultimate Guitar's first chord sheet for [title] that [fits]: by the artist first, those most
-     * voted for first. It may name the artist otherwise, "Misc Soundtrack" for a film's songs, so
-     * when that finds none, by the title alone.
+     * Ultimate Guitar's first chord sheet for the song that [fits], by any of its [searchTitles]:
+     * by the artist first, those most voted for first, then by the title alone.
      */
-    private suspend fun searchUltimateGuitar(song: MusicMetadata, title: String, fits: (ChordSheet) -> Boolean): ChordSheet? =
-        firstSheet(listOf("$title ${song.artist}".trim(), title), { key -> ultimateGuitarSheets(song, title, key) }, fits) { url ->
-            val view = ugStore(sheetPage(url))?.optJSONObject("data")?.optJSONObject("tab_view") ?: return@firstSheet null
+    private suspend fun fromUltimateGuitar(song: MusicMetadata, fits: (ChordSheet) -> Boolean): ChordSheet? =
+        searchByTitle(song, fits, { title, key -> ultimateGuitarSheets(song, title, key) }) { url ->
+            val view = ugStore(sheetPage(url))?.optJSONObject("data")?.optJSONObject("tab_view") ?: return@searchByTitle null
             val content = view.optJSONObject("wiki_tab")?.optString("content").orEmpty()
             ChordSheet(ChordSheets.fromUltimateGuitar(unescape(content)), capo = view.optJSONObject("meta")?.optInt("capo") ?: 0, site = ChordSite.ULTIMATE_GUITAR, url = url)
         }
@@ -632,20 +624,13 @@ internal class ChordFinder(
             .map { it.optString("tab_url") }
     }
 
-    /** LaCuerda's first sheet of words and chords for the song that [fits], by any of its [searchTitles]. */
-    private suspend fun fromLaCuerda(song: MusicMetadata, fits: (ChordSheet) -> Boolean): ChordSheet? {
-        for (title in searchTitles(song)) searchLaCuerda(song, title, fits)?.let { return it }
-        return null
-    }
-
     /**
-     * LaCuerda's first sheet of words and chords for [title] that [fits], by the artist first. It
-     * may name the artist otherwise, "Dos Minutos" for 2 Minutos, and a search with the artist can
-     * fail even when the title alone finds the song, so then by the title alone.
+     * LaCuerda's first sheet of words and chords for the song that [fits], by any of its [searchTitles]:
+     * by the artist first, then by the title alone.
      */
-    private suspend fun searchLaCuerda(song: MusicMetadata, title: String, fits: (ChordSheet) -> Boolean): ChordSheet? =
-        firstSheet(listOf("$title ${song.artist}".trim(), title), { key -> laCuerdaSheets(song, title, key) }, fits) { url ->
-            val sheet = laCuerdaSheet.firstBetween(sheetPage(url)) ?: return@firstSheet null
+    private suspend fun fromLaCuerda(song: MusicMetadata, fits: (ChordSheet) -> Boolean): ChordSheet? =
+        searchByTitle(song, fits, { title, key -> laCuerdaSheets(song, title, key) }) { url ->
+            val sheet = laCuerdaSheet.firstBetween(sheetPage(url)) ?: return@searchByTitle null
             // Its chords as Ultimate Guitar marks them, over the words they're played on.
             val content = unescape(laCuerdaChord.replaceEach(sheet) { "[ch]${it.groupValues[1]}[/ch]" }.let { withoutTags(it, least = 0) })
             ChordSheet(ChordSheets.fromUltimateGuitar(content), site = ChordSite.LA_CUERDA, url = url)
@@ -681,7 +666,7 @@ internal class ChordFinder(
     /** J-Total's first sheet for the song that [fits], by the names it's given, then, unless those are in Japanese already, by those it has there. */
     private suspend fun fromJTotal(song: MusicMetadata, otherNames: suspend () -> OtherNames, fits: (ChordSheet) -> Boolean): ChordSheet? =
         searchJTotal(song, listOf(song.title) + titleParts(song.title), fits)
-            ?: if (japanese(song.title) && japanese(song.artist)) null else searchJTotal(song, otherNames().titles, fits)
+            ?: if (song.title.hasJapanese() && song.artist.hasJapanese()) null else searchJTotal(song, otherNames().titles, fits)
 
     private suspend fun searchJTotal(song: MusicMetadata, names: List<String>, fits: (ChordSheet) -> Boolean): ChordSheet? =
         firstSheet(names, { name -> jTotalSheets(song, name) }, fits) { url ->
@@ -706,16 +691,10 @@ internal class ChordFinder(
     }
 
     /** Cifra Club's first sheet of words and chords for the song that [fits], by any of its [searchTitles]. */
-    private suspend fun fromCifraClub(song: MusicMetadata, fits: (ChordSheet) -> Boolean): ChordSheet? {
-        for (title in searchTitles(song)) searchCifraClub(song, title, fits)?.let { return it }
-        return null
-    }
-
-    /** Cifra Club's first sheet for [title] that [fits]: by the artist first, then by the title alone, as the site may name the artist otherwise. */
-    private suspend fun searchCifraClub(song: MusicMetadata, title: String, fits: (ChordSheet) -> Boolean): ChordSheet? =
-        firstSheet(listOf("$title ${song.artist}".trim(), title), { key -> cifraClubSheets(song, title, key) }, fits) { url ->
+    private suspend fun fromCifraClub(song: MusicMetadata, fits: (ChordSheet) -> Boolean): ChordSheet? =
+        searchByTitle(song, fits, { title, key -> cifraClubSheets(song, title, key) }) { url ->
             val page = sheetPage(url, asPhone = true)
-            val sheet = cifraClubSheet.firstBetween(page) ?: return@firstSheet null
+            val sheet = cifraClubSheet.firstBetween(page) ?: return@searchByTitle null
             // Its chords as Ultimate Guitar marks them, over the words they're played on, without its tabs.
             val content = unescape(cifraClubChord.replaceParts(cifraClubTabs.cutFrom(sheet)) { "[ch]$it[/ch]" }.let { withoutTags(it, least = 0) }.replace("\u200B", ""))
             ChordSheet(ChordSheets.fromUltimateGuitar(content), capo = cifraClubCapo.firstGroup(page)?.toInt() ?: 0, site = ChordSite.CIFRA_CLUB, url = url)
@@ -793,31 +772,25 @@ internal class ChordFinder(
      * named in Japanese, without what a version adds: "残酷な天使のテーゼ" for "残酷な天使のテーゼ (2009VERSION)".
      */
     private suspend fun namesInJapan(song: MusicMetadata): OtherNames {
-        val search = LyricsFinder.ITUNES_SEARCH_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("term", "${song.title} ${song.artist}")
-            .addQueryParameter("entity", "song")
-            .addQueryParameter("limit", "10")
-            .addQueryParameter("country", "jp")
-            .build()
-        val answer = JSONObject(fetch(search.toString()))
+        val answer = JSONObject(fetch(itunesSearchUrl("${song.title} ${song.artist}", entity = "song", country = "jp")))
         val list = answer.optJSONArray("results")
         val found = list.objects()
-        val names = found.map { SongNames.bareTitle(it.optString("trackName")) to it.optString("artistName").trim() }.filter { (title) -> japanese(title) }
+        val names = found.map { SongNames.bareTitle(it.optString("trackName")) to it.optString("artistName").trim() }.filter { (title) -> title.hasJapanese() }
         return OtherNames(names.map { it.first }, names.map { it.second }, complete = list != null && !answer.has("errorMessage"))
     }
 
     /** The names NetEase has [song] by, in Japanese, and the artists of a song of its name. */
     private suspend fun netEaseNames(song: MusicMetadata): OtherNames {
-        val search = NETEASE_SEARCH_URL.toHttpUrl().newBuilder()
+        val search = LyricsFinder.NETEASE_SEARCH_URL.toHttpUrl().newBuilder()
             .addQueryParameter("s", "${song.title} ${song.artist}")
             .addQueryParameter("type", "1")
             .addQueryParameter("limit", "10")
             .build()
-        val answer = JSONObject(fetch(search.toString(), NETEASE_REFERER))
+        val answer = JSONObject(fetch(search.toString(), LyricsFinder.NETEASE_REFERER))
         val result = answer.optJSONObject("result")
         val list = result?.optJSONArray("songs")
         val songs = list.objects()
-        val titles = songs.map { SongNames.bareTitle(it.optString("name")) }.filter(::japanese).distinct().take(MAX_NAMES)
+        val titles = songs.map { SongNames.bareTitle(it.optString("name")) }.filter(String::hasJapanese).distinct().take(MAX_NAMES)
         val names = listOf(song.title) + titleParts(song.title)
         val artists = songs.filter { found -> names.any { SongNames.same(found.optString("name"), it) } }.flatMap { found ->
             found.optJSONArray("artists").objects().map { it.optString("name") }
@@ -829,9 +802,6 @@ internal class ChordFinder(
 
     /** What the first group of this matches in [text], if it does. */
     private fun Regex.firstGroup(text: String): String? = find(text)?.let { it.groupValues[1] }
-
-    /** Whether [text] is written in Japanese, kana or kanji. */
-    private fun japanese(text: String) = text.any { it in '぀'..'ヿ' || it in '一'..'鿿' }
 
     /** What Ultimate Guitar's page has for its app to show, written into the page. */
     private fun ugStore(page: String): JSONObject? =
@@ -903,9 +873,6 @@ internal class ChordFinder(
         /** How many songs U-FRET lists a page, and how many pages of an artist's are looked through. */
         const val U_FRET_PAGE = 30
         const val MAX_ARTIST_PAGES = 8
-
-        const val NETEASE_SEARCH_URL = "https://music.163.com/api/search/get"
-        const val NETEASE_REFERER = "https://music.163.com/"
 
         const val U_FRET_SEARCH_URL = "https://www.ufret.jp/search.php"
         const val U_FRET_SONG_URL = "https://www.ufret.jp/song.php?data="
