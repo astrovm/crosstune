@@ -59,7 +59,7 @@ internal fun sweepStaleTemps(dir: File?, isTemp: (String) -> Boolean) {
 
 private const val MAX_PART_AGE_MS = 7L * 24 * 60 * 60 * 1_000
 
-private fun MessageDigest.hex() = digest().joinToString("") { "%02x".format(it) }
+private fun MessageDigest.hex() = digest().hex()
 
 /**
  * Each download has its own directory. UniDic's destination jar changes on every try, so the key

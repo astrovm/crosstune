@@ -38,6 +38,37 @@ class SungTimingTest {
     /** [text] sung from [startMs], heard as [heardAs], a word for each word. */
     private fun heardAs(startMs: Long, text: String, heardAs: String) = sungAt(startMs, text).zip(heardAs.split(' ')) { (_, ms), word -> word to ms }
 
+    private fun matches(heard: String, written: String): List<SungTiming.Found> {
+        val singing = heard.split(' ').mapIndexed { i, text ->
+            val ms = 1_000L + i * 200L
+            HeardPiece(text, ms, ms, 0, false, null, true)
+        }
+        val pieces = written.split(' ').mapIndexed { i, text -> SungTiming.Written(text, 0, i * 2, i * 2, i * 2) }
+        return SungTiming.found(singing, pieces)
+    }
+
+    @Test
+    fun fiveHalfMatchesReachExactlyTheMinimumSupport() {
+        // Each substitution in a two-letter word leaves likeness 0.5 and scores 0.2.
+        val exact = matches("ab cd ef gh ij", "aa cc ee gg ii").single()
+        assertEquals(1.0, exact.score, 0.0)
+        assertEquals(5, exact.words)
+        assertTrue(matches("ab cd ef gh", "aa cc ee gg").isEmpty())
+        assertTrue(matches("ab cd xy gh ij", "aa cc ee gg ii").isEmpty())
+
+        // A mismatch can be on the best diagonal path without owning that word.
+        val gap = matches("aa cc xx gg", "aa cc ee gg").first()
+        assertEquals(3, gap.words)
+        assertEquals(setOf(1_000L, 1_200L, 1_600L), gap.owned.map { it.ms }.toSet())
+    }
+
+    @Test
+    fun equallyStrongEndingsKeepHeardOrderThenWrittenOrder() {
+        // Both hearings match both halves. A gap prevents a longer match across the two hearings.
+        val found = matches("aa cc xx xx xx xx xx xx xx xx xx xx aa cc", "aa cc aa cc")
+        assertEquals(listOf(1_000L, 720L, 3_400L, 3_120L), found.map { it.ms })
+    }
+
     @Test
     fun aLineHeardStartsWhereItsSung() {
         val placed = SungTiming.linesMs(lines, listOf(heard(20_000, sungAt(21_000, lines[1]), sungAt(25_000, lines[2]))), 120_000)

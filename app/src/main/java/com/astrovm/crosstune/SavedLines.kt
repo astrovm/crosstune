@@ -282,8 +282,7 @@ internal data class SavedRepeat(
 internal fun wordsSheetId(lines: List<String>): String = wordsDigest(JSONArray(lines).toString())
 
 private fun wordsDigest(text: String) =
-    MessageDigest.getInstance("SHA-256").digest(text.encodeToByteArray())
-        .joinToString("") { it.toUByte().toString(16).padStart(2, '0') }
+    MessageDigest.getInstance("SHA-256").digest(text.encodeToByteArray()).hex()
 
 /**
  * The text layers and sizes picked independently for one side of a practice card. The words are written as
@@ -400,11 +399,25 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
         return leads.loadMostRecent(song.copy(lengthMs = playing.durationMs), song)
     }
 
+    /**
+     * The lines last read, with what they were read from, so they're only read again once that changes, here or anywhere
+     * else the lines are kept: reading hundreds of them, and writing them as Japan writes, takes a while for each card graded.
+     */
+    @Volatile
+    private var known: Pair<String, List<SavedLine>>? = null
+
     fun load(): List<SavedLine> = load(preferences.getString(KEY, null))
 
     /** The lines [kept] says, as kept. */
     private fun load(kept: String?): List<SavedLine> {
-        val array = kept?.let { runCatching { JSONArray(it) }.getOrNull() } ?: return emptyList()
+        if (kept == null) return emptyList()
+        known?.takeIf { it.first == kept }?.let { return it.second }
+        return read(kept).also { known = kept to it }
+    }
+
+    /** The lines [kept] says, read from it. */
+    private fun read(kept: String): List<SavedLine> {
+        val array = runCatching { JSONArray(kept) }.getOrNull() ?: return emptyList()
         return asJapanWrites(array.objects().mapNotNull { json ->
             val text = json.optString("text").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             SavedLine(

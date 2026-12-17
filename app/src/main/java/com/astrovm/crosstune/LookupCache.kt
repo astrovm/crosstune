@@ -47,8 +47,8 @@ internal class LookupCache(
     private val writes = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val writing = Mutex()
 
-    /** The newest lists not written yet, by file; a write that finds none has been overtaken by a later one. */
-    private val pending = AtomicReference<Map<File, String>?>()
+    /** What's kept as last saved, not written yet; a write that finds none has been overtaken by a later one. */
+    private val pending = AtomicReference<List<Pair<String, Entry>>?>()
 
     /**
      * What's kept for [key], which then counts as just used, so what's used often stays longest;
@@ -124,6 +124,8 @@ internal class LookupCache(
      * days or more, and what songs kept offline need, which doesn't count.
      */
     private fun trim(entries: LinkedHashMap<String, Entry>) {
+        // No more than that, none is loose past the newest, and filtering every one on each put would only find so.
+        if (entries.size <= maxEntries) return
         val loose = entries.entries.filter { it.value.pins.isEmpty() }
         val (often, rarely) = loose.take(maxOf(0, loose.size - maxEntries)).partition { it.value.days >= OFTEN_DAYS }
         rarely.map { it.key }.forEach(entries::remove)
@@ -131,23 +133,27 @@ internal class LookupCache(
         often.sortedBy { it.value.days }.take(maxOf(0, often.size - maxEntries)).map { it.key }.forEach(entries::remove)
     }
 
-    /** Writes what changed since the last save, all at once rather than after every song. */
+    /**
+     * Writes what changed since the last save, all at once rather than after every song. Only what's kept is copied here; it's
+     * written out as text on [ioDispatcher], away from the caller, as that takes a while with thousands kept.
+     */
     fun save() {
         val entries = entries ?: return
         synchronized(entries) {
             if (!changed) return
             changed = false
-            fun json(of: List<Map.Entry<String, Entry>>) =
-                JSONArray().apply { of.forEach { (key, entry) -> put(JSONArray().put(key).put(entry.value).put(entry.days).put(entry.lastDay).put(JSONArray(entry.pins.toList()))) } }.toString()
-            val lists = if (pinnedFile == file) {
-                mapOf(file to json(entries.entries.toList()))
-            } else {
-                val (pinned, loose) = entries.entries.partition { it.value.pins.isNotEmpty() }
-                mapOf(file to json(loose), pinnedFile to json(pinned))
-            }
-            pending.set(lists)
+            pending.set(entries.entries.map { it.key to it.value })
         }
         writes.launch { writePending() }
+    }
+
+    /** What [kept] writes out, by file: what songs kept offline need in [pinnedFile], when it's not [file]. */
+    private fun listsOf(kept: List<Pair<String, Entry>>): Map<File, String> {
+        fun json(of: List<Pair<String, Entry>>) =
+            JSONArray().apply { of.forEach { (key, entry) -> put(JSONArray().put(key).put(entry.value).put(entry.days).put(entry.lastDay).put(JSONArray(entry.pins.toList()))) } }.toString()
+        if (pinnedFile == file) return mapOf(file to json(kept))
+        val (pinned, loose) = kept.partition { it.second.pins.isNotEmpty() }
+        return mapOf(file to json(loose), pinnedFile to json(pinned))
     }
 
     /** Records a retry before the caller hands the song off to another app. */
@@ -158,7 +164,7 @@ internal class LookupCache(
 
     private suspend fun writePending() {
         writing.withLock {
-            pending.getAndSet(null)?.forEach { (file, json) -> write(file, json) }
+            pending.getAndSet(null)?.let(::listsOf)?.forEach { (file, json) -> write(file, json) }
         }
     }
 

@@ -345,7 +345,7 @@ internal class ChordFinder(
             digest.update(0)
             digest.update(bytes)
         }
-        return "wiki-miss:$WIKI_MISS_VERSION:" + digest.digest().joinToString("") { "%02x".format(it) }
+        return "wiki-miss:$WIKI_MISS_VERSION:" + digest.digest().hex()
     }
 
     /** One line for logcat: the letter match, and the chord names [align] did not draw. No lyric text. */

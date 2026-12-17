@@ -195,10 +195,10 @@ function lrclibAnswer(rows: Obj[], song: Song): Lyrics {
     return length === undefined || song.lengthMs === undefined || !fitsLength(length, song.lengthMs) ? Number.MAX_SAFE_INTEGER : Math.abs(length - song.lengthMs);
   };
   const ordered = [...named].sort((a, b) => gap(a) - gap(b));
-  const timed = ordered.find((row) => isTimed(timedLines(str(row["syncedLyrics"]))));
-  if (timed !== undefined) {
-    const lines = timedLines(str(timed["syncedLyrics"]));
-    const length = rowLength(timed);
+  for (const row of ordered) {
+    const lines = timedLines(str(row["syncedLyrics"]));
+    if (!isTimed(lines)) continue;
+    const length = rowLength(row);
     return { kind: "found", words: wordsFrom(lines), lines, ...(length === undefined ? {} : { lengthMs: length }), source: "lrclib" };
   }
   const plain = ordered.find((row) => str(row["plainLyrics"]).trim() !== "");

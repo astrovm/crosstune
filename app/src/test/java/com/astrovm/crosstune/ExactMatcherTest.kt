@@ -73,6 +73,16 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun recordingLengthsUseTheExtremesRegardlessOfOrder() {
+        assertFalse(hasSeveralRecordings(emptyList()))
+        assertFalse(hasSeveralRecordings(listOf(245_000L)))
+        val lengths = listOf(246_000L, 248_000L, 245_000L)
+        assertFalse(hasSeveralRecordings(lengths))
+        assertTrue(hasSeveralRecordings(lengths + 248_001L))
+        assertTrue(hasSeveralRecordings(listOf(248_001L) + lengths))
+    }
+
+    @Test
     fun theDefaultAppleStoreNamesTheUsTrackWhenThePhoneHasNoCountry() = runBlocking {
         val link = MusicMetadata("Fake Song", "Band", lengthMs = 90_000)
         val native = youTubeMusicRow("偽の歌", "Band • Album • 1:30", videoId = "plain000000")
@@ -3774,6 +3784,21 @@ class ExactMatcherTest {
         val track = """[{"title":"Song","artist":{"id":1,"name":"Artist"},"duration":243}]"""
         namesAndTabs(songs = listOf(other), videos = listOf(video), apple = mapOf("US" to appleSong("Song", "アーティスト", 240_000)), deezer = track, deezerArtists = """[{"id":1,"name":"Artist"}]""")
         assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+    }
+
+    @Test
+    fun aLiveRowCanUseTheTwoLengthsDeezerSuppliesAfterAppleFindsNone() = runBlocking {
+        val song = MusicMetadata("Song", "アーティスト")
+        val live = youTubeMusicRow("別の歌 (ライブ)", "アーティスト • Album • 4:00", videoId = "live0000000")
+        fun track(seconds: Int) = """{"title":"Song","artist":{"id":1,"name":"Artist"},"duration":$seconds}"""
+        suspend fun find(vararg durations: Int): String? {
+            val tracks = durations.joinToString(",", "[", "]") { track(it) }
+            namesAndTabs(songs = listOf(live), deezer = tracks, deezerArtists = """[{"id":1,"name":"Artist"}]""")
+            return matcher().find(MusicService.YOUTUBE_MUSIC, song)
+        }
+        assertNull(find(240))
+        assertNull(find(240, 243))
+        assertEquals("https://music.youtube.com/watch?v=live0000000", find(240, 244))
     }
 
     @Test

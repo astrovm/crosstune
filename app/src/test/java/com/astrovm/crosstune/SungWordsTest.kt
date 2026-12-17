@@ -196,6 +196,8 @@ class SungWordsTest {
         fun alone(line: String, other: String) = LyricLine(0, line).let { SungAlignment.canPlaceAlone(it, listOf(it, LyricLine(9_000, other))) }
         assertTrue(alone("alpha bravo charlie delta echo", "foxtrot golf"))
         assertFalse(alone("alpha bravo charlie delta", "foxtrot golf"))
+        assertFalse(alone("alpha bravo charlie delta echo", "alpha bravo charlie delta echo"))
+        assertTrue(alone("go go go go go", "stay"))
         // Half of its words in another line is too many, and less isn't.
         assertFalse(alone("alpha bravo charlie delta echo foxtrot", "alpha bravo charlie golf"))
         assertTrue(alone("alpha bravo charlie delta echo foxtrot", "alpha bravo golf hotel"))

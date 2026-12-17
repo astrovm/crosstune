@@ -768,3 +768,16 @@ test("two guest-only credits do not identify the same lead", () => {
   assert.equal(artistInside("The Al & Bo feat. Q", "AlBo"), true);
   assert.equal(artistInside("AlBo", "The Al & Bo feat. Q"), true);
 });
+
+test("LRCLIB skips unusable timing and keeps the first tied timed copy with its offset", async () => {
+  const song = { trackName: "Africa", artistName: "Toto" };
+  const rows = [
+    { ...song, duration: 295, syncedLyrics: "[00:01.00]♪", plainLyrics: "Plain", instrumental: true },
+    { ...song, duration: 294, syncedLyrics: "[offset:+500]\n[00:02.00]First" },
+    { ...song, duration: 296, syncedLyrics: "[00:01.00]Second" },
+  ];
+  const lyrics = found(await find(AFRICA, internet([[LRCLIB, JSON.stringify(rows)]])));
+  assert.equal(lyrics.lengthMs, 294_000);
+  assert.equal(lyrics.words, "First");
+  assert.deepEqual(lyrics.lines, [{ timeMs: 1_500, text: "First" }]);
+});

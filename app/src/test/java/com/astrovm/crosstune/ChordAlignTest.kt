@@ -17,6 +17,16 @@ class ChordAlignTest {
     private val second = "klmnopqrst"
     private val third = "uvwxyzabcd"
 
+    @Test
+    fun aChordBetweenTwoMatchesUsesTheEarlierLetterAndATrailingChordStaysAfterTheLast() {
+        // The sheet's x replaces def. From c the chord lands on d, from g it would land on f.
+        val line = SheetLine("abcxghijkl", listOf(Chord(3, "C"), Chord(10, "G")))
+        assertEquals(
+            listOf(LineChords(over = listOf(Chord(3, "C"), Chord(12, "G")))),
+            ChordSheets.place(sheet(line), listOf("abcdefghijkl"))
+        )
+    }
+
     @Test(timeout = 2_000)
     fun aChorusSheetKeepsTheRepeatEvenWhenOnlyTheFirstLineHasChords() {
         // The sheet has just the English chorus. Its second line is sung again, not a reading of the verse.

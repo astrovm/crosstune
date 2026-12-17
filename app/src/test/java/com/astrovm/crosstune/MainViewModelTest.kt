@@ -5997,6 +5997,19 @@ class MainViewModelTest {
     }
 
     @Test
+    fun repeatSkipsUnheardLinesAndEchoesButKeepsAnEarlierExplicitEnd() {
+        val model = model()
+        val lines = listOf(
+            LyricLine(1_000, "One"), LyricLine(LyricLine.NOT_HEARD, "Missing"),
+            LyricLine(1_000, "Echo", endMs = 2_000), LyricLine(5_000, "Last")
+        )
+        assertEquals(LineWindow(1_000, 5_000), model.repeatWindow(lines, 0))
+        assertNull(model.repeatWindow(lines, 1))
+        assertEquals(LineWindow(1_000, 2_000 + MainViewModel.LINE_TAIL_MS), model.repeatWindow(lines, 2))
+        assertEquals(LineWindow(5_000, 5_000 + MainViewModel.LAST_LINE_MS + MainViewModel.LINE_TAIL_MS), model.repeatWindow(lines, 3))
+    }
+
+    @Test
     fun theNextLineOfASavedLineIsTheNextOneSungLater() {
         // Two lines with one time, as a line and its echo are: the next one starts later, not at once.
         val echo = """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:00.00] One\n[00:10.00] Two\n[00:10.00] Echo\n[00:20.00] Three"}]"""

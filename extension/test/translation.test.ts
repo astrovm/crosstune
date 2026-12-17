@@ -246,3 +246,16 @@ test("Google asked again for the song's language failing leaves it to MyMemory",
   ]);
   assert.deepEqual(await translate(["Nơi ấy em chờ (I'm in love)", "Anh ơi", "Em ơi"], "es-AR", net.fetch), ["Allí te espero", "Che", "Ey"]);
 });
+
+test("spoken Korean replacements respect both Hangul boundaries on every call", async () => {
+  const sent: string[][] = [];
+  const net = internet([[GOOGLE_URL, (_url, init) => {
+    sent.push(askedLines(init?.body));
+    return '[["Written","ko"]]';
+  }]]);
+  const line = "암만해도, 암만 암만! 글구 멀? 가암만 암만가 가글구 글구가 가멀 멀가 가암만해도 암만해도가";
+  const expected = ["아무래도, 아무리 아무리! 그리고 뭘? 가암만 암만가 가글구 글구가 가멀 멀가 가암만해도 암만해도가"];
+  await translate([line], "en-US", net.fetch);
+  await translate([line], "en-US", net.fetch);
+  assert.deepEqual(sent, [expected, expected]);
+});

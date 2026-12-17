@@ -22,7 +22,8 @@ const yorubaLetters = /[ẹọṣẸỌṢ]/u;
 /** The last of the letters English borrows, as in café and Pérignon. */
 const LATIN_1 = 0xff;
 /** Spoken Korean forms, each a word of its own, and how they're written; the longer first, as one holds another. */
-const SPOKEN_KOREAN: [string, string][] = [["암만해도", "아무래도"], ["암만", "아무리"], ["글구", "그리고"], ["멀", "뭘"]];
+const SPOKEN_KOREAN = ([["암만해도", "아무래도"], ["암만", "아무리"], ["글구", "그리고"], ["멀", "뭘"]] as const)
+  .map(([spoken, writtenAs]) => [new RegExp(`(?<![가-힣])${spoken}(?![가-힣])`, "gu"), writtenAs] as const);
 
 /** The languages lyrics are translated into, as the app has them. */
 const TRANSLATION_TAGS = ["en-US", "en-GB", "es-AR", "es-ES", "es-MX", "pt-BR", "pt-PT", "de", "fr-FR", "fr-CA", "it", "nl", "pl", "ru", "tr", "id", "hi", "ja", "ko", "zh-CN", "zh-TW"];
@@ -137,7 +138,7 @@ function worthTranslating(line: string): boolean {
  * "암만 봐도" ("no matter how I look") came back about cancer, 암.
  */
 function written(line: string): string {
-  return SPOKEN_KOREAN.reduce((text, [spoken, writtenAs]) => text.replace(new RegExp(`(?<![가-힣])${spoken}(?![가-힣])`, "gu"), writtenAs), line);
+  return SPOKEN_KOREAN.reduce((text, [spoken, writtenAs]) => text.replace(spoken, writtenAs), line);
 }
 
 /**

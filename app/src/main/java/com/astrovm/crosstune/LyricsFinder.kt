@@ -66,6 +66,9 @@ private val noteDirection = phoneRegex("""repeat(?:s|ed|ing)?|fad(?:e|es|ed|ing)
 /** A count alone, "x2" or "2x", which no one sings. */
 private val noteCount = phoneRegex("""x\d+|\d+x""")
 
+/** What splits a note into its words. */
+private val noteWordBreak = phoneRegex("""[^\p{L}\p{N}]+""")
+
 /**
  * Whether what's in a bracket is a note on how the song is played, not sung: only words of such a
  * note, with a direction among them, and more than one word, or a count alone. "repeat" or "fade"
@@ -73,7 +76,7 @@ private val noteCount = phoneRegex("""x\d+|\d+x""")
  */
 private fun isPerformanceNote(inside: String): Boolean {
     val words = Normalizer.normalize(inside, Normalizer.Form.NFKC).lowercase().replace('×', 'x')
-        .split(phoneRegex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() }.toSet()
+        .split(noteWordBreak).filter { it.isNotEmpty() }.toSet()
     val counted = "times" in words && words.any { word -> word.all(Char::isDigit) }
     val onlyNote = words.all { it in noteFiller || noteDirection.matches(it) || it.all(Char::isDigit) }
     return onlyNote && (counted || words.any(noteDirection::matches)) && (words.size >= 2 || noteCount.matches(words.first()))
@@ -858,7 +861,7 @@ internal class LyricsFinder(
             }
         } ?: before
         val available = saved.fillingMiss(picked.lyrics)
-        val found = (available as? Lyrics.Found)?.let { cleaned(it, metadata, lookup.copies.toList()) } ?: available
+        val found = (available as? Lyrics.Found)?.let { words -> withContext(matching) { cleaned(words, metadata, lookup.copies.toList()) } } ?: available
         if (found == Lyrics.Unavailable) keptUnderName(metadata)?.let { return FirstLook(asKept(it, metadata), final = true, fallback = true) }
         // Once this recording is confirmed instrumental, none of NetEase's old lyrics for it may return offline, under any
         // version kept before: the one before the initials upgrade too, though NetEase's words there aren't checked again.
@@ -1917,7 +1920,8 @@ internal class LyricsFinder(
      * nothing of it, so they're left out (Issue #861).
      */
     private fun noOneSings(answers: List<Answer>, metadata: MusicMetadata): Boolean {
-        val copies = answers.filter { it.isRecording(metadata) }
+        val artists = SongNames.artists(metadata.artist)
+        val copies = answers.filter { it.isRecording(metadata, artists) }
         val marked = copies.count(Answer::instrumental)
         return marked >= MIN_MARKED && marked * 2 > copies.size
     }
@@ -2409,7 +2413,10 @@ internal class LyricsFinder(
             return song.isNotEmpty() && by.isNotEmpty() && (whole == by + song || whole == song + by)
         }
 
-        fun plain(): String? = (json.opt("plainLyrics") as? String)?.let(::withoutNamesHeader)?.trim()?.takeIf { it.isNotEmpty() }
+        /** Its plain words, read once, as they're asked for again and again while the copies are compared. */
+        private val plainWords by lazy { (json.opt("plainLyrics") as? String)?.let(::withoutNamesHeader)?.trim()?.takeIf { it.isNotEmpty() } }
+
+        fun plain(): String? = plainWords
 
         /** Whether it says the song has no words. */
         fun instrumental(): Boolean = json.optBoolean("instrumental")
@@ -2417,9 +2424,13 @@ internal class LyricsFinder(
         /** How long the recording it's for lasts, when it says. */
         fun lengthMs(): Long? = (json.opt("duration") as? Number)?.toDouble()?.let { (it * 1000).toLong() }?.takeIf { it > 0 }
 
+        /** Its timed words, read once, as they're asked for again and again while the copies are compared. */
+        private val syncedLines by lazy {
+            (json.opt("syncedLyrics") as? String)?.let { SyncedLyrics.withPauses(SyncedLyrics.parse(it)) }?.takeIf { TimingEvidence.usable(it, lengthMs()) }.orEmpty()
+        }
+
         /** The words with when each line is sung, empty when it has none timed. */
-        fun synced(): List<LyricLine> = (json.opt("syncedLyrics") as? String)?.let { SyncedLyrics.withPauses(SyncedLyrics.parse(it)) }
-            ?.takeIf { TimingEvidence.usable(it, lengthMs()) }.orEmpty()
+        fun synced(): List<LyricLine> = syncedLines
 
         /**
          * The very song asked about, name for name. A title compared without its edition tag would
@@ -2434,10 +2445,11 @@ internal class LyricsFinder(
          * The very recording, name for name but for a guest or remaster tag, so not "Song (Inst.)" for "Song (feat.
          * Guest)"; by its artist, not one whose name holds theirs, "Band Piano Tribute"; and as long, when both say.
          * An album of instrumentals names its tracks as the sung ones. On that same album a copy may add
-         * an instrumental tag to the title, as LRCLIB does for "Accordian".
+         * an instrumental tag to the title, as LRCLIB does for "Accordian". [artists] are [metadata]'s, as
+         * [SongNames.artists] reads them, read once for all the copies.
          */
-        fun isRecording(metadata: MusicMetadata): Boolean {
-            if (SongNames.artists(artist).none { it in SongNames.artists(metadata.artist) }) return false
+        fun isRecording(metadata: MusicMetadata, artists: Set<String>): Boolean {
+            if (SongNames.artists(artist).none { it in artists }) return false
             val playedAlbum = metadata.instrumentalAlbum
             val copyAlbum = json.optString("albumName")
             val sameInstrumentalAlbum = playedAlbum != null && RecordingKey.sameAlbum(playedAlbum, copyAlbum)
@@ -2892,9 +2904,16 @@ private val romajiParticles = setOf("ni", "wa", "ga", "wo", "de", "mo", "kara", 
  * Whether [words] are Japanese written in Latin letters: most words read as Japanese syllables, and
  * its little words show up again and again. English has a few such words, never that many.
  */
-internal fun isRomaji(words: String): Boolean {
-    if (words.hasJapanese()) return false
-    val all = words.lowercase().split(phoneRegex("[^a-z']+")).filter { it.isNotEmpty() }
+internal fun isRomaji(words: String): Boolean = !words.hasJapanese() && isRomaji(latinWords(words))
+
+/** What splits words in Latin letters apart. */
+private val latinWordBreak = phoneRegex("[^a-z']+")
+
+/** [words] in lower case, split into the words in Latin letters among them. */
+private fun latinWords(words: String) = words.lowercase().split(latinWordBreak).filter { it.isNotEmpty() }
+
+/** [isRomaji] for [all] the words of a text with no Japanese in it, as [latinWords] has them. */
+private fun isRomaji(all: List<String>): Boolean {
     if (all.isEmpty()) return false
     val japanese = all.count { romajiWord.matches(it) }
     return japanese * 20 >= all.size * 9 && all.count { it in romajiParticles } >= 3
@@ -2915,19 +2934,24 @@ private val koreanLittleWords = setOf(
  * most words read as Korean syllables, and its little words show up again and again. Hindi and
  * Indonesian read as such syllables too, but never use those words.
  */
-internal fun isRomanizedKorean(words: String): Boolean {
-    if (words.hasHangul() || words.hasJapanese()) return false
-    val all = words.lowercase().split(phoneRegex("[^a-z']+")).filter { it.isNotEmpty() }
+internal fun isRomanizedKorean(words: String): Boolean = !words.hasHangul() && !words.hasJapanese() && isRomanizedKorean(latinWords(words))
+
+/** [isRomanizedKorean] for [all] the words of a text with no Hangul or Japanese in it, as [latinWords] has them. */
+private fun isRomanizedKorean(all: List<String>): Boolean {
     if (all.isEmpty()) return false
     val korean = all.count { romanizedKoreanWord.matches(it) }
     return korean * 20 >= all.size * 9 && all.count { it in koreanLittleWords } >= 3
 }
 
-/** What [words] are written in, when it's Japanese or Korean in Latin letters. */
-internal fun romanizedScript(words: String): Script? = when {
-    isRomaji(words) -> Script.JAPANESE
-    isRomanizedKorean(words) -> Script.KOREAN
-    else -> null
+/** What [words] are written in, when it's Japanese or Korean in Latin letters: Japanese first, when they'd read as either. Split into words once for both. */
+internal fun romanizedScript(words: String): Script? {
+    if (words.hasJapanese()) return null
+    val all = latinWords(words)
+    return when {
+        isRomaji(all) -> Script.JAPANESE
+        !words.hasHangul() && isRomanizedKorean(all) -> Script.KOREAN
+        else -> null
+    }
 }
 
 /**
