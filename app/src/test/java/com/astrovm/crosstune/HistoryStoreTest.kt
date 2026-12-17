@@ -93,7 +93,7 @@ class HistoryStoreTest {
             }
         }
         // The artist rules apply to every destination, past every kind's own floor.
-        assertEquals(listOf(32, 34, 32, 32), listOf(MATCH_VERSION, YOUTUBE_SEARCH_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
+        assertEquals(listOf(32, 37, 32, 32), listOf(MATCH_VERSION, YOUTUBE_SEARCH_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
         store.replace(entries)
         // Kept now, each stays.
         assertEquals(entries, HistoryStore(preferences).load())

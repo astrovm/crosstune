@@ -752,16 +752,19 @@ test("live YouTube Music lookups ignore guest credits containing mix and reject 
 });
 
 test("TVバージョン is treated as a short cut unless the source is also a short or TV cut", () => {
-  for (const candidate of ["偽の歌 (TVバージョン)", "偽の歌 (TV・バージョン)", "偽の歌 (ＴＶバージョン)"]) {
+  for (const candidate of [
+    "偽の歌 (TVバージョン)", "偽の歌 (TV・バージョン)", "偽の歌 (ＴＶバージョン)", "偽の歌 (TVﾊﾞｰｼﾞｮﾝ)", "偽の歌 (TVヴァージョン)",
+  ]) {
     assert.equal(anotherAlbumTake("Fake Album", "Fake Song (Single Version)", undefined, candidate), true, candidate);
     assert.equal(sameRecording("Fake Song (Single Version)", candidate, "Fake Album"), false, candidate);
     for (const source of [
       "Fake Song (TV Size)", "Fake Song (TV Ver.)", "Fake Song (Short)",
-      "Fake Song (TVバージョン)", "Fake Song TVバージョン",
+      "Fake Song (TVバージョン)", "Fake Song TVバージョン", "Fake Song (TVヴァージョン)",
     ]) {
       assert.equal(anotherAlbumTake("Fake Album", source, undefined, candidate), false, `${source} -> ${candidate}`);
     }
   }
   assert.equal(sameRecording("Fake Song (TVバージョン)", "Fake Song (TVバージョン)", "Fake Album"), true);
   assert.equal(anotherAlbumTake("Fake Album", "Fake Song (Single Version)", undefined, "偽の歌 (TVアニメ「ライブ」オープニングテーマ)"), false);
+  assert.equal(anotherAlbumTake("Fake Album", "Fake Song (Single Version)", undefined, "偽の歌 (TV主題歌)"), false);
 });

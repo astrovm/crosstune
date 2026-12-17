@@ -20,8 +20,8 @@ internal object Takes {
      * The picker can investigate an unclear credit when [includeUnclearLive] is false.
      */
     fun takesInTags(name: String, artists: Collection<String> = emptyList(), includeUnclearLive: Boolean = true): Set<Take> {
-        val named = artists.flatMap(SongNames::artistNames).map(SongNames::normalize)
-        val tags = tagsOf(name).filterNot { SongNames.normalize(it) in named }
+        val named = artists.flatMap(SongNames::artistNames).map { SongNames.normalize(SongNames.narrow(it)) }
+        val tags = tagsOf(SongNames.narrow(name)).filterNot { SongNames.normalize(it) in named }
         return buildSet {
             tags.forEach { addAll(otherTakesOf(it)) }
             if (tags.any { isLiveTag(it, includeUnclearLive) }) add(Take.LIVE)
@@ -365,7 +365,7 @@ internal object Takes {
         Take.COVER to "歌ってみた 演奏してみた 弾いてみた 叩いてみた カバー カヴァー 翻唱 커버",
         Take.REMIX to "リミックス 리믹스 混音",
         Take.PIANO to "ピアノ", Take.GUITAR to "ギター", Take.MUSIC_BOX to "オルゴール", Take.A_CAPPELLA to "アカペラ", Take.MEDLEY to "メドレー", Take.PRACTICE to "練習",
-        Take.SHORT to "ショートバージョン ショートver ショートサイズ tvサイズ tvバージョン"
+        Take.SHORT to "ショートバージョン ショートver ショートサイズ tvサイズ tvバージョン tvヴァージョン"
     ).mapKeys { SongNames.normalize(it.key) }
 
     /** Each word of each take's words, split at spaces, to its take. */
