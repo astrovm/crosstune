@@ -95,7 +95,7 @@ public final class Work {
         // It runs first in Thread.exit: a throw here would skip the rest of it, so nothing leaves.
         try {
             Thread thread = Thread.currentThread();
-            if (!measured || thread == counted) return;
+            if (!measured || thread == counted || isJvmCleanupThread(thread)) return;
             ended.put(thread.getId(), threads().getCurrentThreadCpuTime());
             endedNames.put(thread.getId(), thread.getName());
         } catch (Throwable lost) {
@@ -131,8 +131,8 @@ public final class Work {
 
     /**
      * The processor time, in nanoseconds, the threads beside the one counted took, all of them together, while it last
-     * counted: those that were there before, those it started, and those that ended. Not the JVM's own, as its compiler
-     * and its garbage collector, which run no code of a reading's.
+     * counted: those that were there before, those it started, and those that ended. Not the JVM's own, as its compiler,
+     * its garbage collector, and its internal reference/cleaner threads, which run no code of a reading's.
      */
     public static synchronized long beside() {
         return beside;
@@ -200,15 +200,45 @@ public final class Work {
     /** How many milliseconds to wait at most for the threads beside to be quiet. */
     private static final int QUIET_TRIES = 1000;
 
-    /** The processor time each thread but this one has taken, in nanoseconds, by its id. */
+    /** The processor time each thread but this one and JVM internal GC cleanup threads has taken, in nanoseconds, by its id. */
     private static Map<Long, Long> times(ThreadMXBean threads) {
+        Set<Long> ignored = jvmCleanupThreadIds();
         Map<Long, Long> times = new HashMap<>();
         long self = Thread.currentThread().getId();
         for (long id : threads.getAllThreadIds()) {
-            long time = id == self ? -1 : threads.getThreadCpuTime(id);
+            if (id == self || ignored.contains(id)) continue;
+            long time = threads.getThreadCpuTime(id);
             if (time >= 0) times.put(id, time);
         }
         return times;
+    }
+
+    /**
+     * JVM-internal GC reference bookkeeping threads that cannot run application or test code
+     * (checked by bootstrap class and exact name so user threads with the same name still count).
+     */
+    private static Set<Long> jvmCleanupThreadIds() {
+        ThreadGroup root = Thread.currentThread().getThreadGroup();
+        while (root.getParent() != null) root = root.getParent();
+        Thread[] list = new Thread[Math.max(16, root.activeCount() * 2)];
+        int count;
+        while ((count = root.enumerate(list, true)) == list.length) {
+            list = new Thread[list.length * 2];
+        }
+        Set<Long> ids = new HashSet<>();
+        for (int i = 0; i < count; i++) {
+            Thread thread = list[i];
+            if (thread != null && isJvmCleanupThread(thread)) ids.add(thread.getId());
+        }
+        return ids;
+    }
+
+    private static boolean isJvmCleanupThread(Thread thread) {
+        if (thread.getClass().getClassLoader() != null) return false;
+        String name = thread.getName();
+        String type = thread.getClass().getName();
+        return ("Reference Handler".equals(name) && "java.lang.ref.Reference$ReferenceHandler".equals(type)) ||
+            ("Common-Cleaner".equals(name) && "jdk.internal.misc.InnocuousThread".equals(type));
     }
 
     private static ThreadMXBean threads() {

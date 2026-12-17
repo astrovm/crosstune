@@ -133,6 +133,8 @@ class GrowthTest {
         pool.submit { }.get()
         val handed = mapOf<String, (String) -> Any?>(
             "a thread it starts" to { text -> thread { squared(text) }.join() },
+            "a thread named Reference Handler" to { text -> thread(name = "Reference Handler") { squared(text) }.join() },
+            "a thread named Common-Cleaner" to { text -> thread(name = "Common-Cleaner") { squared(text) }.join() },
             "a pool it wakes" to { text -> pool.submit<Int> { squared(text) }.get() },
             // Its carrier thread does a virtual thread's work. Started by name, as Android has no virtual threads.
             "a virtual thread" to { text -> (VIRTUAL.invoke(null, Runnable { squared(text) }) as Thread).join() },
