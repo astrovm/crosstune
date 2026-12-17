@@ -125,7 +125,7 @@ const OTHER_MARKS: ReadonlyArray<readonly [string, string]> = [...kinds([
   ["a_cappella", "アカペラ"],
   ["medley", "メドレー"],
   ["practice", "練習"],
-  ["short", "ショートバージョン ショートver ショートサイズ tvサイズ"],
+  ["short", "ショートバージョン ショートver ショートサイズ tvサイズ tvバージョン"],
 ])].map(([mark, take]) => [normalize(mark), take]);
 
 const concertAlbum = /^(?:mtv unplugged\b|unplugged(?:$| in .)|live (?:at|in|from) )/u;

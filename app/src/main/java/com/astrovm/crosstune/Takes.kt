@@ -365,7 +365,7 @@ internal object Takes {
         Take.COVER to "歌ってみた 演奏してみた 弾いてみた 叩いてみた カバー カヴァー 翻唱 커버",
         Take.REMIX to "リミックス 리믹스 混音",
         Take.PIANO to "ピアノ", Take.GUITAR to "ギター", Take.MUSIC_BOX to "オルゴール", Take.A_CAPPELLA to "アカペラ", Take.MEDLEY to "メドレー", Take.PRACTICE to "練習",
-        Take.SHORT to "ショートバージョン ショートver ショートサイズ tvサイズ"
+        Take.SHORT to "ショートバージョン ショートver ショートサイズ tvサイズ tvバージョン"
     ).mapKeys { SongNames.normalize(it.key) }
 
     /** Each word of each take's words, split at spaces, to its take. */

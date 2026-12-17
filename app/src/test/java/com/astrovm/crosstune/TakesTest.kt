@@ -76,7 +76,8 @@ class TakesTest {
             Takes.Take.MUSIC_BOX to listOf("(Orgel)", "(オルゴール)"),
             Takes.Take.A_CAPPELLA to listOf("(Acapella)", "(Acappella)", "(アカペラ)"),
             Takes.Take.SHORT to listOf(
-                "(TV Size)", "(TV Edit)", "(TV Ver.)", "(OP Size)", "(ED Size)", "(ショートバージョン)", "(ショートサイズ)", "(Short)", "(TVサイズ)"
+                "(TV Size)", "(TV Edit)", "(TV Ver.)", "(OP Size)", "(ED Size)", "(ショートバージョン)", "(ショートサイズ)", "(Short)", "(TVサイズ)",
+                "(TVバージョン)", "(TV・バージョン)"
             ),
             Takes.Take.MEDLEY to listOf("(メドレー)"),
             Takes.Take.PRACTICE to listOf("(練習)")
@@ -117,7 +118,8 @@ class TakesTest {
             Takes.Take.REMIX to listOf("Remix", "ＲＥＭＩＸ", "リミックス", "리믹스", "混音"),
             Takes.Take.ACOUSTIC to listOf("Acoustic", "Acústico", "アコースティック"),
             Takes.Take.KARAOKE to listOf("Karaoke", "カラオケ", "노래방"),
-            Takes.Take.INSTRUMENTAL to listOf("Off Vocal", "Instrumental", "伴奏")
+            Takes.Take.INSTRUMENTAL to listOf("Off Vocal", "Instrumental", "伴奏"),
+            Takes.Take.SHORT to listOf("TVサイズ", "TVバージョン")
         )) for (word in words) {
             assertEquals(word, setOf(take), Takes.looseTakes("Song $word Version"))
         }
@@ -224,7 +226,7 @@ class TakesTest {
         }
         assertFalse(Takes.saysAnotherVersionThanLive("Fake Song (Unplugged ver.)"))
         for (take in listOf("(Live Acoustic)", "(Live Cover)", "(Live Karaoke)", "(Live Instrumental)", "(Live Piano Session)",
-            "(Live) (Short ver.)", "(Live) (TV ver.)", "(Live) (Movie ver.)", "(Live) (Short Version)", "(Live) (TV Size)",
+            "(Live) (Short ver.)", "(Live) (TV ver.)", "(Live) (Movie ver.)", "(Live) (Short Version)", "(Live) (TV Size)", "(Live) (TVバージョン)",
             "(Live ver.) (Short ver.)", "(Acústico) (Ao Vivo)", "(Live) (Club Mix)", "(Live) (Disco Mix)", "(Live Mix)",
             "(Live) - 1899 Mix", "(Live) - 2100 Mix", "(Live) - 202 Mix", "(Live) - 2023 Mix (Club Mix)")) {
             assertTrue(take, Takes.saysAnotherVersionThanLive("Fake Song $take"))

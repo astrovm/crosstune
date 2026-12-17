@@ -535,6 +535,15 @@ class MatcherCasesTest {
     }
 
     @Test
+    fun aTvVersionRowIsRejectedForASingleVersionButAcceptedForAShortOrTvCut() {
+        val search = Case("tv version", null, title = "Fake Song (Single Version)", songs = listOf(row("偽の歌 (TVバージョン)")))
+        assertEquals(null, find(search))
+        assertEquals("song0", find(search.copy(title = "Fake Song (TV Size)")))
+        assertEquals("song0", find(search.copy(title = "Fake Song (TV Ver.)")))
+        assertEquals("song0", find(search.copy(title = "Fake Song (TVバージョン)")))
+    }
+
+    @Test
     fun filteringAnOffLengthTitleDoesNotSelectAnotherSong() {
         val search = fuzzed()[1199]
         assertEquals(emptyList<String>(), search.modes.take(6).mapIndexedNotNull { mode, case ->
@@ -1975,6 +1984,7 @@ class MatcherCasesTest {
             "4 1999 ライヴ" to null,
             "4 カヴァー" to null,
             "3 tv size first" to "song1",
+            "7 tv" to null,
             "5 Live at Budokan" to null,
             "5 own album instrumental" to null,
             "945 karaoke" to null

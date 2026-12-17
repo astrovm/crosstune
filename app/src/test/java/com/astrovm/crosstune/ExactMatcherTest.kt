@@ -2019,7 +2019,7 @@ class ExactMatcherTest {
         // Issue #945: the karaoke, as long as the song, and the other takes Issues #983 and #992 name, by their tags, open nothing.
         for ((at, name) in listOf(
             "残酷な天使のテーゼ (オフ・ヴォーカル)", "残酷な天使のテーゼ (TV Size)", "残酷な天使のテーゼ (TV Edit)", "残酷な天使のテーゼ (OP Size)",
-            "残酷な天使のテーゼ (ショートバージョン)", "残酷な天使のテーゼ (Short)", "残酷な天使のテーゼ (ライブ)", "残酷な天使のテーゼ (ライヴ)",
+            "残酷な天使のテーゼ (TVバージョン)", "残酷な天使のテーゼ (ショートバージョン)", "残酷な天使のテーゼ (Short)", "残酷な天使のテーゼ (ライブ)", "残酷な天使のテーゼ (ライヴ)",
             "残酷な天使のテーゼ (Live from Budokan)", "残酷な天使のテーゼ (カヴァー)", "残酷な天使のテーゼ (カラオケ)"
         ).withIndex()) {
             assertNull(name, find(row(name, "take%07d".format(at))))
