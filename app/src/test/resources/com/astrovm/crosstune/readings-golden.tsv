@@ -16,8 +16,8 @@
 # The command adds rows. It does not remove or change a row.
 # A row the app now reads otherwise is a regression, and the command exits 1.
 # A change you mean drops that lock: python3 scripts/readingsaudit/readingsaudit.py golden --accept WORD KANA
-# audit: 3576 lines, 14931 right readings, sha256 337042e54c927f3d
-# rows: 7695
+# audit: 3576 lines, 14934 right readings, sha256 337042e54c927f3d
+# rows: 7699
    何にもならな	何		なん	何=なん		何=なん	unidic
    夜の孤独	夜		よる	夜=よる	yoru|yoru	夜=よる	both
    恋人達ね	恋人		こいびと	恋人=こいびと		恋人=こいびと	both
@@ -108,6 +108,7 @@
  俺の胸に落ち	胸		むね	胸=むね	mune|mune	胸=むね	both
  俺の闇を切り	闇		やみ	闇=やみ	yami|yami	闇=やみ	both
  俺の鼓動早くな	鼓動		こどう	鼓動=こどう	kodoo|kodou	鼓動=こどう	both
+ 俺の鼓動早くなる	鼓動早		こどうはや	鼓動=こどう|早=はや		鼓動早=こどうはや	both
  僕の中に誰が	中		なか	中=なか	naka|naka	中=なか	both
  僕の手を振り	手		て	手=て	te|te	手=て	both
  僕の羽根	羽根		はね	羽根=はね	hane|hane	羽根=はね	both
@@ -181,6 +182,7 @@
  愛で空が落ち	空		そら	空=そら	sora|sora	空=そら	both
  愛で闇を切り	闇		やみ	闇=やみ	yami|yami	闇=やみ	both
  愛で鼓動早くな	鼓動		こどう	鼓動=こどう	kodoo|kodou	鼓動=こどう	both
+ 愛で鼓動早くなる	鼓動早		こどうはや	鼓動=こどう|早=はや		鼓動早=こどうはや	both
  愛に焦がれた胸を	焦		こ	焦=こ		焦=こ	both
  愛の見えない	見		み	見=み		見=み	both
  我が心は	心		こころ	心=こころ	kokoro|kokoro	心=こころ	both
@@ -726,7 +728,7 @@ w' 怯（おび）えてる	怯		おび	怯=おび		怯=おび	both
 えも言われない	言		い	言=い		言=い	both
 える 地を這っ	地		ち	地=ち	chi|chi	地=ち	both
 える 火をくぐ	火		ひ	火=ひ	hi|hi	火=ひ	both
-える 狂えない	狂		くる	狂=くる		狂=くる	unidic
+える 狂えない	狂		くる	狂=くる		狂=くる	both
 える 高鳴る胸	高鳴		たかな	高鳴=たかな		高鳴=たかな	both
 えると信じ 生	信		しん	信=しん		信=しん	both
 えると信じて	信		しん	信=しん		信=しん	both
@@ -747,6 +749,7 @@ w' 怯（おび）えてる	怯		おび	怯=おび		怯=おび	both
 お前や君の	前		まえ	前=まえ		前=まえ	both
 お前や君の中	君		きみ	君=きみ	kimi|kimi	君=きみ	both
 お前求め 	前		まえ	前=まえ		前=まえ	both
+お前求め さま	前求		まえもと	前=まえ|求=もと		前求=まえもと	both
 お前求め さま	求		もと	求=もと		求=もと	both
 お前求め、	前		まえ	前=まえ		前=まえ	both
 お前求め、さま	求		もと	求=もと		求=もと	both
@@ -2065,7 +2068,7 @@ w' 怯（おび）えてる	怯		おび	怯=おび		怯=おび	both
 ない 揺るがない	揺		ゆ	揺=ゆ		揺=ゆ	both
 ない 旅人	旅人		たびびと	旅人=たびびと	tabibito|tabibito	旅人=たびびと	both
 ない 流されてく	流		なが	流=なが		流=なが	both
-ない 狂える 狂	狂	0	くる	狂=くる		狂=くる	unidic
+ない 狂える 狂	狂	0	くる	狂=くる		狂=くる	both
 ない 砂の惑星	砂		すな	砂=すな	suna|suna	砂=すな	both
 ない 私だけの	私		わたし	私=わたし	watashi|watashi	私=わたし	both
 ない 移り香が	移		うつ	移=うつ		移=うつ	both
@@ -3598,7 +3601,7 @@ w' 怯（おび）えてる	怯		おび	怯=おび		怯=おび	both
 並みに立ったって	立		た	立=た		立=た	both
 並木の道の上で	道		みち	道=みち	michi|michi	道=みち	both
 中では確かに 言	確		たし	確=たし		確=たし	both
-中なら云える	云		い	云=い		云=い	unidic
+中なら云える	云		い	云=い		云=い	both
 中に あ	中		なか	中=なか	naka|naka	中=なか	both
 中にイコ	中		なか	中=なか	naka|naka	中=なか	both
 中を 光の速さ	光		ひかり	光=ひかり	hikari|hikari	光=ひかり	both
@@ -4552,6 +4555,7 @@ w' 怯（おび）えてる	怯		おび	怯=おび		怯=おび	both
 嘘でも 	嘘		うそ	嘘=うそ	uso|uso	嘘=うそ	both
 嘘でも抱	嘘		うそ	嘘=うそ	uso|uso	嘘=うそ	both
 器持つ手がしび	手		て	手=て	te|te	手=て	both
+器用に戀して居	戀		こい	戀=こい		戀=こい	both
 囚われた屈辱	囚		とら	囚=とら		囚=とら	both
 四つともオ	四		よっ	四=よっ		四=よっ	both
 四つ並ぶ 	四		よっ	四=よっ		四=よっ	both
