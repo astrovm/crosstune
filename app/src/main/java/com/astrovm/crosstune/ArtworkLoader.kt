@@ -17,7 +17,9 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
@@ -140,6 +142,17 @@ internal class ArtworkLoader(
 
     override val refreshed: SharedFlow<String> = memory.refreshes
 
+    private class UrlLock {
+        @JvmField val mutex: Mutex = Mutex()
+        @JvmField var waiters: Int = 0
+    }
+
+    /** Per-address locks while a cover is being fetched, dropped as soon as the last caller leaves. */
+    private val loading = HashMap<String, UrlLock>()
+
+    @VisibleForTesting
+    internal fun activeLoads(): Int = synchronized(loading) { loading.size }
+
     /** A check that goes wrong any way at all is just one that didn't happen: nothing here may end the app. */
     private val checkFailed = CoroutineExceptionHandler { _, _ -> }
 
@@ -169,6 +182,26 @@ internal class ArtworkLoader(
         cache[url]?.let { cover -> checkAgain(url); return cover }
         // A cover a music app showed, kept here as a file; none other is read.
         if (url.startsWith("file:")) return withContext(ioDispatcher) { kept(url)?.let(::readCached) }?.let { bitmap -> bitmap.asImageBitmap().also { cache.put(url, it) } }
+        val lock = acquireLock(url)
+        return try {
+            lock.mutex.withLock { cache[url] ?: loadUncached(url) }
+        } finally {
+            releaseLock(url, lock)
+        }
+    }
+
+    private fun acquireLock(url: String): UrlLock = synchronized(loading) {
+        loading.getOrPut(url) { UrlLock() }.also { it.waiters += 1 }
+    }
+
+    private fun releaseLock(url: String, lock: UrlLock) {
+        synchronized(loading) {
+            lock.waiters -= 1
+            if (lock.waiters == 0) loading.remove(url)
+        }
+    }
+
+    private suspend fun loadUncached(url: String): ImageBitmap? {
         val file = cachedFile(url)
         val onDisk = withContext(ioDispatcher) { keptFile(url)?.let(::readCached) ?: file?.let(::readCached) }
         val read = (onDisk ?: download(url, file) ?: return null).asImageBitmap()

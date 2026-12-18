@@ -2,9 +2,11 @@ package com.astrovm.crosstune
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -13,6 +15,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import android.net.Network
 import kotlinx.coroutines.CoroutineExceptionHandler
 import okhttp3.OkHttpClient
@@ -890,8 +893,131 @@ class ArtworkLoaderTest {
         Unit
     }
 
+    @Test
+    fun concurrentLoadsForTheSameCoverDownloadItOnceAndShareTheBitmap() = runBlocking {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            started.countDown()
+            assertTrue(release.await(10, TimeUnit.SECONDS))
+            FakeSpotify.image(request, FakeSpotify.png())
+        }
+        val first = async(start = CoroutineStart.UNDISPATCHED) { loader.load(COVER) }
+        try {
+            assertTrue("Expected the first download to start", started.await(5, TimeUnit.SECONDS))
+            val second = async(start = CoroutineStart.UNDISPATCHED) { loader.load(COVER) }
+            assertEquals(1, loader.activeLoads())
+            assertEquals(listOf(COVER), fake.requestedUrls)
+            release.countDown()
+            val (firstImage, secondImage) = withTimeout(5_000) { first.await() to second.await() }
+            assertNotNull(firstImage)
+            assertSame(firstImage, secondImage)
+            assertEquals(listOf(COVER), fake.requestedUrls)
+            assertEquals(0, loader.activeLoads())
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun cancellingTheFirstConcurrentLoadStillLetsTheWaitingCallerSucceed() = runBlocking {
+        val firstStarted = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val requests = AtomicInteger()
+        fake.handler = { request ->
+            if (requests.incrementAndGet() == 1) {
+                firstStarted.countDown()
+                assertTrue(releaseFirst.await(10, TimeUnit.SECONDS))
+                FakeSpotify.image(request, FakeSpotify.png())
+            } else {
+                FakeSpotify.image(request, FakeSpotify.png(size = 8))
+            }
+        }
+        val first = async(start = CoroutineStart.UNDISPATCHED) { loader.load(COVER) }
+        try {
+            assertTrue("Expected the first download to start", firstStarted.await(5, TimeUnit.SECONDS))
+            val second = async(start = CoroutineStart.UNDISPATCHED) { loader.load(COVER) }
+            assertEquals(1, loader.activeLoads())
+            first.cancelAndJoin()
+            val image = withTimeout(5_000) { second.await() }
+            assertEquals(8, checkNotNull(image) { "Expected the waiting caller to load the cover" }.width)
+            assertEquals(listOf(COVER, COVER), fake.requestedUrls)
+            assertEquals(0, loader.activeLoads())
+        } finally {
+            releaseFirst.countDown()
+        }
+    }
+
+    @Test
+    fun cancellingALoneLoadCleansUpItsLockForLaterLoads() = runBlocking {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val requests = AtomicInteger()
+        fake.handler = { request ->
+            if (requests.incrementAndGet() == 1) {
+                started.countDown()
+                assertTrue(release.await(10, TimeUnit.SECONDS))
+            }
+            FakeSpotify.image(request, FakeSpotify.png())
+        }
+        val first = async(start = CoroutineStart.UNDISPATCHED) { loader.load(COVER) }
+        try {
+            assertTrue("Expected the download to start", started.await(5, TimeUnit.SECONDS))
+            assertEquals(1, loader.activeLoads())
+            first.cancelAndJoin()
+            assertEquals(0, loader.activeLoads())
+            assertNotNull(withTimeout(5_000) { loader.load(COVER) })
+            assertEquals(0, loader.activeLoads())
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun aCoverLoadedAgainAfterCacheEvictionDownloadsCleanlyWithNoLeftoverLocks() = runBlocking {
+        val pixels = FakeSpotify.png(size = 1000)
+        fake.handler = { request -> FakeSpotify.image(request, pixels) }
+
+        assertNotNull(loader.load(COVER))
+        assertEquals(0, loader.activeLoads())
+
+        // Fill the 24 MB memory cache with 25 other 500x500 covers (1 MB each) to evict COVER.
+        repeat(25) { index -> assertNotNull(loader.load("https://img.example/evict-$index.png")) }
+        assertNull(loader.cover(COVER))
+        assertEquals(0, loader.activeLoads())
+
+        assertNotNull(loader.load(COVER))
+        assertEquals(2, fake.requestedUrls.count { it == COVER })
+        assertEquals(0, loader.activeLoads())
+    }
+
+    @Test
+    fun concurrentLoadsForDifferentCoversRunInParallel() = runBlocking {
+        val bothStarted = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            bothStarted.countDown()
+            assertTrue(release.await(10, TimeUnit.SECONDS))
+            FakeSpotify.image(request, FakeSpotify.png())
+        }
+        val first = async(start = CoroutineStart.UNDISPATCHED) { loader.load(COVER) }
+        val second = async(start = CoroutineStart.UNDISPATCHED) { loader.load(OTHER_COVER) }
+        try {
+            assertTrue("Expected different covers to download in parallel", bothStarted.await(5, TimeUnit.SECONDS))
+            assertEquals(2, loader.activeLoads())
+        } finally {
+            release.countDown()
+        }
+        val (firstImage, secondImage) = withTimeout(5_000) { first.await() to second.await() }
+        assertNotNull(firstImage)
+        assertNotNull(secondImage)
+        assertEquals(setOf(COVER, OTHER_COVER), fake.requestedUrls.toSet())
+        assertEquals(0, loader.activeLoads())
+    }
+
     private companion object {
         const val COVER = "https://img.example/cover.jpg"
+        const val OTHER_COVER = "https://img.example/other-cover.jpg"
         const val FIRST_DATE = "Mon, 01 Jan 2024 00:00:00 GMT"
         const val SECOND_DATE = "Tue, 02 Jan 2024 00:00:00 GMT"
         const val HOUR_MS = 60 * 60 * 1000L
