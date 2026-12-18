@@ -1733,7 +1733,7 @@ internal class MainViewModel(
         // Once it's shown, as showing it forgets what was heard for whatever was shown before.
         heardSong = heard.metadata
         // Its words aren't found yet, so the gap for them moves it once they are.
-        hear(heard.clock, heard.matchId, lengths = setOfNotNull(heard.metadata.lengthMs))
+        hear(heard.clock, heard.matchId, lengths = setOfNotNull(heardLengthOf(heard)))
         heardAtMs = now()
         // Asked for its words, they open straight away, and keep listening along, song after song.
         if (lyrics) showLyricsFor(heard.metadata)
@@ -2906,11 +2906,14 @@ internal class MainViewModel(
     private var heardMatch: String? = null
     private var heardGapMs = 0L
 
+    /** One recording length heard from Shazam, paired with the recording it matched so a later hearing past it can drop it. */
+    private data class HeardLength(val matchId: String?, val lengthMs: Long)
+
     /**
      * How long the recording [heardClock] follows may be, as each hearing of the song since it was first heard said: Shazam
      * may name a short edit and then the album take, and either may be what plays.
      */
-    private var heardLengths: Set<Long> = emptySet()
+    private var heardLengths: Set<HeardLength> = emptySet()
 
     /**
      * How many listens in a row named nothing, since the song shown was last heard, or listening along started. One, as a
@@ -3586,6 +3589,7 @@ internal class MainViewModel(
         TimingLog.note("fingerprint ${hearing.offsetMs} at ${hearing.startedAtMs} match ${hearing.matchId} received ${now()} speed ${hearing.speed} length ${hearing.metadata.lengthMs} app ${appFollowing?.clock} video ${appFollowing?.video} duration ${appFollowing?.durationMs} lead $appLeadMs guessed $guessedLeadMs")
         val song = hearing.metadata
         val shown = uiState.lyricsFor ?: return null
+        dropContradictedLength(hearing, shown)
         // A longer take can add just a guest and still pass sameSong. Don't learn its place as a seek in the original.
         val same = sameHeardTake(song, shown)
         val guest = same && anotherGuestTake(song, shown)
@@ -3622,7 +3626,7 @@ internal class MainViewModel(
         appFollowing?.let { learnPace(it, shown, hearing, playerSpeed) }
         val gap = if (sameHeardTake(song, shown)) gapOf(hearing) else 0L
         val heard = hearing.copy(offsetMs = hearing.offsetMs?.plus(gap))
-        val kept = keepsHeardRecording(heard, shown, guest)
+        val kept = keepsHeardRecording(heard, hearing, shown, guest)
         if (!kept && followHeardSong(heard, hearing, song, shown, gap)) return
         learnLead(shown, hearing, heard, capturedClock)
         if (!kept) guessHeardLead(song, shown, heard)
@@ -3677,9 +3681,9 @@ internal class MainViewModel(
      * end started once it was over.
      */
     private fun stillPlays(clock: PlaybackClock, started: Long): Boolean {
-        val length = heardLengths.maxOrNull() ?: return false
+        val length = heardLengths.maxOfOrNull(HeardLength::lengthMs) ?: return false
         val places = listOfNotNull(clock, unconfirmed)
-        return places.any { it.positionAt(now()) < length } && places.none { at -> heardLengths.any { at.positionAt(started) >= it - END_SLACK_MS } }
+        return places.any { it.positionAt(now()) < length } && places.none { at -> heardLengths.any { at.positionAt(started) >= it.lengthMs - END_SLACK_MS } }
     }
 
     /**
@@ -3710,7 +3714,7 @@ internal class MainViewModel(
     private fun anotherGuestTake(song: MusicMetadata, shown: MusicMetadata): Boolean {
         if (song.title == shown.title) return false
         val length = song.lengthMs ?: return false
-        if (heardLengths.isEmpty() || heardLengths.any { abs(length - it) <= ExactMatcher.SAME_LENGTH_MS }) return false
+        if (heardLengths.isEmpty() || heardLengths.any { abs(length - it.lengthMs) <= ExactMatcher.SAME_LENGTH_MS }) return false
         return SongNames.withoutFeaturing(song.title) != song.title || SongNames.withoutFeaturing(shown.title) != shown.title
     }
 
@@ -3748,7 +3752,7 @@ internal class MainViewModel(
                 appLeadMs = lead
                 leadFromMs = app.clock.positionAt(now())
                 leadMatch = hearing.matchId
-                leadLengthMs = hearing.metadata.lengthMs
+                leadLengthMs = validLengthMs(hearing)
                 rememberStreamLead(shown, app, lead)
                 TimingLog.note("lead $lead from hearing at ${hearing.offsetMs}")
                 keepLead(shown, app, lead)
@@ -3779,7 +3783,7 @@ internal class MainViewModel(
      * recording on another release, as Shazam sometimes names it, not the next song, which starts over.
      * Another song heard there is still another song, e.g. one the phone plays, the room's named first.
      */
-    private fun keepsHeardRecording(heard: Heard.Song, shown: MusicMetadata, guest: Boolean): Boolean {
+    private fun keepsHeardRecording(heard: Heard.Song, hearing: Heard.Song, shown: MusicMetadata, guest: Boolean): Boolean {
         val clock = playingOn()
         val at = heard.clock
         if (at == null || clock == null || !sameRecordingThere(heard.metadata, shown, at, clock)) return false
@@ -3788,7 +3792,7 @@ internal class MainViewModel(
         // The clock may follow this release now, so the song may be over once this release is. A take that adds a guest at
         // another length only starts the same: its length would let it pass as the song shown, and two hearings of it
         // further on move the words there.
-        if (!guest) heardLengths = heardLengths + listOfNotNull(heard.metadata.lengthMs)
+        if (!guest) heardLengths = heardLengths + listOfNotNull(heardLengthOf(hearing))
         return true
     }
 
@@ -3805,18 +3809,18 @@ internal class MainViewModel(
         }
         if (heardSong?.let { sameSong(it, song) } != true) {
             heardSong = song
-            hear(heard.clock, hearing.matchId, gap, setOfNotNull(song.lengthMs))
+            hear(heard.clock, hearing.matchId, gap, setOfNotNull(heardLengthOf(hearing)))
             unconfirmed = null
         } else {
             // Heard with no place in it, it stays where it was, and goes on as a first hearing with no place does.
-            heard.clock?.let { hear(steadied(heardClock, it), hearing.matchId, gap, heardLengths + listOfNotNull(song.lengthMs)) }
+            heard.clock?.let { hear(steadied(heardClock, it), hearing.matchId, gap, heardLengths + listOfNotNull(heardLengthOf(hearing))) }
         }
         return false
     }
 
     private fun changeHeardSong(heard: Heard.Song) {
         heardSong = heard.metadata
-        hear(heard.clock, heard.matchId, lengths = setOfNotNull(heard.metadata.lengthMs))
+        hear(heard.clock, heard.matchId, lengths = setOfNotNull(heardLengthOf(heard)))
         unconfirmed = null
         remember(heard)
         showLyricsFor(heard.metadata)
@@ -3888,8 +3892,29 @@ internal class MainViewModel(
     /** How far the words are from Shazam's place in [heard], as learnt for the recording it matched. */
     private fun gapOf(heard: Heard.Song): Long = heard.matchId?.let { match -> wordsMs?.let { gapStore.load(it, match) } } ?: 0L
 
+    /** The length [hearing] reports, when its own place in the matched recording isn't already past it. */
+    private fun validLengthMs(hearing: Heard.Song): Long? =
+        hearing.metadata.lengthMs?.takeIf { hearing.offsetMs == null || hearing.offsetMs < it }
+
+    private fun heardLengthOf(hearing: Heard.Song): HeardLength? =
+        validLengthMs(hearing)?.let { HeardLength(hearing.matchId, it) }
+
+    /**
+     * Drops any earlier length kept for [hearing]'s matched recording once [hearing] itself is heard at or past it:
+     * Shazam's Apple Music link can name a shorter edit than the recording [Heard.Song.matchId] matched (Issue #722).
+     */
+    private fun dropContradictedLength(hearing: Heard.Song, shown: MusicMetadata) {
+        val match = hearing.matchId ?: return
+        val offset = hearing.offsetMs ?: return
+        heardLengths = heardLengths.filterNotTo(mutableSetOf()) { it.matchId == match && it.lengthMs <= offset }
+        val leadLength = leadLengthMs ?: return
+        if (leadMatch != match || leadLength > offset) return
+        leadLengthMs = null
+        appFollowing?.let { app -> appLeadMs?.let { keepLead(shown, app, it) } }
+    }
+
     /** Where the song is heard to be, by Shazam's place in the recording it matched, [match], moved by [gapMs]. */
-    private fun hear(clock: PlaybackClock?, match: String? = null, gapMs: Long = 0L, lengths: Set<Long> = emptySet()) {
+    private fun hear(clock: PlaybackClock?, match: String? = null, gapMs: Long = 0L, lengths: Set<HeardLength> = emptySet()) {
         putHeard(clock)
         heardMatch = match
         heardGapMs = gapMs

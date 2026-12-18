@@ -3962,7 +3962,7 @@ class ListeningTest {
         }
         allowMicrophone()
         launch()
-        hearing.song(title, 2.0, artist = artist, lengthMs = lengthMs)
+        hearing.song(title, 2.0, matchId, artist = artist, lengthMs = lengthMs)
         recognize()
         waitForText(title)
         click(string(R.string.lyrics_button))
@@ -3979,8 +3979,8 @@ class ListeningTest {
     }
 
     /** Hears [title] by [artist] [seconds] into it, and waits till it's taken in, as listen [listens] starts after it. */
-    private fun FakeHearing.heard(title: String, seconds: Double, listens: Int, artist: String = "Band", lengthMs: Long? = 336_000) {
-        song(title, seconds, artist = artist, lengthMs = lengthMs)
+    private fun FakeHearing.heard(title: String, seconds: Double, listens: Int, artist: String = "Band", lengthMs: Long? = 336_000, matchId: String? = null) {
+        song(title, seconds, matchId, artist = artist, lengthMs = lengthMs)
         waitUntil(TIMEOUT_MS) { this.listens >= listens }
     }
 
@@ -4466,6 +4466,65 @@ class ListeningTest {
         followTo(250_000)
         hearing.song("$LANTERNS (Night Remix)", 1.0)
         waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS (Night Remix)" }
+    }
+
+    @Test
+    fun aShorterLengthForTheSameShazamMatchIsDroppedOnceHeardAtOrPastIt() {
+        // Issue #722: match "extended" first reports Apple Music's 200 s edit length, alongside a 360 s album match.
+        val hearing = FakeHearing()
+        versionsWords(hearing, 41.0, lengthMs = 200_000, matchId = "extended")
+        hearing.heard(LANTERNS, 42.0, listens = 5, lengthMs = 360_000, matchId = "album")
+        // A hearing of the same match without an offset keeps the stored length intact.
+        hearing.next.trySend(Heard.Song(MusicMetadata(LANTERNS, "Band"), null, matchId = "extended"))
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 6 }
+        // Heard at 199 s (just inside 200 s): a normal match near the end does not drop the 200 s length.
+        followTo(199_000)
+        hearing.heard(LANTERNS, 199.0, listens = 7, lengthMs = 200_000, matchId = "extended")
+        // Heard at 200 s (exact boundary): drops "extended"'s 200 s length while keeping "album"'s 360 s.
+        followTo(200_000)
+        hearing.heard(LANTERNS, 200.0, listens = 8, lengthMs = null, matchId = "extended")
+        followTo(220_000)
+        val asked = fake.requestedUrls.size
+        // A remix heard 15 s in started at 205 s (past 200 s - 5 s), yet still inside 360 s, so Lanterns stays.
+        hearing.heard("$LANTERNS (Night Remix)", 15.0, listens = 9)
+        assertTrue(keptWordsOf(LANTERNS, asked))
+    }
+
+    @Test
+    fun aHearingPastOneMatchsLengthDoesNotDropAnotherMatchsLength() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 41.0, lengthMs = 200_000, matchId = "short")
+        hearing.heard(LANTERNS, 42.0, listens = 5, lengthMs = 360_000, matchId = "album")
+        // Hearing "album" at 210 s does not contradict "short"'s 200 s length: they are different Shazam matches.
+        followTo(210_000)
+        hearing.heard(LANTERNS, 210.0, listens = 6, lengthMs = 360_000, matchId = "album")
+        followTo(220_000)
+        hearing.song("$LANTERNS (Night Remix)", 15.0)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS (Night Remix)" }
+    }
+
+    @Test
+    fun aHearingAlreadyAtOrPastItsReportedLengthDoesNotRecordThatLength() {
+        // Even if a hearing arrives with offset == lengthMs (exact boundary), that contradictory length is ignored.
+        val hearing = FakeHearing()
+        listeningAlong(hearing)
+        fake.handler = { request ->
+            val name = request.url.queryParameter("track_name")
+            val by = request.url.queryParameter("artist_name")
+            FakeSpotify.html(request, """[{"trackName":"$name","artistName":"$by","syncedLyrics":"[00:00.00] $name one\n[00:10.00] $name two\n[00:40.00] $name three\n[05:00.00] $name four"}]""")
+        }
+        allowMicrophone()
+        launch()
+        hearing.song(LANTERNS, 200.0, matchId = "extended", lengthMs = 200_000)
+        recognize()
+        waitForText(LANTERNS)
+        click(string(R.string.lyrics_button))
+        waitUntil(TIMEOUT_MS) { lit("$LANTERNS three") && described(string(R.string.lyrics_stop_listening)) && hearing.listens >= 2 }
+        hearing.heard(LANTERNS, 205.0, listens = 3, lengthMs = 360_000, matchId = "album")
+        followTo(220_000)
+        val asked = fake.requestedUrls.size
+        hearing.heard("$LANTERNS (Night Remix)", 15.0, listens = 4)
+        assertTrue(keptWordsOf(LANTERNS, asked))
     }
 
     @Test
@@ -5538,6 +5597,80 @@ class ListeningTest {
         waitForText("Other one")
         musicAloneAgain(phone, voice, atMs = 25_000)
         assertEquals(TimingLog.lastMinute(), false, controllerModel().uiState.following?.timingKnown)
+    }
+
+    @Test
+    fun aVideoLeadLengthContradictedByALaterHearingOfTheSameMatchIsInvalidated() {
+        // Issue #722: a video's lead learned from a match that first reported a 52 s Apple Music edit length loses that
+        // placed-in length (in memory and in LeadStore) once the same match is heard at or past 52 s.
+        val realSinging = MainActivity.singingFactory
+        val voice = NoVoice(answers = 0)
+        MainActivity.singingFactory = { _, _ -> voice }
+        try {
+            val hearing = FakeHearing()
+            val phone = videoWithWords(
+                hearing,
+                durationMs = 120_000,
+                synced = "[00:00.00] Demo one\\n[00:10.00] Demo two\\n[00:30.00] Sing to me tonight\\n[00:33.00] Under the bright stars\\n[00:36.00] Hold the morning light"
+            )
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+            val song = checkNotNull(controllerModel().uiState.lyricsFor) { "Expected controllerModel().uiState.lyricsFor to be non-null" }
+            hearIntro(phone, hearing, 0..2, leadMs = 10_000, lengthMs = 52_000, matchId = "extended")
+            waitUntil(TIMEOUT_MS) { LeadStore(prefs()).placedInMs(song) == 52_000L && !controllerModel().uiState.listeningAlong }
+            val before = hearing.listens
+            composeRule.runOnIdle { controllerModel().listenAlong() }
+            waitUntil(TIMEOUT_MS) { hearing.listens > before }
+            // The same match heard just inside 52 s still keeps the 52 s lead length.
+            val afterInside = hearing.listens + 1
+            composeRule.runOnIdle {
+                phone.playing.value = checkNotNull(phone.playing.value) { "Expected something playing" }.copy(clock = PlaybackClock(61_000, SystemClock.elapsedRealtime()))
+                hearing.song("Demo", 51.0, matchId = "extended", lengthMs = 52_000)
+            }
+            waitUntil(TIMEOUT_MS) { hearing.listens >= afterInside }
+            assertEquals(52_000L, LeadStore(prefs()).placedInMs(song))
+            // A different match heard past 52 s (within 3 s of 51 s so leadTiming doesn't re-confirm) keeps "extended"'s length.
+            val afterOther = hearing.listens + 1
+            composeRule.runOnIdle {
+                phone.playing.value = checkNotNull(phone.playing.value) { "Expected something playing" }.copy(clock = PlaybackClock(62_500, SystemClock.elapsedRealtime()))
+                hearing.song("Demo", 52.5, matchId = "other", lengthMs = null)
+            }
+            waitUntil(TIMEOUT_MS) { hearing.listens >= afterOther }
+            assertEquals(52_000L, LeadStore(prefs()).placedInMs(song))
+            // The same match heard at 52 s (exact boundary, within 3 s of 51 s) drops leadLengthMs and LeadStore.placedInMs while keeping the lead.
+            val afterPast = hearing.listens + 1
+            composeRule.runOnIdle {
+                phone.playing.value = checkNotNull(phone.playing.value) { "Expected something playing" }.copy(clock = PlaybackClock(62_000, SystemClock.elapsedRealtime()))
+                hearing.song("Demo", 52.0, matchId = "extended", lengthMs = null)
+            }
+            waitUntil(TIMEOUT_MS) { hearing.listens >= afterPast }
+            composeRule.runOnIdle { controllerModel().stopListeningAlong() }
+            assertNotNull(LeadStore(prefs()).load(song))
+            assertNull(LeadStore(prefs()).placedInMs(song))
+            // Without that contradicted length, music alone heard where the words are timed doubts them again.
+            musicAloneAgain(phone, voice, atMs = 35_000)
+            assertEquals(TimingLog.lastMinute(), false, controllerModel().uiState.following?.timingKnown)
+        } finally {
+            MainActivity.singingFactory = realSinging
+        }
+    }
+
+    @Test
+    fun aVideoLeadLearnedFromAHearingAtOrPastItsReportedLengthDoesNotTrustThatLength() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, durationMs = 120_000)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        val song = checkNotNull(controllerModel().uiState.lyricsFor) { "Expected controllerModel().uiState.lyricsFor to be non-null" }
+        // Three hearings 10 s apart, the confirming third at 52 s while Apple Music's edit length is 52 s:
+        // the lead is still learned, but the contradicted length is not kept.
+        for ((index, position) in listOf(32_000L, 42_000L, 52_000L).withIndex()) {
+            composeRule.runOnIdle {
+                phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(position + 10_000, SystemClock.elapsedRealtime()))
+                hearing.song("Demo", position / 1000.0, matchId = "extended", lengthMs = 52_000)
+            }
+            if (index < 2) waitUntil(TIMEOUT_MS) { hearing.listens == index + 2 }
+        }
+        waitUntil(TIMEOUT_MS) { LeadStore(prefs()).load(song) != null && !controllerModel().uiState.listeningAlong }
+        assertNull(LeadStore(prefs()).placedInMs(song))
     }
 
     /** What plays put [atMs] in, a little before lines are sung, and one more while heard there, as music alone. */
