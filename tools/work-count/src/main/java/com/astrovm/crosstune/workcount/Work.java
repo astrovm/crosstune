@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.Deflater;
 
 /**
  * The work one thread does, in steps: each call, each time a loop goes round, each element an array copy moves, a new
@@ -34,6 +35,14 @@ public final class Work {
 
     private static long beside;
     private static String busiest = "";
+
+    /**
+     * Thread IDs of OpenJDK's singleton Reference Handler and Common-Cleaner threads, captured once when the agent
+     * loads this class before any application or test code runs. Neither thread can run application or test code, and
+     * capturing their IDs at startup ensures a user-created thread (including a {@code Cleaner.create()} thread renamed
+     * to {@code Common-Cleaner}) is never ignored.
+     */
+    private static final Set<Long> JVM_CLEANUP_THREAD_IDS = captureJvmCleanupThreadIds();
 
     private Work() {
     }
@@ -95,7 +104,7 @@ public final class Work {
         // It runs first in Thread.exit: a throw here would skip the rest of it, so nothing leaves.
         try {
             Thread thread = Thread.currentThread();
-            if (!measured || thread == counted) return;
+            if (!measured || thread == counted || JVM_CLEANUP_THREAD_IDS.contains(thread.getId())) return;
             ended.put(thread.getId(), threads().getCurrentThreadCpuTime());
             endedNames.put(thread.getId(), thread.getName());
         } catch (Throwable lost) {
@@ -131,8 +140,8 @@ public final class Work {
 
     /**
      * The processor time, in nanoseconds, the threads beside the one counted took, all of them together, while it last
-     * counted: those that were there before, those it started, and those that ended. Not the JVM's own, as its compiler
-     * and its garbage collector, which run no code of a reading's.
+     * counted: those that were there before, those it started, and those that ended. Not the JVM's own, as its compiler,
+     * its garbage collector, and its internal reference/cleaner threads, which run no code of a reading's.
      */
     public static synchronized long beside() {
         return beside;
@@ -200,15 +209,43 @@ public final class Work {
     /** How many milliseconds to wait at most for the threads beside to be quiet. */
     private static final int QUIET_TRIES = 1000;
 
-    /** The processor time each thread but this one has taken, in nanoseconds, by its id. */
+    /** The processor time each thread but this one and JVM internal GC cleanup threads has taken, in nanoseconds, by its id. */
     private static Map<Long, Long> times(ThreadMXBean threads) {
         Map<Long, Long> times = new HashMap<>();
         long self = Thread.currentThread().getId();
         for (long id : threads.getAllThreadIds()) {
-            long time = id == self ? -1 : threads.getThreadCpuTime(id);
+            if (id == self || JVM_CLEANUP_THREAD_IDS.contains(id)) continue;
+            long time = threads.getThreadCpuTime(id);
             if (time >= 0) times.put(id, time);
         }
         return times;
+    }
+
+    private static Set<Long> captureJvmCleanupThreadIds() {
+        // Ensure OpenJDK's internal Common-Cleaner thread has started before snapshotting thread IDs.
+        new Deflater().end();
+        ThreadGroup root = Thread.currentThread().getThreadGroup();
+        if (root == null) return Set.of();
+        while (root.getParent() != null) root = root.getParent();
+        Thread[] list = new Thread[Math.max(16, root.activeCount() * 2)];
+        int count;
+        while ((count = root.enumerate(list, true)) == list.length) {
+            list = new Thread[list.length * 2];
+        }
+        Set<Long> ids = new HashSet<>();
+        for (int i = 0; i < count; i++) {
+            Thread thread = list[i];
+            if (thread != null && isJvmCleanupThread(thread)) ids.add(thread.getId());
+        }
+        return Set.copyOf(ids);
+    }
+
+    private static boolean isJvmCleanupThread(Thread thread) {
+        if (thread.getClass().getClassLoader() != null) return false;
+        String name = thread.getName();
+        String type = thread.getClass().getName();
+        return ("Reference Handler".equals(name) && "java.lang.ref.Reference$ReferenceHandler".equals(type)) ||
+            ("Common-Cleaner".equals(name) && "jdk.internal.misc.InnocuousThread".equals(type));
     }
 
     private static ThreadMXBean threads() {
