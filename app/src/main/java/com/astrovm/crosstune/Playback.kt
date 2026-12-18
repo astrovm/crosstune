@@ -2543,5 +2543,12 @@ class NowPlayingListener : NotificationListenerService() {
         if (sbn.packageName == RadioNotice.PACKAGE) refreshRadio()
     }
 
+    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap?, reason: Int) {
+        onNotificationRemoved(sbn)
+        if (reason == REASON_CLICK && sbn.packageName != packageName) {
+            PhoneLocks.shared(applicationContext).leftApp()
+        }
+    }
+
     private fun refreshRadio() = RadioNotice.refresh(runCatching { activeNotifications.orEmpty() }.getOrDefault(emptyArray()))
 }

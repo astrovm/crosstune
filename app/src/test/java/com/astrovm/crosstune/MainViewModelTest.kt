@@ -10840,6 +10840,199 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aPauseStaysPausedWhenCrosstuneCannotComeBackByItselfOrLeftTheAppInFront() {
+        val noOverlay = FakePlayback().apply { access = true; comesBackByItself = false }
+        val model = playTappedInSpotify(noOverlay)
+        noOverlay.playing.value = spotifyFollowed()
+        playsOn()
+        until("done playing it") { !model.uiState.playingResult }
+        assertEquals(1, noOverlay.cameBack)
+        pass(500)
+        noOverlay.playing.value = spotifyFollowed(playing = false, positionMs = 500)
+        idle()
+        assertEquals(0, noOverlay.resumeAttempts)
+
+        val inFront = FakePlayback().apply { access = true; canPlaySongs = false }
+        val frontOnly = object : PlaybackSource by inFront {
+            override fun playsOnlyInFront(app: String) = true
+        }
+        val frontModel = ytMusicModel(frontOnly)
+        frontModel.playResult()
+        until("opened there") { inFront.opened.isNotEmpty() }
+        assertFalse(frontModel.uiState.coveringApp)
+        appPlays(inFront)
+        playsOn()
+        until("done playing it") { !frontModel.uiState.playingResult }
+        pass(500)
+        appPlays(inFront, playing = false)
+        idle()
+        assertEquals(0, inFront.resumeAttempts)
+    }
+
+    @Test
+    fun anAppSeenToKeepPlayingBehindCrosstuneIsLeftPausedOnLaterPlays() {
+        val playback = FakePlayback().apply { access = true }
+        val model = playTappedInSpotify(playback)
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        until("came back first") { playback.cameBack == 1 }
+        pass(START_MS)
+        assertEquals(0, playback.resumeAttempts)
+        model.closePlayer()
+        playback.playing.value = null
+        model.playResult()
+        until("opened again") { playback.opened.size == 2 }
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        until("came back second") { playback.cameBack == 2 }
+        pass(500)
+        playback.playing.value = spotifyFollowed(playing = false, positionMs = 500)
+        idle()
+        assertEquals(0, playback.resumeAttempts)
+
+        // Never playing during the watch does not prove background playback.
+        val neverPlayed = FakePlayback().apply { access = true }
+        val loading = spotifyFollowed(playing = false).copy(loading = true)
+        val loadingModel = playTappedInSpotify(neverPlayed, aroundTheReturn(neverPlayed, beforeReturn = { neverPlayed.playing.value = loading }))
+        neverPlayed.playing.value = spotifyFollowed()
+        playsOn()
+        until("came back while loading") { neverPlayed.cameBack == 1 }
+        pass(MainViewModel.LOAD_SONG_MS)
+        assertEquals(0, neverPlayed.resumeAttempts)
+        loadingModel.closePlayer()
+        neverPlayed.playing.value = null
+        loadingModel.playResult()
+        until("opened after timeout") { neverPlayed.opened.size == 2 }
+        neverPlayed.playing.value = spotifyFollowed()
+        playsOn()
+        until("came back after timeout") { neverPlayed.cameBack == 2 }
+        neverPlayed.playing.value = spotifyFollowed(playing = false, positionMs = 500)
+        idle()
+        assertEquals(listOf(true), neverPlayed.plays)
+
+        // Dropping the session right after return does not prove background playback either.
+        val dropped = FakePlayback().apply { access = true }
+        val droppedModel = playTappedInSpotify(dropped)
+        dropped.playing.value = spotifyFollowed()
+        playsOn()
+        until("came back before drop") { dropped.cameBack == 1 }
+        dropped.playing.value = null
+        idle()
+        assertEquals(0, dropped.resumeAttempts)
+        droppedModel.closePlayer()
+        droppedModel.playResult()
+        until("opened after drop") { dropped.opened.size == 2 }
+        dropped.playing.value = spotifyFollowed()
+        playsOn()
+        until("came back after drop") { dropped.cameBack == 2 }
+        dropped.playing.value = spotifyFollowed(playing = false, positionMs = 500)
+        idle()
+        assertEquals(listOf(true), dropped.plays)
+
+        // Locking the phone during the watch does not prove background playback either.
+        val lockedDuring = FakePlayback().apply { access = true }
+        val lockedModel = playTappedInSpotify(lockedDuring)
+        lockedDuring.playing.value = spotifyFollowed()
+        playsOn()
+        until("came back before lock") { lockedDuring.cameBack == 1 }
+        lockedDuring.unlocked = false
+        pass(START_MS)
+        assertEquals(0, lockedDuring.resumeAttempts)
+        lockedDuring.unlocked = true
+        lockedModel.closePlayer()
+        lockedDuring.playing.value = null
+        lockedModel.playResult()
+        until("opened after unlock") { lockedDuring.opened.size == 2 }
+        lockedDuring.playing.value = spotifyFollowed()
+        playsOn()
+        until("came back after unlock") { lockedDuring.cameBack == 2 }
+        lockedDuring.playing.value = spotifyFollowed(playing = false, positionMs = 500)
+        idle()
+        assertEquals(listOf(true), lockedDuring.plays)
+    }
+
+    @Test
+    fun anAppAlreadyPlayingBehindCrosstuneIsLeftPausedAfterOpeningANewSong() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val already = FakePlayback().apply { access = true }
+        playTappedInSpotify(already) { already.onThePhone = Heard.Song(MusicMetadata("Old Song", "Someone"), null, app = spotify) }
+        already.playing.value = spotifyFollowed()
+        playsOn()
+        until("came back") { already.cameBack == 1 }
+        pass(500)
+        already.playing.value = spotifyFollowed(playing = false, positionMs = 500)
+        idle()
+        assertEquals(0, already.resumeAttempts)
+
+        // When only a patched build is installed, its background play counts for the service.
+        val buildOnly = FakePlayback().apply {
+            access = true
+            canPlaySongs = false
+            onThePhone = Heard.Song(MusicMetadata("Old Song", "Someone"), null, app = morpheMusic)
+        }
+        val buildModel = ytMusicModel(buildOnly, packageName = morpheMusic)
+        buildModel.selectResultDestination(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        buildModel.playResult()
+        until("opened build") { buildOnly.opened.isNotEmpty() }
+        appPlays(buildOnly, packageName = morpheMusic)
+        playsOn()
+        until("came back over build") { buildOnly.cameBack == 1 }
+        appPlays(buildOnly, playing = false, packageName = morpheMusic)
+        idle()
+        assertEquals(0, buildOnly.resumeAttempts)
+
+        // When the official app is installed, another build playing does not mark that build for it.
+        shadowOf(app.packageManager).installPackage(installedApp(morpheMusic, "YouTube Music"))
+        val both = FakePlayback().apply {
+            access = true
+            canPlaySongs = false
+            onThePhone = Heard.Song(MusicMetadata("Old Song", "Someone"), null, app = morpheMusic)
+        }
+        val bothModel = ytMusicModel(both)
+        bothModel.playResult()
+        until("opened official") { both.opened.size == 1 }
+        bothModel.closePlayer()
+        both.onThePhone = null
+        shadowOf(app.packageManager).removePackage(ytMusic)
+        bothModel.playResult()
+        until("opened fallback build") { both.opened.size == 2 }
+        appPlays(both, packageName = morpheMusic)
+        playsOn()
+        until("came back over fallback build") { both.cameBack == 1 }
+        appPlays(both, playing = false, packageName = morpheMusic)
+        idle()
+        assertEquals(listOf(true), both.plays)
+
+        // While covering an app, what plays under the cover isn't playing in the background behind Crosstune.
+        val covered = FakePlayback().apply { access = true; canPlaySongs = false }
+        var frontOnly = true
+        val source = object : PlaybackSource by covered {
+            override fun playsOnlyInFront(app: String) = frontOnly
+        }
+        val coveredModel = ytMusicModel(source)
+        coveredModel.setCanFloatOverApps(true)
+        coveredModel.playResult()
+        until("opened covered") { covered.opened.size == 1 }
+        assertTrue(coveredModel.uiState.coveringApp)
+        covered.onThePhone = Heard.Song(MusicMetadata("Old Song", "Someone"), null, app = ytMusic)
+        coveredModel.closePlayer()
+        coveredModel.playResult()
+        until("opened while still covered") { covered.opened.size == 2 }
+        frontOnly = false
+        coveredModel.uncover()
+        covered.onThePhone = null
+        coveredModel.closePlayer()
+        coveredModel.playResult()
+        until("opened uncovered") { covered.opened.size == 3 }
+        appPlays(covered)
+        playsOn()
+        until("came back uncovered") { covered.cameBack == 1 }
+        appPlays(covered, playing = false)
+        idle()
+        assertEquals(listOf(true), covered.plays)
+    }
+
+    @Test
     fun aLockAndUnlockDuringTheLastLookBeforeTheReturnBringsNothingBack() {
         val playback = FakePlayback().apply { access = true }
         val source = aroundTheReturn(playback, beforeReturn = {

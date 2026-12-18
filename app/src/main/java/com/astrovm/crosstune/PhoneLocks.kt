@@ -19,10 +19,11 @@ internal fun PlaybackSource.unlockGuard(): () -> Boolean {
 /** The player and the list must both notice when someone leaves during a wait. */
 internal class PhoneLocks private constructor(context: Context) {
     private val versions = AtomicLong()
+    private val phone = !context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 
     init {
         // A TV has no lock screen. Keep its existing check for whether it is in use.
-        if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+        if (phone) {
             val lockEvents = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
                 // Dismissing the lock screen can be the only sign of a lock while the screen stayed on.
                 addAction(Intent.ACTION_USER_PRESENT)
@@ -44,6 +45,11 @@ internal class PhoneLocks private constructor(context: Context) {
             val dialogs = IntentFilter(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS)
             ContextCompat.registerReceiver(context, leftTheApp, dialogs, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
+    }
+
+    /** Opening another app from a notification cancels a return already in progress (Issue #1354). */
+    fun leftApp() {
+        if (phone) versions.incrementAndGet()
     }
 
     fun count(): Long = versions.get()

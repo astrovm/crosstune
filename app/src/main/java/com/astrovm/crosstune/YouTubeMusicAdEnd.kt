@@ -16,7 +16,7 @@ internal class YouTubeMusicAdEnd {
     }
 
     private data class Report(val item: Item, val clock: PlaybackClock?)
-    private data class Reset(val at: Long, val clock: PlaybackClock)
+    private data class Reset(val at: Long, val clock: PlaybackClock, val skipped: Boolean = false)
     private data class End(val at: Long, val old: Item, val next: Item, val before: PlaybackClock?, val first: PlaybackClock?, val deadlineElapsed: Long)
 
     private var last: Report? = null
@@ -46,15 +46,24 @@ internal class YouTubeMusicAdEnd {
         }
 
         val priorReset = reset?.takeIf { at - it.at < AD_END_MS }
-        val nearEndReset = previous.clock?.takeIf { it.reachesEnd(item = previous.item, at = clock.start()) }
-            ?.let { clock.takeIf { it.nearStart(elapsed) } }
+        val nearReset = nearReset(previous, clock, at, elapsed)
         if (previous.item.length != item.length) {
             reset = null
-            end = beginEnd(previous, item, clock, priorReset?.clock ?: nearEndReset, at, elapsed)
+            end = beginEnd(previous, item, clock, priorReset ?: nearReset, at, elapsed)
         } else {
-            reset = priorReset ?: nearEndReset?.let { Reset(at, it) }
+            reset = priorReset ?: nearReset
         }
         return advanceEnd(item, clock, elapsed)
+    }
+
+    private fun nearReset(previous: Report, clock: PlaybackClock, at: Long, elapsed: Long): Reset? {
+        val oldClock = previous.clock ?: return null
+        if (!clock.nearStart(elapsed)) return null
+        return when {
+            oldClock.reachesEnd(item = previous.item, at = clock.start()) -> Reset(at, clock)
+            oldClock.skippedAd(item = previous.item, reset = clock) -> Reset(at, clock, skipped = true)
+            else -> null
+        }
     }
 
     private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long): Item? {
@@ -82,12 +91,13 @@ internal class YouTubeMusicAdEnd {
         if (end?.let { at - it.at >= AD_END_MS } == true) end = null
     }
 
-    private fun beginEnd(previous: Report, item: Item, clock: PlaybackClock, first: PlaybackClock?, at: Long, elapsed: Long): End? {
+    private fun beginEnd(previous: Report, item: Item, clock: PlaybackClock, first: Reset?, at: Long, elapsed: Long): End? {
         val old = previous.item
-        if (old.length <= 0 || item.length <= 0 || abs(item.length - old.length) <= SteadyLengths.SAME_MS) return null
+        val delta = if (first?.skipped == true) item.length - old.length else abs(item.length - old.length)
+        if (old.length <= 0 || item.length <= 0 || delta <= SteadyLengths.SAME_MS) return null
         val time = maxOf(elapsed, clock.atMs)
         val deadline = time + AD_END_MS
-        if (first != null) return End(at, old, item, null, first, deadline)
+        if (first != null) return End(at, old, item, null, first.clock, deadline)
         val playing = previous.clock ?: return null
         val continuing = clock.playing && abs(clock.positionAt(time) - playing.positionAt(time)) <= SAME_CLOCK_MS
         return if (continuing && playing.reachesEnd(old, time)) End(at, old, item, playing, null, deadline) else null
@@ -96,6 +106,10 @@ internal class YouTubeMusicAdEnd {
     // Project the last playing clock, not the time since we first heard this item. Time paused does not count.
     private fun PlaybackClock.reachesEnd(item: Item, at: Long): Boolean =
         playing && positionAt(at).let { it >= AD_END_MS && abs(item.length - it) <= SteadyLengths.SAME_MS }
+
+    // Tapping Skip ad resets a short ad back near 0 partway through, before the song's longer length arrives.
+    private fun PlaybackClock.skippedAd(item: Item, reset: PlaybackClock): Boolean =
+        playing && item.length < LONGEST_AD_MS && positionAt(reset.atMs) - reset.positionMs >= AD_END_MS
 
     private fun PlaybackClock.nearStart(elapsed: Long): Boolean = positionAt(maxOf(atMs, elapsed)) in 0 until AD_END_MS
 
