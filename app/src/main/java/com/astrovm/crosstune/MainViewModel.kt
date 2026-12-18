@@ -2218,6 +2218,7 @@ internal class MainViewModel(
         if (asked && (source == null || playsAsAsked(source, song, app, link, exact))) return true
         if (source == null || !exact || app == null) return false.also { closePlayer() }
         val mayComeBack = source.unlockGuard()
+        notePlayingInBackground(source, app)
         if (!openWatched(source, song, app, link)) return false.also { closePlayer() }
         val holdStart = HoldStart(now)
         // Kept as the wait after the ads is, so closing the player meanwhile, with Back or another link, ends this one too.
@@ -2254,9 +2255,18 @@ internal class MainViewModel(
         val hadStarted = before?.playing == true
         if (!mayComeBack()) return
         back.comesBack()
-        if (before?.paused != true) {
-            following?.let { watchLeft(song, it.appPackage, it.session, hadStarted, mayComeBack) }
-        }
+        val watched = following?.takeIf { shouldWatchLeft(back, app, before, it) } ?: return
+        watchLeft(song, watched.appPackage, watched.session, hadStarted, mayComeBack)
+    }
+
+    private fun notePlayingInBackground(source: PlaybackSource, app: String) {
+        if (uiState.coveringApp) return
+        source.nowPlaying()?.takeIf { !it.ad }?.app?.takeIf { sameApp(app, it, interception::isInstalled) }?.let { backgroundApps += it }
+    }
+
+    private fun shouldWatchLeft(back: PlaybackSource, app: String, before: PlaybackMatch?, following: Following): Boolean {
+        if (before?.paused == true || following.appPackage in backgroundApps) return false
+        return back.comesBackByItself() && !back.playsOnlyInFront(app)
     }
 
     private fun lastLookIn(source: PlaybackSource, song: MusicMetadata, app: String, session: Int): PlaybackMatch? =
@@ -2410,6 +2420,9 @@ internal class MainViewModel(
 
     private var leftJob: Job? = null
 
+    /** Apps already seen to keep playing behind Crosstune, so [watchLeft] need not undo a user's pause there. */
+    private val backgroundApps = mutableSetOf<String>()
+
     /**
      * An app that stops as Crosstune comes back over it may only play in front. Play it on once, covered if
      * needed, but only in the same app and session that had the song. A pause from Crosstune ends the watch.
@@ -2427,18 +2440,32 @@ internal class MainViewModel(
                 .map { it?.takeIf { it.appPackage == app && it.session == session } }.produceIn(this)
             val updates = states.receiveAsFlow()
             val playing = hadStarted || withTimeoutOrNull(LOAD_SONG_MS) { updates.first { it == null || it.clock.playing } } != null
-            val stopped = playing && withTimeoutOrNull(START_MS) {
-                // YouTube can report STOPPED with the song still in its session. A session that actually
-                // lost the song can't play it on. An ad under the song's name isn't a stop.
-                updates.first { it == null || !it.clock.playing && !it.ad && !it.loading } != null ||
-                    source.matching(song).any { it.app == app && it.session == session }
-            } == true
+            val stopped = if (playing) {
+                withTimeoutOrNull(START_MS) {
+                    // YouTube can report STOPPED with the song still in its session. A session that actually
+                    // lost the song can't play it on. An ad under the song's name isn't a stop.
+                    updates.first { it == null || !it.clock.playing && !it.ad && !it.loading } != null ||
+                        source.matching(song).any { it.app == app && it.session == session }
+                }
+            } else {
+                false
+            }
             states.cancel()
-            if (stopped) {
+            if (stopped == true) {
                 qobuzNumbers?.off()
                 playOn(source, song, app, session, mayPlay)
+            } else if (stopped == null) {
+                noteBackgroundPlay(source, song, app, session, mayPlay)
             }
         }
+    }
+
+    private fun noteBackgroundPlay(source: PlaybackSource, song: MusicMetadata, app: String?, session: Int, mayPlay: () -> Boolean) {
+        if (app == null || !mayPlay()) return
+        val stillPlaying = source.matching(song).any {
+            it.app == app && it.session == session && it.following?.clock?.playing == true && !it.following.ad
+        }
+        if (stillPlaying) backgroundApps += app
     }
 
     private var playerJob: Job? = null

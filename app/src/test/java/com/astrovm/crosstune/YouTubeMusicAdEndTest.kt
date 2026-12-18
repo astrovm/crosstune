@@ -285,6 +285,67 @@ class YouTubeMusicAdEndTest {
         assertEquals(item(20_000), pendingRestart().heard(item(40_000), PlaybackClock(100 - SAME_CLOCK_MS - 1, 30_100), 30_100, 30_100))
     }
 
+    @Test
+    fun aSkippedAdConfirmsTheSongsLaterOriginAndRejectsInvalidSkips() {
+        // Issue #1289: tapping Skip ad 5 s into a 30 s ad resets playback near 0 before the song's length arrives.
+        val old = item(30_000, 426)
+        val next = item(240_000, 426)
+        val history = YouTubeMusicAdEnd()
+        assertNull(history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000))
+        assertNull(history.heard(old, PlaybackClock(0, 15_000), 15_000, 15_000))
+        assertNull(history.heard(next, PlaybackClock(60, 15_060), 15_060, 15_060))
+        assertTrue(history.waitsFor(next))
+        assertEquals(old, history.heard(next, PlaybackClock(10, 15_310), 15_310, 15_310))
+        assertFalse(history.waitsFor(next))
+
+        // Simultaneous buffering reset and longer length on skip also waits for the song's playing start.
+        val together = YouTubeMusicAdEnd()
+        assertNull(together.heard(item(15_000), PlaybackClock(0, 10_000), 10_000, 10_000))
+        assertNull(together.heard(item(240_000), PlaybackClock(0, 15_000, playing = false), 15_000, 15_000))
+        assertTrue(together.waitsFor(item(240_000)))
+        assertEquals(item(15_000), together.heard(item(240_000), PlaybackClock(0, 15_250), 15_250, 15_250))
+
+        // Only a short ad (< LONGEST_AD_MS) can skip partway through; a full song seeking back cannot.
+        for ((length, waits) in listOf(LONGEST_AD_MS - 1 to true, LONGEST_AD_MS to false)) {
+            val check = YouTubeMusicAdEnd()
+            assertNull(check.heard(item(length), PlaybackClock(0, 10_000), 10_000, 10_000))
+            assertNull(check.heard(item(240_000), PlaybackClock(0, 15_000, playing = false), 15_000, 15_000))
+            assertEquals("old length $length", waits, check.waitsFor(item(240_000)))
+        }
+
+        // The backward jump must be at least AD_END_MS; a buffering stall near the current position is not a skip.
+        val jumpAt = 10_000 + 500 + AD_END_MS
+        for ((resetPos, waits) in listOf(500L to true, 501L to false)) {
+            val check = YouTubeMusicAdEnd()
+            assertNull(check.heard(item(30_000), PlaybackClock(0, 10_000), 10_000, 10_000))
+            assertNull(check.heard(item(240_000), PlaybackClock(resetPos, jumpAt, playing = false), jumpAt, jumpAt))
+            assertEquals("resetPos $resetPos", waits, check.waitsFor(item(240_000)))
+        }
+
+        // A buffering item (not playing) resetting to 0 cannot be a skipped ad.
+        val buffering = YouTubeMusicAdEnd()
+        assertNull(buffering.heard(item(30_000), PlaybackClock(5_000, 10_000, playing = false), 10_000, 10_000))
+        assertNull(buffering.heard(item(240_000), PlaybackClock(0, 15_000, playing = false), 15_000, 15_000))
+        assertFalse(buffering.waitsFor(item(240_000)))
+
+        // A skipped ad must move to a longer item (past SAME_MS), while a natural end still allows a shorter next ad.
+        for ((nextLength, waits) in listOf(
+            15_000L to false,
+            30_000L + SteadyLengths.SAME_MS to false,
+            30_000L + SteadyLengths.SAME_MS + 1 to true,
+        )) {
+            val check = YouTubeMusicAdEnd()
+            assertNull(check.heard(item(30_000), PlaybackClock(0, 10_000), 10_000, 10_000))
+            assertNull(check.heard(item(nextLength), PlaybackClock(0, 15_000, playing = false), 15_000, 15_000))
+            assertEquals("skipped to $nextLength", waits, check.waitsFor(item(nextLength)))
+        }
+        val shorterAfterEnd = YouTubeMusicAdEnd()
+        assertNull(shorterAfterEnd.heard(item(30_000), PlaybackClock(0, 10_000), 10_000, 10_000))
+        assertNull(shorterAfterEnd.heard(item(15_000), PlaybackClock(0, 40_000, playing = false), 40_000, 40_000))
+        assertTrue(shorterAfterEnd.waitsFor(item(15_000)))
+        assertEquals(item(30_000), shorterAfterEnd.heard(item(15_000), PlaybackClock(0, 40_250), 40_250, 40_250))
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)

@@ -34,6 +34,7 @@ import android.os.Looper
 import android.os.RemoteException
 import android.os.PowerManager
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -2843,9 +2844,55 @@ class PlaybackTest {
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
         shadowOf(Looper.getMainLooper()).idle()
+        val service = org.robolectric.Robolectric.buildService(NowPlayingListener::class.java).create().get()
+        shadowOf(service).addActiveNotification("com.google.android.deskclock", 1, Notification())
+        val clicked = service.activeNotifications.single()
+        service.onNotificationRemoved(clicked, null, NotificationListenerService.REASON_CLICK)
         assertTrue(mayPlay())
         shadowOf(app.getSystemService(PowerManager::class.java)).turnScreenOn(false)
         assertFalse(mayPlay())
+    }
+
+    @Test
+    fun clickingAnotherAppsNotificationCancelsAReturnWhileLeavingOthersAlone() {
+        val service = org.robolectric.Robolectric.buildService(NowPlayingListener::class.java).create().get()
+        val shadow = shadowOf(service)
+        fun posted(pkg: String, id: Int, notification: Notification = Notification()): StatusBarNotification {
+            shadow.addActiveNotification(pkg, id, notification)
+            return service.activeNotifications.last { it.packageName == pkg && it.id == id }
+        }
+        val other = posted("com.google.android.deskclock", 1)
+        val own = posted(app.packageName, 2)
+        val mayPlay = playback.unlockGuard()
+        // Dismissing another app's notification or clicking Crosstune's own keeps the wait alive.
+        service.onNotificationRemoved(other, null, NotificationListenerService.REASON_CANCEL)
+        service.onNotificationRemoved(other, null, NotificationListenerService.REASON_APP_CANCEL)
+        service.onNotificationRemoved(own, null, NotificationListenerService.REASON_CLICK)
+        assertTrue(mayPlay())
+        assertEquals(0L, playback.lockCount())
+        // Clicking another app's notification opens it and cancels any pending auto-return.
+        service.onNotificationRemoved(other, null, NotificationListenerService.REASON_CLICK)
+        assertFalse(mayPlay())
+        assertEquals(1L, playback.lockCount())
+        assertTrue(playback.unlockGuard()())
+        // Removing Simple Radio's notification through the 3-arg callback still refreshes its radio notice.
+        val station = player(RadioNotice.PACKAGE, "Simple Radio", "Blue 100.7 FM", null)
+        val radioNotice = Notification().apply {
+            category = Notification.CATEGORY_TRANSPORT
+            flags = Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE
+            extras.putParcelable(Notification.EXTRA_MEDIA_SESSION, station.sessionToken)
+        }
+        val radioKey = shadow.addActiveNotification(RadioNotice.PACKAGE, 3, radioNotice)
+        val radio = service.activeNotifications.single { it.packageName == RadioNotice.PACKAGE }
+        try {
+            service.onListenerConnected()
+            assertEquals(setOf(station.sessionToken), RadioNotice.tokens.value)
+            service.cancelNotification(radioKey)
+            service.onNotificationRemoved(radio, null, NotificationListenerService.REASON_APP_CANCEL)
+            assertEquals(emptySet<MediaSession.Token>(), RadioNotice.tokens.value)
+        } finally {
+            RadioNotice.refresh(emptyArray())
+        }
     }
 
     @Test
@@ -5031,6 +5078,24 @@ class PlaybackTest {
         music.isAt(PlaybackState.STATE_PLAYING, NOW + 300, 26, afterMs = 200)
         assertEquals(PlaybackClock(0, NOW - 1_200), seen.now().clock)
         assertTrue(seen.filterNotNull().all { it.clock.playing && !it.ad })
+    }
+
+    @Test
+    fun skippingAYouTubeMusicAdForgetsItsLengthAndStartsFromTheSongsOwnClock() {
+        allow()
+        val song = MusicMetadata("Charmless Man", "Blur")
+        val adAt = NOW - 5_000
+        val music = youTubeMusic(song.title, song.artist, 30_069, updated = adAt, item = 27)
+        val seen = followed(song)
+        // Skip ad 5 s into the 30 s ad: playback resets to 0, then the song's length and buffering/start arrive.
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27)
+        music.says(song.title, song.artist, 214_064, afterMs = 60)
+        music.isAt(PlaybackState.STATE_BUFFERING, NOW + 100, 27, afterMs = 40)
+        assertTrue(seen.now().ad)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 350, 27, afterMs = 250)
+        assertFalse(seen.now().ad)
+        assertEquals(NOW + 350, seen.now().clock.startedAt())
+        assertEquals(listOf(214_064L), keptLengths(song.title, song.artist))
     }
 
     @Test
