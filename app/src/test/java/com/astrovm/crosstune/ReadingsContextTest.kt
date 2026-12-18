@@ -694,4 +694,89 @@ class ReadingsContextTest {
         check()
         TestUniDic.reading(::check)
     }
+
+    @Test
+    fun splitPotentialEruVerbsReadWithTheirStemInBothDictionaries() {
+        // IPADIC lacks potential える forms for some 五段 う verbs (云える, 狂える, 失える, 誓える), splitting 云 うん + える.
+        assertBothRead(
+            listOf(
+                "夢の中なら云える" to ("yume no naka nara ieru" to "夢=夢|の=の|中=中|なら=だ|云える=云える"),
+                "夢の中なら云えない" to ("yume no naka nara ienai" to "夢=夢|の=の|中=中|なら=だ|云えない=云える"),
+                "夢の中なら云えた" to ("yume no naka nara ieta" to "夢=夢|の=の|中=中|なら=だ|云えた=云う"),
+                "夢の中なら云えて" to ("yume no naka nara iete" to "夢=夢|の=の|中=中|なら=だ|云えて=云う"),
+                "夢の中なら云えば" to ("yume no naka nara ieba" to "夢=夢|の=の|中=中|なら=だ|云えば=云う"),
+                "夢の中なら云えなかった" to ("yume no naka nara ienakatta" to "夢=夢|の=の|中=中|なら=だ|云えなかった=云う"),
+                "云えた" to ("ieta" to "云えた=云える"),
+                "云エタ" to ("ieta" to "云エタ=云える"),
+                "云エナイ" to ("ienai" to "云エナイ=云える"),
+                "云えれば" to ("iereba" to "云えれば=云える"),
+                "僕も云えない" to ("boku mo ienai" to "僕=僕|も=も|云えない=云う"),
+                "狂える" to ("kurueru" to "狂える=狂える"),
+                "狂えない" to ("kuruenai" to "狂えない=狂える"),
+                "失える" to ("ushinaeru" to "失える=失える"),
+                "失えない" to ("ushinaenai" to "失えない=失える"),
+                "誓える" to ("chikaeru" to "誓える=誓える"),
+                "誓えない" to ("chikaenai" to "誓えない=誓える"),
+                "嫌える" to ("kiraeru" to "嫌える=嫌える"),
+                "嫌えなかった" to ("kiraenakatta" to "嫌えなかった=嫌える"),
+                "取扱える" to ("toriatsukaeru" to "取扱える=取扱える"),
+                // Non-potential words, kana stems, non-五段 う words, and separate adjectives stay as the dictionary splits them.
+                "云々" to ("unnun" to "云々=云々"),
+                "云為" to ("un'i" to "云為=云為"),
+                "云爾" to ("unji" to "云爾=云爾"),
+                "ちかえる" to ("chikaeru" to "ちかえる=ちかい"),
+                "恋のない" to ("koi no nai" to "恋=恋|の=の|ない=ない"),
+                "君の恋えよ" to ("kimi no koi e yo" to "君=君|の=の|恋=恋|え=え|よ=よ"),
+                "覚え早い" to ("oboe hayai" to "覚え=覚える|早い=早い"),
+                "つえない" to ("tsue nai" to "つえ=つえ|ない=ない"),
+                "いるない" to ("iru nai" to "いる=いる|ない=ない")
+            )
+        )
+        fun checkDetails() {
+            assertEquals("ゆめのなかならいえる", kanaOf("夢の中なら云える"))
+            assertEquals("ゆめのなかならいえない", kanaOf("夢の中なら云えない"))
+            assertEquals("いえよう", kanaOf("云えよう"))
+            assertEquals("云える", Readings.words("云えよう", Script.JAPANESE).single().lookup)
+            assertEquals(listOf(Ruby("云", "い"), Ruby("える")), Readings.of(listOf("云える"), Script.JAPANESE).single().parts)
+            assertEquals(listOf(Ruby("云", "い"), Ruby("えない")), Readings.of(listOf("云えない"), Script.JAPANESE).single().parts)
+            assertEquals("いえた", Readings.of(listOf("云エタ"), Script.JAPANESE).single().reading)
+            assertEquals("いえない", Readings.of(listOf("云エナイ"), Script.JAPANESE).single().reading)
+            assertEquals(listOf(Ruby("云", "い"), Ruby("エタ")), Readings.of(listOf("云エタ"), Script.JAPANESE).single().parts)
+            assertEquals(listOf(Ruby("云", "い"), Ruby("エナイ")), Readings.of(listOf("云エナイ"), Script.JAPANESE).single().parts)
+            assertEquals("いえた", Readings.words("云エタ", Script.JAPANESE).single().reading)
+            assertEquals("いえない", Readings.words("云エナイ", Script.JAPANESE).single().reading)
+            assertEquals(listOf(Reader.IPADIC), Readings.words("いえない", Script.JAPANESE).single().by)
+            // 全う is a noun, not a 五段 う verb, so 全 + える stays split in both dictionaries.
+            assertEquals("全=全|える=える", Readings.words("全える", Script.JAPANESE).joinToString("|") { "${it.text}=${it.lookup}" })
+        }
+        checkDetails()
+        TestUniDic.reading(::checkDetails)
+        assertEquals("いえる", Readings.words("夢の中なら云える", Script.JAPANESE).last().lookupKana)
+        assertEquals("いえる", Readings.words("夢の中なら云えない", Script.JAPANESE).last().lookupKana)
+    }
+
+    @Test
+    fun colloquialAdjectivesJoinAfterSentencePunctuationAndOpeningQuotes() {
+        assertBothRead(
+            listOf(
+                "骨が折れた。いてえ！" to ("hone ga oreta。 itee！" to "骨=骨|が=が|折れた=折れる|いてえ=いたい"),
+                "骨が折れた。 いてえ！" to ("hone ga oreta。 itee！" to "骨=骨|が=が|折れた=折れる|いてえ=いたい"),
+                "ここに来た。いてえ！" to ("koko ni kita。 itee！" to "ここ=ここ|に=に|来た=来る|いてえ=いたい"),
+                "転んだ！いてえ！" to ("koronda！ itee！" to "転んだ=転ぶ|いてえ=いたい"),
+                "大丈夫？いてえよ" to ("daijoobu？ itee yo" to "大丈夫=大丈夫|いてえ=いたい|よ=よ"),
+                "転んだ!いてえ!" to ("koronda! itee!" to "転んだ=転ぶ|いてえ=いたい"),
+                "痛い?いてえ" to ("itai? itee" to "痛い=痛い|いてえ=いたい"),
+                "「いてえ！」" to ("「itee！」" to "いてえ=いたい"),
+                "『おせえよ』" to ("『osee yo』" to "おせえ=おそい|よ=よ"),
+                "（あめえ！）" to ("（amee！）" to "あめえ=あまい"),
+                "待ってた。おせえよ" to ("matteta。 osee yo" to "待ってた=待つ|おせえ=おそい|よ=よ"),
+                "食べた。あめえ！" to ("tabeta。 amee！" to "食べた=食べる|あめえ=あまい"),
+                "骨が折れた。いてえんだ" to ("hone ga oreta。 itee nda" to "骨=骨|が=が|折れた=折れる|いてえ=いたい|んだ=ん"),
+                "骨が折れた。いてえと思った" to ("hone ga oreta。 itee to omotta" to "骨=骨|が=が|折れた=折れる|いてえ=いたい|と=と|思った=思う"),
+                // A shout interrupting a case particle, or a command continuing after a shout, still keeps the verb.
+                "弟がそこに！いてえ！" to ("otooto ga soko ni！ ite e！" to "弟=弟|が=が|そこ=そこ|に=に|いて=いる|え=え"),
+                "「おせえ！早くしろ」" to ("「osee！ hayaku shiro」" to "おせえ=おせる|早く=早い|しろ=する")
+            )
+        )
+    }
 }
