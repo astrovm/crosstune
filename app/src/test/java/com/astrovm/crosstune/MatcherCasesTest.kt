@@ -588,7 +588,7 @@ class MatcherCasesTest {
         )
         assertEquals("song0", find(liveEdition))
         assertEquals("song0", find(liveEdition.copy(lengthMs = 240_000, album = "Live at Budokan", editions = emptyList())))
-        assertEquals("video0", find(own.copy(title = "Fake Song (En Vivo)", songs = listOf(row("Другая песня"), row("別の歌")),
+        assertEquals("video0", find(own.copy(title = "Fake Song (En Vivo)", songs = listOf(row("Другая песня (Live)"), row("別の歌 (Live)")),
             videos = listOf(video("Fake Song (En Vivo)")))))
         // Without two distinct in-length titles by the artist, or when a row is corroborated, the song row still wins.
         assertEquals("song0", find(own.copy(songs = listOf(row("偽の歌")))))
