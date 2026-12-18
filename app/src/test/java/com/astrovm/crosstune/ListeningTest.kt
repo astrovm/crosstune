@@ -1154,7 +1154,7 @@ class ListeningTest {
         allowMicrophone()
         launch()
         val main = shadowOf(Looper.getMainLooper())
-        waitUntil(TIMEOUT_MS) { field(controllerModel(), "queueCheck") != null }
+        waitUntil(TIMEOUT_MS) { field(checkNotNull(field(controllerModel(), "playingNow")), "queueCheck") != null }
         main.idleFor(java.time.Duration.ofSeconds(30))
         assertTrue(fake.requestedUrls.none { "itunes.apple.com/search?" in it })
         composeRule.runOnIdle { controllerModel().setPlayingBar(true) }
