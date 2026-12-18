@@ -29,10 +29,9 @@ env:
 jobs:
   build:
     runs-on: ubuntu-26.04
-    # One runner does what CI splits into jobs: lint and detekt (about 2 minutes since detekt stopped resolving the
-    # tests' types, which took 13), every unit test (about 13 without a cache hit) and the release builds. v2.26.0 took
-    # 20 minutes; v2.27.1 was stopped at 30, in the tests.
-    timeout-minutes: 60
+    # Builds the debug and minified release APKs, the App Bundle and notices, while test, growth and lint run
+    # in parallel below. Splitting them keeps each job well under 60 minutes (v2.30.0 hit 60 when combined).
+    timeout-minutes: 30
     outputs:
       prerelease: ${{ steps.tag.outputs.prerelease }}
     steps:
@@ -84,10 +83,9 @@ jobs:
         with:
           gradle: central
 
-      # The same checks as CI, which also build the minified release APK, plus the App Bundle
-      # that Google Play needs.
-      - name: Test, lint and build
-        run: ./gradlew :app:ci :app:bundleRelease --build-cache
+      # Builds the debug and minified release APKs, the App Bundle that Google Play needs, and checks notices.
+      - name: Build release APK and App Bundle
+        run: ./gradlew :app:notices :app:assembleDebug :app:assembleRelease :app:bundleRelease --build-cache
 
       # Each licence text in Settings → About → Licenses is still the one its work publishes, fetched
       # again; the NDK's own notice is read from the NDK the build above installed.
@@ -119,10 +117,61 @@ jobs:
             app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
+  # Runs the unit tests and Kover coverage gates from Central, in parallel with build.
+  test:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/jdk
+        with:
+          gradle: central
+
+      - name: Test and verify coverage
+        run: ./gradlew :app:checkTestForks :app:testDebugUnitTest :pitest-changed-lines:test :app:koverLogDebug :app:koverXmlReportDebug :app:koverVerifyDebug --build-cache
+
+  # Runs the growth tests from Central, in parallel with build and test.
+  growth:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/jdk
+        with:
+          gradle: central
+
+      - name: Count growth
+        run: ./gradlew :app:growthTests --build-cache
+
+  # Runs Android lint and detekt from Central, in parallel with build and test.
+  lint:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/jdk
+        with:
+          gradle: central
+
+      - name: Lint and detekt
+        run: ./gradlew :app:lintDebug :app:detekt --build-cache
+
   # Runs on a fresh runner with only the APK and App Bundle. The environment can require approval before the
   # signing secrets are used; add required reviewers to it under Settings → Environments.
   sign:
-    needs: build
+    needs: [build, test, growth, lint]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: release

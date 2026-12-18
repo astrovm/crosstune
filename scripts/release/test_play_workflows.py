@@ -88,7 +88,7 @@ def play_jobs():
 
 class PlayWorkflowsTest(unittest.TestCase):
     def test_release_builds_do_not_use_the_ci_mirror_or_its_cache(self):
-        for filename, modes in (("release.yml", {"build": "central", "rebuild": "disabled"}),
+        for filename, modes in (("release.yml", {"build": "central", "test": "central", "growth": "central", "lint": "central", "rebuild": "disabled"}),
                                 ("jmdict.yml", {"remake": "central"})):
             with self.subTest(workflow=filename):
                 workflow = workflow_yaml((WORKFLOWS / filename).read_text(encoding="utf-8"))
@@ -482,6 +482,28 @@ class PublishTest(unittest.TestCase):
         run, sent = self.publish("v2.26.1", fails=True)
         self.assertNotEqual(0, run.returncode)
         self.assertIsNone(sent)
+
+    def test_release_runs_every_ci_task_before_signing(self):
+        gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+        match = re.search(r'tasks\.register\("ci"\)\s*\{.*?dependsOn\((.*?)\)', gradle, re.DOTALL)
+        self.assertIsNotNone(match)
+        ci_tasks = {
+            task if task.startswith(":") else f":app:{task}"
+            for task in re.findall(r'"([^"]+)"', match.group(1))
+        }
+        ci_tasks.add(":app:bundleRelease")
+
+        workflow = workflow_yaml((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))
+        sign_needs = workflow["jobs"]["sign"]["needs"]
+        if isinstance(sign_needs, str):
+            sign_needs = [sign_needs]
+        ran = set()
+        for job_name in sign_needs:
+            for step in workflow["jobs"][job_name].get("steps", []):
+                run_cmd = step.get("run", "")
+                if "./gradlew" in run_cmd:
+                    ran.update(token for token in run_cmd.split() if token.startswith(":"))
+        self.assertEqual(set(), ci_tasks - ran)
 
 
 if __name__ == "__main__":
