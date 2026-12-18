@@ -507,16 +507,16 @@ SongNames.kt:295-299 SongNames::mayNameEdition	299	replaced boolean return with 
 SongNames.kt:370-370 SongNames::isSign	370	changed conditional boundary	1
 SongRecognizers.kt:13-13 SongRecognizer::getPackageName	13	replaced return value with "" for com/astrovm/crosstune/SongRecognizer::getPackageName	1
 SongRecognizers.kt:60-60 RecognizeSongActivity::onCreate	60	removed call to android/app/Activity::onCreate	1
-SungTiming.kt:288-293 SungTiming::starting	288	changed conditional boundary	1
-SungTiming.kt:288-293 SungTiming::starting	293	changed conditional boundary	1
-SungTiming.kt:390-390 SungTiming$ChainScores::better	390	changed conditional boundary	1
-SungTiming.kt:399-399 SungTiming::backed	399	changed conditional boundary	1
-SungTiming.kt:471-471 SungTiming::distinctWordStarts$app	471	changed conditional boundary	1
-SungTiming.kt:486-486 SungTiming::found$app	486	changed conditional boundary	2
-SungTiming.kt:539-540 SungTiming::traced	539	changed conditional boundary	1
-SungTiming.kt:539-540 SungTiming::traced	540	changed conditional boundary	1
-SungTiming.kt:707-710 SungTiming::likeness	707	changed conditional boundary	1
-SungTiming.kt:707-710 SungTiming::likeness	710	changed conditional boundary	1
+SungTiming.kt:291-296 SungTiming::starting	291	changed conditional boundary	1
+SungTiming.kt:291-296 SungTiming::starting	296	changed conditional boundary	1
+SungTiming.kt:393-393 SungTiming$ChainScores::better	393	changed conditional boundary	1
+SungTiming.kt:404-404 SungTiming::backed	404	changed conditional boundary	1
+SungTiming.kt:483-483 SungTiming::distinctWordStarts$app	483	changed conditional boundary	1
+SungTiming.kt:498-498 SungTiming::found$app	498	changed conditional boundary	2
+SungTiming.kt:551-552 SungTiming::traced	551	changed conditional boundary	1
+SungTiming.kt:551-552 SungTiming::traced	552	changed conditional boundary	1
+SungTiming.kt:719-722 SungTiming::likeness	719	changed conditional boundary	1
+SungTiming.kt:719-722 SungTiming::likeness	722	changed conditional boundary	1
 SungTiming.kt:73-73 SpokenWords::plain	73	changed conditional boundary	1
 SungWords.kt:182-182 SingingListener::hear	182	replaced return value with null for com/astrovm/crosstune/SingingListener::hear	2
 Tutoring.kt:186-186 Tutoring::explainSong	186	removed call to kotlinx/coroutines/Job::cancel$default	1

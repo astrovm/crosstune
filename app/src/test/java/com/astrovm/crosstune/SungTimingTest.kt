@@ -174,14 +174,17 @@ class SungTimingTest {
     fun wordsHalfHeardAreJustEnoughNearWhereTheLineIsLikelySung() {
         // The letters before put the second line halfway through the song; within a quarter of the song of there is near.
         val words = listOf("Bicycles rattle along bakery", "Oh my we go on", "Lanterns glowing")
-        fun timedAt(startMs: Long, heard: String) =
-            SungTiming.linesMs(words, listOf(HeardStretch(startMs - 1_000, startMs + 19_000, heardAs(startMs, words[1], heard))), 100_000)
-        // Each of five words heard half right is just enough.
-        assertEquals(mapOf(1 to 30_000L), timedAt(30_000, "ah me wo ga an"))
+        fun timedAt(startMs: Long, heard: String) = SungTiming.linesMs(
+            words,
+            listOf(HeardStretch(startMs - 5_000, startMs + 15_000, sungAt(startMs - 4_000, words[0]) + heardAs(startMs, words[1], heard))),
+            100_000,
+        )
+        // Each of five words heard half right is just enough beside a backed neighbor.
+        assertEquals(mapOf(0 to 26_000L, 1 to 30_000L), timedAt(30_000, "ah me wo ga an"))
         // Four aren't.
-        assertEquals(emptyMap<Int, Long>(), timedAt(30_000, "ah me wo ga"))
+        assertEquals(mapOf(0 to 26_000L), timedAt(30_000, "ah me wo ga"))
         // Nor are five further off.
-        assertEquals(emptyMap<Int, Long>(), timedAt(20_000, "ah me wo ga an"))
+        assertEquals(mapOf(0 to 16_000L), timedAt(20_000, "ah me wo ga an"))
     }
 
     @Test
@@ -191,16 +194,16 @@ class SungTimingTest {
             SungTiming.linesMs(words, listOf(HeardStretch(startMs - 1_000, startMs + 19_000, heardAs(startMs, words[0], heard))), 100_000)
         // Heard clearly, a line is sure enough even far off.
         assertEquals(mapOf(0 to 70_000L), timedAt(70_000, listOf("Amber lanterns glow", "Silver rivers bend"), "Amber lanterns glow"))
-        // Three words half heard and one of two letters heard clearly are enough far off.
-        assertEquals(mapOf(0 to 60_000L), timedAt(60_000, listOf("Oh my we go", "Lanterns glowing"), "ah me wo go"))
+        // Four words half heard and one of two letters heard clearly are enough far off.
+        assertEquals(mapOf(0 to 60_000L), timedAt(60_000, listOf("Go oh my it on", "Lanterns glowing"), "go ah me id an"))
         // With a word of one letter instead, they aren't, though near the start they are.
-        val oneLetter = listOf("Oh my we a", "Lanterns glowing")
-        assertEquals(emptyMap<Int, Long>(), timedAt(60_000, oneLetter, "ah me wo a"))
-        assertEquals(mapOf(0 to 30_000L), timedAt(30_000, oneLetter, "ah me wo a"))
+        val oneLetter = listOf("A oh my it on", "Lanterns glowing")
+        assertEquals(emptyMap<Int, Long>(), timedAt(60_000, oneLetter, "a ah me id an"))
+        assertEquals(mapOf(0 to 30_000L), timedAt(30_000, oneLetter, "a ah me id an"))
         // Nor with a word in four lines.
-        val common = listOf("Oh my we the", "The lanterns", "The rivers", "The window")
-        assertEquals(emptyMap<Int, Long>(), timedAt(60_000, common, "ah me wo the"))
-        assertEquals(mapOf(0 to 30_000L), timedAt(30_000, common, "ah me wo the"))
+        val common = listOf("The oh my it on", "The lanterns", "The rivers", "The window")
+        assertEquals(emptyMap<Int, Long>(), timedAt(60_000, common, "the ah me id an"))
+        assertEquals(mapOf(0 to 30_000L), timedAt(30_000, common, "the ah me id an"))
     }
 
     @Test
@@ -1413,5 +1416,65 @@ class SungTimingTest {
         // Heard alone, the second missing line is put where its word is.
         val alone = SungTiming.linesMs(text, listOf(heard(9_000, sungAt(10_000, text[0]), words.take(1), sungAt(25_000, text[3]))), 40_000)
         assertEquals(mapOf(0 to 10_000L, 2 to 20_000L, 3 to 25_000L), alone)
+    }
+
+    @Test
+    fun aSpacedLineNeedsEnoughSupportToStandAlone() {
+        val fillers = listOf(
+            "River maple", "River cedar", "River birch",
+            "House quartz", "House velvet", "House cobalt",
+            "Stone linen", "Stone coral", "Stone amber",
+        )
+        // Three words reaching exact SURE_SUPPORT (0.4 + 0.8 + 0.8 = 2.0) stand alone.
+        val atBoundary = listOf("River house stone") + fillers
+        assertEquals(mapOf(0 to 10_000L), SungTiming.linesMs(atBoundary, listOf(heard(8_000, heardAs(10_000, atBoundary[0], "rivar housa stoxx"))), 100_000))
+        // Three words just below SURE_SUPPORT (0.2 + 0.8 + 0.8 = 1.8) cannot stand alone.
+        val belowBoundary = listOf("River house oh") + fillers.take(6)
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(belowBoundary, listOf(heard(8_000, heardAs(10_000, belowBoundary[0], "rivar housa ah"))), 100_000))
+        // Four weak spaced words (0.2 + 0.2 + 0.2 + 0.8 = 1.4 < 2.0) cannot stand alone either.
+        val weakFour = listOf("River oh my it") + fillers.take(3)
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(weakFour, listOf(heard(8_000, heardAs(10_000, weakFour[0], "rivar ah me id"))), 100_000))
+    }
+
+    @Test
+    fun weakSpacedNeighborsNeedEnoughCombinedSupportUnlessHeardAgain() {
+        val riverFillers = listOf("River maple", "River cedar", "River birch")
+        val goldFillers = listOf("Gold quartz", "Gold velvet", "Gold cobalt")
+        // A four-word weak match (1.4) beside a weak neighbor (1.3, sum 2.7 < 2.8) is dropped on one play.
+        val weakPair = listOf("River oh my it", "Gold by on up") + riverFillers + goldFillers
+        val firstLine = heardAs(10_000, weakPair[0], "rivar ah me id")
+        val secondLine = heardAs(13_000, weakPair[1], "gola ba an ep")
+        val onePlay = HeardStretch(9_000, 29_000, firstLine + secondLine)
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(weakPair, listOf(onePlay), 100_000))
+        // Reaching exact PAIR_SUPPORT (1.4 + 1.4 = 2.8) keeps both spaced lines.
+        val backedPair = listOf("River oh my it", "Gold on") + riverFillers
+        val backedPlay = HeardStretch(9_000, 29_000, firstLine + heardAs(13_000, backedPair[1], "gola an"))
+        assertEquals(mapOf(0 to 10_000L, 1 to 13_000L), SungTiming.linesMs(backedPair, listOf(backedPlay), 100_000))
+        // Hearing either line in a second overlapping play (heardAgain) exempts the weak spaced pair.
+        assertEquals(mapOf(0 to 10_000L, 1 to 13_000L), SungTiming.linesMs(weakPair, listOf(onePlay, HeardStretch(8_000, 28_000, firstLine)), 100_000))
+        assertEquals(mapOf(0 to 10_000L, 1 to 13_000L), SungTiming.linesMs(weakPair, listOf(onePlay, HeardStretch(8_000, 28_000, secondLine)), 100_000))
+    }
+
+    @Test
+    fun unspacedLinesWithLowPerPieceSupportAreStillKeptAloneAndInPairs() {
+        val tags = listOf("maple", "cedar", "birch", "quartz", "velvet", "cobalt", "linen", "coral")
+        val jaFillers = listOf("あ", "い", "う", "え", "お").flatMap { ch -> tags.map { "$ch $it" } }
+        val riverFillers = listOf("River maple", "River cedar", "River birch")
+        // Each character appears in 9 distinct lines (weight 0.5 / 3, score ~0.533): 3 chars give ~1.6 < 2.0, kept alone.
+        val standalone = listOf("あいう", "えお") + jaFillers
+        assertEquals(mapOf(0 to 10_000L), SungTiming.linesMs(standalone, listOf(heard(8_000, listOf("あいう" to 10_000L + SungTiming.HEARD_LATE_MS))), 100_000))
+        // Two characters (~1.067) still need a neighbor to be kept.
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(standalone, listOf(heard(8_000, listOf("えお" to 12_000L + SungTiming.HEARD_LATE_MS))), 100_000))
+        // Two unspaced neighbors (~1.067 + ~1.067 = ~2.133 < 2.8) still back each other.
+        val unspacedPair = listOf("あい", "えお") + jaFillers
+        val heardPair = listOf("あい" to 10_000L + SungTiming.HEARD_LATE_MS, "えお" to 12_000L + SungTiming.HEARD_LATE_MS)
+        assertEquals(mapOf(0 to 10_000L, 1 to 12_000L), SungTiming.linesMs(unspacedPair, listOf(heard(8_000, heardPair)), 100_000))
+        // A weak spaced line (1.4) and a weak unspaced line (~1.067, sum ~2.467 < 2.8) do not exempt each other in either order.
+        val spacedFirst = listOf("River oh my it", "えお") + riverFillers + jaFillers
+        val heardSpacedFirst = heardAs(10_000, spacedFirst[0], "rivar ah me id") + listOf("えお" to 12_000L + SungTiming.HEARD_LATE_MS)
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(spacedFirst, listOf(heard(8_000, heardSpacedFirst)), 100_000))
+        val unspacedFirst = listOf("えお", "River oh my it") + riverFillers + jaFillers
+        val heardUnspacedFirst = listOf("えお" to 10_000L + SungTiming.HEARD_LATE_MS) + heardAs(12_000, unspacedFirst[1], "rivar ah me id")
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(unspacedFirst, listOf(heard(8_000, heardUnspacedFirst)), 100_000))
     }
 }
