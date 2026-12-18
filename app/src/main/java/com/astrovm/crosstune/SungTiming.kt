@@ -109,6 +109,7 @@ internal object SungTiming {
             // The song's end bounds the last chorus just as the next heard line bounds an earlier one.
             val latest = lengthMs - (end - pieces.first().written) * FAST_LETTER_MS
             val expected = lengthMs * (INTRO + (1 - INTRO - OUTRO) * pieces.first().letters / total)
+            val unspaced = pieces.any { SpokenWords.sungLetters(it.text) > it.text.length }
             // Each while alone, as words heard at the end of one and the start of the next weren't sung together.
             val each = phrases.map { stretch ->
                 stretch.flatMap { found(it, pieces) }
@@ -118,7 +119,7 @@ internal object SungTiming {
             each.withIndex().flatMap { (at, its) ->
                 its.map { (match, support) ->
                     val again = each.indices.any { other -> heardAgain(stretches[at], stretches[other]) && each[other].any { (it) -> abs(it.ms - match.ms) <= AGAIN_MS } }
-                    Placed(line, match.ms, support, match.words, match.heardMs, pieces.first().written, match.owned, again)
+                    Placed(line, match.ms, support, match.words, match.heardMs, pieces.first().written, match.owned, again, unspaced)
                 }
             }
         }
@@ -158,6 +159,7 @@ internal object SungTiming {
     /**
      * A line put at [ms], by [words] heard alike, over [heardMs]. An empty span for a line filled between two.
      * [heardAgain] when another while, heard from elsewhere in the song, found it at about the same place too.
+     * [unspaced] when any piece of the line is in unspaced writing.
      */
     internal class Placed(
         val line: Int,
@@ -168,6 +170,7 @@ internal object SungTiming {
         writtenBefore: Int,
         val owned: Set<HeardAt> = emptySet(),
         val heardAgain: Boolean = false,
+        val unspaced: Boolean = false,
     ) {
         // b.ms - a.ms >= (b.writtenBefore - a.writtenBefore) * FAST_LETTER_MS, rearranged once.
         val orderMs = ms - writtenBefore * FAST_LETTER_MS
@@ -394,13 +397,22 @@ internal object SungTiming {
      * Lines found by few words, kept only beside a line placed where they'd follow: two words alike
      * by chance are common enough, two lines in a row by chance aren't. Closer to one than its syllables take
      * at a quick pace, it may be that line's own words: the end of a Japanese line can start the next.
+     * In spaced writing, a lone match also needs [SURE_SUPPORT], and a one-play pair needs [PAIR_SUPPORT]
+     * together so weak partial hits cannot back each other far from where they are sung.
      */
     private fun backed(chain: List<Placed>, firstLetters: Map<Int, Int>): List<Placed> = chain.filterIndexed { k, placed ->
         val beside = listOfNotNull(chain.getOrNull(k - 1), chain.getOrNull(k + 1)).map { other -> if (other.line < placed.line) other to placed else placed to other }
         val letters = { a: Placed, b: Placed -> firstLetters.getValue(b.line) - firstLetters.getValue(a.line) }
-        placed.words >= SURE_WORDS || beside.none { (a, b) -> b.ms - a.ms < letters(a, b) * FAST_LETTER_MS } && beside.any { (a, b) ->
-            b.line - a.line <= NEIGHBOR_LINES && b.ms - a.ms <= letters(a, b) * SLOW_LETTER_MS + NEIGHBOR_MS
+        val strong = placed.words >= SURE_WORDS && (placed.unspaced || placed.support >= SURE_SUPPORT)
+        strong || beside.none { (a, b) -> b.ms - a.ms < letters(a, b) * FAST_LETTER_MS } && beside.any { (a, b) ->
+            b.line - a.line <= NEIGHBOR_LINES && b.ms - a.ms <= letters(a, b) * SLOW_LETTER_MS + NEIGHBOR_MS && pairBacked(a, b)
         }
+    }
+
+    private fun pairBacked(a: Placed, b: Placed): Boolean {
+        val unspacedPair = a.unspaced && b.unspaced
+        val heardAgain = a.heardAgain || b.heardAgain
+        return unspacedPair || heardAgain || a.support + b.support >= PAIR_SUPPORT
     }
 
     /**
@@ -732,8 +744,13 @@ internal object SungTiming {
     /** Words alike a line has to have to be found: one alike by chance is common. */
     private const val MIN_WORDS = 2
 
-    /** Words alike a line found needs to stand alone; with fewer, it needs a line next to it found where it'd follow. */
+    /**
+     * Words alike a line found needs to stand alone, and in spaced writing the support it needs alone
+     * or with a neighbor next to it where it'd follow.
+     */
     private const val SURE_WORDS = 3
+    private const val SURE_SUPPORT = 2.0
+    private const val PAIR_SUPPORT = 2.8
     private const val NEIGHBOR_LINES = 1
     private const val SLOW_LETTER_MS = 200L
     private const val NEIGHBOR_MS = 2_000L
