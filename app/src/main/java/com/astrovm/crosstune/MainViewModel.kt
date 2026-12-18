@@ -3511,6 +3511,7 @@ internal class MainViewModel(
             val capturedClock = appFollowing?.clock
             // Radio lyrics already listen. Use that answer if it is still for the current queue claim.
             val radio = confirmedRadioQueue()?.takeIf { followingRadioLyrics && mayUseMicrophone() }
+            val started = now()
             val heard = hearAlong(quietly)
             checkRadioQueueFromLyrics(radio, heard)
             val previous = version
@@ -3519,7 +3520,7 @@ internal class MainViewModel(
                 is Heard.Song -> {
                     quiet = 0
                     version = heardAlong(heard, capturedSpeed, capturedClock, previous)
-                    delay(listenAlongPauseMs)
+                    delay(heardSongPauseMs(started))
                 }
                 // Nothing heard, the music has most likely stopped, so the words stop where they are,
                 // and the microphone rests, longer each time, until the app playing it plays again.
@@ -3547,6 +3548,13 @@ internal class MainViewModel(
                 }
             }
         }
+    }
+
+    /** Pause after a song is heard while listening along: paced tightly while auto-calibrating. */
+    private fun heardSongPauseMs(startedAtMs: Long): Long = if (autoCalibrating) {
+        minOf(listenAlongPauseMs, (CALIBRATION_STEP_MS - (now() - startedAtMs)).coerceAtLeast(0L))
+    } else {
+        listenAlongPauseMs
     }
 
     /**
@@ -3618,7 +3626,7 @@ internal class MainViewModel(
     private fun followHearing(hearing: Heard.Song, shown: MusicMetadata, playerSpeed: Float, capturedClock: PlaybackClock?, guest: Boolean) {
         val song = hearing.metadata
         noteHeardSpeed(shown, hearing, playerSpeed)
-        appFollowing?.takeIf(::learnsGap)?.let { learnGap(it, shown, hearing) }
+        appFollowing?.takeIf(::learnsGap)?.let { learnGap(it, shown, hearing, playerSpeed) }
         appFollowing?.let { learnPace(it, shown, hearing, playerSpeed) }
         val gap = if (sameHeardTake(song, shown)) gapOf(hearing) else 0L
         val heard = hearing.copy(offsetMs = hearing.offsetMs?.plus(gap))
@@ -3854,7 +3862,8 @@ internal class MainViewModel(
 
     private fun wordsLength(): Long? = found?.lengthMs
 
-    private fun learnGap(app: Following, shown: MusicMetadata, heard: Heard.Song) {
+    private fun learnGap(app: Following, shown: MusicMetadata, heard: Heard.Song, playerSpeed: Float) {
+        if (abs(heard.speed / playerSpeed - 1f) >= MIN_SKEW) return
         val match = heard.matchId ?: return
         val words = wordsMs ?: return
         if (match != gapMatch) {
@@ -6989,6 +6998,8 @@ internal class MainViewModel(
 
         /** Long enough not to keep Shazam busy, short enough to catch a skip or the next song soon. */
         const val LISTEN_ALONG_PAUSE_MS = 8_000L
+        /** Start-to-start spacing between auto-calibration listens so three fingerprints span 8 s without an 8 s wait between each. */
+        private const val CALIBRATION_STEP_MS = 4_500L
 
         /** How many times the rest after hearing nothing doubles: 8 s, then 16, 32 and at most 64. */
         const val QUIET_PAUSE_DOUBLINGS = 3

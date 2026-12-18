@@ -140,6 +140,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -3458,11 +3459,13 @@ class ListeningTest {
     private class FakeHearing : SongHearing {
         val next = Channel<Heard>(Channel.UNLIMITED)
         val active = AtomicInteger()
+        val listenStartedAt = CopyOnWriteArrayList<Long>()
 
         @Volatile
         var listens = 0
 
         override suspend fun listen(): Heard {
+            listenStartedAt += SystemClock.elapsedRealtime()
             listens++
             active.incrementAndGet()
             try {
@@ -3473,8 +3476,8 @@ class ListeningTest {
         }
 
         /** [title] by [artist], heard [seconds] into it, just now, in the recording Shazam calls [matchId], [lengthMs] long. */
-        fun song(title: String, seconds: Double, matchId: String? = null, artist: String = "Band", lengthMs: Long? = null) =
-            next.trySend(Heard.Song(MusicMetadata(title, artist, lengthMs = lengthMs), null, (seconds * 1000).toLong(), SystemClock.elapsedRealtime(), matchId))
+        fun song(title: String, seconds: Double, matchId: String? = null, artist: String = "Band", lengthMs: Long? = null, speed: Float = 1f) =
+            next.trySend(Heard.Song(MusicMetadata(title, artist, lengthMs = lengthMs), null, (seconds * 1000).toLong(), SystemClock.elapsedRealtime(), matchId, speed = speed))
     }
 
     /**
@@ -5003,15 +5006,18 @@ class ListeningTest {
         appPackage: String? = null,
         appLengthMs: Long? = null,
         lyricsSeconds: Int? = 52,
+        pauseMs: Long = 0,
+        speed: Float = 1f,
     ): FakePlayback {
         listeningAlong(hearing)
+        MainActivity.listenAlongPauseMs = pauseMs
         fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":$lyricsSeconds,"syncedLyrics":"$synced"}]""" else "{}") }
         val song = MusicMetadata("Demo", "Band", recordingId = opened)
         val phone = FakePlayback().apply {
             access = true
             // A music app says where it is; a video's app can't.
             onThePhone = if (video) Heard.Song(song.copy(title = "デモ - Demo", lengthMs = appLengthMs), null) else Heard.Song(song, null, 12_000, SystemClock.elapsedRealtime())
-            playing.value = Following(PlaybackClock(12_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, appPackage = appPackage, video = video, durationMs = durationMs, recording = recording)
+            playing.value = Following(PlaybackClock(12_000, SystemClock.elapsedRealtime(), speed = speed), "YouTube", canSeek = true, appPackage = appPackage, video = video, durationMs = durationMs, recording = recording)
         }
         MainActivity.playbackFactory = { phone }
         inRecent("Demo")
@@ -5058,6 +5064,80 @@ class ListeningTest {
         composeRule.waitForIdle()
         assertEquals(3, hearing.listens)
         assertFalse(controllerModel().uiState.listeningAlong)
+    }
+
+    @Test
+    fun autoCalibratingConfirmsThreeFingerprintsUnderFifteenSecondsWithDefaultPause() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, pauseMs = MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        val song = checkNotNull(controllerModel().uiState.lyricsFor) { "Expected controllerModel().uiState.lyricsFor to be non-null" }
+        val appClock = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.clock
+        val main = shadowOf(Looper.getMainLooper())
+        val firstStart = hearing.listenStartedAt[0]
+        // Three 3.5 s Shazam listens spaced 4.5 s start-to-start span 9 s and confirm in 12.5 s (< 15 s).
+        for (index in 0..2) {
+            val startedAt = hearing.listenStartedAt[index]
+            if (index > 0) assertEquals(4_500L, startedAt - hearing.listenStartedAt[index - 1])
+            val remainingListen = (startedAt + 3_500L - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            main.idleFor(java.time.Duration.ofMillis(remainingListen))
+            hearing.next.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, appClock.positionAt(startedAt) - 10_000L, startedAt))
+            main.idle()
+            if (index < 2) {
+                main.idleFor(java.time.Duration.ofMillis(900))
+                assertEquals(index + 1, hearing.listens)
+                main.idleFor(java.time.Duration.ofMillis(100))
+                assertEquals(index + 2, hearing.listens)
+            }
+        }
+        val elapsedMs = SystemClock.elapsedRealtime() - firstStart
+        assertTrue("Expected auto-calibration under 15 s, took $elapsedMs ms", elapsedMs < 15_000L)
+        assertEquals(10_000L, LeadStore(prefs()).load(song))
+        assertFalse(controllerModel().uiState.listeningAlong)
+        assertEquals(3, hearing.listens)
+    }
+
+    @Test
+    fun autoCalibratingRespectsShorterPauseAndSkipsPauseAfterSlowListen() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, pauseMs = 1_000L)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        val appClock = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.clock
+        val main = shadowOf(Looper.getMainLooper())
+        // Listen 1 finishes right away, so remaining calibration step (~4.5 s) exceeds listenAlongPauseMs (1 s): cap at 1 s.
+        val firstStart = hearing.listenStartedAt[0]
+        hearing.next.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, appClock.positionAt(firstStart) - 10_000L, firstStart))
+        main.idle()
+        main.idleFor(java.time.Duration.ofMillis(900))
+        assertEquals(1, hearing.listens)
+        main.idleFor(java.time.Duration.ofMillis(100))
+        assertEquals(2, hearing.listens)
+        // Listen 2 takes 5 s (>= 4.5 s calibration step), so the next listen begins immediately with 0 ms pause.
+        val secondStart = hearing.listenStartedAt[1]
+        main.idleFor(java.time.Duration.ofMillis(5_000))
+        val answeredAt = SystemClock.elapsedRealtime()
+        hearing.next.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, appClock.positionAt(secondStart) - 10_000L, secondStart))
+        main.idle()
+        assertEquals(3, hearing.listens)
+        assertEquals(answeredAt, hearing.listenStartedAt[2])
+    }
+
+    @Test
+    fun manualListeningAlongStillWaitsTheFullPauseAfterASongIsHeard() {
+        val hearing = FakeHearing()
+        videoWithWords(hearing, pauseMs = MainViewModel.LISTEN_ALONG_PAUSE_MS, permission = false)
+        assertEquals(0, hearing.listens)
+        allowMicrophone()
+        composeRule.runOnIdle { controllerModel().listenAlong() }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        val main = shadowOf(Looper.getMainLooper())
+        main.idleFor(java.time.Duration.ofMillis(3_500))
+        hearing.song("Demo", 5.0)
+        main.idle()
+        main.idleFor(java.time.Duration.ofMillis(MainViewModel.LISTEN_ALONG_PAUSE_MS - 100))
+        assertEquals(1, hearing.listens)
+        main.idleFor(java.time.Duration.ofMillis(100))
+        assertEquals(2, hearing.listens)
     }
 
     /** The song heard at [hearings], 10 seconds apart, while the video, [leadMs] ahead of it, plays; [listened] times listened before. */
@@ -5742,6 +5822,57 @@ class ListeningTest {
         assertTrue(controllerModel().uiState.listeningAlong)
         // What it learnt goes in the timing log for a report about the timing.
         assertTrue(TimingLog.lastMinute(), Regex("gap -?\\d+ to match longer").containsMatchIn(TimingLog.lastMinute()))
+    }
+
+    @Test
+    fun skewedHearingsDoNotTeachShazamsGap() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, video = false, durationMs = 52_000, permission = false)
+        allowMicrophone()
+        composeRule.runOnIdle { controllerModel().listenAlong() }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        phone.onThePhone = null
+        var expectedListens = 1
+        fun sendThree(matchId: String, speed: Float) {
+            for (index in 0..2) {
+                composeRule.runOnIdle {
+                    val position = 2_000L + index * 10_000
+                    phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(position, SystemClock.elapsedRealtime()))
+                    hearing.song("Demo", (position + 20_000) / 1000.0, matchId = matchId, speed = speed)
+                }
+                expectedListens++
+                waitUntil(TIMEOUT_MS) { hearing.listens == expectedListens }
+            }
+        }
+        // Skewed hearings at or beyond MIN_SKEW (faster or slower) must not write a drifting gap to ShazamGapStore.
+        sendThree("faster", 1f + MainViewModel.MIN_SKEW)
+        assertNull(ShazamGapStore(prefs()).load(52_000, "faster"))
+        sendThree("slower", 1f - MainViewModel.MIN_SKEW)
+        assertNull(ShazamGapStore(prefs()).load(52_000, "slower"))
+        // Just under MIN_SKEW is treated as normal speed and still saves the gap.
+        sendThree("normal", Math.nextDown(1f + MainViewModel.MIN_SKEW))
+        val saved = ShazamGapStore(prefs()).load(52_000, "normal")
+        assertTrue(saved.toString(), saved != null && saved in -21_000..-19_000)
+    }
+
+    @Test
+    fun spedUpPlayerAtMatchingShazamSpeedStillTeachesShazamsGap() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, video = false, durationMs = 52_000, speed = 1.5f)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // Player runs at 1.5x and Shazam hears 1.5x too: relative skew is 0, so the gap is still learnt.
+        for (index in 0..2) {
+            composeRule.runOnIdle {
+                val position = 2_000L + index * 10_000
+                phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(position, SystemClock.elapsedRealtime(), speed = 1.5f))
+                if (index == 2) phone.onThePhone = null
+                hearing.song("Demo", (position + 20_000) / 1000.0, matchId = "sped", speed = 1.5f)
+            }
+            if (index < 2) waitUntil(TIMEOUT_MS) { hearing.listens == index + 2 }
+        }
+        waitUntil(TIMEOUT_MS) { ShazamGapStore(prefs()).load(52_000, "sped") != null && !controllerModel().uiState.listeningAlong }
+        val saved = ShazamGapStore(prefs()).load(52_000, "sped")
+        assertTrue(saved.toString(), saved != null && saved in -21_000..-19_000)
     }
 
     @Test
