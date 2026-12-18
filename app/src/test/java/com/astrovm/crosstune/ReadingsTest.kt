@@ -2847,6 +2847,18 @@ class ReadingsTest {
     }
 
     @Test
+    fun crossingWordsStopAtTheStartOfTheirKanaRun() {
+        val vocabulary = Readings.OldKana(emptyMap(), setOf("あ"), mapOf("漢あい" to "漢あい"))
+        val tokenizer = SmallKanaTokenizer { vocabulary }
+        val text = "漢あいっえお"
+        val tokens = Tokenizer.Builder().build().tokenize(text)
+        val index = tokens.indexOfFirst { it.position == 2 }
+        assertTrue("$text has no token at 2", index >= 0)
+        // The kanji at 0 ends the kana run before index 2, so the scan stops at 1 and does not match 漢あい.
+        assertNull(tokenizer.crossingFor(text, tokens, index))
+    }
+
+    @Test
     fun searchWindowCoversExactlyTheTokensACrossingWordNeeds() {
         val text = "いえはずっと"
         val tokens = com.atilika.kuromoji.ipadic.Tokenizer.Builder().build().tokenize(text)
