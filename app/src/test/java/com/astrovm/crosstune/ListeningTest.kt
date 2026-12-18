@@ -4477,17 +4477,32 @@ class ListeningTest {
         // A hearing of the same match without an offset keeps the stored length intact.
         hearing.next.trySend(Heard.Song(MusicMetadata(LANTERNS, "Band"), null, matchId = "extended"))
         waitUntil(TIMEOUT_MS) { hearing.listens >= 6 }
-        // Heard at 199 s (just inside 200 s): a normal match near the end does not drop the 200 s length.
+        // Heard at 199 s (just inside 200 s) with no length reported: does not drop the 200 s length.
         followTo(199_000)
-        hearing.heard(LANTERNS, 199.0, listens = 7, lengthMs = 200_000, matchId = "extended")
-        // Heard at 200 s (exact boundary): drops "extended"'s 200 s length while keeping "album"'s 360 s.
+        hearing.heard(LANTERNS, 199.0, listens = 7, lengthMs = null, matchId = "extended")
+        // Both steps preserved the 200 s length: stillPlays still sees the 200 s mark until 200 s contradicts it.
         followTo(200_000)
+        // Heard at 200 s (exact boundary): drops "extended"'s 200 s length while keeping "album"'s 360 s.
         hearing.heard(LANTERNS, 200.0, listens = 8, lengthMs = null, matchId = "extended")
         followTo(220_000)
         val asked = fake.requestedUrls.size
         // A remix heard 15 s in started at 205 s (past 200 s - 5 s), yet still inside 360 s, so Lanterns stays.
         hearing.heard("$LANTERNS (Night Remix)", 15.0, listens = 9)
         assertTrue(keptWordsOf(LANTERNS, asked))
+    }
+
+    @Test
+    fun aHearingJustInsideOrWithoutOffsetKeepsTheSameMatchsLength() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 41.0, lengthMs = 200_000, matchId = "extended")
+        hearing.next.trySend(Heard.Song(MusicMetadata(LANTERNS, "Band"), null, matchId = "extended"))
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        followTo(199_000)
+        hearing.heard(LANTERNS, 199.0, listens = 6, lengthMs = null, matchId = "extended")
+        followTo(211_000)
+        // A remix heard 15 s in started at 196 s (>= 200 s - 5 s): the 200 s length is still stored, so the remix takes over.
+        hearing.song("$LANTERNS (Night Remix)", 15.0)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS (Night Remix)" }
     }
 
     @Test
@@ -5620,13 +5635,20 @@ class ListeningTest {
             val before = hearing.listens
             composeRule.runOnIdle { controllerModel().listenAlong() }
             waitUntil(TIMEOUT_MS) { hearing.listens > before }
-            // The same match heard just inside 52 s still keeps the 52 s lead length.
+            // The same match heard just inside 52 s still keeps the 52 s lead length (both on confirm and within 3 s without re-confirming).
             val afterInside = hearing.listens + 1
             composeRule.runOnIdle {
                 phone.playing.value = checkNotNull(phone.playing.value) { "Expected something playing" }.copy(clock = PlaybackClock(61_000, SystemClock.elapsedRealtime()))
                 hearing.song("Demo", 51.0, matchId = "extended", lengthMs = 52_000)
             }
             waitUntil(TIMEOUT_MS) { hearing.listens >= afterInside }
+            assertEquals(52_000L, LeadStore(prefs()).placedInMs(song))
+            val afterStillInside = hearing.listens + 1
+            composeRule.runOnIdle {
+                phone.playing.value = checkNotNull(phone.playing.value) { "Expected something playing" }.copy(clock = PlaybackClock(61_500, SystemClock.elapsedRealtime()))
+                hearing.song("Demo", 51.5, matchId = "extended", lengthMs = null)
+            }
+            waitUntil(TIMEOUT_MS) { hearing.listens >= afterStillInside }
             assertEquals(52_000L, LeadStore(prefs()).placedInMs(song))
             // A different match heard past 52 s (within 3 s of 51 s so leadTiming doesn't re-confirm) keeps "extended"'s length.
             val afterOther = hearing.listens + 1
