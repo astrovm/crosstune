@@ -544,6 +544,66 @@ class MatcherCasesTest {
     }
 
     @Test
+    fun aForeignKanjiRowBesideANamedTakeIsRejectedSignedOutAndInThePicker() {
+        val search = Case("foreign kanji beside live take", null, japan = japanese("偽の歌"), songs = listOf(row("偽の歌 (ライブ)"), row("別の歌")))
+        assertEquals(null, find(search))
+        val picked = found(search.copy(picked = 1))
+        assertEquals(null, picked.id)
+        assertEquals(false, picked.asked)
+        // A named row on a live album also keeps foreign-kanji rows out of the picker, while leaving kana spellings pickable.
+        val liveAlbum = search.copy(songs = listOf(row("偽の歌", "Live at Budokan"), row("別の歌")), picked = 1)
+        assertEquals(null, find(liveAlbum))
+        assertEquals("song1", find(liveAlbum.copy(songs = listOf(row("偽の歌", "Live at Budokan"), row("にせのうた")))))
+        // Variants that keep the known name, subtitle, kana, or subset kanji still open beside the named take.
+        assertEquals("song1", find(search.copy(songs = listOf(row("偽の歌 (ライブ)"), row("偽の歌 (TVアニメ「別の夜」オープニングテーマ)")))))
+        assertEquals("song1", find(search.copy(songs = listOf(row("偽の歌 (ライブ)"), row("偽の歌 ～偽りの夜～")))))
+        assertEquals("song1", find(search.copy(songs = listOf(row("偽の歌 (ライブ)"), row("偽の歌 〜偽りの夜〜")))))
+        assertEquals("song1", find(search.copy(songs = listOf(row("偽の歌 (ライブ)"), row("偽の歌 ~偽りの夜~")))))
+        assertEquals("song1", find(search.copy(songs = listOf(row("偽の歌 (ライブ)"), row("にせのうた")))))
+        assertEquals("song1", find(search.copy(title = "Asu no Uta", japan = japanese("明日の歌"), songs = listOf(row("明日の歌 (ライブ)"), row("あすの歌")))))
+        assertEquals("song1", find(search.copy(title = "Sakura", japan = japanese("さくら"), songs = listOf(row("さくら (ライブ)"), row("桜")))))
+        // Without a known-artist row naming the song, the candidate is not ruled out.
+        assertEquals("song1", find(search.copy(songs = listOf(row("偽の歌 (ライブ)", artist = "Other Band"), row("別の歌")))))
+        assertEquals("song1", find(search.copy(songs = listOf(row("違う歌 (ライブ)"), row("別の歌")))))
+        assertEquals("song0", find(search.copy(songs = listOf(row("別の歌")))))
+    }
+
+    @Test
+    fun competingAnotherScriptTitlesYieldToTheArtistsOwnExactVideo() {
+        val competing = listOf(row("別の歌"), row("偽の歌 (Live)"))
+        val own = Case("competing beside own video", "video0", songs = competing, videos = listOf(video("Fake Song")))
+        assertEquals("video0", find(own))
+        assertEquals("video1", find(own.copy(videos = listOf(video("Other Video"), video("Fake Song")))))
+        assertEquals("video1", find(own.copy(videos = listOf(video("Fake Song (重生版)"), video("Fake Song")))))
+        assertEquals("video1", find(own.copy(videos = listOf(video("Fake Song (Disco Version)"), video("Fake Song")))))
+        // A fan upload or an unverified video title does not displace the song row.
+        assertEquals("song0", find(own.copy(videos = listOf(video("Fake Band - Fake Song", channel = "Fan")))))
+        assertEquals("song0", find(own.copy(videos = listOf(video("Fake Song (Official Video)")))))
+        // A plain studio video does not displace a live edition (two editions or single live album), while a live video still can.
+        val liveEdition = Case(
+            "live edition beside own video", "song0", lengthMs = 210_000, linkMs = 240_000, album = "Fake Album",
+            editions = listOf("Live at Budokan" to 240_000),
+            songs = listOf(row("偽の歌 (ライブ)", "Live at Budokan", length = "4:00"), row("別の歌", length = "4:00")),
+            videos = listOf(video("Fake Song", "4:00"))
+        )
+        assertEquals("song0", find(liveEdition))
+        assertEquals("song0", find(liveEdition.copy(lengthMs = 240_000, album = "Live at Budokan", editions = emptyList())))
+        assertEquals("video0", find(own.copy(title = "Fake Song (En Vivo)", songs = listOf(row("Другая песня (Live)"), row("別の歌 (Live)")),
+            videos = listOf(video("Fake Song (En Vivo)")))))
+        // Without two distinct in-length titles by the artist, or when a row is corroborated, the song row still wins.
+        assertEquals("song0", find(own.copy(songs = listOf(row("偽の歌")))))
+        assertEquals("song0", find(own.copy(songs = listOf(row("偽の歌"), row("偽の歌 (Live)")))))
+        assertEquals("song0", find(own.copy(songs = listOf(row("別の歌"), row("偽の歌", artist = "Other Band")))))
+        assertEquals("song0", find(own.copy(lengthMs = 93_000, linkMs = 90_000,
+            songs = listOf(row("別の歌", length = "1:30"), row("偽の歌 (Live)", length = "1:34")))))
+        // A version-tagged named row beside another spelling yields to the artist's own exact-title video rather than picking the wrong version.
+        for (other in listOf("偽の歌 (シングル・バージョン)", "偽の歌 (スピードアップバージョン)", "偽の歌 (バラードバージョン)", "偽の歌 (Reprise)")) {
+            assertEquals("video0", find(own.copy(japan = japanese("偽の歌"), songs = listOf(row("にせのうた"), row(other)))))
+        }
+        assertEquals("song0", find(own.copy(songs = listOf(row("Fake Søng"), row("別の歌")))))
+    }
+
+    @Test
     fun filteringAnOffLengthTitleDoesNotSelectAnotherSong() {
         val search = fuzzed()[1199]
         assertEquals(emptyList<String>(), search.modes.take(6).mapIndexedNotNull { mode, case ->
@@ -1977,12 +2037,13 @@ class MatcherCasesTest {
             "1 pick passes" to "song1",
             // Both rows are live, and the second has a different title.
             "1 pick fails" to null,
-            "1 pick another song" to "song1",
+            "1 pick another song" to null,
             "9 live half" to null,
             "2 live half" to null,
             "4 ライヴ" to null,
             "4 1999 ライヴ" to null,
             "4 カヴァー" to null,
+            "7 own video" to "video0",
             "3 tv size first" to "song1",
             "7 tv" to null,
             "5 Live at Budokan" to null,
