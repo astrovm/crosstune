@@ -113,7 +113,7 @@ internal class MainViewModel(
     /** The language words are translated into: the app's. */
     private val translationLanguage: () -> String,
     /** The ChatGPT account the AI features use; nullable so tests need none. */
-    private val chatGpt: ChatGpt? = null,
+    chatGpt: ChatGpt? = null,
     /** What the AI features ask ChatGPT, with that account. */
     private val tutor: ChatGptTutor? = null,
     /** The time of day, for when saved lines are next practised. */
@@ -125,7 +125,7 @@ internal class MainViewModel(
     /** Which language a song's words are in; nullable so tests need none. */
     private val lyricsLanguage: LyricsLanguage? = null,
     /** Setup in one tap, for people who run Shizuku; nullable so tests need none. */
-    private val oneTap: OneTapSetup? = null,
+    oneTap: OneTapSetup? = null,
     /** How a Japanese song's kanji are sung, which a dictionary can't say; nullable so tests need none. */
     private val sungReadings: SungReadings? = null,
     /** UniDic, the Japanese dictionary fetched once to read kanji better; nullable so tests need none. */
@@ -215,8 +215,6 @@ internal class MainViewModel(
     private val historyStore = HistoryStore(preferences)
     private val visualsStore = VisualsStore(preferences)
     private val savedLinesStore = SavedLinesStore(preferences)
-    /** Keep a translation behind a pending move, so it finds the line under its new words. */
-    private val savedLineUpdates = Mutex()
     private val syncStore = LyricsSyncStore(preferences)
     private val leadStore = LeadStore(preferences)
     private val gapStore = ShazamGapStore(preferences)
@@ -358,7 +356,7 @@ internal class MainViewModel(
             systemStateKnown = false,
             phone = phone,
             microphone = microphoneAccess()
-        ).withOneTap().withDestinations()
+        ).withOneTap(oneTap).withDestinations()
     )
 
     init {
@@ -376,6 +374,12 @@ internal class MainViewModel(
     /** Kept lines practised as cards. */
     private val cards = PracticeCards(screen, viewModelScope, playback, matcher, savedLinesStore, AppTraitsStore(preferences, wallClock), wallClock, now, reminders, newPlayer = newLinePlayer, readDispatcher = systemDispatcher, clockLog = practiceClockLog)
 
+    /** Kept lines toggled, timed, read, translated, and migrated with the song's lyrics. */
+    private val savedLineSync = SavedLineSync(
+        screen, viewModelScope, savedLinesStore, systemDispatcher,
+        { appFollowing }, { appLeadMs }, { timedHearing }, ::wordsLength, cards::timingChanged, ::practiseSong
+    )
+
     /** Songs kept for offline, and what's fetched ahead for them. */
     val offlineKeeping = OfflineKeeping(
         screen, viewModelScope, offline, preferences, playback, lyricsFinder, artwork, translator, chordFinder, systemDispatcher,
@@ -383,19 +387,21 @@ internal class MainViewModel(
     )
 
     /** What's asked about the words, of ChatGPT or the translator. */
-    val tutoring = Tutoring(screen, viewModelScope, tutor, translator, savedLinesStore, ::translateInto, ::shown) { line, index -> line.timedAt(index) }
+    val tutoring = Tutoring(screen, viewModelScope, tutor, translator, savedLinesStore, ::translateInto, ::shown, savedLineSync::timedAt)
 
     private val reporting = Reporting(
         screen, viewModelScope, reports, autoReports, reportPaceMs, this.playback, systemDispatcher,
         { found }, { sungStore.heard(it, foundLines) }, { playedIn }, ::currentPlayerTiming, ::handTiming, { timedByHand }
     )
 
-    /** Shizuku can start or stop at any time, which takes setting up in one tap with it. */
-    private val stopWatchingOneTap = oneTap?.watch { uiState = uiState.withOneTap() }
-
-    /** Whether there's one tap now, and through what, or Shizuku stopped, which takes it away. */
-    private fun UiState.withOneTap(): UiState =
-        copy(canSetUpInOneTap = oneTap?.available() == true, oneTapRoot = oneTap?.root() == true, shizukuStopped = oneTap?.shizukuStopped() == true)
+    private val oneTapFixes = OneTapFixes(
+        screen, viewModelScope, oneTap, { this.playback?.hasAccess() == true }
+    ) {
+        refreshSystemState()
+        refreshFollowing()
+        // Allowed, the alarm is set again for the exact minute at once, and the problem goes.
+        refreshReminder()
+    }
 
     /** Visuals settings changed, here or by the visuals themselves, e.g. one found too slow, show at once. */
     private val visualsChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -416,7 +422,7 @@ internal class MainViewModel(
         cards.release()
         playback?.close()
         coverSound?.letGo()
-        stopWatchingOneTap?.invoke()
+        oneTapFixes.close()
         preferences.unregisterOnSharedPreferenceChangeListener(visualsChanged)
         preferences.unregisterOnSharedPreferenceChangeListener(recommendedWordsLearned)
         // Gone, Crosstune no longer undoes what it asked of an app.
@@ -427,69 +433,13 @@ internal class MainViewModel(
      * Does all there is to fix, through Shizuku or root: stops the apps in the way, allows the
      * links, the microphone, lyrics following music apps, and a late reminder's exact minute. What it couldn't do is still there to fix by hand.
      */
-    fun setUpInOneTap() {
-        val setup = oneTap ?: return
-        if (uiState.settingUpInOneTap) return
-        val state = uiState
-        uiState = uiState.copy(settingUpInOneTap = true, oneTapFailed = false)
-        viewModelScope.launch {
-            val worked = inOneTap(
-                setup, apps = state.blockingApps.orEmpty().map { it.packageName }, links = state.interceptsAnything,
-                follow = !state.canFollowApps, microphone = state.microphone != MicAccess.ALLOWED, exact = state.reminder.late
-            )
-            uiState = uiState.copy(settingUpInOneTap = false, oneTapFailed = !worked)
-            refreshSystemState()
-            refreshFollowing()
-            refreshReminder()
-        }
-    }
+    fun setUpInOneTap() = oneTapFixes.setUp()
 
     /**
      * Fixes [fix] in one tap, through Shizuku or root, after setup as during it, rather than by hand,
      * and [then] does what it was for; what it couldn't is left to the steps. Whether there's one tap to try.
      */
-    fun fixInOneTap(fix: OneTapFix, then: () -> Unit = {}): Boolean {
-        val setup = oneTap ?: return false
-        if (!uiState.canSetUpInOneTap) return false
-        uiState.fixingInOneTap?.let { return it == fix }
-        uiState = uiState.copy(fixingInOneTap = fix)
-        viewModelScope.launch {
-            val worked = inOneTap(
-                setup, links = fix == OneTapFix.LINKS, follow = fix == OneTapFix.FOLLOW, floating = fix == OneTapFix.FLOAT, exact = fix == OneTapFix.EXACT
-            )
-            val need = when (fix) {
-                OneTapFix.LINKS -> Need.Links
-                OneTapFix.FOLLOW -> Need.Follow
-                OneTapFix.FLOAT -> Need.Float
-                OneTapFix.EXACT -> Need.Exact
-            }
-            uiState = uiState.copy(fixingInOneTap = null, fixes = if (worked) uiState.fixes else Fixes(list = uiState.fixes?.list == true, steps = listOf(need), failed = true))
-            refreshSystemState()
-            refreshFollowing()
-            // Allowed, the alarm is set again for the exact minute at once, and the problem goes.
-            refreshReminder()
-            if (worked) then()
-        }
-        return true
-    }
-
-    private suspend fun inOneTap(
-        setup: OneTapSetup,
-        apps: List<String> = emptyList(),
-        links: Boolean,
-        follow: Boolean,
-        microphone: Boolean = false,
-        floating: Boolean = false,
-        exact: Boolean
-    ): Boolean {
-        val worked = setup.setUp(apps = apps, links = links, follow = follow, microphone = microphone, floating = floating, exact = exact)
-        // Android lets Crosstune follow music apps a moment after it's told to.
-        if (worked && follow) {
-            var waits = 0
-            while (playback?.hasAccess() != true && waits++ < FOLLOW_WAITS) delay(FOLLOW_WAIT_MS)
-        }
-        return worked
-    }
+    fun fixInOneTap(fix: OneTapFix, then: () -> Unit = {}): Boolean = oneTapFixes.fix(fix, then)
 
     /**
      * Versions before first-run setup always intercepted Spotify links. People updating from one
@@ -534,6 +484,16 @@ internal class MainViewModel(
     private val effectChannel = Channel<Effect>(Channel.BUFFERED)
     val effects: Flow<Effect> = effectChannel.receiveAsFlow()
 
+    private val chatGptAccount = ChatGptAccount(
+        screen, viewModelScope, preferences, chatGpt,
+        openUrl = { url -> effectChannel.send(Effect.Open(url, packageName = null, finishAfterOpen = false)) },
+        onModelPicked = {
+            tutoring.stopExplaining()
+            translateAgain(uiState.learning.copy(explanation = null, songExplanation = null, artist = null))
+        },
+        onSignOut = { if (chatGptReadingsJob?.isActive == true) dismissLyrics() }
+    )
+
     init {
         // A fresh install opens every source's links from the start, rather than in a setup first.
         if (!preferences.getBoolean(KEY_SETUP_COMPLETE, false)) {
@@ -573,15 +533,7 @@ internal class MainViewModel(
                 uiState = uiState.copy(update = update)
             }
         }
-        chatGpt?.let { account ->
-            account.picked = preferences.getString(KEY_CHATGPT_MODEL, null)
-            viewModelScope.launch {
-                // Read before the state is, which may change while the account's read.
-                val email = account.email() ?: return@launch
-                updateChatGpt { copy(email = email) }
-                loadModels(account)
-            }
-        }
+        chatGptAccount.start()
     }
 
     private fun loadLearning(): Learning {
@@ -610,10 +562,6 @@ internal class MainViewModel(
         uiState = uiState.copy(learning = uiState.learning.change())
     }
 
-    private fun updateChatGpt(change: ChatGptState.() -> ChatGptState) {
-        uiState = uiState.copy(chatGpt = uiState.chatGpt.change())
-    }
-
     private fun putLearningBool(key: String, value: Boolean, change: Learning.() -> Learning) {
         preferences.edit { putBoolean(key, value) }
         updateLearning(change)
@@ -624,64 +572,18 @@ internal class MainViewModel(
         updateLearning(change)
     }
 
-    private var chatGptJob: Job? = null
-
     /** Opens the browser to sign in with ChatGPT, and waits for it to come back; [done] once it's over. */
-    fun signInWithChatGpt(done: () -> Unit) {
-        val account = chatGpt ?: return
-        chatGptJob?.cancel()
-        updateChatGpt { copy(signingIn = true, problem = null) }
-        viewModelScope.launchKept({ chatGptJob = it }) {
-            try {
-                val result = account.signIn(open = { url -> effectChannel.send(Effect.Open(url, packageName = null, finishAfterOpen = false)) })
-                val signedIn = result == ChatGptSignInResult.SIGNED_IN
-                val email = if (signedIn) account.email() else null
-                // Said once, the first time the plan's used.
-                val welcome = signedIn && !preferences.getBoolean(KEY_CHATGPT_WELCOMED, false)
-                uiState = uiState.copy(chatGpt = ChatGptState(email = email, problem = result.takeUnless { signedIn }, welcome = welcome))
-                if (signedIn) loadModels(account)
-            } finally {
-                // Unless another sign-in took over, which still needs Crosstune kept running.
-                if (chatGptJob === coroutineContext[Job]) done()
-            }
-        }
-    }
+    fun signInWithChatGpt(done: () -> Unit) = chatGptAccount.signIn(done)
 
     /** Stops waiting for the browser, which won't be listened to anymore. */
-    fun cancelChatGptSignIn() {
-        chatGptJob?.cancel()
-        updateChatGpt { copy(signingIn = false) }
-    }
+    fun cancelChatGptSignIn() = chatGptAccount.cancelSignIn()
 
-    fun dismissChatGptWelcome() {
-        preferences.edit { putBoolean(KEY_CHATGPT_WELCOMED, true) }
-        updateChatGpt { copy(welcome = false) }
-    }
-
-    /** The models [account] offers to pick from in Settings, and the one asked. */
-    private suspend fun loadModels(account: ChatGpt) {
-        val models = account.models() ?: return
-        val model = account.model()
-        updateChatGpt { copy(models = models, model = model) }
-    }
+    fun dismissChatGptWelcome() = chatGptAccount.dismissWelcome()
 
     /** Asks [slug] from now on: the words are translated again, and lines, the song and its artist explained again, by it. */
-    fun pickChatGptModel(slug: String) {
-        val account = chatGpt ?: return
-        preferences.edit { putString(KEY_CHATGPT_MODEL, slug) }
-        account.picked = slug
-        tutoring.stopExplaining()
-        updateChatGpt { copy(model = slug) }
-        translateAgain(uiState.learning.copy(explanation = null, songExplanation = null, artist = null))
-    }
+    fun pickChatGptModel(slug: String) = chatGptAccount.pickModel(slug)
 
-    fun signOutOfChatGpt() {
-        val account = chatGpt ?: return
-        chatGptJob?.cancel()
-        if (chatGptReadingsJob?.isActive == true) dismissLyrics()
-        uiState = uiState.copy(chatGpt = ChatGptState())
-        viewModelScope.launch { account.signOut() }
-    }
+    fun signOutOfChatGpt() = chatGptAccount.signOut()
 
     private var job: Job? = null
     // Opening or playing the card can replace job, but it doesn't stop filling in the saved song.
@@ -740,7 +642,7 @@ internal class MainViewModel(
     fun refreshSystemState() {
         lastConfirmedQueue?.takeIf { it.confirmed }?.let(::refreshQueueExpiry)
         val previousDestination = uiState.resultDestination
-        uiState = uiState.withDestinations().withOneTap().copy(microphone = microphoneAccess(), lockless = playback?.lockless() == true)
+        uiState = oneTapFixes.withOneTap(uiState.withDestinations()).copy(microphone = microphoneAccess(), lockless = playback?.lockless() == true)
         if (previousDestination != uiState.resultDestination) prepareResultDestination()
         loadSystemState()
     }
@@ -3333,8 +3235,8 @@ internal class MainViewModel(
             heardStretches = heardUntimed?.let { HeardSongs(it).load(song, answer.words) }.orEmpty()
             timeByEar(song, answer)
         }
-        followSavedLines(song)
-        timeSavedLines(song, heardFor = HeardSongs.keyOf(song, answer.words).takeIf { answer.lines.isNotEmpty() })
+        savedLineSync.follow(song)
+        savedLineSync.time(song, heardFor = HeardSongs.keyOf(song, answer.words).takeIf { answer.lines.isNotEmpty() })
         learn()
         chordsController.load()
         restoreIfNeeded(song)
@@ -3424,8 +3326,8 @@ internal class MainViewModel(
             chords = kept.chords.copy(on = uiState.chords.on), canFollowApps = playback?.hasAccess() == true
         )
         uiState = uiState.copy(lyricsOffTake = timedForAnother(song))
-        followSavedLines(song)
-        timeSavedLines(song)
+        savedLineSync.follow(song)
+        savedLineSync.time(song)
         // Whatever's switched on since, and wasn't worked out then.
         if (kept.learning.readingsUnfinished) readWords(wordLines(), human = kept.humanReadings)
         else if (heardReadings != null && kept.learning.script == Script.JAPANESE && kept.learning.lines.isNotEmpty()) {
@@ -3481,9 +3383,9 @@ internal class MainViewModel(
             stopRepeating()
             moved.of(line)?.let(::repeatLine)
         }
-        followSavedLines(song)
+        savedLineSync.follow(song)
         // A synchronized copy also replaces provisional times from the singing heard for these words.
-        timeSavedLines(song, heardFor = HeardSongs.keyOf(song, found.words))
+        savedLineSync.time(song, heardFor = HeardSongs.keyOf(song, found.words))
         // They may end elsewhere now, so a place heard past the end of what plays may be in them, or no longer.
         keepInTime()
     }
@@ -4249,7 +4151,7 @@ internal class MainViewModel(
                     repeatLine(index)
                 }
             }
-            timeSavedLines(song, before = before, heardFor = timedHearing)
+            savedLineSync.time(song, before = before, heardFor = timedHearing)
         }
     }
 
@@ -5194,7 +5096,7 @@ internal class MainViewModel(
             appLeadMs = lead
             leadLengthMs = leadStore.placedInMs(song)
             leadFromMs = playing.clock.positionAt(now())
-            if (playing.video) leadSavedLines(song, playing.appPackage, lead)
+            if (playing.video) savedLineSync.videoLead(song, playing.appPackage, lead)
         }
     }
 
@@ -5470,7 +5372,7 @@ internal class MainViewModel(
             return
         }
         leadStore.save(song, lead, lengthMs)
-        if (app.video) leadSavedLines(song, app.appPackage, lead)
+        if (app.video) savedLineSync.videoLead(song, app.appPackage, lead)
     }
 
     private fun lateVideo(song: MusicMetadata, app: Following): MusicMetadata? =
@@ -5491,41 +5393,24 @@ internal class MainViewModel(
     }
 
     /** The list of things to fix, from the bar; one tap starts afresh there. */
-    fun openFixes() {
-        uiState = uiState.copy(fixes = Fixes(list = true), oneTapFailed = false)
-    }
+    fun openFixes() = oneTapFixes.openFixes()
 
     /** The steps of [needs], one at a time, from the list or wherever they're needed. */
-    fun fixSteps(needs: List<Need>) {
-        uiState = uiState.copy(fixes = Fixes(list = uiState.fixes?.list == true, steps = needs))
-    }
+    fun fixSteps(needs: List<Need>) = oneTapFixes.fixSteps(needs)
 
     /** On to the next thing to fix, done or skipped; after the last, back to the list, or out. */
-    fun nextFix() {
-        val fixes = uiState.fixes ?: return
-        uiState = uiState.copy(fixes = if (fixes.at + 1 < fixes.steps.size) fixes.copy(at = fixes.at + 1) else fixes.listed())
-    }
+    fun nextFix() = oneTapFixes.nextFix()
 
     /** Out of the steps, back to the list they came from, if they did. */
-    fun fixBack() {
-        uiState = uiState.copy(fixes = uiState.fixes?.listed())
-    }
+    fun fixBack() = oneTapFixes.fixBack()
 
-    private fun Fixes.listed(): Fixes? = Fixes(list = true).takeIf { list }
-
-    fun closeFixes() {
-        uiState = uiState.copy(fixes = null)
-    }
+    fun closeFixes() = oneTapFixes.closeFixes()
 
     /**
      * Before Android 12, which can't tell, a test link to [host] reached Crosstune: its links open
      * here, so the app of the service the link is of doesn't take them.
      */
-    fun linkTested(host: String?) {
-        val service = LinkInterception.HOSTS.keys.firstOrNull { host == testHost(it) }
-        val apps = uiState.installedSourceApps.filter { service != null && MusicService.ofPackage(it.packageName) == service }
-        uiState = uiState.copy(linksTested = uiState.linksTested + Need.Links.key + apps.map { Need.StopApp(it).key })
-    }
+    fun linkTested(host: String?) = oneTapFixes.linkTested(host)
 
     private inline fun putPref(write: SharedPreferences.Editor.() -> Unit, save: Boolean = true, change: UiState.() -> UiState) {
         if (save) preferences.edit(action = write)
@@ -5801,7 +5686,7 @@ internal class MainViewModel(
         uiState = uiState.copy(lyricLines = linesFrom(song, points), lyricsSynced = points.isNotEmpty(), lyricsOffTake = false)
         keepInTime()
         // Lines kept to practise play from where they're heard now.
-        timeSavedLines(song, again = true, before = before)
+        savedLineSync.time(song, again = true, before = before)
         reporting.keepOwed()
     }
 
@@ -5838,7 +5723,7 @@ internal class MainViewModel(
                 learning = uiState.learning.fresh(Readings.displayScriptOf(forNow)).copy(fromRomaji = true, originalLineKeys = keys),
                 chords = uiState.chords.fresh()
             )
-            followSavedLines(song)
+            savedLineSync.follow(song)
             learn()
             chordsController.load()
         }
@@ -5948,262 +5833,23 @@ internal class MainViewModel(
     }
 
     /** Keeps line [index] of the words shown, with what helps read it, or lets it go when it's kept. */
-    fun toggleSavedLine(index: Int) {
-        val line = savedLineAt(index) ?: return
-        uiState = uiState.copy(savedLines = savedLinesStore.toggle(line))
-    }
+    fun toggleSavedLine(index: Int) = savedLineSync.toggle(index)
 
     /** A card kept before repeats were recorded. The chosen line must still be on this song's sheet. */
-    fun useLineTime(saved: SavedLine, index: Int, cue: LyricLine) {
-        if (uiState.savedLine(cue.text) != saved || !cue.heard) return
-        if (uiState.lyricLines.getOrNull(index) != cue) return
-        uiState = uiState.copy(savedLines = savedLinesStore.timed(saved.timedAt(index)))
-    }
+    fun useLineTime(saved: SavedLine, index: Int, cue: LyricLine) = savedLineSync.useLineTime(saved, index, cue)
 
     /**
      * The lines of a song chosen to learn: lines [add] of the words shown kept, each with what helps
      * read it, and [remove] let go; then, when asked to [practise], the song's practised on its own.
      */
-    fun chooseLines(add: List<Int>, remove: List<SavedLine>, practise: Boolean) {
-        val lines = add.sorted().mapNotNull(::savedLineAt)
-        if (lines.isNotEmpty()) uiState = uiState.copy(savedLines = savedLinesStore.addAll(lines))
-        if (remove.isNotEmpty()) uiState = uiState.copy(savedLines = savedLinesStore.removeAll(remove))
-        if (practise) practiseSong()
-    }
+    fun chooseLines(add: List<Int>, remove: List<SavedLine>, practise: Boolean) = savedLineSync.choose(add, remove, practise)
 
     /** Keeps [lines] let go again, as they were, practised as far as they had been. */
-    fun keepAgain(lines: List<SavedLine>) {
-        uiState = uiState.copy(savedLines = savedLinesStore.addAll(lines))
-    }
+    fun keepAgain(lines: List<SavedLine>) = savedLineSync.keepAgain(lines)
 
     /** Practises the lines of the song whose words show, and no other's. */
     fun practiseSong() {
         startPractice(uiState.lyricsFor ?: return)
-    }
-
-    /**
-     * Line [index] of the words shown, as it's kept: with what helps read it, where it's sung,
-     * where the next line starts, and the app playing it, to play it again.
-     */
-    private fun savedLineAt(index: Int): SavedLine? {
-        val song = uiState.lyricsFor ?: return null
-        val text = wordLines().getOrNull(index) ?: return null
-        val learning = uiState.learning
-        return SavedLine(
-            text,
-            translation = learning.translations.getOrNull(index),
-            title = song.title,
-            artist = song.artist,
-            explanation = learning.explanation?.takeIf { it.index == index && it.done }?.text
-        ).readBy(learning.lines.getOrNull(index)).timedAt(index)
-    }
-
-    /** This line, timed as line [index] of the timed words shown, when they are, with the app playing them. */
-    private fun SavedLine.timedAt(index: Int): SavedLine {
-        val lines = uiState.lyricLines
-        val kept = atOccurrence(wordLines(), index)
-        val line = lines.getOrNull(index)?.takeIf { it.heard } ?: return kept.copy(artworkUrl = uiState.lyricsFor?.artworkUrl)
-        // A correction can put the opening before zero. Save only the part the player can reach.
-        val from = line.timeMs.coerceAtLeast(0L)
-        val next = nextStart(lines, index)
-        // Timed again, it stays with the app it was kept from, when none follows the words now.
-        val app = appFollowing
-        val (lengthMs, videoLength) = recordingLength(app)
-        return kept.copy(
-            startMs = from, endMs = endOf(line, next).coerceAtLeast(from + 1),
-            nextMs = next?.takeIf { it > from }, lengthMs = lengthMs, videoLength = videoLength,
-            heardFor = timedHearing.takeIf { uiState.lyricsTimedByEar },
-            leadMs = appLeadMs?.takeIf { app?.video == true } ?: leadMs.takeIf { app == null } ?: 0L,
-            app = app?.appPackage ?: this.app, artworkUrl = uiState.lyricsFor?.artworkUrl ?: artworkUrl
-        )
-    }
-
-    /**
-     * Where [line] ends: where the words say, when they're timed that closely, or
-     * else where the next line starts; the last line, with no next one, is given a few seconds.
-     */
-    private fun endOf(line: LyricLine, next: Long?) = line.endMs ?: next ?: (line.timeMs + LAST_LINE_MS)
-
-    /** Where the line after [index] starts, when one starts later than this one. */
-    private fun nextStart(lines: List<LyricLine>, index: Int): Long? {
-        val line = lines[index]
-        for (at in index + 1 until lines.size) {
-            val next = lines[at]
-            if (next.heard && next.timeMs > line.timeMs) return next.timeMs
-        }
-        return null
-    }
-
-    /**
-     * How long the recording these words were timed on lasts, and whether that came only from a playing video.
-     * The words say, when they do. Otherwise the app that was playing them, when it says a real length. 0 is not one.
-     */
-    private fun recordingLength(app: Following?): Pair<Long?, Boolean> {
-        wordsLength()?.let { return it to false }
-        val duration = app?.recordingDuration(uiState.lyricsFor)?.takeIf { it > 0 } ?: return null to false
-        return duration to app.video
-    }
-
-    /**
-     * Lines of [song] kept are read as its lines are now, put right, but for what the user put right in
-     * them, and those that can't tell that apart; only those with no reading yet when [unread].
-     */
-    private suspend fun rereadSavedLines(song: MusicMetadata, unread: Boolean = false) {
-        val lines = wordLines()
-        val timed = uiState.lyricLines
-        val learning = uiState.learning
-        val script = learning.script ?: return
-        fun qualifies(saved: SavedLine) = saved.isOf(song) && saved.line == null && saved.rereadable && (!unread || saved.ruby == null)
-        if (uiState.savedLines.none(::qualifies)) return
-        savedLinesStore.change(systemDispatcher) { kept ->
-            val again = kept.filter(::qualifies).mapNotNull { saved ->
-                saved.occurrenceIn(lines, timed)?.let { saved.readBy(learning.lines.getOrNull(it)) }
-            }
-            again.takeIf { it.isNotEmpty() }?.let { rereadAs(kept, it, script) }
-        }?.let { uiState = uiState.copy(savedLines = it) }
-    }
-
-    private fun SavedLine.atOccurrence(lines: List<String>, index: Int): SavedLine {
-        val words = line ?: text
-        val matches = lines.indices.filter { lines[it] == words }
-        val place = matches.indexOf(index)
-        if (place < 0 || matches.size == 1) return this
-        return copy(repeat = SavedRepeat.of(lines, index, place, matches.size))
-    }
-
-    private fun SavedLine.needsOccurrence(texts: List<String>): Boolean {
-        val words = line ?: text
-        return repeat == null && heardFor == null && texts.indexOf(words) != texts.lastIndexOf(words)
-    }
-
-    /** Older cards only have a time. Don't choose between repeats until they can all be compared. */
-    private fun SavedLine.occurrenceIn(lines: List<String>, timed: List<LyricLine>): Int? {
-        val words = line ?: text
-        val matches = lines.indices.filter { lines[it] == words }
-        repeat?.let { return it.find(lines, matches, timed, startMs) }
-        matches.singleOrNull()?.let { return it }
-        val start = startMs ?: return null
-        val starts = matches.map { index ->
-            timed.getOrNull(index)?.takeIf { it.heard && it.text == words }?.timeMs ?: return null
-        }
-        return starts.indices.minByOrNull { abs(starts[it] - start) }?.let(matches::get)
-    }
-
-    /**
-     * Lines of [song] kept from its words as they were, before they changed, e.g. found again on another
-     * site, are kept as the lines they are now, practised as far as they had been: read and translated as
-     * these are, and where these are sung, with what was put right in them. One kept already as it is now is left as it was.
-     */
-    private fun followSavedLines(song: MusicMetadata) {
-        val lines = wordLines()
-        val times = uiState.lyricLines.takeIf { it.isNotEmpty() }?.map { it.timeMs }
-        val kept = uiState.savedLines.filter { it.isOf(song) }
-        val taken = kept.mapTo(mutableSetOf()) { it.text }
-        val changes = kept.mapNotNull { saved ->
-            val was = saved.line ?: saved.text
-            if (was in lines) return@mapNotNull null
-            val index = lineNow(was, saved.startMs, lines, times).takeIf { it >= 0 } ?: return@mapNotNull null
-            val now = lines[index]
-            // A word kept stays with its line, while it's still sung in it.
-            if (saved.line != null) return@mapNotNull (saved to saved.copy(line = now).atOccurrence(lines, index)).takeIf { saved.text in now }
-            if (!taken.add(now)) return@mapNotNull null
-            val read = savedLineAt(index) ?: return@mapNotNull null
-            val moved = saved.copy(text = now, reading = read.reading, romanized = read.romanized, ruby = read.ruby, readByHand = false, typed = read.typed, readWith = read.readWith, translation = read.translation ?: saved.translation, repeat = read.repeat)
-            saved to if (times != null) moved.timedAt(index) else moved
-        }
-        if (changes.isEmpty()) return
-        // Move the words and their corrections together. Reading them may need the dictionary, away from the screen.
-        val script = uiState.learning.script
-        viewModelScope.launch {
-            savedLineUpdates.withLock {
-                savedLinesStore.change(systemDispatcher) { current ->
-                    followedSavedLines(current, changes, song, script)
-                }?.let { uiState = uiState.copy(savedLines = it) }
-            }
-        }
-    }
-
-    private fun followedSavedLines(current: List<SavedLine>, changes: List<Pair<SavedLine, SavedLine>>, song: MusicMetadata, script: Script?): List<SavedLine> {
-        // Another save can finish while the readings are worked out. Keep its destination and edits.
-        val occupied = current.filter { it.isOf(song) }.mapTo(mutableSetOf()) { it.text }
-        return current.map { saved ->
-            val change = changes.firstOrNull { it.first.isSame(saved) }
-            if (change == null) saved else {
-                val (was, moved) = change
-                if (saved.line != null) {
-                    if (saved.line == was.line) saved.copy(line = moved.line, repeat = moved.repeat) else saved
-                } else if (!occupied.add(moved.text)) saved
-                else movedSavedLine(saved, was, moved, script)
-            }
-        }
-    }
-
-    private fun movedSavedLine(saved: SavedLine, was: SavedLine, moved: SavedLine, script: Script?): SavedLine {
-        // Bounds are one edit: mixing an old end with a newer start can reverse the window.
-        val timing = if (saved.startMs == was.startMs && saved.endMs == was.endMs && saved.nextMs == was.nextMs) moved else saved
-        val length = if (saved.lengthMs == was.lengthMs) moved else saved
-        val replacement = saved.copy(
-            text = moved.text, reading = moved.reading, romanized = moved.romanized, ruby = moved.ruby,
-            readByHand = false, typed = moved.typed, readWith = moved.readWith, repeat = moved.repeat,
-            translation = if (saved.translation == was.translation) moved.translation else saved.translation,
-            startMs = timing.startMs, endMs = timing.endMs, nextMs = timing.nextMs, heardFor = timing.heardFor,
-            lengthMs = length.lengthMs, videoLength = length.videoLength,
-            leadMs = if (saved.leadMs == was.leadMs) moved.leadMs else saved.leadMs,
-            app = if (saved.app == was.app) moved.app else saved.app,
-            artworkUrl = if (saved.artworkUrl == was.artworkUrl) moved.artworkUrl else saved.artworkUrl
-        )
-        return if (script == null) replacement else replacement.carrying(saved, script)
-    }
-
-    /** Lines of [song] kept are translated as its lines are now, e.g. into another language. */
-    private fun retranslateSavedLines(song: MusicMetadata) {
-        val lines = wordLines()
-        val timed = uiState.lyricLines
-        val translations = uiState.learning.translations
-        // Keep this result even if the user closes the words while a move finishes.
-        viewModelScope.launch {
-            savedLineUpdates.withLock {
-                val changes = savedLinesStore.load().filter { it.isOf(song) && it.line == null }.mapNotNull { saved ->
-                    val now = saved.occurrenceIn(lines, timed)?.let(translations::getOrNull)?.takeIf { it != saved.translation } ?: return@mapNotNull null
-                    saved to saved.copy(translation = now)
-                }
-                if (changes.isNotEmpty()) uiState = uiState.copy(savedLines = savedLinesStore.replaceAll(changes))
-            }
-        }
-    }
-
-    /**
-     * Lines of [song] kept from the video [app] plays, before its intro was known, start where the song
-     * does in it now that it is, so practice plays them, not the intro.
-     */
-    private fun leadSavedLines(song: MusicMetadata, app: String?, lead: Long) {
-        val off = uiState.savedLines.filter { it.isOf(song) && it.timed && it.app == app && it.leadMs != lead }
-        if (off.isNotEmpty()) uiState = uiState.copy(savedLines = savedLinesStore.replaceAll(off.map { it to it.copy(leadMs = lead) }))
-    }
-
-    /**
-     * Lines of [song] kept before they could be timed are timed now, by the timed words found for it;
-     * [again], all its lines are, as when the words were put in time by hand.
-     */
-    private fun timeSavedLines(song: MusicMetadata, again: Boolean = false, before: List<LyricLine> = uiState.lyricLines, heardFor: String? = null) {
-        val lines = uiState.lyricLines
-        val texts = wordLines()
-        uiState.savedLines.filter { it.isOf(song) }.forEach { saved ->
-            // Only withdraw a time supplied by this recording's singing, even if another time happened to agree.
-            val fromHere = heardFor != null && saved.heardFor == heardFor
-            // A legacy card has a time but no occurrence. Upgrade it only once we can compare every repeat.
-            val legacy = saved.takeIf { heardFor != null && it.needsOccurrence(texts) }
-            val replace = again || fromHere || legacy != null
-            if (saved.timed && !replace) return@forEach
-            val index = saved.occurrenceIn(texts, before) ?: saved.occurrenceIn(texts, lines) ?: return@forEach
-            val now = when {
-                lines.getOrNull(index)?.heard == true -> saved.timedAt(index)
-                fromHere -> saved.copy(startMs = null, endMs = null, nextMs = null, heardFor = null)
-                else -> return@forEach
-            }
-            uiState = uiState.copy(savedLines = savedLinesStore.timed(now, again, heardFor, legacy))
-        }
-        cards.timingChanged()
     }
 
     /**
@@ -6281,8 +5927,8 @@ internal class MainViewModel(
 
     internal fun repeatWindow(lines: List<LyricLine>, index: Int): LineWindow? {
         val line = lines.getOrNull(index)?.takeIf { it.heard } ?: return null
-        val next = nextStart(lines, index)
-        return LineWindow(line.timeMs, LineWindow.playedUntil(line.timeMs, endOf(line, next), next))
+        val next = SavedLineSync.nextStart(lines, index)
+        return LineWindow(line.timeMs, LineWindow.playedUntil(line.timeMs, SavedLineSync.endOf(line, next), next))
     }
 
     /**
@@ -6388,7 +6034,7 @@ internal class MainViewModel(
             updateLearning {
                 copy(translations = forShown(lines, translated.orEmpty()).orEmpty(), translating = false, translationFailed = translated == null)
             }
-            uiState.lyricsFor?.let(::retranslateSavedLines)
+            uiState.lyricsFor?.let(savedLineSync::retranslate)
             // The song's name too, to know what it means, the same way.
             val song = uiState.lyricsFor ?: return@launchKept
             val meaning = translateWithFallback(translator, listOf(song.title), language, song)
@@ -6439,7 +6085,7 @@ internal class MainViewModel(
             // Lines kept with no reading, as ones once written otherwise, are read as they are now; all of them, but
             // for what was put right in them, once the dictionary's readings are all there are, as for Japanese once
             // UtaTen's are known, since Japanese ones kept before UtaTen's were marked can't be told from the dictionary's.
-            song?.let { rereadSavedLines(it, unread = script == Script.JAPANESE) }
+            song?.let { savedLineSync.reread(it, unread = script == Script.JAPANESE) }
             if (song != null && coming.isNotEmpty()) putRight(song, lines, read, kept, coming, base, priorHuman)
         }
     }
@@ -6485,7 +6131,7 @@ internal class MainViewModel(
             updateLearning { copy(lines = sheet.shown()) }
             val pins = offline?.all().orEmpty().filter { kept -> kept.songs.any { sameSong(it, sheet.song) } }.map(KeptOffline::id)
             heardReadings?.save(sheet.song, sheet.lines, answers, pins)
-            rereadSavedLines(sheet.song)
+            savedLineSync.reread(sheet.song)
         }
     }
 
@@ -6549,13 +6195,13 @@ internal class MainViewModel(
             showReadingSource(song, lines, keeping(kept, read, waiting + notAskedAgain), human)
             if (!showingReadingWords(song, lines)) return
             // With none from UtaTen, and no ChatGPT to put them right, the dictionary's are all there are.
-            if (sung.isNotEmpty() || Reader.CHATGPT !in waiting) rereadSavedLines(song)
+            if (sung.isNotEmpty() || Reader.CHATGPT !in waiting) savedLineSync.reread(song)
         }
         // Signed in, ChatGPT puts right the readings the dictionary gets wrong in this song.
         if (Reader.CHATGPT !in waiting) return
         val checked = tutor?.checkReadings(song, lines, read) ?: return unfinished()
         showReadingSource(song, lines, keeping(kept, Readings.corrected(checked, human), waiting - Reader.CHATGPT), human)
-        if (showingReadingWords(song, lines)) rereadSavedLines(song)
+        if (showingReadingWords(song, lines)) savedLineSync.reread(song)
     }
 
     private val chordsController = ChordsController(
@@ -7185,7 +6831,6 @@ internal class MainViewModel(
         private const val KEY_TRANSLATION = "lyrics_translation"
         private const val KEY_TRANSLATION_CHATGPT = "translation_chatgpt"
         private const val KEY_WORDS_AS = "lyrics_words_as"
-        private const val KEY_CHATGPT_MODEL = "chatgpt_model"
 
         /** Typed text of this many words or more may describe a song rather than name it. */
         const val DESCRIPTION_WORDS = 3
@@ -7204,7 +6849,6 @@ internal class MainViewModel(
         private const val KEY_WORDS_SCALE = "words_scale"
         private const val KEY_WORDS_CENTERED = "words_centered"
         private const val KEY_TRANSLATION_SCALE = "translation_scale"
-        private const val KEY_CHATGPT_WELCOMED = "chatgpt_welcomed"
 
         /** How far apart two hearings of a song can be and still be the same place in it. */
         const val STEADY_MS = 2_000L
@@ -7406,9 +7050,6 @@ internal class MainViewModel(
         /** The sources whose links open in Crosstune from the start. */
         private val STARTING_SOURCES = listOf(MusicService.SPOTIFY, MusicService.YOUTUBE_MUSIC, MusicService.APPLE_MUSIC, MusicService.DEEZER, MusicService.TIDAL)
 
-        /** How many times, and how long apart, setup in one tap looks for lyrics being let follow music apps. */
-        private const val FOLLOW_WAITS = 10
-        private const val FOLLOW_WAIT_MS = 100L
         private const val RESUME_END_MARGIN_MS = 1_000L
         private const val KEY_SETUP_COMPLETE = "setup_complete"
 
