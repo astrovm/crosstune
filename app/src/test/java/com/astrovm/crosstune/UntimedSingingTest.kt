@@ -613,7 +613,8 @@ class UntimedSingingTest {
             waitUntil { state().playingNow != null }
             composeRule.runOnIdle { model().openPlayingNow() }
             assertTrue(arrived.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
-            val peek = MainViewModel::class.java.getDeclaredField("peekJob").apply { isAccessible = true }.get(model()) as Job
+            val session = MainViewModel::class.java.getDeclaredField("playerSession").apply { isAccessible = true }.get(model())
+            val peek = PlayerSession::class.java.getDeclaredField("peekJob").apply { isAccessible = true }.get(session) as Job
             gate.letGo()
             waitUntil { state().player != null }
             composeRule.runOnIdle { model().playerLyrics() }

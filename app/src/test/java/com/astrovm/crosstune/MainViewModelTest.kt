@@ -120,6 +120,12 @@ class MainViewModelTest {
         return LyricsLearning::class.java.getDeclaredField(name).apply { isAccessible = true }.get(learning)
     }
 
+    private fun MainViewModel.playerSession(): PlayerSession =
+        MainViewModel::class.java.getDeclaredField("playerSession").apply { isAccessible = true }.get(this) as PlayerSession
+
+    private fun MainViewModel.playerField(name: String): Any? =
+        PlayerSession::class.java.getDeclaredField(name).apply { isAccessible = true }.get(playerSession())
+
     private fun prefs() = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     /**
@@ -5625,13 +5631,12 @@ class MainViewModelTest {
         playback.playing.value = null
         idle()
         val withoutClock = requireNotNull(model.uiState.player)
-        val playerWork = MainViewModel::class.java.getDeclaredField("playerJob").apply { isAccessible = true }
-        val followingWork = playerWork.get(model)
+        val followingWork = model.playerField("playerJob")
         val laterCover = "file:///new-station-art.jpg"
         playback.unnamed.value = station.copy(artworkUrl = laterCover)
         idle()
         assertEquals(withoutClock.copy(song = withoutClock.song.copy(artworkUrl = laterCover)), model.uiState.player)
-        org.junit.Assert.assertSame(followingWork, playerWork.get(model))
+        org.junit.Assert.assertSame(followingWork, model.playerField("playerJob"))
         playback.unnamed.value = station.copy(name = "Another Station", artworkUrl = "file:///next-station.jpg")
         idle()
         assertEquals("Another Station", model.uiState.player?.song?.title)
@@ -5744,8 +5749,7 @@ class MainViewModelTest {
         val model = playingModel(playback, lyricsFinder = finder)
         try {
             assertTrue(arrived.await(5, TimeUnit.SECONDS))
-            val field = MainViewModel::class.java.getDeclaredField("peekJob").apply { isAccessible = true }
-            val peek = field.get(model) as Job
+            val peek = model.playerField("peekJob") as Job
             playback.onThePhone = Heard.Song(song.copy(artworkUrl = "file:///late-cover.jpg"), null, app = "com.spotify")
             idle()
             release.countDown()
@@ -5822,7 +5826,7 @@ class MainViewModelTest {
         val model = playingModel(playback, lyricsFinder = finder, keptOnDisk = LookupCache(disk, reading))
         try {
             assertTrue(arrived.await(5, TimeUnit.SECONDS))
-            val looking = MainViewModel::class.java.getDeclaredField("peekJob").apply { isAccessible = true }.get(model) as Job
+            val looking = model.playerField("peekJob") as Job
             while (reads.isNotEmpty()) {
                 reads.removeFirst().run()
                 idle()
@@ -11182,7 +11186,7 @@ class MainViewModelTest {
     }
 
     private fun learnedSongNames(model: MainViewModel): Collection<*> =
-        (MainViewModel::class.java.getDeclaredField("playedAs").apply { isAccessible = true }.get(model) as Map<*, *>).values
+        (model.playerField("playedAs") as Map<*, *>).values
 
     /** Spotify, opened on a link, plays [song] under its own name for [ms], and it's paused there. */
     private fun spotifyPlaysThenPauses(playback: FakePlayback, song: MusicMetadata, ms: Long) {
@@ -12376,9 +12380,9 @@ class MainViewModelTest {
         val model = model(playback)
         try {
             val session = media.matching(requested).single().session
-            MainViewModel::class.java.getDeclaredMethod(
+            PlayerSession::class.java.getDeclaredMethod(
                 "watchLeft", MusicMetadata::class.java, String::class.java, Int::class.java, Boolean::class.java, Function0::class.java
-            ).apply { isAccessible = true }.invoke(model, requested, packageName, session, false, playback.unlockGuard())
+            ).apply { isAccessible = true }.invoke(model.playerSession(), requested, packageName, session, false, playback.unlockGuard())
             idle()
             assertTrue(shadowOf(controller).getCallbacks().isNotEmpty())
             check(controller, ::state, resumes)
