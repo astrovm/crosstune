@@ -707,6 +707,8 @@ class ReadingsContextTest {
                 "夢の中なら云えば" to ("yume no naka nara ieba" to "夢=夢|の=の|中=中|なら=だ|云えば=云う"),
                 "夢の中なら云えなかった" to ("yume no naka nara ienakatta" to "夢=夢|の=の|中=中|なら=だ|云えなかった=云う"),
                 "云えた" to ("ieta" to "云えた=云える"),
+                "云エタ" to ("ieta" to "云エタ=云える"),
+                "云エナイ" to ("ienai" to "云エナイ=云える"),
                 "云えれば" to ("iereba" to "云えれば=云える"),
                 "僕も云えない" to ("boku mo ienai" to "僕=僕|も=も|云えない=云う"),
                 "狂える" to ("kurueru" to "狂える=狂える"),
@@ -723,7 +725,6 @@ class ReadingsContextTest {
                 "云為" to ("un'i" to "云為=云為"),
                 "云爾" to ("unji" to "云爾=云爾"),
                 "ちかえる" to ("chikaeru" to "ちかえる=ちかい"),
-                "全える" to ("zen eru" to "全=全|える=える"),
                 "恋のない" to ("koi no nai" to "恋=恋|の=の|ない=ない"),
                 "君の恋えよ" to ("kimi no koi e yo" to "君=君|の=の|恋=恋|え=え|よ=よ"),
                 "覚え早い" to ("oboe hayai" to "覚え=覚える|早い=早い"),
@@ -738,7 +739,15 @@ class ReadingsContextTest {
             assertEquals("云える", Readings.words("云えよう", Script.JAPANESE).single().lookup)
             assertEquals(listOf(Ruby("云", "い"), Ruby("える")), Readings.of(listOf("云える"), Script.JAPANESE).single().parts)
             assertEquals(listOf(Ruby("云", "い"), Ruby("えない")), Readings.of(listOf("云えない"), Script.JAPANESE).single().parts)
+            assertEquals("いえた", Readings.of(listOf("云エタ"), Script.JAPANESE).single().reading)
+            assertEquals("いえない", Readings.of(listOf("云エナイ"), Script.JAPANESE).single().reading)
+            assertEquals(listOf(Ruby("云", "い"), Ruby("エタ")), Readings.of(listOf("云エタ"), Script.JAPANESE).single().parts)
+            assertEquals(listOf(Ruby("云", "い"), Ruby("エナイ")), Readings.of(listOf("云エナイ"), Script.JAPANESE).single().parts)
+            assertEquals("いえた", Readings.words("云エタ", Script.JAPANESE).single().reading)
+            assertEquals("いえない", Readings.words("云エナイ", Script.JAPANESE).single().reading)
             assertEquals(listOf(Reader.IPADIC), Readings.words("いえない", Script.JAPANESE).single().by)
+            // 全う is a noun, not a 五段 う verb, so 全 + える stays split in both dictionaries.
+            assertEquals("全=全|える=える", Readings.words("全える", Script.JAPANESE).joinToString("|") { "${it.text}=${it.lookup}" })
         }
         checkDetails()
         TestUniDic.reading(::checkDetails)

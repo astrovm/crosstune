@@ -4132,17 +4132,17 @@ internal object Readings {
 
     private fun potentialEru(head: Piece, tail: Piece, after: Piece?): Piece? {
         if (head.surface.none(::isHan)) return null
-        val verbEnd = tail.base == "える" || (tail.surface == "え" && after?.base == "ない")
+        val verbEnd = tail.base == "える" || (tail.surface in setOf("え", "エ") && after?.base == "ない")
         if (!verbEnd) return null
         val godan = tokenizer.knownWord(head.surface + "う")?.takeIf { it.conjugationType.startsWith("五段") } ?: return null
         val stem = hiragana(godan.reading).dropLast(1)
-        return Piece(head.surface + tail.surface, stem + tail.surface, "動詞", "自立", head.surface + "える", reader = Reader.RULES, baseKana = stem + "える")
+        return Piece(head.surface + tail.surface, stem + tail.kana, "動詞", "自立", head.surface + "える", reader = Reader.RULES, baseKana = stem + "える")
     }
 
     /** IPADIC tags ない after a split or UniDic-only potential stem (云え, 狂え) as an adjective; keep it as the auxiliary. */
     private fun potentialNegative(before: Piece?, piece: Piece): Piece? {
         if (piece.kind != "形容詞" || piece.base != "ない") return null
-        if (before?.kind != "動詞" || !before.surface.endsWith('え')) return null
+        if (before?.kind != "動詞" || before.surface.last() !in "えエ") return null
         return Piece(piece.surface, piece.kana, "助動詞", "*", "ない", piece.spoken, piece.end, reader = Reader.RULES)
     }
 }
