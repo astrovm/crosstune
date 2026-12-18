@@ -123,14 +123,27 @@ internal class Shazam(
     /** How long the recordings Shazam named are, by their Apple Music ids, so each is asked about once. */
     private val lengths = ConcurrentHashMap<String, Long>()
 
+    /** How far into each recording Shazam matched it has been heard, so a shorter Apple Music edit isn't taken for it. */
+    private val furthestOffsets = ConcurrentHashMap<String, Long>()
+
     /**
      * [heard] with how long the recording Shazam matched lasts, as the iTunes Store has it, so its
      * words are timed for that one, where Shazam's place in it is, and not another edit of the song.
+     * Shazam's Apple Music link can point to a shorter edit than the recording [Heard.Song.matchId]
+     * matched, so a length that ends at or before where that recording has been heard is left unknown.
      */
     private suspend fun withLength(heard: Heard.Song): Heard.Song {
+        val furthest = furthestOffset(heard)
         val id = heard.appleMusicId ?: return heard
         val length = lengths[id] ?: lengthOf(id)?.also { lengths[id] = it } ?: return heard
+        if (furthest != null && furthest >= length) return heard
         return heard.copy(metadata = heard.metadata.copy(lengthMs = length))
+    }
+
+    private fun furthestOffset(heard: Heard.Song): Long? {
+        val match = heard.matchId
+        val at = heard.offsetMs ?: return match?.let(furthestOffsets::get)
+        return if (match == null) at else furthestOffsets.merge(match, at) { a, b -> maxOf(a, b) }
     }
 
     /** Not known, e.g. offline, the song is still named, as only its words need it. */

@@ -168,6 +168,57 @@ class SongListenerTest {
     }
 
     @Test
+    fun aShorterAppleMusicEditIsNotTakenAsTheLengthOfALongerShazamMatch() {
+        var shazamBody = MATCH
+        var storeCode = 200
+        fake.handler = { request ->
+            if (request.url.host == "itunes.apple.com") {
+                FakeSpotify.html(request, """{"resultCount":1,"results":[{"trackId":1109658204,"trackTimeMillis":200000}]}""", code = storeCode)
+            } else {
+                FakeSpotify.html(request, shazamBody)
+            }
+        }
+        fun matched(matchId: String?, offset: Double?): Heard.Song {
+            val fields = buildList {
+                matchId?.let { add("\"id\":\"$it\"") }
+                offset?.let { add("\"offset\":$it") }
+            }.joinToString(",")
+            shazamBody = """{"matches":[{$fields}],"track":{"title":"Iris","subtitle":"The Goo Goo Dolls",""" +
+                """"hub":{"actions":[{"name":"apple","type":"applemusicplay","id":"1109658204"}]}}}"""
+            return heard() as Heard.Song
+        }
+        // A normal match right near the end of the track keeps the Apple Music length.
+        assertEquals(200_000L, matched("single", 197.0).metadata.lengthMs)
+        assertEquals(200_000L, matched("single", 199.999).metadata.lengthMs)
+        // Matched at or past Apple Music's length, that edit is shorter than Shazam's recording (Issue #722).
+        assertNull(matched("exact", 200.0).metadata.lengthMs)
+        assertNull(matched("extended", 250.0).metadata.lengthMs)
+        // Once that matched recording is known to go past Apple Music's edit, earlier or offset-less hearings drop it too.
+        assertNull(matched("extended", 40.0).metadata.lengthMs)
+        assertNull(matched("extended", null).metadata.lengthMs)
+        // Heard early first, then past Apple Music's length, and again early: the later hearing proves the edit too short.
+        assertEquals(200_000L, matched("album", 40.0).metadata.lengthMs)
+        assertNull(matched("album", 240.0).metadata.lengthMs)
+        assertNull(matched("album", 40.0).metadata.lengthMs)
+        // Another Shazam recording linked to the same Apple Music ID still gets that length, with no extra iTunes lookup.
+        assertEquals(200_000L, matched("single", 40.0).metadata.lengthMs)
+        assertEquals(1, fake.requestedUrls.count { it.startsWith("https://itunes.apple.com/") })
+        // Without a match ID, an immediate offset past Apple Music's length is still dropped, and one inside is kept.
+        assertNull(matched(null, 250.0).metadata.lengthMs)
+        assertEquals(200_000L, matched(null, 197.0).metadata.lengthMs)
+        // Even if iTunes couldn't be reached on the late hearing, that recording's furthest offset is remembered once iTunes answers.
+        val other = Shazam(fake.client(), computeDispatcher = Dispatchers.Unconfined)
+        storeCode = 503
+        shazamBody = """{"matches":[{"id":"offline-ext","offset":250.0}],"track":{"title":"Iris","subtitle":"The Goo Goo Dolls",""" +
+            """"hub":{"actions":[{"name":"apple","type":"applemusicplay","id":"1109658204"}]}}}"""
+        assertNull((waitForAnswer { other.recognize(ShortArray(16_000) { 1 }, 16_000) } as Heard.Song).metadata.lengthMs)
+        storeCode = 200
+        shazamBody = """{"matches":[{"id":"offline-ext","offset":40.0}],"track":{"title":"Iris","subtitle":"The Goo Goo Dolls",""" +
+            """"hub":{"actions":[{"name":"apple","type":"applemusicplay","id":"1109658204"}]}}}"""
+        assertNull((waitForAnswer { other.recognize(ShortArray(16_000) { 1 }, 16_000) } as Heard.Song).metadata.lengthMs)
+    }
+
+    @Test
     fun theRecordingShazamMatchedIsKept() {
         fun matched(matches: String): String? {
             answer("""{"matches":$matches,"track":{"title":"Demo"}}""")
