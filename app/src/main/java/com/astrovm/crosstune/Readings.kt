@@ -130,13 +130,13 @@ internal object Readings {
      * keep digits except where their sound changes, and keep a word's sound when another reading is corrected.
      * 35 to look up a kana verb before だり that IPADIC splits as another verb, つかんだり as つかむ, not つく, and read
      * colloquial adjectives after a subject that ends in だけ or の, 足だけがいてえ and 走るのがおせえ.
-     * 36 to read an old kanji's adjective stem before して as the verb, 戀して こいして, not *して.
+     * 36 to read an old kanji's adjective stem before して as the verb, 戀して こいして, not *して; 37 to apply sung and kept fixes across plain unread-kanji parts.
      * Use the phrase around colloquial adjectives and verbs, tell a seal from a mark, and recognize かど and まど.
      * Use the month and words such as 付け to tell the first of a month from a day of time.
      * Read old and half-width kana, separate voicing marks and long vowels in lyrics and tapped words.
      * Keep kana adjectives whole after まじ, before ない and before んだ. Read the kana that end a noun only once.
      */
-    const val VERSION = 36
+    const val VERSION = 37
 
     /** The script [lines] are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does. */
     fun scriptOf(lines: List<String>): Script? {
@@ -3067,10 +3067,10 @@ internal object Readings {
      * 身体 からだ and 中 じゅう, which is only done when they read all of it.
      */
     private fun sungParts(parts: List<Ruby>, fixes: List<ReadingFix>): List<Ruby> {
-        val starts = parts.runningFold(0) { at, part -> at + part.text.length }
         val line = parts.joinToString("") { it.text }
-        val sung = whereSung(line, parts, starts, fixes)
-        return readSung(line, parts, starts, sung)
+        val split = splitPlain(parts, line, fixes)
+        val starts = split.runningFold(0) { at, part -> at + part.text.length }
+        return readSung(line, split, starts, whereSung(line, split, starts, fixes)).let { if (it == split) parts else joined(it) }
     }
 
     /** Each fix where its kanji are next in [line], then the same kanji again when ours read them alike. */
@@ -3108,14 +3108,14 @@ internal object Readings {
      * when it already holds the fix's reading at the fix's place, see [holds]; otherwise it is not made, and given back.
      */
     fun correctedWhereKept(line: LineReading, fixes: List<ReadingFix>): Pair<LineReading, List<Kept>> {
-        val parts = line.parts
+        val text = line.parts.joinToString("") { it.text }
+        val parts = splitPlain(line.parts, text, fixes)
         val starts = parts.runningFold(0) { at, part -> at + part.text.length }
-        val text = parts.joinToString("") { it.text }
         val (whole, cut) = whereKept(text, starts, fixes).partition { starts[it.first] == it.start && starts[it.last + 1] == it.end }
         val out = parts.map { listOf(it) }.toMutableList()
         coverWhole(text, parts, out, whole)
-        val made = out.flatten()
-        return (if (made == parts) line else readAs(made)) to cut.filterNot { holds(parts, starts, it) }.map { Kept(it.start, it.end, it.fix) }
+        val made = out.flatten().let { if (it == parts) line.parts else joined(it) }
+        return (if (made == line.parts) line else readAs(made)) to cut.filterNot { holds(parts, starts, it) }.map { Kept(it.start, it.end, it.fix) }
     }
 
     /**
@@ -4070,4 +4070,32 @@ internal object Readings {
     private val WHITESPACE_RUN = phoneRegex("""\s+""")
     private val INDIC_CH = phoneRegex("ch?")
     private val INDIC_ANUSVARA = phoneRegex("ṁ(?=[pbm])")
+
+    /** [parts] with each plain part split at every start or end of a fix's kanji in [line]. */
+    private fun splitPlain(parts: List<Ruby>, line: String, fixes: List<ReadingFix>): List<Ruby> {
+        val cuts = fixes.asSequence().map(ReadingFix::kanji).filter(String::isNotEmpty).distinct()
+            .flatMap { kanji -> findKanji(line, kanji).flatMap { sequenceOf(it, it + kanji.length) } }.distinct().sorted().toList()
+        if (cuts.isEmpty()) return parts
+        var at = 0
+        var next = 0
+        return buildList(parts.size) {
+            for (part in parts) {
+                val from = at
+                at += part.text.length
+                while (next < cuts.size && cuts[next] <= from) next++
+                val start = next
+                while (next < cuts.size && cuts[next] < at) next++
+                if (part.reading != null || start == next) {
+                    add(part)
+                    continue
+                }
+                var edge = from
+                for (cut in start until next) {
+                    add(Ruby(line.substring(edge, cuts[cut])))
+                    edge = cuts[cut]
+                }
+                add(Ruby(line.substring(edge, at)))
+            }
+        }
+    }
 }

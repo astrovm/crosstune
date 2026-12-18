@@ -4494,8 +4494,6 @@ class ReadingsTest {
         assertEquals(listOf(0), left(Ruby("食べる", "たべる"), kanji = "食べ", reading = "たべ"))
         // Or it names kana alone, べ, which no reading is laid over.
         assertEquals(listOf(1), left(Ruby("食べる", "たべる"), kanji = "べ", reading = "べ"))
-        // A part with no reading holds nothing.
-        assertEquals(listOf(1), left(Ruby("三本"), kanji = "本", reading = "ぼん"))
     }
 
 
@@ -4553,6 +4551,101 @@ class ReadingsTest {
         // The first reading for a kanji is its own; another for the same kanji later is not.
         val twice = Readings.corrected(listOf(line(Ruby("君", "くん"))), listOf(ReadingFix(0, "君", "きみ", Reader.SUNG), ReadingFix(0, "君", "くん", Reader.SUNG)))[0]
         assertEquals(listOf(Ruby("君", "きみ", Reader.SUNG)), twice.parts)
+    }
+
+    @Test
+    fun aFixMayStartOrEndInsideAPlainPartContainingUnreadKanji() {
+        fun line(vararg parts: Ruby) = LineReading(parts.toList(), parts.joinToString("") { it.reading ?: it.text }, "")
+        for (withUniDic in listOf(false, true)) {
+            fun check() {
+                // Unread 椰 is joined into the following plain text; the fix over 伽椰 still applies, and trailing plain text stays merged.
+                val kayaLine = "貞ちゃん 伽椰ちゃん わんさか 黄泉の国 wonderland, hey"
+                val kayaRead = Readings.of(listOf(kayaLine), Script.JAPANESE)
+                val kaya = Readings.corrected(kayaRead, listOf(ReadingFix(0, "伽椰", "かや", Reader.SUNG))).single()
+                assertEquals(
+                    "$withUniDic",
+                    listOf(
+                        Ruby("貞", "さだ"), Ruby("ちゃん "), Ruby("伽椰", "かや", Reader.SUNG),
+                        Ruby("ちゃん わんさか "), Ruby("黄泉", "よみ"), Ruby("の"), Ruby("国", "くに"), Ruby(" wonderland, hey"),
+                    ),
+                    kaya.parts,
+                )
+                // Copying a fix to repeated kanji still respects readOver, and 御伽 stays おとぎ.
+                val repeated = Readings.corrected(
+                    Readings.of(listOf("まるで御伽の話 伽椰ちゃん 伽椰ちゃん"), Script.JAPANESE),
+                    listOf(ReadingFix(0, "伽椰", "かや", Reader.SUNG)),
+                ).single()
+                assertEquals("$withUniDic", 2, repeated.parts.count { it == Ruby("伽椰", "かや", Reader.SUNG) })
+                assertTrue("$withUniDic", Ruby("御伽", "おとぎ") in repeated.parts)
+                assertTrue("$withUniDic", repeated.parts.zipWithNext().none { (a, b) -> a.reading == null && b.reading == null })
+                // Unread 逢 before a space is joined into the following plain text; the fix over 出逢 still applies.
+                val deai = Readings.corrected(
+                    Readings.of(listOf("出逢 いと同じ数 の"), Script.JAPANESE),
+                    listOf(ReadingFix(0, "出逢", "であ", Reader.SUNG)),
+                ).single()
+                assertEquals(
+                    "$withUniDic",
+                    listOf(Ruby("出逢", "であ", Reader.SUNG), Ruby(" いと"), Ruby("同", "おな"), Ruby("じ"), Ruby("数", "かず"), Ruby(" の")),
+                    deai.parts,
+                )
+                // correctedWhereKept applies a kept fix ending inside a plain unread-kanji part with no mid-reading cut.
+                val (keptKaya, keptCut) = Readings.correctedWhereKept(kayaRead.single(), listOf(ReadingFix(0, "伽椰", "かや", Reader.SUNG)))
+                assertEquals("$withUniDic", kaya.parts, keptKaya.parts)
+                assertEquals("$withUniDic", emptyList<Int>(), keptCut.map { it.start })
+            }
+            if (withUniDic) TestUniDic.reading(::check) else check()
+        }
+        // A fix may start inside a plain part and span into a dictionary-read part.
+        val leading = Readings.corrected(
+            listOf(line(Ruby("あの椰"), Ruby("実", "み"))),
+            listOf(ReadingFix(0, "椰実", "やしのみ", Reader.SUNG)),
+        ).single()
+        assertEquals(listOf(Ruby("あの"), Ruby("椰実", "やしのみ", Reader.SUNG)), leading.parts)
+        // A fix wholly inside a plain part (middle, start, or end) leaves no empty pieces and re-joins untouched plain segments.
+        val middle = Readings.corrected(listOf(line(Ruby("あの椰ちゃん"))), listOf(ReadingFix(0, "椰", "や", Reader.SUNG))).single()
+        assertEquals(listOf(Ruby("あの"), Ruby("椰", "や", Reader.SUNG), Ruby("ちゃん")), middle.parts)
+        val atStart = Readings.corrected(listOf(line(Ruby("椰ちゃん"))), listOf(ReadingFix(0, "椰", "や", Reader.SUNG))).single()
+        assertEquals(listOf(Ruby("椰", "や", Reader.SUNG), Ruby("ちゃん")), atStart.parts)
+        val atEnd = Readings.corrected(listOf(line(Ruby("あの椰"))), listOf(ReadingFix(0, "椰", "や", Reader.SUNG))).single()
+        assertEquals(listOf(Ruby("あの"), Ruby("椰", "や", Reader.SUNG)), atEnd.parts)
+        // Untouched plain pieces split by an unapplied fix are re-joined back together.
+        val rejoined = Readings.corrected(
+            listOf(line(Ruby("伽", "とぎ"), Ruby("椰ちゃん 逢ちゃん"))),
+            listOf(ReadingFix(0, "伽椰", "かや", Reader.SUNG), ReadingFix(0, "逢", "bad", Reader.SUNG)),
+        ).single()
+        assertEquals(listOf(Ruby("伽椰", "かや", Reader.SUNG), Ruby("ちゃん 逢ちゃん")), rejoined.parts)
+        // A plain-part fix is not copied to a dictionary-read part whose reading differs (御伽 stays おとぎ).
+        val distinctRead = Readings.corrected(
+            listOf(line(Ruby("伽ちゃん "), Ruby("御伽", "おとぎ"))),
+            listOf(ReadingFix(0, "伽", "きゃ", Reader.SUNG)),
+        ).single()
+        assertEquals(listOf(Ruby("伽", "きゃ", Reader.SUNG), Ruby("ちゃん "), Ruby("御伽", "おとぎ")), distinctRead.parts)
+        // correctedWhereKept applies a fix inside a plain part, re-joins untouched plain splits, and still reports true mid-reading cuts.
+        val (plainKept, plainCut) = Readings.correctedWhereKept(line(Ruby("三本")), listOf(ReadingFix(0, "本", "ぼん", Reader.SUNG)))
+        assertEquals(listOf(Ruby("三"), Ruby("本", "ぼん", Reader.SUNG)), plainKept.parts)
+        assertEquals(emptyList<Int>(), plainCut.map { it.start })
+        val (rejoinedKept, rejoinedCut) = Readings.correctedWhereKept(
+            line(Ruby("伽", "とぎ"), Ruby("椰ちゃん 逢ちゃん")),
+            listOf(ReadingFix(0, "伽椰", "かや", Reader.SUNG), ReadingFix(0, "逢", "bad", Reader.SUNG)),
+        )
+        assertEquals(listOf(Ruby("伽椰", "かや", Reader.SUNG), Ruby("ちゃん 逢ちゃん")), rejoinedKept.parts)
+        assertEquals(emptyList<Int>(), rejoinedCut.map { it.start })
+        val cutIntoPlain = line(Ruby("御伽", "おとぎ"), Ruby("椰ちゃん"))
+        val (stillSame, stillCut) = Readings.correctedWhereKept(cutIntoPlain, listOf(ReadingFix(0, "伽椰", "かや", Reader.SUNG)))
+        assertEquals(cutIntoPlain, stillSame)
+        assertEquals(listOf(1 to 3), stillCut.map { it.start to it.end })
+        val adjacent = line(Ruby("春"), Ruby("の"), Ruby("日々", "ひび"))
+        val (sameAdjacent, cutAdjacent) = Readings.correctedWhereKept(adjacent, listOf(ReadingFix(0, "日", "か", Reader.SUNG)))
+        assertEquals(adjacent, sameAdjacent)
+        assertEquals(listOf(2 to 3), cutAdjacent.map { it.start to it.end })
+        // Empty fix kanji is ignored, and fixes given out of order inside one plain part still split in order.
+        val emptyFix = Readings.corrected(listOf(line(Ruby("あの椰と逢"))), listOf(ReadingFix(0, "", "x", Reader.SUNG))).single()
+        assertEquals(listOf(Ruby("あの椰と逢")), emptyFix.parts)
+        val outOfOrder = Readings.corrected(
+            listOf(line(Ruby("あの椰と逢"))),
+            listOf(ReadingFix(0, "逢", "あ", Reader.SUNG), ReadingFix(0, "椰", "や", Reader.SUNG)),
+        ).single()
+        assertEquals(listOf(Ruby("あの"), Ruby("椰", "や", Reader.SUNG), Ruby("と"), Ruby("逢", "あ", Reader.SUNG)), outOfOrder.parts)
     }
 
     @Test
