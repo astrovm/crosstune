@@ -250,6 +250,9 @@ class MatcherNamedOtherwiseTest {
         // Nor left out once another row is: Taiwan's store could have named the song 花火, while Japan's answered, without ジェラス.
         assertEquals(WATCH + "fireworks00", find(EARRING, 242_760, listOf(song("星空のイヤリング", "earring0000", "3:59"), song("ジェラス", "jealous0000", "4:00"),
             song("花火", "fireworks00", "4:01")), failing = "TW"))
+        // Nor ruled out beside a named take when Japan's lookup failed and could still name the candidate's kanji.
+        assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(song("偽の歌 (ライブ)", "live0000000", "4:23"), song("別の歌", "other000000", "4:23")),
+            native = "偽の歌", failing = "JP"))
     }
 
     // Before Android 10, there's no telling 戀愛 is 恋爱 simplified: no row is ruled out by its kanji.
@@ -259,6 +262,8 @@ class MatcherNamedOtherwiseTest {
         assertEquals(WATCH + "simple00000", find(LIFETIME, 263_760, listOf(song("恋爱", "simple00000", "4:23")), listOf(video("戀愛", "named000000", "4:06")), native = "戀愛"))
         assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(song("共同渡過", "other000000", "4:23")), listOf(video("今生今世", "named000000", "4:06")),
             native = "今生今世"))
+        assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(song("偽の歌 (ライブ)", "live0000000", "4:23"), song("別の歌", "other000000", "4:23")),
+            native = "偽の歌"))
         // Its reading still rules a row out.
         assertEquals(null, find(EARRING, 242_760, listOf(song("星空のイヤリング", "earring0000", "3:59"), song("ジェラス", "jealous0000", "4:00"))))
     }
@@ -268,6 +273,8 @@ class MatcherNamedOtherwiseTest {
     fun androidTenAlreadyRulesOutARowInOtherKanji() {
         assertEquals(WATCH + "named000000", find(LIFETIME, 263_760, listOf(song("共同渡過", "other000000", "4:23")), listOf(video("今生今世", "named000000", "4:06")),
             native = "今生今世"))
+        assertEquals(null, find(LIFETIME, 263_760, listOf(song("偽の歌 (ライブ)", "live0000000", "4:23"), song("別の歌", "other000000", "4:23")),
+            native = "偽の歌"))
     }
 
     @Test

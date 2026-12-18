@@ -2034,6 +2034,9 @@ class ExactMatcherTest {
         assertEquals(url("other000000"), find(row("残酷な天使のテーゼ (ライブ)", "live0000000"), row("魂のルフラン", "other000000")))
         val named = mapOf("JP" to appleSong("残酷な天使のテーゼ", "高橋洋子", 245_000))
         assertNull(find(row("残酷な天使のテーゼ - Live", "live0000000"), row("魂のルフラン", "other000000"), other = named))
+        assertNull(find(row("残酷な天使のテーゼ (ライブ)", "live0000000"), row("魂のルフラン", "other000000"), other = named))
+        namesAndTabs(songs = listOf(row("残酷な天使のテーゼ (ライブ)", "live0000000"), row("魂のルフラン", "other000000")), apple = mapOf("AR" to studio), elsewhere = named)
+        assertNull(runBlocking { ExactMatcher(fake.client(), "AR", pick = { _, _, _ -> 1 }).find(MusicService.YOUTUBE_MUSIC, angel) })
         // A show's name or a credit in a tag is no take.
         assertEquals(url("show0000000"), find(row("残酷な天使のテーゼ (TVアニメ「ライブ」オープニングテーマ)", "show0000000")))
         assertEquals(url("credit00000"), find(row("残酷な天使のテーゼ (Live Crew)", "credit00000", artist = "Yoko Takahashi & Live Crew")))

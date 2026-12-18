@@ -91,13 +91,13 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 33 prefers the audio recording to a video on Spotify.
  * Version 34 checks Apple's romanized credit and rules out an added part or a much longer namesake on YouTube.
  * Version 35 checks tied Deezer and TIDAL releases against the Apple album link (Issue #1509).
- * Version 36 checks the ordered tracks when Apple returns several editions for every barcode; 37 recognizes TVバージョン/TVヴァージョン and fullwidth tags on YouTube.
+ * Version 36 checks the ordered tracks when Apple returns several editions for every barcode; 37 recognizes TVバージョン/TVヴァージョン and fullwidth tags on YouTube; 38 rejects foreign-kanji rows beside a named song row and yields competing another-script titles to the artist's own matching video (Issue #983).
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
 // FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
 // at those stay: it keeps each kind's at the higher of this and its own.
 internal const val MATCH_VERSION = 32
-internal const val YOUTUBE_SEARCH_MATCH_VERSION = 37
+internal const val YOUTUBE_SEARCH_MATCH_VERSION = 38
 /** The latest version that applies to every kind of answer. */
 internal const val BASE_MATCH_VERSION = 32
 
@@ -1869,7 +1869,7 @@ internal class ExactMatcher(
         val otherTakes = rows.filter { pickerNamesDifferentSongTake(it, available) }.toSet()
         val pickableSongs = rows.mapNotNull { row ->
             row.id?.takeIf { id -> id !in available.rejectedCandidates && fitsReleaseLength(row, sourceLength) &&
-                pickerMayKnowSong(row, metadata, available, candidateName(row) in ambiguous) &&
+                pickerMayKnowSong(row, rows, metadata, available, candidateName(row) in ambiguous) &&
                 row !in otherTakes &&
                 (!videoNamesAnotherRecording || namedPickerSong(row, available)) &&
                 (conflictingLengths.isEmpty() || namesTitleInRow(row, available)) }
@@ -1986,13 +1986,13 @@ internal class ExactMatcher(
             rerecordingLabels.none { it in notes }
     }
 
-    private fun pickerMayKnowSong(row: Row, metadata: MusicMetadata, names: Names, ambiguous: Boolean): Boolean {
+    private fun pickerMayKnowSong(row: Row, rows: List<Row>, metadata: MusicMetadata, names: Names, ambiguous: Boolean): Boolean {
         val artist = row.details.first()
         val mightNameArtist = knownArtist(row, names) || namedInAnotherScript(artist) || namedInAnotherScript(metadata.artist)
         if (!mightNameArtist && !(saysLive(metadata.title) && rowIsLive(row))) return false
         if (requestedRecording(metadata.title).part == null && numberedPartBeforeNotes(row.name) != null) return false
         if (names.linkedEdition?.let { it.live != rowIsLive(row) } == true) return false
-        if (unprovedSingle(row, metadata, names)) return false
+        if (unprovedSingle(row, metadata, names) || foreignKanjiBesideNamedRow(row, rows, names)) return false
         return !ambiguous || namesTitleInRow(row, names) && !rowIsLive(row)
     }
 
@@ -2389,7 +2389,7 @@ internal class ExactMatcher(
         if (named != null) return named
         abroad.singleOrNull { disco.allows(it) && catalogParenthesizedName(it, names) }?.let { return it }
         abroad.singleOrNull { disco.allows(it) && repeatsSourceTitle(it.name, metadata.title) }?.let { return it }
-        val shorterList = lengthOnly(abroad.takeUnless { hasNamedTake(rows, names, recording) }.orEmpty(), rows, videos, names)
+        val shorterList = filteredLengthOnly(abroad.takeUnless { hasNamedTake(rows, names, recording) }.orEmpty(), rows, videos, names, recording, metadata, disco)
         return (videoNamesSong(metadata, abroad, videos, names) ?: anotherScriptRecording(shorterList, recording, names, metadata.linkLengthMs))?.takeIf { disco.allows(it) }
     }
 
@@ -3984,6 +3984,53 @@ internal class ExactMatcher(
         return allowScriptExcuse(metadata.linkLengthMs, lengthMs) &&
             !leadsInOneScript(individualLeads(artist) - shared, individualLeads(metadata.artist) - shared)
     }
+
+    /**
+     * [candidates] known only by artist and length, narrowed by [lengthOnly], without rows whose kanji conflict with a
+     * known store title already seen in [rows], and without uncorroborated rows when competing another-script titles sit
+     * beside the artist's own matching video (Issue #983).
+     */
+    private fun filteredLengthOnly(
+        candidates: List<Row>, rows: List<Row>, videos: List<Row>, names: Names,
+        recording: RequestedRecording, metadata: MusicMetadata, disco: DiscoRequest
+    ): List<Row> {
+        val narrowed = lengthOnly(candidates, rows, videos, names)
+            .filterNot { foreignKanjiBesideNamedRow(it, rows, names) }
+        if (!hasSafeOwnVideo(videos, names, recording, metadata, disco) || !competingOtherScriptTitles(rows, names, metadata.linkLengthMs)) {
+            return narrowed
+        }
+        return narrowed.filter { namesTitleInRow(it, names) || sameLatinSpelling(it.name, names) }
+    }
+
+    /**
+     * When another row by the artist already carries one of the song's known titles, e.g. a live take "偽の歌 (ライブ)",
+     * a candidate whose kanji are not all in a known store title (such as "別の歌") is another song, not a variant spelling.
+     */
+    private fun foreignKanjiBesideNamedRow(row: Row, rows: List<Row>, names: Names): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || names.lookupCouldName(row.name)) return false
+        if (namesTitleInRow(row, names) || rows.none { knownArtist(it, names) && namesTitleInRow(it, names) }) return false
+        val kanjiNames = names.titles.map(::kanjiOf).filter(Set<Char>::isNotEmpty)
+        if (kanjiNames.isEmpty()) return false
+        val beforeSubtitle = row.titles.any { part -> names.titles.any { SongNames.same(it, part.substringBefore('～')) } }
+        if (beforeSubtitle) return false
+        return row.titles.map(::kanjiOf).none { part -> kanjiNames.any { it.containsAll(part) } }
+    }
+
+    /** Whether the first playable matching video is the artist's own exact-title upload at the recording's length. */
+    private fun hasSafeOwnVideo(
+        videos: List<Row>, names: Names, recording: RequestedRecording, metadata: MusicMetadata, disco: DiscoRequest
+    ): Boolean {
+        if (names.linkedEdition?.live == true) return false
+        val first = videos.firstOrNull { isTheSongsVideo(it, names) && keepsRequestedRecording(recording, it, video = true) && disco.allows(it, video = true) }
+            ?: return false
+        return isOwnVideo(first, names) && safeVideoBesideAmbiguousSongs(first, metadata, names)
+    }
+
+    /** Two or more distinct another-script titles by the artist at the recording length leave no length-only row sure. */
+    private fun competingOtherScriptTitles(rows: List<Row>, names: Names, sourceLength: Long?): Boolean =
+        rows.filter { anotherScriptSong(it, names) && fitsSource(it, sourceLength) }
+            .map { SongNames.normalize(SongNames.bareTitle(it.name)) }
+            .distinct().size > 1
 
     internal companion object {
         private val albumNames = listOf<(String) -> String>({ it }, SongNames::withoutEditionTag)
