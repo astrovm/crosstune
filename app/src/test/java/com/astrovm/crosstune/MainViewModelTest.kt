@@ -115,6 +115,11 @@ class MainViewModelTest {
         MainViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(this)
     }
 
+    private fun MainViewModel.learningField(name: String): Any? {
+        val learning = MainViewModel::class.java.getDeclaredField("lyricsLearning").apply { isAccessible = true }.get(this)
+        return LyricsLearning::class.java.getDeclaredField(name).apply { isAccessible = true }.get(learning)
+    }
+
     private fun prefs() = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     /**
@@ -5221,7 +5226,7 @@ class MainViewModelTest {
             assertEquals(listOf("都会の夜", "明日の海"), model.uiState.wordLines)
             assertEquals(Ruby("明日", "あす", Reader.HEARD), model.uiState.learning.lines[1].parts.first())
             assertEquals(Ruby("海", "かい", Reader.SUNG), model.uiState.learning.lines[1].parts.last())
-            val sheet = checkNotNull(MainViewModel::class.java.getDeclaredField("heardReadingSheet").apply { isAccessible = true }.get(model))
+            val sheet = checkNotNull(model.learningField("heardReadingSheet"))
             assertEquals(listOf("都会の夜", "明日の海"), sheet.javaClass.getDeclaredMethod("getLines").invoke(sheet))
             assertEquals(listOf(HeardReading(1, 0, "明日", "あした", "あす")), sheet.javaClass.getDeclaredMethod("getFixes").invoke(sheet))
             val movedHuman = (sheet.javaClass.getDeclaredMethod("getHuman").invoke(sheet) as List<*>).filterIsInstance<ReadingFix>()
@@ -5281,7 +5286,7 @@ class MainViewModelTest {
             model.playerLyrics()
             until("the words timed by the other copy") { model.uiState.lyricLines.size == 2 }
             assertEquals(listOf("都会の夜", "明日の海"), model.uiState.wordLines)
-            val readings = MainViewModel::class.java.getDeclaredField("readingsJob").apply { isAccessible = true }.get(model) as Job
+            val readings = model.learningField("readingsJob") as Job
             assertTrue("The heard-readings load must still be on its way", readings.isActive)
             answer.countDown()
             until("the heard and human readings landed on their moved line") {
@@ -5289,7 +5294,7 @@ class MainViewModelTest {
                     model.uiState.learning.lines.getOrNull(1)?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD) &&
                     model.uiState.learning.lines.getOrNull(1)?.parts?.lastOrNull() == Ruby("海", "かい", Reader.SUNG)
             }
-            val sheet = checkNotNull(MainViewModel::class.java.getDeclaredField("heardReadingSheet").apply { isAccessible = true }.get(model))
+            val sheet = checkNotNull(model.learningField("heardReadingSheet"))
             assertEquals(listOf("都会の夜", "明日の海"), sheet.javaClass.getDeclaredMethod("getLines").invoke(sheet))
             assertEquals(listOf(HeardReading(1, 0, "明日", "あした", "あす")), sheet.javaClass.getDeclaredMethod("getFixes").invoke(sheet))
             val movedHuman = (sheet.javaClass.getDeclaredMethod("getHuman").invoke(sheet) as List<*>).filterIsInstance<ReadingFix>()
@@ -5391,7 +5396,7 @@ class MainViewModelTest {
         try {
             model.playerLyrics()
             until("waiting for $late") { asked.count == 0L }
-            val readings = MainViewModel::class.java.getDeclaredField("readingsJob").apply { isAccessible = true }.get(model) as Job
+            val readings = model.learningField("readingsJob") as Job
             assertTrue("The late source must still be on its way", readings.isActive)
             // Same song stays shown, while a line's text changes so MovedLines(original, now).from contains null.
             MainViewModel::class.java.getDeclaredMethod("setUiState", UiState::class.java)
@@ -5407,7 +5412,7 @@ class MainViewModelTest {
             assertEquals("みやこのよる", model.uiState.savedLines.single().reading)
             when (late) {
                 LateReadings.HEARD -> {
-                    assertNull(MainViewModel::class.java.getDeclaredField("heardReadingSheet").apply { isAccessible = true }.get(model))
+                    assertNull(model.learningField("heardReadingSheet"))
                     assertEquals(0, fake.requestedUrls.count { "utaten.com" in it })
                 }
                 LateReadings.UTATEN -> {
@@ -5501,15 +5506,14 @@ class MainViewModelTest {
             copying.countDown()
             until("the words timed by the other copy while reread is suspended") { model.uiState.lyricLines.size == 2 }
             resumeReading.countDown()
-            val readingsField = MainViewModel::class.java.getDeclaredField("readingsJob").apply { isAccessible = true }
             until("reread finished") {
-                val job = readingsField.get(model) as? Job
+                val job = model.learningField("readingsJob") as? Job
                 job != null && job.isCompleted && !model.uiState.learning.readingsUnfinished && model.uiState.learning.lines.size == 2
             }
             assertEquals(listOf("海の夜", "明日の海"), model.uiState.wordLines)
             assertEquals(Ruby("海", "うみ"), model.uiState.learning.lines[0].parts.first())
             assertEquals(Ruby("海", "かい", Reader.SUNG), model.uiState.learning.lines[1].parts.last())
-            val sheet = checkNotNull(MainViewModel::class.java.getDeclaredField("heardReadingSheet").apply { isAccessible = true }.get(model))
+            val sheet = checkNotNull(model.learningField("heardReadingSheet"))
             val movedHuman = (sheet.javaClass.getDeclaredMethod("getHuman").invoke(sheet) as List<*>).filterIsInstance<ReadingFix>()
             assertTrue(movedHuman.any { it.line == 1 && it.kanji == "海" && it.reading == "かい" })
             assertTrue(movedHuman.none { it.line == 0 })
