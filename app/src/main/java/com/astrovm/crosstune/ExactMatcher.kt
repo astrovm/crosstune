@@ -3999,7 +3999,7 @@ internal class ExactMatcher(
         if (!hasSafeOwnVideo(videos, names, recording, metadata, disco) || !competingOtherScriptTitles(rows, names, metadata.linkLengthMs)) {
             return narrowed
         }
-        return narrowed.filter { namesTitleInRow(it, names) || sameLatinSpelling(it.name, names) }
+        return narrowed.filter { sameLatinSpelling(it.name, names) }
     }
 
     /**

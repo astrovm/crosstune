@@ -596,7 +596,10 @@ class MatcherCasesTest {
         assertEquals("song0", find(own.copy(songs = listOf(row("別の歌"), row("偽の歌", artist = "Other Band")))))
         assertEquals("song0", find(own.copy(lengthMs = 93_000, linkMs = 90_000,
             songs = listOf(row("別の歌", length = "1:30"), row("偽の歌 (Live)", length = "1:34")))))
-        assertEquals("song0", find(own.copy(japan = japanese("偽の歌"), songs = listOf(row("偽の歌 (アニメMV)"), row("にせのうた")))))
+        // A version-tagged named row beside another spelling yields to the artist's own exact-title video rather than picking the wrong version.
+        for (other in listOf("偽の歌 (シングル・バージョン)", "偽の歌 (スピードアップバージョン)", "偽の歌 (バラードバージョン)", "偽の歌 (Reprise)")) {
+            assertEquals("video0", find(own.copy(japan = japanese("偽の歌"), songs = listOf(row("にせのうた"), row(other)))))
+        }
         assertEquals("song0", find(own.copy(songs = listOf(row("Fake Søng"), row("別の歌")))))
     }
 
