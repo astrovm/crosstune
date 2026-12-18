@@ -4495,10 +4495,12 @@ class ListeningTest {
     fun aHearingJustInsideOrWithoutOffsetKeepsTheSameMatchsLength() {
         val hearing = FakeHearing()
         versionsWords(hearing, 41.0, lengthMs = 200_000, matchId = "extended")
+        // Keep a longer album length alongside "extended" so dropping 200 s would leave Lanterns playing at 211 s.
+        hearing.heard(LANTERNS, 42.0, listens = 5, lengthMs = 360_000, matchId = "album")
         hearing.next.trySend(Heard.Song(MusicMetadata(LANTERNS, "Band"), null, matchId = "extended"))
-        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 6 }
         followTo(199_000)
-        hearing.heard(LANTERNS, 199.0, listens = 6, lengthMs = null, matchId = "extended")
+        hearing.heard(LANTERNS, 199.0, listens = 7, lengthMs = null, matchId = "extended")
         followTo(211_000)
         // A remix heard 15 s in started at 196 s (>= 200 s - 5 s): the 200 s length is still stored, so the remix takes over.
         hearing.song("$LANTERNS (Night Remix)", 15.0)
