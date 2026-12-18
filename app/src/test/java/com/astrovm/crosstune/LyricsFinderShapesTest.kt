@@ -263,6 +263,194 @@ class LyricsFinderShapesTest {
         }
     }
 
+    private fun timedSheet(song: MusicMetadata, words: String, synced: String, seconds: Int = 210) =
+        sheet(song, words, seconds).dropLast(1) + ""","syncedLyrics":${quote(synced)}}"""
+
+    private fun masterWordsFromJapan(
+        usSearch: String = """{"trackName":"Copper Carousel Cover","artistName":"Other Band","trackId":99,"artistId":8,"trackTimeMillis":210000}""",
+        jpSearch: String = japan,
+        usLookup: String = """{"results":[$us]}""",
+        jpLookup: String = """{"results":[]}""",
+        lrclib: (String?, String?) -> String = { title, artist ->
+            if (title == "Copper Carousel" && artist == "Lake Choir") {
+                "[${sheet(MusicMetadata("Copper☆Carousel", "Lake Choir"), "A silver pine")}]"
+            } else "[]"
+        }
+    ): Lyrics {
+        route()
+        val other = fake.handler
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.host == "lrclib.net" -> FakeSpotify.html(request, lrclib(url.queryParameter("track_name"), url.queryParameter("artist_name")))
+                url.queryParameter("term") == translated.title && url.queryParameter("country") == "us" && url.queryParameter("entity") == "song" ->
+                    FakeSpotify.html(request, """{"results":[$usSearch]}""")
+                url.queryParameter("term") == translated.artist && url.queryParameter("country") == "jp" && url.queryParameter("entity") == "song" ->
+                    FakeSpotify.html(request, """{"results":[$jpSearch]}""")
+                url.encodedPath == "/lookup" && url.queryParameter("country") == "us" && url.queryParameter("id") == "71" ->
+                    FakeSpotify.html(request, usLookup)
+                url.encodedPath == "/lookup" && url.queryParameter("country") == "jp" ->
+                    FakeSpotify.html(request, jpLookup)
+                else -> other(request)
+            }
+        }
+        return lookUp(translated)
+    }
+
+    @Test
+    fun aMasterMissingFromUsSearchCanBeConfirmedFromJapanSearchAndUsLookup() {
+        val unrelatedJp = """{"trackName":"別の曲","artistName":"別の歌手","trackId":72,"artistId":6,"trackTimeMillis":210000}"""
+        assertEquals("A silver pine", words(masterWordsFromJapan(jpSearch = "$unrelatedJp,$japan")))
+        // Even if the US search has an unrelated exact-title match that fails JP lookup, the JP search still confirms the real pair.
+        assertEquals(
+            "A silver pine",
+            words(masterWordsFromJapan(usSearch = us.replace("71", "88"), jpLookup = """{"results":[${japan.replace("71", "88").replace(":5,", ":6,")}]}"""))
+        )
+        for (bad in listOf("", "$japan,$japan", japan.replace("2021", "1998"), japan.replace("71", "0"), japan.replace(":5,", ":0,"))) {
+            assertEquals(null, words(masterWordsFromJapan(jpSearch = bad)))
+        }
+        for (bad in listOf(
+            "[]", "{}", """{"results":[]}""", """{"results":[$us,$us]}""",
+            """{"results":[${us.replace("71", "72")}]}""", """{"results":[${us.replace(":5,", ":6,")}]}""",
+            """{"results":[${us.replace("2021", "1998")}]}""", """{"results":[${us.replace("210000", "0")}]}""",
+            """{"results":[${us.replace("Lake Choir", "")}]}""", """{"results":[${us.replace("Lake Choir", "Unknown Artist")}]}"""
+        )) {
+            assertEquals(null, words(masterWordsFromJapan(usLookup = bad)))
+        }
+    }
+
+    @Test
+    fun aMasterFallsBackFromExactTitleToBareAndJapaneseCreditsAndPrefersJapaneseAndTimed() {
+        // Well-timed words in the song's own script stop early without querying bare or Japanese titles.
+        fake.requestedUrls.clear()
+        val exactTimed = masterWordsFromJapan { title, artist ->
+            if (title == master.title && artist == "Lake Choir") {
+                "[${timedSheet(master, "五月雨は緑色\n悲しくさせたよ", lrc)}]"
+            } else "[]"
+        } as Lyrics.Found
+        assertEquals("五月雨は緑色\n悲しくさせたよ", exactTimed.words)
+        assertEquals(2, exactTimed.lines.size)
+        assertTrue(fake.requestedUrls.none { it.toHttpUrl().queryParameter("track_name") == "Copper Carousel" && it.toHttpUrl().queryParameter("artist_name") == "Lake Choir" })
+        assertTrue(fake.requestedUrls.none { it.toHttpUrl().queryParameter("track_name") == "銅色の回転木馬" && it.toHttpUrl().queryParameter("artist_name") == "Lake Choir" })
+
+        // Untimed words under the master title still upgrade to synced words under the bare title.
+        val upgraded = masterWordsFromJapan { title, artist ->
+            when {
+                title == master.title && artist == "Lake Choir" -> "[${sheet(master, "Old plain line")}]"
+                title == "Copper Carousel" && artist == "Lake Choir" ->
+                    "[${timedSheet(MusicMetadata("Copper Carousel", "Lake Choir"), "Better timed line\nSecond timed line", "[00:05.00]Better timed line\n[00:12.00]Second timed line")}]"
+                else -> "[]"
+            }
+        } as Lyrics.Found
+        assertEquals("Better timed line\nSecond timed line", upgraded.words)
+        assertEquals(2, upgraded.lines.size)
+
+        // Romaji under the bare Latin title gives way to Japanese words under the bare Japanese title.
+        val romajiWords = "kimi wa boku no sora ni\nanata wo matte iru yo"
+        val romajiLrc = "[00:05.00]kimi wa boku no sora ni\n[00:12.00]anata wo matte iru yo"
+        val ownScript = masterWordsFromJapan { title, artist ->
+            when {
+                title == "Copper Carousel" && artist == "Lake Choir" ->
+                    "[${timedSheet(MusicMetadata("Copper☆Carousel", "Lake Choir"), romajiWords, romajiLrc, 210)}]"
+                title == "銅色の回転木馬" && artist == "Lake Choir" ->
+                    "[${timedSheet(MusicMetadata("銅色の回転木馬", "Lake Choir"), "五月雨は緑色\n悲しくさせたよ", lrc, 209)}]"
+                else -> "[]"
+            }
+        }
+        assertEquals("五月雨は緑色\n悲しくさせたよ", words(ownScript))
+
+        // When only the Japanese store artist has words, that verified artist is tried too.
+        val byJapaneseArtist = masterWordsFromJapan { title, artist ->
+            if (title == "銅色の回転木馬" && artist == "湖の合唱団") {
+                "[${sheet(MusicMetadata("銅色の回転木馬", "湖の合唱団"), "五月雨は緑色")}]"
+            } else "[]"
+        }
+        assertEquals("五月雨は緑色", words(byJapaneseArtist))
+
+        // An invalid Japanese store artist is ignored, and a duplicate artist is not queried twice.
+        fake.requestedUrls.clear()
+        assertEquals(
+            null,
+            words(masterWordsFromJapan(jpSearch = japan.replace("湖の合唱団", "Unknown Artist")) { title, artist ->
+                if (title == "銅色の回転木馬" && artist == "Unknown Artist") {
+                    "[${sheet(MusicMetadata("銅色の回転木馬", "Unknown Artist"), "Wrong words")}]"
+                } else "[]"
+            })
+        )
+        assertTrue(fake.requestedUrls.none { it.toHttpUrl().queryParameter("artist_name") == "Unknown Artist" })
+
+        fake.requestedUrls.clear()
+        assertEquals(null, words(masterWordsFromJapan(jpSearch = japan.replace("湖の合唱団", "")) { _, _ -> "[]" }))
+        assertEquals(
+            1,
+            fake.requestedUrls.count {
+                it.toHttpUrl().queryParameter("track_name") == "銅色の回転木馬" && it.toHttpUrl().queryParameter("artist_name") == "Lake Choir"
+            }
+        )
+
+        fake.requestedUrls.clear()
+        assertEquals(null, words(masterWordsFromJapan(jpSearch = japan.replace("湖の合唱団", "Lake Choir")) { _, _ -> "[]" }))
+        assertEquals(
+            1,
+            fake.requestedUrls.count {
+                it.toHttpUrl().queryParameter("track_name") == "銅色の回転木馬" && it.toHttpUrl().queryParameter("artist_name") == "Lake Choir"
+            }
+        )
+    }
+
+    @Test
+    fun aSoundtrackCanMatchAWholeWordPrefixOfAnUploadTitle() {
+        fun soundtrackWords(
+            uploadSong: String,
+            tracks: String,
+            lrclibSong: MusicMetadata = MusicMetadata("Copper Kite", "Mira Vale"),
+            seconds: Int = 302
+        ): String? {
+            val title = "$uploadSong Song With Telugu Lyrics | Blue Hill | First Actor, Second Actor | Sky Label"
+            route(lrclib = "[${sheet(lrclibSong, "First fake line\nSecond fake line", seconds)}]")
+            val other = fake.handler
+            fake.handler = { request ->
+                val url = request.url
+                if (url.queryParameter("term") == "$uploadSong Blue Hill" && url.queryParameter("entity") == "song") {
+                    FakeSpotify.html(request, """{"results":[$tracks]}""")
+                } else other(request)
+            }
+            return words(lookUp(MusicMetadata(title, "Sky Label")))
+        }
+        fun ost(name: String, artist: String = "Mira Vale", album: String = "Blue Hill (Original Motion Picture Soundtrack)", ms: Int = 302480) =
+            """{"trackName":"$name","artistName":"$artist","collectionName":"$album","trackId":11,"trackTimeMillis":$ms}"""
+
+        val unrelated = ost("Other Track", artist = "Lake Choir")
+        assertEquals("First fake line\nSecond fake line", soundtrackWords("Copper Kite Silver Moon", "${ost("Copper Kite")},$unrelated"))
+        assertEquals("First fake line\nSecond fake line", soundtrackWords("copper kite silver moon", ost("Copper Kite")))
+        // Boundary: one word needs at least six letters; two words can be shorter.
+        assertEquals("First fake line\nSecond fake line", soundtrackWords("Silver Dawn", ost("Silver"), MusicMetadata("Silver", "Mira Vale")))
+        assertEquals(null, soundtrackWords("Amber Dawn", ost("Amber"), MusicMetadata("Amber", "Mira Vale")))
+        assertEquals("First fake line\nSecond fake line", soundtrackWords("Oh My Dawn", ost("Oh My"), MusicMetadata("Oh My", "Mira Vale")))
+        // A prefix must end on a word boundary, count only letter words, and cannot drop a version or alternate-track suffix.
+        assertEquals(null, soundtrackWords("A - Dawn", ost("A -"), MusicMetadata("A -", "Mira Vale")))
+        assertEquals(null, soundtrackWords("Silverlight Dawn", ost("Silver"), MusicMetadata("Silver", "Mira Vale")))
+        assertEquals(null, soundtrackWords("Copper Kite (Live)", ost("Copper Kite")))
+        assertEquals(null, soundtrackWords("Live Forever (Live)", ost("Live Forever"), MusicMetadata("Live Forever", "Mira Vale")))
+        assertEquals(null, soundtrackWords("Copper Kite (Reprise)", ost("Copper Kite")))
+        assertEquals(null, soundtrackWords("Copper Kite (Female Version)", ost("Copper Kite")))
+        assertEquals(null, soundtrackWords("Copper Kite Part 2", ost("Copper Kite")))
+        // Exact match wins over a prefix; ambiguous exact or ambiguous prefix matches are rejected.
+        val exactTrack = ost("Copper Kite Silver Moon", artist = "North Quay")
+        assertEquals(
+            "First fake line\nSecond fake line",
+            soundtrackWords("Copper Kite Silver Moon", "${ost("Copper Kite")},$exactTrack", MusicMetadata("Copper Kite Silver Moon", "North Quay"))
+        )
+        assertEquals(
+            null,
+            soundtrackWords("Copper Kite Silver Moon", "${ost("Copper Kite")},$exactTrack,${ost("Copper Kite Silver Moon", artist = "Lake Choir")}")
+        )
+        assertEquals(null, soundtrackWords("Copper Kite Silver Moon", "${ost("Copper Kite")},${ost("Copper Kite Silver")}"))
+        assertEquals(null, soundtrackWords("Copper Kite Silver Moon", ost("Copper Kite", album = "Silver Hill (Original Motion Picture Soundtrack)")))
+        assertEquals(null, soundtrackWords("Copper Kite Silver Moon", ost("Copper Kite", ms = 0)))
+        assertEquals(null, soundtrackWords("Copper Kite Silver Moon", ost("Copper Kite", artist = "Unknown Artist")))
+    }
+
     @Test
     fun answersLrclibSendsThatArentSongsOrHaveNoNamesAreLeftOut() {
         val named = """{"trackName":"初恋","artistName":"三田寛子","plainLyrics":"Words"}"""
