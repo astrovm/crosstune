@@ -76,7 +76,8 @@ class TakesTest {
             Takes.Take.MUSIC_BOX to listOf("(Orgel)", "(オルゴール)"),
             Takes.Take.A_CAPPELLA to listOf("(Acapella)", "(Acappella)", "(アカペラ)"),
             Takes.Take.SHORT to listOf(
-                "(TV Size)", "(TV Edit)", "(TV Ver.)", "(OP Size)", "(ED Size)", "(ショートバージョン)", "(ショートサイズ)", "(Short)", "(TVサイズ)"
+                "(TV Size)", "(TV Edit)", "(TV Ver.)", "(OP Size)", "(ED Size)", "(ショートバージョン)", "(ショートサイズ)", "(Short)", "(TVサイズ)",
+                "(TVバージョン)", "(TV・バージョン)", "(ＴＶバージョン)", "(TVﾊﾞｰｼﾞｮﾝ)", "(TVヴァージョン)"
             ),
             Takes.Take.MEDLEY to listOf("(メドレー)"),
             Takes.Take.PRACTICE to listOf("(練習)")
@@ -117,7 +118,8 @@ class TakesTest {
             Takes.Take.REMIX to listOf("Remix", "ＲＥＭＩＸ", "リミックス", "리믹스", "混音"),
             Takes.Take.ACOUSTIC to listOf("Acoustic", "Acústico", "アコースティック"),
             Takes.Take.KARAOKE to listOf("Karaoke", "カラオケ", "노래방"),
-            Takes.Take.INSTRUMENTAL to listOf("Off Vocal", "Instrumental", "伴奏")
+            Takes.Take.INSTRUMENTAL to listOf("Off Vocal", "Instrumental", "伴奏"),
+            Takes.Take.SHORT to listOf("TVサイズ", "TVバージョン", "TVヴァージョン")
         )) for (word in words) {
             assertEquals(word, setOf(take), Takes.looseTakes("Song $word Version"))
         }
@@ -130,7 +132,7 @@ class TakesTest {
     fun aTagThatOnlyHoldsAWordOfATakeSaysNothing() {
         val none = listOf(
             // A show's name in quotes, a credit, a guest, a producer, another song's name and a version no list holds.
-            "偽の歌", "偽の歌 (TVアニメ「ライブ」オープニングテーマ)", "偽の歌 - TVアニメ「ライブ」エンディングテーマ", "偽の歌 (with Live Crew)", "偽の歌 (prod. Live Crew)",
+            "偽の歌", "偽の歌 (TVアニメ「ライブ」オープニングテーマ)", "偽の歌 - TVアニメ「ライブ」エンディングテーマ", "偽の歌 (TV主題歌)", "偽の歌 (with Live Crew)", "偽の歌 (prod. Live Crew)",
             "偽の歌 (Theme from Live Forever)", "偽の歌 (feat. Live Crew)", "偽の歌 (Japanese Version)", "偽の歌 (Single Version)", "偽の歌 (シングル・バージョン)",
             "偽の歌 (with Cover Band)", "偽の歌 (feat. Remix Artist)", "偽の歌 (Song by Cover Band)", "偽の歌 (by Artist)", "偽の歌 (Theme from Karaoke King)",
             "Alive", "アライヴ", "ライブラリ", "Live Forever", "偽の歌 (2012 Remaster)", "偽の歌 [English Subtitles]", "偽の歌 (", "", "偽の歌 (2019)"
@@ -225,6 +227,7 @@ class TakesTest {
         assertFalse(Takes.saysAnotherVersionThanLive("Fake Song (Unplugged ver.)"))
         for (take in listOf("(Live Acoustic)", "(Live Cover)", "(Live Karaoke)", "(Live Instrumental)", "(Live Piano Session)",
             "(Live) (Short ver.)", "(Live) (TV ver.)", "(Live) (Movie ver.)", "(Live) (Short Version)", "(Live) (TV Size)",
+            "(Live) (TVバージョン)", "(Live) (ＴＶバージョン)", "(Live) (TVヴァージョン)",
             "(Live ver.) (Short ver.)", "(Acústico) (Ao Vivo)", "(Live) (Club Mix)", "(Live) (Disco Mix)", "(Live Mix)",
             "(Live) - 1899 Mix", "(Live) - 2100 Mix", "(Live) - 202 Mix", "(Live) - 2023 Mix (Club Mix)")) {
             assertTrue(take, Takes.saysAnotherVersionThanLive("Fake Song $take"))

@@ -533,6 +533,7 @@ test("a recording kind keeps its meaning when one service translates it", () => 
     ["KTV", "Karaoke"], ["2 ライブ リミックス", "Remix"], ["アコースティック", "Acoustic"],
     ["カバー", "Cover"], ["ピアノ", "Piano"], ["ギター", "Guitar"], ["オルゴール", "Orgel"],
     ["アカペラ", "A Cappella"], ["ショートサイズ", "TV Size"], ["Short", "TV Edit"],
+    ["TVバージョン", "TV Size"], ["TV Size", "TVバージョン"],
     ["En Vivo KTV", "Karaoke"], ["2023 インスト", "Instrumental"],
   ] as const) {
     const album = `Hits (${albumTag})`;
@@ -706,7 +707,7 @@ test("a live recording keeps live presentations and reissue mixes while rejectin
   for (const rejected of [
     "Song (Live) (Movie ver.)", "Song (Live Movie ver.)", "Song (Live) (Short ver.)", "Song (Live) (Short Version)",
     "Song (Live) (Short Edit)", "Song (Live) - Short Edit", "Song (Live) (TV ver.)",
-    "Song (Live) (TV Size)", "Song (Live) (Club Mix)", "Song (Live Mix)", "Song (Live) - 1899 Mix",
+    "Song (Live) (TV Size)", "Song (Live) (TVバージョン)", "Song (Live) (Club Mix)", "Song (Live Mix)", "Song (Live) - 1899 Mix",
     "Song (Live) (ver.)", "Song (Live) (mix)", "Song (Live) (TV Size Acústico MTV)",
   ]) {
     assert.equal(sameRecording("Song (Live)", rejected, "Live at X"), false, rejected);
@@ -748,4 +749,22 @@ test("live YouTube Music lookups ignore guest credits containing mix and reject 
       alias,
     );
   }
+});
+
+test("TVバージョン is treated as a short cut unless the source is also a short or TV cut", () => {
+  for (const candidate of [
+    "偽の歌 (TVバージョン)", "偽の歌 (TV・バージョン)", "偽の歌 (ＴＶバージョン)", "偽の歌 (TVﾊﾞｰｼﾞｮﾝ)", "偽の歌 (TVヴァージョン)",
+  ]) {
+    assert.equal(anotherAlbumTake("Fake Album", "Fake Song (Single Version)", undefined, candidate), true, candidate);
+    assert.equal(sameRecording("Fake Song (Single Version)", candidate, "Fake Album"), false, candidate);
+    for (const source of [
+      "Fake Song (TV Size)", "Fake Song (TV Ver.)", "Fake Song (Short)",
+      "Fake Song (TVバージョン)", "Fake Song TVバージョン", "Fake Song (TVヴァージョン)",
+    ]) {
+      assert.equal(anotherAlbumTake("Fake Album", source, undefined, candidate), false, `${source} -> ${candidate}`);
+    }
+  }
+  assert.equal(sameRecording("Fake Song (TVバージョン)", "Fake Song (TVバージョン)", "Fake Album"), true);
+  assert.equal(anotherAlbumTake("Fake Album", "Fake Song (Single Version)", undefined, "偽の歌 (TVアニメ「ライブ」オープニングテーマ)"), false);
+  assert.equal(anotherAlbumTake("Fake Album", "Fake Song (Single Version)", undefined, "偽の歌 (TV主題歌)"), false);
 });
