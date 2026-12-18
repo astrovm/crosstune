@@ -2037,6 +2037,13 @@ class ExactMatcherTest {
         assertNull(find(row("残酷な天使のテーゼ (ライブ)", "live0000000"), row("魂のルフラン", "other000000"), other = named))
         namesAndTabs(songs = listOf(row("残酷な天使のテーゼ (ライブ)", "live0000000"), row("魂のルフラン", "other000000")), apple = mapOf("AR" to studio), elsewhere = named)
         assertNull(runBlocking { ExactMatcher(fake.client(), "AR", pick = { _, _, _ -> 1 }).find(MusicService.YOUTUBE_MUSIC, angel) })
+        // A link naming a live album does not yield a competing live row to a plain studio video, even when Apple only lists a studio album.
+        namesAndTabs(
+            songs = listOf(row("残酷な天使のテーゼ (ライブ)", "live0000000", album = "Live at Budokan"), row("魂のルフラン", "other000000")),
+            videos = listOf(youTubeMusicRow("A Cruel Angel's Thesis", "Yoko Takahashi • 1M views • 4:06", videoId = "plain000000")),
+            apple = mapOf("AR" to studio)
+        )
+        assertEquals(url("live0000000"), runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, angel.copy(album = "Live at Budokan", lengthMs = 245_000)) })
         // A show's name or a credit in a tag is no take.
         assertEquals(url("show0000000"), find(row("残酷な天使のテーゼ (TVアニメ「ライブ」オープニングテーマ)", "show0000000")))
         assertEquals(url("credit00000"), find(row("残酷な天使のテーゼ (Live Crew)", "credit00000", artist = "Yoko Takahashi & Live Crew")))

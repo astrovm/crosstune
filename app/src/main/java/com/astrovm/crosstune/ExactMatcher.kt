@@ -4011,7 +4011,9 @@ internal class ExactMatcher(
         if (namesTitleInRow(row, names) || rows.none { knownArtist(it, names) && namesTitleInRow(it, names) }) return false
         val kanjiNames = names.titles.map(::kanjiOf).filter(Set<Char>::isNotEmpty)
         if (kanjiNames.isEmpty()) return false
-        val beforeSubtitle = row.titles.any { part -> names.titles.any { SongNames.same(it, part.substringBefore('～')) } }
+        val beforeSubtitle = row.titles.any { part ->
+            names.titles.any { SongNames.same(it, part.substringBefore('～').substringBefore('〜').substringBefore('~')) }
+        }
         if (beforeSubtitle) return false
         return row.titles.map(::kanjiOf).none { part -> kanjiNames.any { it.containsAll(part) } }
     }
@@ -4020,9 +4022,11 @@ internal class ExactMatcher(
     private fun hasSafeOwnVideo(
         videos: List<Row>, names: Names, recording: RequestedRecording, metadata: MusicMetadata, disco: DiscoRequest
     ): Boolean {
-        if (names.linkedEdition?.live == true) return false
         val first = videos.firstOrNull { isTheSongsVideo(it, names) && keepsRequestedRecording(recording, it, video = true) && disco.allows(it, video = true) }
             ?: return false
+        val wantsLive = (names.linkedEdition ?: names.primaryEdition)?.live == true ||
+            liveRelease(metadata.album.orEmpty(), metadata.title, metadata.artist)
+        if (wantsLive && !saysLive(first.name)) return false
         return isOwnVideo(first, names) && safeVideoBesideAmbiguousSongs(first, metadata, names)
     }
 

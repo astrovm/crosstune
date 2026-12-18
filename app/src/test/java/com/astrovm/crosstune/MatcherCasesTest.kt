@@ -557,6 +557,8 @@ class MatcherCasesTest {
         // Variants that keep the known name, subtitle, kana, or subset kanji still open beside the named take.
         assertEquals("song1", find(search.copy(songs = listOf(row("偽の歌 (ライブ)"), row("偽の歌 (TVアニメ「別の夜」オープニングテーマ)")))))
         assertEquals("song1", find(search.copy(songs = listOf(row("偽の歌 (ライブ)"), row("偽の歌 ～偽りの夜～")))))
+        assertEquals("song1", find(search.copy(songs = listOf(row("偽の歌 (ライブ)"), row("偽の歌 〜偽りの夜〜")))))
+        assertEquals("song1", find(search.copy(songs = listOf(row("偽の歌 (ライブ)"), row("偽の歌 ~偽りの夜~")))))
         assertEquals("song1", find(search.copy(songs = listOf(row("偽の歌 (ライブ)"), row("にせのうた")))))
         assertEquals("song1", find(search.copy(title = "Asu no Uta", japan = japanese("明日の歌"), songs = listOf(row("明日の歌 (ライブ)"), row("あすの歌")))))
         assertEquals("song1", find(search.copy(title = "Sakura", japan = japanese("さくら"), songs = listOf(row("さくら (ライブ)"), row("桜")))))
@@ -577,14 +579,17 @@ class MatcherCasesTest {
         // A fan upload or an unverified video title does not displace the song row.
         assertEquals("song0", find(own.copy(videos = listOf(video("Fake Band - Fake Song", channel = "Fan")))))
         assertEquals("song0", find(own.copy(videos = listOf(video("Fake Song (Official Video)")))))
-        // A plain studio video does not displace a linked live edition.
+        // A plain studio video does not displace a live edition (two editions or single live album), while a live video still can.
         val liveEdition = Case(
-            "live edition beside own video", "song0", lengthMs = 240_000, linkMs = 240_000, album = "Live at Budokan",
-            editions = listOf("Fake Album" to 210_000),
+            "live edition beside own video", "song0", lengthMs = 210_000, linkMs = 240_000, album = "Fake Album",
+            editions = listOf("Live at Budokan" to 240_000),
             songs = listOf(row("偽の歌 (ライブ)", "Live at Budokan", length = "4:00"), row("別の歌", length = "4:00")),
             videos = listOf(video("Fake Song", "4:00"))
         )
         assertEquals("song0", find(liveEdition))
+        assertEquals("song0", find(liveEdition.copy(lengthMs = 240_000, album = "Live at Budokan", editions = emptyList())))
+        assertEquals("video0", find(own.copy(title = "Fake Song (En Vivo)", songs = listOf(row("Другая песня"), row("別の歌")),
+            videos = listOf(video("Fake Song (En Vivo)")))))
         // Without two distinct in-length titles by the artist, or when a row is corroborated, the song row still wins.
         assertEquals("song0", find(own.copy(songs = listOf(row("偽の歌")))))
         assertEquals("song0", find(own.copy(songs = listOf(row("偽の歌"), row("偽の歌 (Live)")))))
