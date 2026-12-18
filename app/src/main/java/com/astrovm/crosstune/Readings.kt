@@ -130,13 +130,13 @@ internal object Readings {
      * keep digits except where their sound changes, and keep a word's sound when another reading is corrected.
      * 35 to look up a kana verb before だり that IPADIC splits as another verb, つかんだり as つかむ, not つく, and read
      * colloquial adjectives after a subject that ends in だけ or の, 足だけがいてえ and 走るのがおせえ.
-     * 36 to read an old kanji's adjective stem before して as the verb, 戀して こいして, not *して; 37 to apply sung and kept fixes across plain unread-kanji parts.
+     * 36 to read an old kanji's adjective stem before して as the verb, 戀して こいして, not *して; 37 to apply sung and kept fixes across plain unread-kanji parts; 38 to read split potential verbs in える (云える) and colloquial adjectives after sentence-ending punctuation or opening quotes (骨が折れた。いてえ！).
      * Use the phrase around colloquial adjectives and verbs, tell a seal from a mark, and recognize かど and まど.
      * Use the month and words such as 付け to tell the first of a month from a day of time.
      * Read old and half-width kana, separate voicing marks and long vowels in lyrics and tapped words.
      * Keep kana adjectives whole after まじ, before ない and before んだ. Read the kana that end a noun only once.
      */
-    const val VERSION = 37
+    const val VERSION = 38
 
     /** The script [lines] are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does. */
     fun scriptOf(lines: List<String>): Script? {
@@ -1826,7 +1826,7 @@ internal object Readings {
         val subject = ahead.markedSubject()?.let(ahead::get)
         if (text.startsWith("くれ") && subject == null) return false
         if (modifiesNoun(text, first, after.firstOrNull())) return true
-        val starts = before == null || before.subkind == "代名詞" || (first.kind != "名詞" && subject != null && !isPronoun(subject))
+        val starts = startsSentence(ahead) || before?.subkind == "代名詞" || (first.kind != "名詞" && subject != null && !isPronoun(subject))
         return starts && (phraseEnds(after) || (first.kind == "動詞" && goesOn(after)))
     }
 
@@ -2511,7 +2511,7 @@ internal object Readings {
                 else -> out += piece
             }
         }
-        return digitsAsWritten(listedWords(out))
+        return digitsAsWritten(listedWords(potentialEru(out)))
     }
 
     private fun Piece.mistakenTariVerb() = kind == "動詞" && surface.endsWith('ん') && base.last() !in "むぶぬ"
@@ -4097,5 +4097,52 @@ internal object Readings {
                 add(Ruby(line.substring(edge, at)))
             }
         }
+    }
+
+    /** Whether [ahead] ends at a sentence or quote start, excluding a shout right after a case particle (弟がそこに！いてえ！). */
+    private fun startsSentence(ahead: List<Piece>): Boolean {
+        val at = ahead.indexOfLast { it.surface.isNotBlank() }
+        if (at < 0) return true
+        val mark = ahead[at].surface
+        if (mark == "。" || mark in OPENING) return true
+        return mark.any { it in "！？!?" } && ahead.getOrNull(at - 1)?.subkind != "格助詞"
+    }
+
+    /**
+     * Rejoin a kanji 五段 verb in う whose potential in える IPADIC lacks and splits before える or え
+     * (云える as 云 うん + える, 云えない as 云 + え + ない, 狂える as 狂 きょう + える), and keep a negative
+     * ない right after a verb's え stem as an auxiliary so both dictionaries group 云えない as one word.
+     */
+    private fun potentialEru(pieces: List<Piece>): List<Piece> {
+        val out = ArrayList<Piece>(pieces.size)
+        var at = 0
+        while (at < pieces.size) {
+            val head = pieces[at]
+            val joined = pieces.getOrNull(at + 1)?.let { potentialEru(head, it, pieces.getOrNull(at + 2)) }
+            if (joined != null) {
+                out += joined
+                at += 2
+            } else {
+                out += potentialNegative(out.lastOrNull(), head) ?: head
+                at++
+            }
+        }
+        return out
+    }
+
+    private fun potentialEru(head: Piece, tail: Piece, after: Piece?): Piece? {
+        if (head.surface.none(::isHan)) return null
+        val verbEnd = tail.base == "える" || (tail.surface == "え" && after?.base == "ない")
+        if (!verbEnd) return null
+        val godan = tokenizer.knownWord(head.surface + "う")?.takeIf { it.conjugationType.startsWith("五段") } ?: return null
+        val stem = hiragana(godan.reading).dropLast(1)
+        return Piece(head.surface + tail.surface, stem + tail.surface, "動詞", "自立", head.surface + "える", reader = Reader.RULES, baseKana = stem + "える")
+    }
+
+    /** IPADIC tags ない after a split or UniDic-only potential stem (云え, 狂え) as an adjective; keep it as the auxiliary. */
+    private fun potentialNegative(before: Piece?, piece: Piece): Piece? {
+        if (piece.kind != "形容詞" || piece.base != "ない") return null
+        if (before?.kind != "動詞" || !before.surface.endsWith('え')) return null
+        return Piece(piece.surface, piece.kana, "助動詞", "*", "ない", piece.spoken, piece.end, reader = Reader.RULES)
     }
 }
