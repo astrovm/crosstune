@@ -1109,19 +1109,21 @@ internal class LyricsFinder(
     private fun namesSinger(artist: String) =
         !artist.equals("Topic", ignoreCase = true) && !MetadataParsers.noArtist(artist) && SongNames.artists(artist).isNotEmpty()
 
+    /** Store-verified credits for one recording, with the store's track length. */
+    private class VerifiedTrack(val songs: List<MusicMetadata>, val lengthMs: Long)
+
     /** When both player fields need reinterpreting, require evidence independent of the proposed credit. */
     private suspend fun verifiedCredit(metadata: MusicMetadata, timeoutMs: Long, lookup: Answers): Lyrics.Found? {
         val track = withTimeoutOrNull(timeoutMs) {
             answeredOr(null) { soundtrack(metadata, lookup) ?: translatedMaster(metadata, lookup) }
+        } ?: return lyricInTitle(metadata, timeoutMs)
+        var fallback: Lyrics.Found? = null
+        for (song in track.songs) {
+            val found = verifiedWords(song, timeoutMs) { it.asLongAs(track.lengthMs) == true && it.timedFor(metadata.lengthMs) } ?: continue
+            fallback = if (fallback == null) found else betterNamed(fallback, found)
+            if (romanizedScript(fallback.words) == null && timing(fallback) >= WELL_TIMED) return fallback
         }
-        if (track != null) {
-            val artist = track.nonBlankString("artistName") ?: return null
-            val length = track.positiveLong("trackTimeMillis") ?: return null
-            if (!namesSinger(artist)) return null
-            val song = MusicMetadata(track.optString("trackName"), artist, lengthMs = length)
-            return verifiedWords(song, timeoutMs) { it.asLongAs(length) == true && it.timedFor(metadata.lengthMs) }
-        }
-        return lyricInTitle(metadata, timeoutMs)
+        return fallback
     }
 
     /** Some players put a sung line in the title. Only a complete line can confirm the song in the artist field. */
@@ -1268,7 +1270,7 @@ internal class LyricsFinder(
     }
 
     /** A label may credit just the actors and its channel. Require the film in the soundtrack album itself. */
-    private suspend fun soundtrack(metadata: MusicMetadata, lookup: Answers): JSONObject? {
+    private suspend fun soundtrack(metadata: MusicMetadata, lookup: Answers): VerifiedTrack? {
         val parts = LabelTitles.parts(metadata.title)
         if (parts.size != FILM_UPLOAD_PARTS || parts.last() != metadata.artist || ',' !in parts[2]) return null
         val song = LabelTitles.song(parts) ?: return null
@@ -1276,26 +1278,50 @@ internal class LyricsFinder(
         val film = parts[1]
         val album = "$film (Original Motion Picture Soundtrack)"
         val releases = setOf(album, "$album - EP", "$album - Single")
-        return songsNamed("$song $film", lookup).singleOrNull {
-            it.optString("trackName") == song && it.optString("collectionName") in releases
-        }
+        val onAlbum = songsNamed("$song $film", lookup).filter { it.optString("collectionName") in releases }
+        val exact = onAlbum.filter { it.optString("trackName") == song }
+        val track = if (exact.isNotEmpty()) exact.singleOrNull() else onAlbum.singleOrNull { isSoundtrackPrefix(it.optString("trackName"), song) }
+        return track?.let(::verifiedTrack)
+    }
+
+    private fun verifiedTrack(track: JSONObject): VerifiedTrack? {
+        val artist = track.nonBlankString("artistName")?.takeIf(::namesSinger) ?: return null
+        val length = track.positiveLong("trackTimeMillis") ?: return null
+        return VerifiedTrack(listOf(MusicMetadata(track.optString("trackName"), artist, lengthMs = length)), length)
     }
 
     /** The artist field may be the Japanese title. Require the same master, track and artist in both stores. */
-    private suspend fun translatedMaster(metadata: MusicMetadata, lookup: Answers): JSONObject? {
+    private suspend fun translatedMaster(metadata: MusicMetadata, lookup: Answers): VerifiedTrack? {
         val tag = masterTag(metadata.title) ?: return null
         if (!metadata.artist.endsWith(tag) || !metadata.artist.hasJapanese() || !metadata.title.removeSuffix(tag).hasLatin()) return null
-        val track = songsNamed(metadata.title, lookup).singleOrNull { it.optString("trackName") == metadata.title } ?: return null
+        val (us, jp) = translatedMasterPair(metadata, lookup) ?: return null
+        val verified = verifiedTrack(us) ?: return null
+        val primary = verified.songs.first()
+        val usBare = primary.title.removeSuffix(tag)
+        val jpBare = jp.optString("trackName").removeSuffix(tag)
+        val jpArtists = listOfNotNull(primary.artist, jp.nonBlankString("artistName")?.takeIf(::namesSinger)).distinct()
+        val extra = listOf(primary.copy(title = usBare)) + jpArtists.map { primary.copy(title = jpBare, artist = it) }
+        return VerifiedTrack(verified.songs + extra, verified.lengthMs)
+    }
+
+    private suspend fun translatedMasterPair(metadata: MusicMetadata, lookup: Answers): Pair<JSONObject, JSONObject>? {
+        val us = songsNamed(metadata.title, lookup).singleOrNull { it.optString("trackName") == metadata.title }
+        if (us != null) verifiedStorePair(us, country = "jp", otherTitle = metadata.artist)?.let { return us to it }
+        val jp = songsNamed(metadata.artist, lookup, country = "jp").singleOrNull { it.optString("trackName") == metadata.artist } ?: return null
+        return verifiedStorePair(jp, country = "us", otherTitle = metadata.title)?.let { it to jp }
+    }
+
+    /** Confirm [track] in [country] under [otherTitle] with the same track and artist IDs. */
+    private suspend fun verifiedStorePair(track: JSONObject, country: String, otherTitle: String): JSONObject? {
         val id = track.positiveLong("trackId") ?: return null
         val artist = track.positiveLong("artistId") ?: return null
-        val url = itunesLookupUrl(id, country = "jp")
-        val home = (parse(url) as? JSONObject)?.optJSONArray("results").objects().singleOrNull() ?: return null
-        return track.takeIf { home.optLong("trackId") == id && home.optLong("artistId") == artist && home.optString("trackName") == metadata.artist }
+        val other = (parse(itunesLookupUrl(id, country = country)) as? JSONObject)?.optJSONArray("results").objects().singleOrNull() ?: return null
+        return other.takeIf { it.optLong("trackId") == id && it.optLong("artistId") == artist && it.optString("trackName") == otherTitle }
     }
 
     /** Reuse the original title search when checking the other store's name for the recording. */
-    private suspend fun songsNamed(song: String, lookup: Answers): List<JSONObject> {
-        val search = itunesSearchUrl(song, entity = "song", limit = SONGS_OF_A_NAME)
+    private suspend fun songsNamed(song: String, lookup: Answers, country: String = "us"): List<JSONObject> {
+        val search = itunesSearchUrl(song, entity = "song", country = country, limit = SONGS_OF_A_NAME)
         return (lookup.of(search) { parse(search) } as? JSONObject)?.optJSONArray("results").objects()
     }
 
@@ -2382,12 +2408,25 @@ internal class LyricsFinder(
         private const val FILM_UPLOAD_PARTS = 4
         private const val SONG_WITH = " Song With "
         private const val LYRICS_WORD = " Lyrics"
+        private const val MIN_SOUNDTRACK_PREFIX_WORDS = 2
+        private const val MIN_SOUNDTRACK_PREFIX_LETTERS = 6
         private const val MASTER_TAG_LENGTH = 14
         private const val MASTER_YEAR_END = 6
 
         private fun isLanguageLyrics(tail: String): Boolean {
             if (!tail.startsWith(SONG_WITH, ignoreCase = true) || !tail.endsWith(LYRICS_WORD, ignoreCase = true)) return false
             return tail.substring(SONG_WITH.length, tail.length - LYRICS_WORD.length).all(Char::isLetter)
+        }
+
+        private val SOUNDTRACK_ALTERNATE_WORDS = setOf("reprise", "version", "part", "pt")
+
+        private fun isSoundtrackPrefix(trackName: String, song: String): Boolean {
+            val name = trackName.trim()
+            val letterWords = name.split(whitespace).count { it.any(Char::isLetter) }
+            if (letterWords < MIN_SOUNDTRACK_PREFIX_WORDS && name.count(Char::isLetter) < MIN_SOUNDTRACK_PREFIX_LETTERS) return false
+            if (!song.startsWith("$name ", ignoreCase = true)) return false
+            val tail = song.substring(name.length)
+            return !SongNames.saysAnotherVersion(tail, "", "") && SongNames.words(tail).none { it in SOUNDTRACK_ALTERNATE_WORDS }
         }
 
         private fun masterTag(title: String): String? =
