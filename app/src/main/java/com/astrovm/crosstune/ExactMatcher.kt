@@ -4074,8 +4074,33 @@ internal class ExactMatcher(
     private fun isUnambiguousRomajiTitle(words: List<String>): Boolean =
         words.size >= MIN_ROMAJI_WORDS &&
             words.any { it.length >= READ_WORD } &&
-            words.all(STRICT_HEPBURN_WORD::matches) &&
-            (words.any(JAPANESE_ONLY_MORA::containsMatchIn) || words.count { it in JAPANESE_TITLE_PARTICLES } >= MIN_ROMAJI_WORDS)
+            words.all(::isStrictHepburnWord) &&
+            (words.any(::hasJapaneseOnlyMora) || words.count { it in JAPANESE_TITLE_PARTICLES } >= MIN_ROMAJI_WORDS)
+
+    private fun hasJapaneseOnlyMora(word: String): Boolean = JAPANESE_ONLY_MORAE.any { it in word }
+
+    private fun isStrictHepburnWord(word: String): Boolean {
+        var i = 0
+        while (i < word.length) {
+            val step = hepburnStep(word, i)
+            if (step == 0) return false
+            i += step
+        }
+        return true
+    }
+
+    private fun hepburnStep(word: String, at: Int): Int {
+        for (len in minOf(3, word.length - at) downTo 1) {
+            if (word.substring(at, at + len) in HEPBURN_MORAE) return len
+        }
+        val next = word.getOrNull(at + 1)
+        val c = word[at]
+        val coda = (c == 'n' && (next == null || next !in "aiueoy")) ||
+            (c == 'm' && next != null && next in "bpm") ||
+            (c in "kstpgdb" && next == c) ||
+            (c == 't' && word.startsWith("ch", at + 1))
+        return if (coda) 1 else 0
+    }
 
     internal companion object {
         private val albumNames = listOf<(String) -> String>({ it }, SongNames::withoutEditionTag)
@@ -4231,11 +4256,26 @@ internal class ExactMatcher(
         /** Multi-word romaji titles (and at least two particles without a Japanese-only mora) avoid single-word false positives. */
         private const val MIN_ROMAJI_WORDS = 2
 
-        private val STRICT_HEPBURN_WORD = Regex(
-            """(?:[aiueo]|[kgnbpmr](?:[aiueo]|y[auo])|h(?:[aieo]|y[auo])|fu|s(?:[aueo]|h[aiuo])|z[aueo]|j[aiuo]|t(?:[aeo]|su)|ch[aiuo]|d[aeo]|y[auo]|w[ao]|n(?![aiueoy])|m(?=[bpm])|([kstpgdb])(?=\1)|t(?=ch))+"""
+        private val HEPBURN_MORAE = setOf(
+            "a", "i", "u", "e", "o", "fu", "wa", "wo", "ya", "yu", "yo", "tsu",
+            "ka", "ki", "ku", "ke", "ko", "kya", "kyu", "kyo",
+            "ga", "gi", "gu", "ge", "go", "gya", "gyu", "gyo",
+            "sa", "su", "se", "so", "sha", "shi", "shu", "sho",
+            "za", "zu", "ze", "zo", "ja", "ji", "ju", "jo",
+            "ta", "te", "to", "cha", "chi", "chu", "cho",
+            "da", "de", "do",
+            "na", "ni", "nu", "ne", "no", "nya", "nyu", "nyo",
+            "ha", "hi", "he", "ho", "hya", "hyu", "hyo",
+            "ba", "bi", "bu", "be", "bo", "bya", "byu", "byo",
+            "pa", "pi", "pu", "pe", "po", "pya", "pyu", "pyo",
+            "ma", "mi", "mu", "me", "mo", "mya", "myu", "myo",
+            "ra", "ri", "ru", "re", "ro", "rya", "ryu", "ryo"
         )
 
-        private val JAPANESE_ONLY_MORA = Regex("""(?:tsu|[kgnhbpr]y[auo])""")
+        private val JAPANESE_ONLY_MORAE = setOf(
+            "tsu", "kya", "kyu", "kyo", "gya", "gyu", "gyo", "nya", "nyu", "nyo",
+            "hya", "hyu", "hyo", "bya", "byu", "byo", "pya", "pyu", "pyo", "rya", "ryu", "ryo"
+        )
 
         private val JAPANESE_TITLE_PARTICLES = setOf("wa", "ga", "wo", "kara", "dake", "kimi", "boku", "watashi", "anata")
 

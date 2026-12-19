@@ -333,6 +333,16 @@ class MatcherNamedOtherwiseTest {
             linkMs = 200_000, aliases = emptySet()))
     }
 
+    @Test
+    fun strictHepburnRomajiWithGeminateAndNasalCodasRejectsUnrelatedKana() {
+        val unrelated = listOf(song("さよなら", "sayonara000", "4:23"))
+        // Syllabic n before consonant and at word end, m before b/p/m, geminate consonant, and t before ch.
+        assertEquals(null, find("Shimbun Kitte Matcha Kyun", 263_760, unrelated))
+        // Non-Hepburn coda ("m" before "k" or bare trailing "t") is not treated as unambiguous romaji.
+        assertEquals(WATCH + "sayonara000", find("Kimko Kyun", 263_760, unrelated))
+        assertEquals(WATCH + "sayonara000", find("Kimi Mat Kyun", 263_760, unrelated))
+    }
+
     private companion object {
         const val SINGER = "假歌手"
         const val LATIN_SINGER = "Fake Singer"
