@@ -213,7 +213,7 @@ class WordlessSongTest {
                 else -> FakeSpotify.html(request, "{}")
             }
         }
-        assertEquals(Lyrics.Found("Rain falls down", source = LyricsFinder.GENIUS), lookup())
+        assertEquals(Lyrics.Found("Rain falls down", source = LyricsFinder.GENIUS, markedInstrumental = true), lookup())
     }
 
     @Test

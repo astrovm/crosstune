@@ -39,16 +39,21 @@ class AlbumOnlyLyricsTest {
         assertEquals("Hold the light\nOut in the rain", unmarked.words)
         assertEquals(false, unmarked.markedInstrumental)
         assertEquals(unmarked.copy(markedInstrumental = true), lookup(playing))
+        // A single confirmed mark on the same instrumental album is enough alongside the sung album's sheet.
+        val singlePlain = JSONArray(rows).apply { remove(1) }.toString()
+        assertEquals(unmarked.copy(markedInstrumental = true), lookup(playing, singlePlain))
 
         val tagged = JSONArray(rows).getJSONObject(1)
+        val sung = JSONArray(rows).getJSONObject(2)
+        fun withTagged(entry: JSONObject) = JSONArray().put(entry).put(sung).toString()
         val taggedTitles = listOf(
             "Accordian(Instrumental)", "Accordian - Inst.", "Accordian （伴奏版）",
             "Accordian (Instrumental Version)", "Accordian - Off-Vocal", "Accordian － Ｏｆｆ－Ｖｏｃａｌ",
             "Accordian (feat. Guest) (Instrumental)"
         )
         for (title in taggedTitles) {
-            val response = JSONArray(rows).put(1, JSONObject(tagged.toString()).put("trackName", title))
-            assertEquals(title, unmarked.copy(markedInstrumental = true), lookup(playing, response.toString()))
+            val response = withTagged(JSONObject(tagged.toString()).put("trackName", title))
+            assertEquals(title, unmarked.copy(markedInstrumental = true), lookup(playing, response))
         }
         for ((field, other) in listOf(
             "trackName" to "Accordian Extended",
@@ -65,8 +70,8 @@ class AlbumOnlyLyricsTest {
             "duration" to 150
         )) {
             val changed = JSONObject(tagged.toString()).put(field, other)
-            val response = JSONArray(rows).put(1, changed)
-            assertEquals(changed.toString(), unmarked, lookup(playing, response.toString()))
+            val response = withTagged(changed)
+            assertEquals(changed.toString(), unmarked, lookup(playing, response))
         }
     }
 
