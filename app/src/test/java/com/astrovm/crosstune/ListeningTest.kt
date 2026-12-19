@@ -1484,7 +1484,7 @@ class ListeningTest {
         waitForText("The chorus of Second Song")
         assertFalse(shown("The chorus of First Song"))
         assertNull(controllerModel().uiState.following)
-        assertNull(field(controllerModel(), "heardClock"))
+        assertNull(field(checkNotNull(field(controllerModel(), "lyricsTiming")), "heardClock"))
         assertTrue(HistoryStore(prefs()).load().any { it.metadata.title == "Second Song" })
         hearing.song("Second Song", 3.0)
         waitUntil(TIMEOUT_MS) { controllerModel().uiState.following?.clock?.positionMs == 3_000L }
@@ -2006,7 +2006,7 @@ class ListeningTest {
         PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
         shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
         launch()
-        val capture = ReflectionHelpers.getField<() -> Boolean>(controllerModel(), "mayCapture")
+        val capture = ReflectionHelpers.getField<() -> Boolean>(checkNotNull(field(controllerModel(), "playingNow")), "mayCapture")
 
         assertFalse("Shared sound alone can't be captured without microphone access", capture())
         allowMicrophone()
