@@ -647,6 +647,16 @@ class SungWordsTest {
         val lines = verse(0) + competing
         val heard = Sung(0, heard(verse(0), 12_000).words + HeardWord("echoes", 19_500))
         assertNull(SungAlignment.shiftMs(heard, fromTheStart, lines))
+
+        // Same check when the untimed LCS match lands on a timed word (word 0, word.ms != null) at a disagreeing
+        // negative offset (-7_900 ms) or just outside AGREE_MS (-401 ms and +401 ms, still inside GUESSED_AGREE_MS).
+        val competingTimedFar = LyricLine(15_000, "echoes Sing to me tonight under yellow moon")
+        assertNull(SungAlignment.shiftMs(heard, fromTheStart, verse(0) + competingTimedFar))
+        val competingTimedEdge = LyricLine(7_500, "echoes Sing to me tonight under yellow moon")
+        val timedMinus401 = Sung(0, heard(verse(0), 12_000).words + HeardWord("echoes", 19_499))
+        val timedPlus401 = Sung(0, heard(verse(0), 12_000).words + HeardWord("echoes", 20_301))
+        assertNull(SungAlignment.shiftMs(timedMinus401, fromTheStart, verse(0) + competingTimedEdge))
+        assertNull(SungAlignment.shiftMs(timedPlus401, fromTheStart, verse(0) + competingTimedEdge))
     }
 
     @Test
