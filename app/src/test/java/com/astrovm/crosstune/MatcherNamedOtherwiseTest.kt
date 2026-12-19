@@ -337,9 +337,15 @@ class MatcherNamedOtherwiseTest {
     fun strictHepburnRomajiWithGeminateAndNasalCodasRejectsUnrelatedKana() {
         val unrelated = listOf(song("さよなら", "sayonara000", "4:23"))
         // Syllabic n before consonant and at word end, m before b/p/m, geminate consonant, and t before ch.
-        assertEquals(null, find("Shimbun Kitte Matcha Kyun", 263_760, unrelated))
-        // Non-Hepburn coda ("m" before "k" or bare trailing "t") is not treated as unambiguous romaji.
+        assertEquals(null, find("Shinkai Shimbun Kitte Matcha Kyun", 263_760, unrelated))
+        assertEquals(null, find("Kondo Kyun", 263_760, unrelated))
+        // Standalone single-letter vowel morae ("Kou i", "Kyou no Uta") still count as strict Hepburn.
+        assertEquals(null, find("Kou i Kyun", 263_760, unrelated))
+        assertEquals(null, find("Kyou no Uta", 263_760, unrelated))
+        // Non-Hepburn coda ("m" before "k", trailing "m", "n" before "y", or bare trailing "t") is not treated as unambiguous romaji.
         assertEquals(WATCH + "sayonara000", find("Kimko Kyun", 263_760, unrelated))
+        assertEquals(WATCH + "sayonara000", find("Kim Kyun", 263_760, unrelated))
+        assertEquals(WATCH + "sayonara000", find("Kiny Kyun", 263_760, unrelated))
         assertEquals(WATCH + "sayonara000", find("Kimi Mat Kyun", 263_760, unrelated))
     }
 

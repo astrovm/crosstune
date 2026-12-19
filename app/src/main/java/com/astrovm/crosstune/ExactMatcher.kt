@@ -4090,16 +4090,23 @@ internal class ExactMatcher(
     }
 
     private fun hepburnStep(word: String, at: Int): Int {
-        for (len in minOf(3, word.length - at) downTo 1) {
-            if (word.substring(at, at + len) in HEPBURN_MORAE) return len
+        val left = word.length - at
+        return when {
+            left >= 3 && word.substring(at, at + 3) in HEPBURN_MORAE -> 3
+            left >= 2 && word.substring(at, at + 2) in HEPBURN_MORAE -> 2
+            word.substring(at, at + 1) in HEPBURN_MORAE -> 1
+            isHepburnCoda(word, at) -> 1
+            else -> 0
         }
+    }
+
+    private fun isHepburnCoda(word: String, at: Int): Boolean {
         val next = word.getOrNull(at + 1)
         val c = word[at]
-        val coda = (c == 'n' && (next == null || next !in "aiueoy")) ||
+        return (c == 'n' && (next == null || next !in "aiueoy")) ||
             (c == 'm' && next != null && next in "bpm") ||
             (c in "kstpgdb" && next == c) ||
             (c == 't' && word.startsWith("ch", at + 1))
-        return if (coda) 1 else 0
     }
 
     internal companion object {
