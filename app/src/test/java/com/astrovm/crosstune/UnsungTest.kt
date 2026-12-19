@@ -1537,7 +1537,7 @@ class UnsungTest {
 
         override suspend fun fetchModelIfAllowed() = fetchedIfAllowed()
 
-        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
+        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, align: (suspend (Sung) -> AlignmentWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
             val heard = answers.getOrElse(languages.size) { answers.last() }
             languages += language
             if (hang) awaitCancellation()

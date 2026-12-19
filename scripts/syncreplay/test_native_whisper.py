@@ -87,3 +87,6 @@ class NativeWhisperTest(unittest.TestCase):
 
     def test_decoder_allocation_failure_returns_no_scores(self):
         self.run_outcome("allocation-during-score")
+
+    def test_forced_alignment_returns_line_spans_and_guards_errors(self):
+        self.run_outcome("align")

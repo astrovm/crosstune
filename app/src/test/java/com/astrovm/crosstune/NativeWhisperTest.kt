@@ -49,20 +49,52 @@ class NativeWhisperTest {
     }
 
     @Test
+    fun nativeAlignmentEncodesUtf8LinesAndGuardsInvalidInputs() {
+        val engine = FakeEngine(handle = 19)
+        val whisper = checkNotNull(NativeWhisper.open(model, engine))
+        engine.aligned = longArrayOf(1_200L, 4_500L, 5_000L, 9_100L)
+        assertEquals(listOf(1_200L..4_500L, 5_000L..9_100L), whisper.align("ja", listOf("桜", "青空"), 20_000L))
+        assertEquals(1, engine.alignments.size)
+        val call = engine.alignments.single()
+        assertEquals(19L, call.handle)
+        assertEquals("ja", call.language)
+        assertEquals(listOf("桜", "青空"), call.lines)
+        assertEquals(20_000, call.durationMs)
+        assertTrue(call.threads in 1..4)
+
+        // Empty lines, non-positive duration, null answer, wrong length, or closed handle return null.
+        engine.aligned = longArrayOf(1_000L, 2_000L)
+        assertNull(whisper.align("ja", emptyList(), 20_000L))
+        assertNull(whisper.align("ja", listOf("桜"), 0L))
+        assertEquals(1, engine.alignments.size)
+        engine.aligned = null
+        assertNull(whisper.align(null, listOf("桜"), 20_000L))
+        engine.aligned = longArrayOf(1_000L)
+        assertNull(whisper.align("ja", listOf("桜"), 20_000L))
+
+        whisper.close()
+        engine.aligned = longArrayOf(1_000L, 2_000L)
+        assertNull(whisper.align("ja", listOf("桜"), 20_000L))
+    }
+
+    @Test
     fun theDefaultEngineCannotOpenAMissingFile() {
         assertNull(NativeWhisper.open(File("missing-native-model/does-not-exist.bin")))
     }
 
     private data class Read(val handle: Long, val sound: List<Float>, val language: String?, val threads: Int)
+    private data class AlignCall(val handle: Long, val language: String?, val lines: List<String>, val durationMs: Int, val threads: Int)
 
     private class FakeEngine(private val handle: Long = 17) : NativeWhisper.Engine {
         val libraries = mutableListOf<String>()
         val paths = mutableListOf<String>()
         val reads = mutableListOf<Read>()
+        val alignments = mutableListOf<AlignCall>()
         val closed = mutableListOf<Long>()
         var loadError: Throwable? = null
         var openError: Throwable? = null
         var answer: ByteArray? = null
+        var aligned: LongArray? = null
 
         override fun loadLibrary(name: String) {
             libraries += name
@@ -78,6 +110,11 @@ class NativeWhisperTest {
         override fun words(whisper: NativeWhisper, handle: Long, samples: FloatArray, language: String?, threads: Int): ByteArray? {
             reads += Read(handle, samples.toList(), language, threads)
             return answer
+        }
+
+        override fun align(whisper: NativeWhisper, handle: Long, language: String?, lines: Array<ByteArray>, durationMs: Int, threads: Int): LongArray? {
+            alignments += AlignCall(handle, language, lines.map { String(it, Charsets.UTF_8) }, durationMs, threads)
+            return aligned
         }
 
         override fun close(whisper: NativeWhisper, handle: Long) {

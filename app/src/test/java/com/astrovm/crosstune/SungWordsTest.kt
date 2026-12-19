@@ -809,6 +809,53 @@ class SungWordsTest {
     }
 
     @Test
+    fun hybridAlignmentUsesTheSameEncodedWindowAndPersistsInHeardSongs() = runBlocking {
+        val calls = mutableListOf<String>()
+        val decoder = object : WordHearing, LineAligner, Closeable {
+            override fun words(samples: FloatArray, language: String?): List<HeardWord> {
+                calls += "words:$language"
+                return listOf(HeardWord("さくらのはなびら", 5_000))
+            }
+
+            override fun align(language: String?, lines: List<String>, durationMs: Long): List<LongRange> {
+                calls += "align:$language:${lines.size}:$durationMs"
+                return List(lines.size) { 4_000L..8_000L }
+            }
+
+            override fun close() { calls += "close" }
+        }
+        val lines = listOf("さくらのはなびら")
+        val aligned = listener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, hearing = decoder)
+            .hear("ja", align = { sung ->
+                calls += "plan:${sung.startedAtMs}"
+                AlignmentWindow("ja", lines, mapOf(0 to 15_000L), 10_000L, 30_000L)
+            })
+        assertEquals(listOf("words:ja", "plan:1234", "align:ja:1:20000", "close"), calls)
+        assertEquals(mapOf(0 to 13_700L), aligned?.aligned)
+
+        // Null alignment window, non-aligner decoder, or empty alignment leave aligned empty.
+        val noPlan = listener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, hearing = decoder)
+            .hear("ja", align = { null })
+        assertEquals(emptyMap<Int, Long>(), noPlan?.aligned)
+        val plain = listener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, hearing = FakeWords(listOf(HeardWord("桜", 5_000))))
+            .hear("ja", align = { AlignmentWindow("ja", lines, mapOf(0 to 15_000L), 10_000L, 30_000L) })
+        assertEquals(emptyMap<Int, Long>(), plain?.aligned)
+
+        // HeardSongs round-trips aligned starts and ignores non-numeric keys or legacy JSON without aligned.
+        val cache = LookupCache(File(folder.root, "heard-cache.json"))
+        val store = HeardSongs(cache)
+        val song = MusicMetadata("Song", "Artist")
+        val saved = listOf(
+            HeardStretch(10_000L, 30_000L, listOf("桜" to 15_000L), mapOf(0 to 13_700L)),
+            HeardStretch(30_000L, 50_000L, listOf("風" to 35_000L)),
+        )
+        store.save(song, "さくらのはなびら", saved)
+        assertEquals(saved, store.load(song, "さくらのはなびら"))
+        cache.keep(HeardSongs.keyOf(song, "legacy"), """[{"from":10000,"to":30000,"words":[["桜",15000]],"aligned":{"bad":1,"0":13700}}]""")
+        assertEquals(listOf(HeardStretch(10_000L, 30_000L, listOf("桜" to 15_000L), mapOf(0 to 13_700L))), store.load(song, "legacy"))
+    }
+
+    @Test
     fun aSeparateReadingJobOwnsTheDecoderOnlyIfItAcceptsTheWork() = runBlocking {
         for (accepted in listOf(true, false)) {
             var closed = 0
