@@ -246,7 +246,7 @@ internal class ExactMatcher(
     private val unsure = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Lookup>>()
 
     /** When the wait started, by the clock used during it and the clock that survives a restart. */
-    private data class NameHold(val startedAt: Long, val wallTime: Long) {
+    private class NameHold(private val startedAt: Long, val wallTime: Long) {
         fun waiting(at: Long): Boolean = at - startedAt < UNSURE_FOR_MS
         fun pending(): Lookup = Lookup(Match.WaitingForNames, Retry(wallTime))
     }

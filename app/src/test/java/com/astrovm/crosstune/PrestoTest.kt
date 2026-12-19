@@ -92,6 +92,9 @@ class PrestoTest {
         assertEquals(MusicMetadata("Song", "John Ronald Reuel Tolkien"), Presto.song("JRR Tolkien: Song", listOf("John Ronald Reuel Tolkien")))
         // A mark on its own in a credit is no name to match.
         assertEquals(MusicMetadata("Song", "Jack Antonoff"), Presto.song("Jack ’ Antonoff: Song", listOf("Jack Antonoff")))
+        // A single lowercase letter is an initial, not a surname particle, so its order with later initials stays put.
+        assertEquals(MusicMetadata("Prelude", "Johann Sebastian Bach"), Presto.song("Bach, j. S.: Prelude", listOf("Johann Sebastian Bach")))
+        assertEquals(MusicMetadata("L. v. Beethoven: Sonata", "Ludwig Vbeethoven"), Presto.song("L. v. Beethoven: Sonata", listOf("Ludwig Vbeethoven")))
     }
 
     @Test

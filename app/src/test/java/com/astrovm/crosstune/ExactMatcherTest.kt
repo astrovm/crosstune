@@ -1493,6 +1493,11 @@ class ExactMatcherTest {
             """{"auto":{"results":[{"type":"t","name":"Song","band_name":"Band & ♪","item_url_root":"https://music.bandcamp.com","item_url_path":"https://music.bandcamp.com/track/song"}]}}"""
         )
         assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Band & ♪")) })
+        // Stripping "The" before an alphabetic symbol leaves an empty normalized candidate that must not match a bare suffix host.
+        respond(
+            """{"auto":{"results":[{"type":"t","name":"Song","band_name":"The ⓘ","item_url_root":"https://music.bandcamp.com","item_url_path":"https://music.bandcamp.com/track/song"}]}}"""
+        )
+        assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "The ⓘ")) })
     }
 
     @Test
@@ -9982,6 +9987,38 @@ class ExactMatcherTest {
             }
         }
         assertEquals(emptyList<String>(), odd)
+    }
+
+    @Test
+    fun repeatsSourceTitleRejectsPartialOrMismatchedParenthesizedRows() = runBlocking {
+        val song = MusicMetadata("Blue Sky", "Band", lengthMs = 240_000)
+        val apple = appleSong("Blue Sky", "Band", 180_000, id = 1) + "," + appleSong("Blue Sky", "Band", 240_000, id = 2)
+        val earlier = youTubeMusicRow("別曲", "Band • Album • 3:00", videoId = "earlier0000")
+        val partial = youTubeMusicRow("Other (青空) - Plain", "Band • Album • 4:00", videoId = "partial0000")
+        val mismatched = youTubeMusicRow("Other (青空) - Other (Aozora)", "Band • Album • 4:00", videoId = "mismatched0")
+        namesAndTabs(songs = listOf(earlier, partial), apple = mapOf("US" to apple))
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        namesAndTabs(songs = listOf(earlier, mismatched), apple = mapOf("US" to apple))
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+    }
+
+    @Test
+    fun duplicateRowsForTheSameVideoIdAreNotAmbiguous() = runBlocking {
+        val song = MusicMetadata("Blue Sky", "Band", lengthMs = 240_000)
+        val first = youTubeMusicRow("青空", "Band • Album A • 4:00", videoId = "same0000000")
+        val second = youTubeMusicRow("青空", "Band • Album B • 4:00", videoId = "same0000000")
+        namesAndTabs(songs = listOf(first, second), apple = mapOf("US" to appleSong("Blue Sky", "Band", 240_000)))
+        assertEquals("https://music.youtube.com/watch?v=same0000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+    }
+
+    @Test
+    fun emptyVideoBaseDoesNotMatchBlankRomanizedJapaneseTitle() = runBlocking {
+        val song = MusicMetadata("Fake Song", "Fake Band", lengthMs = 240_000)
+        val latin = appleSong("Fake Song", "Fake Band", 240_000)
+        val video = youTubeMusicRow("～Other Song", "Fake Band • 1M views • 4:00", videoId = "wrong000000")
+        namesAndTabs(videos = listOf(video), apple = mapOf("US" to latin), elsewhere = mapOf("JP" to latin))
+        val picker = ExactMatcher(fake.client(), "US", pick = { _, _, videos -> if (videos) 0 else null })
+        assertNull(picker.find(MusicService.YOUTUBE_MUSIC, song))
     }
 }
 

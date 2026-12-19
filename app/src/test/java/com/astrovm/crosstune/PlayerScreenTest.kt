@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -733,5 +736,65 @@ class PlayerScreenTest {
         compose.waitForIdle()
         // First in what plays next, the station by its name over its app's, as its player shows it.
         assertEquals(names.first + 1 to names.second + 1, count("Fake FM") to count("Fake Radio"))
+    }
+
+    @Test
+    fun scrollableUpNextPullConsumesReversalAndDoesNotMistakeListScrollForPull() {
+        val queued = (1..40).map { Queued("Queued $it", "Band", it.toLong()) }
+        val following = Following(PlaybackClock(25_000, 0, playing = true), "Player", canSeek = false, from = "Road trip", upNext = queued)
+        shown = UiState(canFollowApps = true, player = PlayerState(MusicMetadata("Song", "Band"), "Player", following = following, played = true))
+        var leakedPostDown = 0f
+        val parentConnection = object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f) leakedPostDown += available.y
+                return Offset.Zero
+            }
+        }
+        compose.setContent {
+            CrosstuneTheme {
+                Box(Modifier.nestedScroll(parentConnection)) {
+                    PlayerScreen(shown, ScreenActions())
+                }
+            }
+        }
+        compose.waitForIdle()
+        val upNext = context.getString(R.string.player_up_next)
+        compose.onNodeWithContentDescription("$upNext, Road trip").performClick()
+        compose.waitForIdle()
+        val fromLabel = compose.onNodeWithText(context.getString(R.string.player_playing_from))
+        fun headerTop() = fromLabel.fetchSemanticsNode().boundsInRoot.top
+        fun itemTop() = compose.onNodeWithText("Queued 10").fetchSemanticsNode().boundsInRoot.top
+        fun going() = compose.onAllNodes(hasText("Road trip"), useUnmergedTree = true).fetchSemanticsNodes().size == 2
+        val openedHeader = headerTop()
+        val itemOffset = itemTop() - openedHeader
+
+        // Pull down past the top of the scrollable list: onPostScroll must consume the drag rather than leak it to a parent.
+        leakedPostDown = 0f
+        compose.onNodeWithText("Queued 10").performTouchInput { down(center); moveBy(Offset(0f, 300f)) }
+        compose.waitForIdle()
+        assertTrue(going())
+        assertEquals(0f, leakedPostDown, 0.5f)
+        val pulledHeader = headerTop()
+        assertTrue("Expected pull down: $pulledHeader vs $openedHeader", pulledHeader > openedHeader + 50f)
+
+        // Push partway back up: onPreScroll must consume the upward delta so the sheet rises without scrolling the list.
+        compose.onNodeWithText("Queued 10").performTouchInput { moveBy(Offset(0f, -150f)) }
+        compose.waitForIdle()
+        assertTrue(going())
+        assertTrue("Expected sheet to rise back: ${headerTop()} vs $pulledHeader", headerTop() < pulledHeader - 20f)
+        assertEquals(itemOffset, itemTop() - headerTop(), 2f)
+
+        // Push past the top while still touching: once the pull returns to 0, the leftover delta scrolls the list.
+        compose.onNodeWithText("Queued 10").performTouchInput { moveBy(Offset(0f, -450f)); up() }
+        compose.waitForIdle()
+        assertFalse(going())
+        assertTrue("Expected list to scroll down after returning to top: ${itemTop() - headerTop()} vs $itemOffset", itemTop() - headerTop() < itemOffset - 100f)
+
+        // Flick down while scrolled down inside the list (never past top): onPostScroll sees available.y == 0 and must not start a pull.
+        compose.onNodeWithText("Queued 10").performTouchInput {
+            swipeDown(startY = centerY, endY = centerY + 80f, durationMillis = 30)
+        }
+        compose.waitForIdle()
+        fromLabel.assertIsDisplayed()
     }
 }

@@ -96,7 +96,8 @@ class PreviewAndThemeTest {
             }
         }
         composeRule.waitForIdle()
-        assertEquals(listOf(VioletLight, Lime, Lime), colors.take(3))
+        assertEquals(listOf(VioletLight, Color(0xFFC8F25A), Color(0xFFC8F25A)), colors.take(3))
+        assertEquals(Lime, colors[1])
     }
 
     @Test

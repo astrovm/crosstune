@@ -148,4 +148,20 @@ class SungChorusTest {
             Triple(2, 4_000, 6.0), Triple(5, 10_000, 8.0))
         assertEquals(mapOf(1 to 500L, 5 to 10_000L), found)
     }
+
+    @Test
+    fun anAlternativeChorusIncludesTheChainFollowingIt() {
+        // Best chain: 0 (1s, 16.0) -> 1 (3s, 2.0) -> 2 (6s, 2.0) = 20.0 (chorus threshold 18.0).
+        // First unplaced copy of line 1 is line 5 (2.5s, 1.0) -> chain 17.0 < 18.0.
+        // Second unplaced copy is line 3 (3s, 1.0) -> line 4 (5s, 1.5): ending 17.0 + starting 2.5 - 1.0 = 18.5 >= 18.0.
+        val found = candidates(
+            Triple(0, 1_000, 16.0),
+            Triple(1, 3_000, 2.0),
+            Triple(2, 6_000, 2.0),
+            Triple(5, 2_500, 1.0),
+            Triple(3, 3_000, 1.0),
+            Triple(4, 5_000, 1.5),
+        )
+        assertFalse(found.containsKey(1))
+    }
 }

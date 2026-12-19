@@ -1366,6 +1366,10 @@ class MatcherCasesTest {
                 editions = listOf("Live at Budokan" to 240_000), japan = japanese("偽の歌"), songs = listOf(
                     row("偽の歌", length = "3:30"), row("偽の歌 (ライブ)", "Live at Budokan", length = "4:00")
                 )),
+            Case("alias has live title on non-live album", "song1", lengthMs = 210_000, linkMs = 240_000,
+                editions = listOf("Live at Budokan" to 240_000), japan = japanese("偽の歌"), songs = listOf(
+                    row("偽の歌", length = "3:30"), row("偽の歌 (ライブ)", "Greatest Hits", length = "4:00")
+                )),
             Case("unrelated pair", "song0", lengthMs = 240_000, linkMs = 300_000,
                 editions = listOf("Fake Album" to 300_000), songs = listOf(
                     row("偽の歌", length = "5:00"), row("別の歌", length = "4:00"), row("別の歌 (ライブ)", length = "5:00")
