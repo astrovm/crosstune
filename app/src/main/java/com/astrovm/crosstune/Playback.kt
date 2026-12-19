@@ -2103,12 +2103,25 @@ internal class MediaSessionPlayback(
                 title, artist, lengthMs = controller.lengthOf(metadata, asked),
                 album = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM)?.ifBlank { null }
             )
-            MusicService.ofPackage(controller.packageName) == MusicService.YOUTUBE_MUSIC -> MetadataParsers.youtubeVideo(title, artist)
+            MusicService.ofPackage(controller.packageName) == MusicService.YOUTUBE_MUSIC ->
+                MetadataParsers.youtubeVideo(title, artist)?.let { it.copy(album = youtubeMusicInstrumentalAlbum(metadata, it.artist)) }
             // A computer's video, as KDE Connect shows one, is only a song when it says so plainly: a
             // talk show's "Show - Episode 12" isn't, though a video on the phone named so is taken as one.
             controller.mirrored() -> MetadataParsers.musicVideo(title, artist, byDash = false)
             else -> MetadataParsers.musicVideo(title, artist)
         }
+    }
+
+    /**
+     * When YouTube Music omits [MediaMetadata.METADATA_KEY_ALBUM], its display subtitle can still carry
+     * "Artist • Album" (or "Artist • Album • Year"). Recover only a confirmed instrumental album for the same artist,
+     * leaving regular videos unclassified as albums (Issue #1089).
+     */
+    private fun youtubeMusicInstrumentalAlbum(metadata: MediaMetadata, artist: String): String? {
+        val subtitle = metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: return null
+        val parts = subtitle.split(" • ")
+        if (parts.size < 2 || !SongNames.sameArtist(parts[0], artist)) return null
+        return parts[1].trim().takeIf(SongNames::albumOfInstrumentals)
     }
 
     /** The cover the app shows: its link on the web, or the picture itself; see [ownCover]. */

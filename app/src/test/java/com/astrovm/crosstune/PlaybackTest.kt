@@ -6616,6 +6616,59 @@ class PlaybackTest {
     }
 
     @Test
+    fun youTubeMusicAlbumlessSessionsRecoverOnlyAnInstrumentalAlbumFromDisplaySubtitle() {
+        allow()
+        sounding()
+        val music = MusicService.YOUTUBE_MUSIC.packageName
+        // When YouTube Music omits METADATA_KEY_ALBUM but puts "Artist • Instrumental Album" in DISPLAY_SUBTITLE,
+        // recover the instrumental album while keeping video classification intact.
+        for (subtitle in listOf(
+            "Madlib & Madvillain • Madvillainy Instrumentals",
+            "Madlib & Madvillain •  Madvillainy Instrumentals  • 2004"
+        )) {
+            ShadowMediaSessionManager.reset()
+            shadowOf(sessions).addController(
+                player(
+                    music, "YouTube Music", "Accordian", "Madlib & Madvillain",
+                    album = null, duration = 114_000,
+                    art = mapOf(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE to subtitle)
+                )
+            )
+            val now = requireNotNull(playback.nowPlaying())
+            assertEquals(subtitle, "Madvillainy Instrumentals", now.named.album)
+            assertEquals(subtitle, "Madvillainy Instrumentals", now.named.instrumentalAlbum)
+            assertNull(subtitle, now.offsetMs)
+            assertEquals(subtitle, true, followed(now.named).last()?.video)
+        }
+
+        // Regular videos and non-instrumental or mismatched subtitles stay album-less videos.
+        for ((title, artist, subtitle) in listOf(
+            Triple("Queen - Bohemian Rhapsody (Lyrics)", "7clouds", "7clouds"),
+            Triple("Never Gonna Give You Up", "Rick Astley", "Rick Astley • 1.6B views"),
+            Triple("Bohemian Rhapsody", "Queen", "Queen • A Night at the Opera"),
+            Triple("Accordian", "Madlib & Madvillain", "Other Artist • Madvillainy Instrumentals")
+        )) {
+            ShadowMediaSessionManager.reset()
+            shadowOf(sessions).addController(
+                player(
+                    music, "YouTube Music", title, artist,
+                    album = null, duration = 200_000,
+                    art = mapOf(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE to subtitle)
+                )
+            )
+            val now = requireNotNull(playback.nowPlaying())
+            assertNull(subtitle, now.named.album)
+            assertNull(subtitle, now.named.instrumentalAlbum)
+            assertEquals(subtitle, true, followed(now.named).last()?.video)
+        }
+
+        // An unparseable video title with no album still yields no song.
+        ShadowMediaSessionManager.reset()
+        shadowOf(sessions).addController(player(music, "YouTube Music", "(Official Video)", "Band", album = null))
+        assertNull(playback.nowPlaying())
+    }
+
+    @Test
     fun aBuildPatchedFromAnAppIsAskedAndOpenedAsThatApp() {
         val patched = "app.morphe.android.apps.youtube.music"
         val official = MusicService.YOUTUBE_MUSIC.packageName

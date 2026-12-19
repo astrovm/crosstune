@@ -564,7 +564,7 @@ class UnsungTest {
     @Test
     fun reopeningAnInstrumentalAlbumChecksLyricsTheOldAppShowed() {
         useAccordian()
-        lrclib = JSONArray(lrclib).apply { remove(1) }.toString()
+        lrclib = JSONArray(lrclib).apply { remove(1); remove(0) }.toString()
         openLyrics(::showsWords)
         checkNotNull(controller).destroyAndSettle()
         controller = null
@@ -1236,7 +1236,7 @@ class UnsungTest {
     fun anOldSavedSheetIsCheckedBeforeThePlayerPreviewsIt() {
         useAccordian()
         playsAccordian()
-        lrclib = JSONArray(lrclib).apply { remove(1) }.toString()
+        lrclib = JSONArray(lrclib).apply { remove(1); remove(0) }.toString()
         openAnywhere(::showsWords)
         checkNotNull(controller).destroyAndSettle()
         controller = null
@@ -1487,6 +1487,31 @@ class UnsungTest {
         composeRule.waitForIdle()
         assertTrue(shows(R.string.lyrics_instrumental))
         assertEquals(emptyList<String>(), problems())
+    }
+
+    @Test
+    fun untimedWordsInAWordlessGenreStayHiddenWithoutAVoice() {
+        genre = "Jazz"
+        lrclib = """[{"trackName":"Demo","artistName":"Band","plainLyrics":"Hold the light\nOut in the rain"}]"""
+        singing.answers = listOf(music)
+        openLyrics(shown = R.string.lyrics_instrumental)
+        waitUntil { singing.hears == 1 }
+        repeat(MainViewModel.VOICE_TRIES - 1) { passes(MainViewModel.VOICE_PAUSE_MS) }
+        assertTrue(shows(R.string.lyrics_instrumental))
+        assertFalse(showsWords())
+        assertEquals(emptyList<String>(), problems())
+    }
+
+    @Test
+    fun untimedWordsInAWordlessGenreShowOnceAVoiceIsHeard() {
+        genre = "Jazz"
+        lrclib = """[{"trackName":"Demo","artistName":"Band","plainLyrics":"Hold the light\nOut in the rain"}]"""
+        singing.answers = listOf(music, voice)
+        openLyrics(shown = R.string.lyrics_instrumental)
+        assertFalse(showsWords())
+        passes(MainViewModel.VOICE_PAUSE_MS)
+        waitUntil { showsWords() }
+        assertFalse(shows(R.string.lyrics_instrumental))
     }
 
     /** Hears [answers] in turn, the last for good, after doing [before]. */
