@@ -182,6 +182,12 @@ internal class LyricsTiming(
 
     /** The recording Shazam matched the hearings [gapTiming] holds to, as each has a gap of its own. */
     private var gapMatch: String? = null
+
+    /** Shazam gap in the player-lag range waiting for singing alignment to arbitrate. */
+    private var pendingGap: PendingGap? = null
+
+    /** Most recent singing shift measured against the raw player clock in this play. */
+    private var singingShiftMs: Long? = null
     private var autoCalibrating = false
     private var calibrationAttempted = false
 
@@ -652,7 +658,7 @@ internal class LyricsTiming(
      * they are: what's heard then tells how far Shazam's place is from theirs, once for the song.
      */
     private fun learnsGap(app: Following): Boolean {
-        if (app.streamClock) return false
+        if (app.streamClock || appLeadMs != null || pendingGap != null) return false
         val words = wordsMs() ?: return false
         return !app.video && app.durationMs != null && found()?.timedFor(app.durationMs) == true && syncPoints.isEmpty() &&
             uiState.lyricsFor?.let { !gapStore.knows(it, words) } == true
@@ -667,10 +673,70 @@ internal class LyricsTiming(
             gapTiming = LeadTiming()
         }
         val gap = heard.clock?.let { gapTiming.heard(app.clock, it, -MainViewModel.MAX_GAP_MS..MainViewModel.MAX_GAP_MS) } ?: return
-        gapStore.save(shown, words, match, gap)
-        TimingLog.note("gap $gap to match $match")
+        when (val decision = GapArbitrator.decide(gap, singingShiftMs)) {
+            is GapArbitration.Save -> {
+                gapStore.save(shown, words, match, decision.gapMs)
+                TimingLog.note("gap ${decision.gapMs} to match $match")
+            }
+            GapArbitration.Hold -> {
+                pendingGap = PendingGap(words, match, gap)
+                TimingLog.note("gap $gap to match $match held for singing")
+            }
+            is GapArbitration.PlayerLag -> TimingLog.note("gap $gap matches singing $singingShiftMs, player lag")
+            GapArbitration.Discard -> TimingLog.note("gap $gap discarded against singing $singingShiftMs")
+        }
         if (autoCalibrating) stopListeningAlong()
     }
+
+    /** Adjusts the current play's clock via [leadTaken] for transient player lag without persisting to [LeadStore]. */
+    private fun applyPlayerLag(app: Following, lagMs: Long): Following {
+        appLeadMs = lagMs
+        leadFromMs = app.clock.positionAt(now())
+        // Transient player lag on a normal-speed recording must not activate leadSpeed scaling.
+        leadSpeeds.clear()
+        val placed = inSong(app.copy(timingKnown = true))
+        uiState = uiState.copy(following = placed)
+        return placed
+    }
+
+    /**
+     * Records [shift] measured by singing against raw [foundLines] on the raw player clock and arbitrates
+     * any held [pendingGap]. Returns the transient player lag and updated [Following] when [appLeadMs] changed, else null.
+     */
+    fun arbitrateSingingShift(song: MusicMetadata, shift: Long, playing: Following): Pair<Long, Following>? {
+        if (appLeadMs != null || shownPoints.isNotEmpty()) return null
+        singingShiftMs = shift
+        val pending = pendingGap ?: return null
+        pendingGap = null
+        return when (val decision = GapArbitrator.decide(pending.gapMs, shift)) {
+            is GapArbitration.Save -> {
+                gapStore.save(song, pending.wordsMs, pending.match, decision.gapMs)
+                TimingLog.note("gap ${decision.gapMs} to match ${pending.match} confirmed by singing $shift")
+                null
+            }
+            is GapArbitration.PlayerLag -> {
+                TimingLog.note("player lag ${decision.lagMs} confirmed by singing $shift")
+                decision.lagMs to applyPlayerLag(playing, decision.lagMs)
+            }
+            else -> {
+                TimingLog.note("gap ${pending.gapMs} discarded by singing $shift")
+                null
+            }
+        }
+    }
+
+    /** Clears transient gap-arbitration state when playback restarts or seeks, and resets [gapTiming] on restarts. */
+    fun clearPlayGap(playing: Following, clearGapTiming: Boolean) {
+        pendingGap = null
+        singingShiftMs = null
+        if (!needsLead(playing)) appLeadMs = null
+        if (clearGapTiming) {
+            gapTiming = LeadTiming()
+            gapMatch = null
+        }
+    }
+
+    private data class PendingGap(val wordsMs: Long, val match: String, val gapMs: Long)
 
     /**
      * How fast [app] plays [shown] against how its words are timed, by how much faster or slower than
@@ -976,11 +1042,11 @@ internal class LyricsTiming(
         if (playing?.let(::playsAnother) == true) switchedPlay()
         playing?.recordingDuration(song)?.takeIf { it > 0 }?.let { playerLengthMs = it }
         // A video can first name itself after we finished listening or correcting by hand. A switch above clears the previous lead.
-        if (wasUnnamed && playing?.recording != null) {
+        if (wasUnnamed && playing?.recording != null && needsLead(playing)) {
             handGap = handGap?.let { hand -> hand.copy(leads = hand.leads.map { if (it.here) it.copy(app = playing) else it }) }
             appLeadMs?.let { keepLead(song, playing, it) }
         }
-        playing?.clock?.let(singingSync::noteClock)
+        playing?.let(singingSync::noteClock)
         // Listening by itself only lines up what the app plays: once it plays this no more, there's
         // nothing for it, and the microphone would hear the room, as between two songs.
         if (playing == null && autoCalibrating) {
@@ -1103,6 +1169,10 @@ internal class LyricsTiming(
         leadLengthMs = null
         leadTiming = LeadTiming()
         leadSpeeds.clear()
+        gapTiming = LeadTiming()
+        gapMatch = null
+        pendingGap = null
+        singingShiftMs = null
         calibrationAttempted = false
         liningCutShort = null
     }

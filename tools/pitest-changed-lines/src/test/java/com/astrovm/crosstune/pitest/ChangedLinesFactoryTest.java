@@ -533,12 +533,12 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(at(changedCall(sheets, "Chords.kt", "key", "(C)C", boundary), 933)));
         assertFalse(AppMutationExclusions.matches(at(changedCall(sheets + "$Letters", "Chords.kt", "firstOf", "(I)I", boundary), 933)));
         String listener = "com/astrovm/crosstune/SingingListener";
-        String hear = "(Ljava/lang/String;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;";
-        String nullHear = "replaced return value with null for com/astrovm/crosstune/SingingListener::hear";
-        assertTrue(AppMutationExclusions.matches(at(changedCall(listener, "SungWords.kt", "hear", hear, nullHear), 182)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(listener, "SungWords.kt", "hear", hear, nullHear), 150)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(listener, "SungWords.kt", "hear", hear, "negated conditional"), 182)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(listener, "SungWords.kt", "hearAgain", hear, nullHear), 182)));
+        String capture = "(Ljava/lang/String;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;";
+        String nullCapture = "replaced return value with null for com/astrovm/crosstune/SingingListener::capture";
+        assertTrue(AppMutationExclusions.matches(at(changedCall(listener, "SungWords.kt", "capture", capture, nullCapture), 208)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(listener, "SungWords.kt", "capture", capture, nullCapture), 150)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(listener, "SungWords.kt", "capture", capture, "negated conditional"), 208)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(listener, "SungWords.kt", "hearAgain", capture, nullCapture), 208)));
     }
 
     /** A mutant at [index] of [line] in [method] of [owner], in [file]. */

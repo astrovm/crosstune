@@ -345,7 +345,7 @@ internal class MainViewModel(
         { lyricsTiming.songMayNotHaveStarted() }, { lyricsTiming.byEar(it) },
         { song, points -> lyricsTiming.adjustedLines(song, points) }, { song, points -> lyricsTiming.setSync(song, points) },
         { lyricsTiming.showPoints(it) }, { lyricsTiming.followAgain() },
-        { lines, index -> lyricsSession.repeatWindow(lines, index) }, { lyricsSession.stopRepeating() }, { lyricsSession.repeatLine(it) }
+        { lines, index -> lyricsSession.repeatWindow(lines, index) }, { lyricsSession.stopRepeating() }, { lyricsSession.repeatLine(it) }, { song, shift, playing -> lyricsTiming.arbitrateSingingShift(song, shift, playing) }, { playing, clearGapTiming -> lyricsTiming.clearPlayGap(playing, clearGapTiming) }
     )
 
     /** Detects singing in songs with no found lyrics or held instrumental-marked lyrics. */
@@ -1202,6 +1202,41 @@ internal class MainViewModel(
             val oneLine = second.timeMs >= from + SingingListener.FIRST_SECONDS * 1_000L
             val atRisk = oneLine && starts.last().timeMs > next && starts.any { it.timeMs in next - SINGING_LEAD_MS..next }
             return if (atRisk) SINGING_LEAD_MS + OPENING_DECODE_MS else SINGING_LEAD_MS
+        }
+
+        /**
+         * How long after a window finishes recording at [hereMs] (at playback [speed]) to start
+         * recording the next window while this one decodes; null when no line could fall inside
+         * the decode pause. Before the first full window places the song ([aligned] is false),
+         * leave [OPENING_DECODE_MS] of extra lead so late-timed cues still record before a line starts.
+         */
+        internal fun preCaptureDelayMs(
+            lines: List<LyricLine>,
+            hereMs: Long,
+            speed: Float,
+            aligned: Boolean = false,
+        ): Long? {
+            val waitMs = untilSung(lines, hereMs, speed, after = hereMs, straightOn = false, timing = false) ?: return null
+            val leadMs = if (aligned) 0L else OPENING_DECODE_MS
+            return (waitMs - leadMs).coerceAtLeast(0L).takeIf { it < OPENING_DECODE_MS }
+        }
+
+        /** Whether a pre-capture that began recording at [startPosMs] still reaches the next wanted line(s) before the tail. */
+        internal fun preCaptureCovers(
+            lines: List<LyricLine>,
+            startPosMs: Long,
+            speed: Float,
+            after: Long?,
+            straightOn: Boolean = false,
+        ): Boolean {
+            if (straightOn) return true
+            val at = maxOf(startPosMs, after ?: startPosMs)
+            val usableEndMs = startPosMs + ((SingingListener.SECONDS * 1_000L - SINGING_TAIL_MS) * speed).toLong()
+            val starts = lines.filter { it.text.isNotBlank() && it.timeMs >= at }
+            val soloEnd = starts.firstOrNull { SungAlignment.canPlaceAlone(it, lines) }?.timeMs
+            val threeEnd = starts.getOrNull(SINGING_LINES - 1)?.timeMs
+            val targetEnd = listOfNotNull(soloEnd, threeEnd).minOrNull() ?: return false
+            return targetEnd < usableEndMs
         }
 
         /** How long ago the song can have been heard and still line up a video with it. */

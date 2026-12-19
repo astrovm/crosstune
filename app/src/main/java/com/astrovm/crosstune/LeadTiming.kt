@@ -48,6 +48,49 @@ internal class LeadTiming {
     }
 }
 
+/** Result of telling a player clock lag apart from a Shazam release-intro gap. */
+internal sealed interface GapArbitration {
+    /** Confirmed Shazam release-intro gap to persist in [ShazamGapStore]. */
+    data class Save(val gapMs: Long) : GapArbitration
+
+    /** Ambiguous player-lag range with no singing alignment yet: hold instead of saving. */
+    data object Hold : GapArbitration
+
+    /** Singing alignment matches the Shazam offset: apply as transient player lag, do not save as Shazam gap. */
+    data class PlayerLag(val lagMs: Long) : GapArbitration
+
+    /** Singing shows the lyrics sheet itself is far off or the adjusted gap is out of bounds: discard. */
+    data object Discard : GapArbitration
+}
+
+/**
+ * Distinguishes a transient player-clock lag (e.g. ~0.8-1.1 s on warm/throttled YouTube Music)
+ * from a genuine Shazam release-intro gap using singing alignment on the same raw player clock.
+ */
+internal object GapArbitrator {
+    /** Smallest offset that can pull lines past the 0.5 s target and needs singing to tell apart from player lag. */
+    const val PLAYER_LAG_MIN_MS = 500L
+
+    /**
+     * Arbitrates a Shazam-measured [gapMs] (`app.clock - shazam.clock`) using an optional
+     * [singingShiftMs] (`app.clock(when sung) - timedLineMs`) measured against the same raw player clock.
+     */
+    fun decide(
+        gapMs: Long,
+        singingShiftMs: Long?,
+        wordsOffMs: Long = MainViewModel.WORDS_OFF_MS,
+        nudgeMs: Long = MainViewModel.SINGING_NUDGE_MS,
+        maxGapMs: Long = MainViewModel.MAX_GAP_MS,
+    ): GapArbitration {
+        val inLagRange = abs(gapMs) in PLAYER_LAG_MIN_MS until wordsOffMs
+        if (singingShiftMs == null) return if (inLagRange) GapArbitration.Hold else GapArbitration.Save(gapMs)
+        if (abs(singingShiftMs) >= wordsOffMs) return GapArbitration.Discard
+        val trueGap = if (abs(singingShiftMs) < nudgeMs) gapMs else gapMs - singingShiftMs
+        if (inLagRange && abs(trueGap) < PLAYER_LAG_MIN_MS) return GapArbitration.PlayerLag(gapMs)
+        return if (abs(trueGap) <= maxGapMs) GapArbitration.Save(trueGap) else GapArbitration.Discard
+    }
+}
+
 /**
  * How far where the words are timed is from Shazam's place in the song, for each recording Shazam
  * matches it to: one may open with more than the release the words fit, and Shazam may match a
