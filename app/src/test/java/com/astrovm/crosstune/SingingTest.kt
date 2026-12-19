@@ -1916,6 +1916,65 @@ class SingingTest {
     }
 
     @Test
+    fun twoWhilesAcrossAnInterveningNoisyWhileStillCorroborateAndKeepTheWords() {
+        // As on Plastic Love, an unaligned noisy stretch between two agreeing whiles must not prevent corroboration.
+        lines = takeLines
+        lyricsTimedFor(null, takeTimes)
+        singing.answer = {
+            val now = SystemClock.elapsedRealtime()
+            when (singing.hears) {
+                1 -> Sung(now, listOf(2, 3).flatMap { takeWords(it, 0..2, 23_600, now) })
+                2 -> Sung(now, listOf(HeardWord("unrelated", 1_000), HeardWord("noise", 2_000)))
+                3 -> Sung(now, listOf(6, 7).flatMap { takeWords(it, 1..3, 24_800, now) })
+                else -> awaitCancellation()
+            }
+        }
+        openLyrics()
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        assertFalse(model().uiState.lyricsSynced)
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        assertFalse(model().uiState.lyricsSynced)
+        passes(20_000)
+        waitUntil { singing.hears == 3 && model().uiState.lyricsSynced }
+        assertEquals(takeTimes.map { it * 1_000L + 23_600L }, model().uiState.lyricLines.map { it.timeMs })
+        assertTrue(prefs().contains("lyrics_sync"))
+    }
+
+    @Test
+    fun aWhileEvictedPastTheCorroborationWindowDoesNotCorroborate() {
+        // While 1 hears weak words 23.6 s off; While 2 aligns at 0 ms (resetting singingTries without keeping syncPoints)
+        // and While 3 is noisy, evicting While 1 from the 2-while window before While 4 arrives at the same far shift.
+        lines = takeLines
+        lyricsTimedFor(null, takeTimes)
+        singing.answer = {
+            val now = SystemClock.elapsedRealtime()
+            when (singing.hears) {
+                1 -> Sung(now, listOf(2, 3).flatMap { takeWords(it, 0..2, 23_600, now) })
+                2 -> Sung(now, listOf(4, 5, 6).flatMap { takeWords(it, 0..2, 0, now) })
+                3 -> Sung(now, listOf(HeardWord("unrelated", 1_000), HeardWord("noise", 2_000)))
+                4 -> Sung(now, listOf(8, 9).flatMap { takeWords(it, 1..3, 24_800, now) })
+                else -> awaitCancellation()
+            }
+        }
+        openLyrics()
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        passes(20_000)
+        waitUntil { singing.hears == 3 }
+        passes(20_000)
+        waitUntil { singing.hears == 4 }
+        composeRule.waitForIdle()
+        assertFalse(model().uiState.lyricsSynced)
+        assertFalse(prefs().contains("lyrics_sync"))
+    }
+
+    @Test
     fun twoWhilesThatEachHeardTooLittleDontMoveWordsPutInTimeByHand() {
         twoWeakWhiles()
         openLyrics()
@@ -3853,6 +3912,101 @@ class SingingTest {
         // Only the first while's first seconds are heard again, as only they doubt the words.
         assertEquals(1, singing.agains)
         rest.complete(null)
+    }
+
+    @Test
+    fun aVoiceDeepInsideAnInstrumentalBreakDoesNotLiftTimingDoubt() {
+        // As on Bizarre Love Triangle (Issues #581, #725): once timing is doubted, an unmatched voice heard more than
+        // MAX_SHIFT_MS before the next timed line must not re-enable the unshifted sheet.
+        val times = listOf(2, 5, 8, 50, 53, 56)
+        lyricsTimedFor(null, times)
+        val last = CompletableDeferred<Sung?>()
+        singing.early = { if (singing.hears == 1) musicAlone() else Sung(SystemClock.elapsedRealtime(), listOf(HeardWord("la", 500))) }
+        singing.answer = { if (singing.hears == 1) musicAlone() else if (singing.hears == 2) Sung(SystemClock.elapsedRealtime(), listOf(HeardWord("la", 500))) else last.await() }
+        openLyrics()
+        plays()
+        passes(500)
+        waitUntil { singing.hears == 1 && model().uiState.following?.timingKnown == false }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertFalse(checkNotNull(model().uiState.following) { "Expected model().uiState.following to be non-null" }.timingKnown)
+        last.complete(null)
+    }
+
+    @Test
+    fun aVoiceAfterAllTimedLinesDoesNotLiftTimingDoubt() {
+        val times = listOf(2, 5, 8, 11, 14, 17)
+        lyricsTimedFor(null, times)
+        val last = CompletableDeferred<Sung?>()
+        singing.early = { if (singing.hears == 1) musicAlone() else Sung(SystemClock.elapsedRealtime(), listOf(HeardWord("la", 500))) }
+        singing.answer = { if (singing.hears == 1) musicAlone() else if (singing.hears == 2) Sung(SystemClock.elapsedRealtime(), listOf(HeardWord("la", 500))) else last.await() }
+        openLyrics()
+        plays()
+        passes(500)
+        waitUntil { singing.hears == 1 && model().uiState.following?.timingKnown == false }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertFalse(checkNotNull(model().uiState.following) { "Expected model().uiState.following to be non-null" }.timingKnown)
+        last.complete(null)
+    }
+
+    @Test
+    fun aVoiceExactlyMaxShiftBeforeTheNextLineStillLiftsTimingDoubt() {
+        // Boundary check: next.timeMs - voiceAt == MAX_SHIFT_MS lifts doubt; MAX_SHIFT_MS + 1 does not.
+        val times = listOf(2, 5, 8, 32, 35, 38)
+        lyricsTimedFor(null, times)
+        val rest = CompletableDeferred<Sung?>()
+        // At voiceAt = 22_000 ms (startedAt + 20_500 + 1_500), next line 32_000 ms is exactly MAX_SHIFT_MS (10_000 ms) ahead.
+        singing.early = { if (singing.hears == 1) musicAlone() else Sung(startedAt + 20_500, listOf(HeardWord("la", 1_500))) }
+        singing.answer = { if (singing.hears == 1) musicAlone() else rest.await() }
+        openLyrics()
+        plays()
+        passes(500)
+        waitUntil { singing.hears == 1 && model().uiState.following?.timingKnown == false }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertTrue(checkNotNull(model().uiState.following) { "Expected model().uiState.following to be non-null" }.timingKnown)
+        rest.complete(null)
+    }
+
+    @Test
+    fun aVoiceAtAWhileStartingExactlyOnATimedLineLiftsTimingDoubt() {
+        // Boundary check: a line starting at exact `start` (timeMs == start) counts as the next line in voiceNearLine.
+        lyricsTimedFor(null, timesMs = listOf(2_000L, 5_000L, 8_000L, 20_500L, 50_000L, 53_000L))
+        val rest = CompletableDeferred<Sung?>()
+        singing.early = { if (singing.hears == 1) musicAlone() else Sung(startedAt + 20_500, listOf(HeardWord("la", 500))) }
+        singing.answer = { if (singing.hears == 1) musicAlone() else rest.await() }
+        openLyrics()
+        plays()
+        passes(500)
+        waitUntil { singing.hears == 1 && model().uiState.following?.timingKnown == false }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertTrue(checkNotNull(model().uiState.following) { "Expected model().uiState.following to be non-null" }.timingKnown)
+        rest.complete(null)
+    }
+
+    @Test
+    fun aWholeWhileWithMusicAloneAfterEarlyInstrumentalVoiceKeepsTimingDoubted() {
+        // Early 8 s hears an unmatched voice inside a long break (voiced = true, doubt stays), then whole 20 s hears music alone (voiceAtMs == null).
+        val times = listOf(2, 5, 8, 50, 53, 56)
+        lyricsTimedFor(null, times)
+        val last = CompletableDeferred<Sung?>()
+        singing.early = { if (singing.hears == 1) musicAlone() else Sung(SystemClock.elapsedRealtime(), listOf(HeardWord("la", 500))) }
+        singing.answer = { if (singing.hears == 1) musicAlone() else if (singing.hears == 2) musicAlone() else last.await() }
+        openLyrics()
+        plays()
+        passes(500)
+        waitUntil { singing.hears == 1 && model().uiState.following?.timingKnown == false }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertFalse(checkNotNull(model().uiState.following) { "Expected model().uiState.following to be non-null" }.timingKnown)
+        last.complete(null)
     }
 
     @Test
