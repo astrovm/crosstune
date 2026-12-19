@@ -91,13 +91,13 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 33 prefers the audio recording to a video on Spotify.
  * Version 34 checks Apple's romanized credit and rules out an added part or a much longer namesake on YouTube.
  * Version 35 checks tied Deezer and TIDAL releases against the Apple album link (Issue #1509).
- * Version 36 checks the ordered tracks when Apple returns several editions for every barcode; 37 recognizes TVバージョン/TVヴァージョン and fullwidth tags on YouTube; 38 rejects foreign-kanji rows beside a named song row and yields competing another-script titles to the artist's own matching video (Issue #983).
+ * Version 36 checks the ordered tracks when Apple returns several editions for every barcode; 37 recognizes TVバージョン/TVヴァージョン and fullwidth tags on YouTube; 38 rejects foreign-kanji rows beside a named song row and yields competing another-script titles to the artist's own matching video; 39 rejects disjoint-kanji rows against known store kanji titles and unrelated pure-kana rows against unambiguous Japanese romaji titles (Issue #983).
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
 // FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
 // at those stay: it keeps each kind's at the higher of this and its own.
 internal const val MATCH_VERSION = 32
-internal const val YOUTUBE_SEARCH_MATCH_VERSION = 38
+internal const val YOUTUBE_SEARCH_MATCH_VERSION = 39
 /** The latest version that applies to every kind of answer. */
 internal const val BASE_MATCH_VERSION = 32
 
@@ -1992,7 +1992,7 @@ internal class ExactMatcher(
         if (!mightNameArtist && !(saysLive(metadata.title) && rowIsLive(row))) return false
         if (requestedRecording(metadata.title).part == null && numberedPartBeforeNotes(row.name) != null) return false
         if (names.linkedEdition?.let { it.live != rowIsLive(row) } == true) return false
-        if (unprovedSingle(row, metadata, names) || foreignKanjiBesideNamedRow(row, rows, names)) return false
+        if (unprovedSingle(row, metadata, names) || ruledOutInAnotherScript(row, rows, names)) return false
         return !ambiguous || namesTitleInRow(row, names) && !rowIsLive(row)
     }
 
@@ -2465,33 +2465,35 @@ internal class ExactMatcher(
         /** A row in kana that reads as none of the song's words, beside one that reads with one: ジェラス beside 夜空のイヤリング. */
         private fun readsOtherwise(row: Row): Boolean = words.isNotEmpty() && row.name.any(Readings::isKana) && readBeside && !readsLike(row)
 
-        /**
-         * A possible match can join whole words ("yozora no" for "yozorano") or shorten vowels ("toukyou" for
-         * "Tokyo"). Only a word read as typed in another row can rule this row out. The dictionary sometimes joins
-         * words, so try reading the parts on either side of a break between two kanji or two katakana, as in
-         * ナツ and マツリ in ナツマツリ. This keeps "ame" inside "kamera" and "nomi" across "yoru no michi" from
-         * counting as whole words. Hiragana isn't cut, so a word the dictionary reads that is the title's words run
-         * together, なつのひ's "natsuno" for "Natsu no Hi", reads like it too.
-         */
-        private fun readsLike(row: Row): Boolean {
-            val read = SongNames.wordList(reading(row.name))
-            val joined = read.joinToString("")
-            return words.any { word ->
-                spells(word, read) || (word in joined || shortVowels(word) in shortVowels(joined)) && readInCuts(word, row.name)
-            } || read.any { part -> part.length >= READ_WORD && titleWords.any { runsTogether(part, it) } }
-        }
-
-        /**
-         * Whether [name], cut in two where two kanji or two katakana meet, reads as [word] on either side. Each cut reads
-         * the whole name again, so only the first cuts that [MOST_CUT_LETTERS] letters pay for are read. A word past them
-         * is no word found: a name too long to cut says nothing of the title.
-         */
-        private fun readInCuts(word: String, name: String): Boolean =
-            (1 until name.length).asSequence().filter { sameRun(name[it - 1], name[it]) }.take(MOST_CUT_LETTERS / name.length)
-                .any { cut -> listOf(name.take(cut), name.drop(cut)).any { spells(word, SongNames.wordList(reading(it))) } }
+        private fun readsLike(row: Row): Boolean = readsLikeTitle(row.name, words, titleWords, ::reading)
 
         private fun reading(name: String): String = readings.getOrPut(name) { Readings.of(listOf(name), Script.JAPANESE).single().typed }
     }
+
+    /**
+     * A possible match can join whole words ("yozora no" for "yozorano") or shorten vowels ("toukyou" for
+     * "Tokyo"). Only a word read as typed in another row can rule this row out. The dictionary sometimes joins
+     * words, so try reading the parts on either side of a break between two kanji or two katakana, as in
+     * ナツ and マツリ in ナツマツリ. This keeps "ame" inside "kamera" and "nomi" across "yoru no michi" from
+     * counting as whole words. Hiragana isn't cut, so a word the dictionary reads that is the title's words run
+     * together, なつのひ's "natsuno" for "Natsu no Hi", reads like it too.
+     */
+    private fun readsLikeTitle(name: String, words: Set<String>, titleWords: List<List<String>>, reading: (String) -> String): Boolean {
+        val read = SongNames.wordList(reading(name))
+        val joined = read.joinToString("")
+        return words.any { word ->
+            spells(word, read) || (word in joined || shortVowels(word) in shortVowels(joined)) && readInCuts(word, name, reading)
+        } || read.any { part -> part.length >= READ_WORD && titleWords.any { runsTogether(part, it) } }
+    }
+
+    /**
+     * Whether [name], cut in two where two kanji or two katakana meet, reads as [word] on either side. Each cut reads
+     * the whole name again, so only the first cuts that [MOST_CUT_LETTERS] letters pay for are read. A word past them
+     * is no word found: a name too long to cut says nothing of the title.
+     */
+    private fun readInCuts(word: String, name: String, reading: (String) -> String): Boolean =
+        (1 until name.length).asSequence().filter { sameRun(name[it - 1], name[it]) }.take(MOST_CUT_LETTERS / name.length)
+            .any { cut -> listOf(name.take(cut), name.drop(cut)).any { spells(word, SongNames.wordList(reading(it))) } }
 
     /** The kanji of [name], simplified, each as Japan writes it where Japan's form is another: [JAPANS_FORMS]. */
     private fun kanjiOf(name: String): Set<Char> = Readings.simplified(name).filter(Readings::isHan).map { JAPANS_FORMS[it] ?: it }.toSet()
@@ -3995,7 +3997,7 @@ internal class ExactMatcher(
         recording: RequestedRecording, metadata: MusicMetadata, disco: DiscoRequest
     ): List<Row> {
         val narrowed = lengthOnly(candidates, rows, videos, names)
-            .filterNot { foreignKanjiBesideNamedRow(it, rows, names) }
+            .filterNot { ruledOutInAnotherScript(it, rows, names) }
         if (!hasSafeOwnVideo(videos, names, recording, metadata, disco) || !competingOtherScriptTitles(rows, names, metadata.linkLengthMs)) {
             return narrowed
         }
@@ -4035,6 +4037,70 @@ internal class ExactMatcher(
         rows.filter { anotherScriptSong(it, names) && fitsSource(it, sourceLength) }
             .map { SongNames.normalize(SongNames.bareTitle(it.name)) }
             .distinct().size > 1
+
+    private fun ruledOutInAnotherScript(row: Row, rows: List<Row>, names: Names): Boolean =
+        foreignKanjiBesideNamedRow(row, rows, names) || disjointKanjiFromStore(row, names) || unrelatedKanaForRomajiTitle(row, names)
+
+    /**
+     * A row whose bare title parts all carry kanji and share none with any known store bare kanji title (after simplifying
+     * and folding Japan's forms) is another song, such as "飴" for "雨" or "魂のルフラン" for "残酷な天使のテーゼ" (Issue #983).
+     * Kana spellings, bilingual rows with a non-kanji part, shared-kanji variants, Android <10, and failed regional
+     * lookups stay allowed.
+     */
+    private fun disjointKanjiFromStore(row: Row, names: Names): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || names.lookupCouldName(row.name)) return false
+        val kanjiNames = names.titles.map { kanjiOf(SongNames.bareTitle(it)) }.filter(Set<Char>::isNotEmpty)
+        if (kanjiNames.isEmpty()) return false
+        return row.titles.map { kanjiOf(SongNames.bareTitle(it)) }.none { part ->
+            part.isEmpty() || part.any { kanji -> kanjiNames.any { kanji in it } }
+        }
+    }
+
+    /**
+     * When every known title is Latin and at least one is unambiguously multi-word strict Hepburn Japanese romaji
+     * (carrying a Japanese-only mora like "kyu"/"tsu" or at least two Japanese particles), a pure-kana row whose
+     * reading shares no word with the title is another song, such as "さよなら" for "Kimini Mune Kyun" (Issue #983).
+     */
+    private fun unrelatedKanaForRomajiTitle(row: Row, names: Names): Boolean {
+        if (names.lookupCouldName(row.name) || names.titles.any(::namedInAnotherScript)) return false
+        val bare = SongNames.bareTitle(row.name)
+        if (!bare.any(Readings::isKana) || bare.any { it.isLetter() && !Readings.isKana(it) }) return false
+        val titleWords = names.titles.map { SongNames.wordList(SongNames.bareTitle(it)) }.filter(::isUnambiguousRomajiTitle)
+        if (titleWords.isEmpty()) return false
+        val words = titleWords.flatten().filter { it.length >= READ_WORD }.toSet()
+        return !readsLikeTitle(bare, words, titleWords) { Readings.of(listOf(it), Script.JAPANESE).single().typed }
+    }
+
+    private fun isUnambiguousRomajiTitle(words: List<String>): Boolean =
+        words.size >= MIN_ROMAJI_WORDS &&
+            words.any { it.length >= READ_WORD } &&
+            words.all(::isStrictHepburnWord) &&
+            (words.any(::hasJapaneseOnlyMora) || words.count { it in JAPANESE_TITLE_PARTICLES } >= MIN_ROMAJI_WORDS)
+
+    private fun hasJapaneseOnlyMora(word: String): Boolean = JAPANESE_ONLY_MORAE.any { it in word }
+
+    private fun isStrictHepburnWord(word: String): Boolean {
+        var i = 0
+        while (i < word.length) {
+            val step = hepburnStep(word, i)
+            if (step == 0) return false
+            i += step
+        }
+        return true
+    }
+
+    private fun hepburnStep(word: String, at: Int): Int {
+        for (len in minOf(3, word.length - at) downTo 1) {
+            if (word.substring(at, at + len) in HEPBURN_MORAE) return len
+        }
+        val next = word.getOrNull(at + 1)
+        val c = word[at]
+        val coda = (c == 'n' && (next == null || next !in "aiueoy")) ||
+            (c == 'm' && next != null && next in "bpm") ||
+            (c in "kstpgdb" && next == c) ||
+            (c == 't' && word.startsWith("ch", at + 1))
+        return if (coda) 1 else 0
+    }
 
     internal companion object {
         private val albumNames = listOf<(String) -> String>({ it }, SongNames::withoutEditionTag)
@@ -4186,6 +4252,32 @@ internal class ExactMatcher(
 
         /** The fewest letters of a word a reading shares with a title to say something: not "no", "wa" or "ga". */
         private const val READ_WORD = 3
+
+        /** Multi-word romaji titles (and at least two particles without a Japanese-only mora) avoid single-word false positives. */
+        private const val MIN_ROMAJI_WORDS = 2
+
+        private val HEPBURN_MORAE = setOf(
+            "a", "i", "u", "e", "o", "fu", "wa", "wo", "ya", "yu", "yo", "tsu",
+            "ka", "ki", "ku", "ke", "ko", "kya", "kyu", "kyo",
+            "ga", "gi", "gu", "ge", "go", "gya", "gyu", "gyo",
+            "sa", "su", "se", "so", "sha", "shi", "shu", "sho",
+            "za", "zu", "ze", "zo", "ja", "ji", "ju", "jo",
+            "ta", "te", "to", "cha", "chi", "chu", "cho",
+            "da", "de", "do",
+            "na", "ni", "nu", "ne", "no", "nya", "nyu", "nyo",
+            "ha", "hi", "he", "ho", "hya", "hyu", "hyo",
+            "ba", "bi", "bu", "be", "bo", "bya", "byu", "byo",
+            "pa", "pi", "pu", "pe", "po", "pya", "pyu", "pyo",
+            "ma", "mi", "mu", "me", "mo", "mya", "myu", "myo",
+            "ra", "ri", "ru", "re", "ro", "rya", "ryu", "ryo"
+        )
+
+        private val JAPANESE_ONLY_MORAE = setOf(
+            "tsu", "kya", "kyu", "kyo", "gya", "gyu", "gyo", "nya", "nyu", "nyo",
+            "hya", "hyu", "hyo", "bya", "byu", "byo", "pya", "pyu", "pyo", "rya", "ryu", "ryo"
+        )
+
+        private val JAPANESE_TITLE_PARTICLES = setOf("wa", "ga", "wo", "kara", "dake", "kimi", "boku", "watashi", "anata")
 
         /**
          * The most letters a row's name is read again, cut by cut from its start, to find a word in it. Every name of up
