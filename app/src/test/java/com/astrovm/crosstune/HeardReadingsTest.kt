@@ -148,6 +148,90 @@ class HeardReadingsTest {
     }
 
     @Test
+    fun bundledTableCoversCuratedLyricSubstitutionsAndCompoundsWithoutChangingDictionaryDefaults() = runBlocking {
+        fun check() {
+            val cases = listOf(
+                Triple("都会のりんかくが", "都会", listOf("とかい", "まち")),
+                Triple("生命に", "生命", listOf("いのち", "せいめい")),
+                Triple("時間を", "時間", listOf("じかん", "とき")),
+                Triple("瞬間を", "瞬間", listOf("しゅんかん", "とき")),
+                Triple("この宇宙を抱いて輝く", "宇宙", listOf("うちゅう", "そら")),
+                Triple("宙を", "宙", listOf("そら", "ちゅう")),
+                Triple("永遠に", "永遠", listOf("えいえん", "とわ")),
+                Triple("永久に", "永久", listOf("えいきゅう", "とわ")),
+                Triple("運命と", "運命", listOf("うんめい", "さだめ")),
+                Triple("一瞬の", "一瞬", listOf("いっしゅん", "ひととき")),
+                Triple("現在は", "現在", listOf("いま", "げんざい")),
+                Triple("理由を", "理由", listOf("りゆう", "わけ")),
+                Triple("春風が", "春風", listOf("しゅんぷう", "はるかぜ")),
+                Triple("前世から", "前世", listOf("ぜんせ", "ぜんせい")),
+                Triple("本気で", "本気", listOf("ほんき", "まじ")),
+                Triple("幸福な", "幸福", listOf("こうふく", "しあわせ")),
+                Triple("能力が", "能力", listOf("ちから", "のうりょく")),
+                Triple("破片", "破片", listOf("かけら", "はへん")),
+                Triple("何歳に", "何歳", listOf("いくつ", "なんさい")),
+                Triple("身体中を", "身体中", listOf("からだじゅう", "しんたいじゅう", "しんたいちゅう")),
+                Triple("十色のバタフライ", "十色", listOf("じゅういろ", "といろ")),
+            )
+            for ((text, word, expectedOptions) in cases) {
+                val read = Readings.of(listOf(text), Script.JAPANESE).single()
+                val found = AmbiguousReadings.bundled.candidates(read, emptyList()).first { it.text == word }
+                assertEquals(text, expectedOptions, found.options)
+            }
+            // Dictionary defaults stay unchanged for both table-policy compounds.
+            val bodyRead = Readings.of(listOf("身体中を"), Script.JAPANESE)
+            assertEquals("しんたいちゅうを", bodyRead.single().kana)
+            val bodyWord = AmbiguousReadings.bundled.candidates(bodyRead.single(), emptyList()).single()
+            assertEquals("身体中", bodyWord.text)
+            val bodyApplied = withHeardReadings(
+                bodyRead,
+                listOf(HeardReading(0, bodyWord.start, bodyWord.text, bodyWord.before, "からだじゅう")),
+                emptyList(),
+            ).single()
+            assertEquals("からだじゅうを", bodyApplied.kana)
+            assertEquals(Reader.HEARD, bodyApplied.parts.first().by)
+
+            val colorsRead = Readings.of(listOf("十色のバタフライ"), Script.JAPANESE)
+            assertEquals("じゅういろのバタフライ", colorsRead.single().kana)
+            val colorsWord = AmbiguousReadings.bundled.candidates(colorsRead.single(), emptyList()).single()
+            assertEquals("十色", colorsWord.text)
+            val colorsApplied = withHeardReadings(
+                colorsRead,
+                listOf(HeardReading(0, colorsWord.start, colorsWord.text, colorsWord.before, "といろ")),
+                emptyList(),
+            ).single()
+            assertEquals("といろのバタフライ", colorsApplied.kana)
+
+            // Longer dictionary compounds stay intact and are not falsely matched as sub-spans.
+            assertTrue(AmbiguousReadings.bundled.candidates(Readings.of(listOf("十人十色"), Script.JAPANESE).single(), emptyList()).isEmpty())
+            assertTrue(
+                AmbiguousReadings.bundled.candidates(
+                    LineReading(listOf(Ruby("大都会", "だいとかい")), "だいとかい", "daitokai"),
+                    emptyList(),
+                ).isEmpty(),
+            )
+
+            // Human ruby still protects curated lyric substitutions.
+            val cityRead = Readings.of(listOf("都会のりんかくが"), Script.JAPANESE).single()
+            assertTrue(AmbiguousReadings.bundled.candidates(cityRead, listOf("都会")).isEmpty())
+        }
+        check()
+        TestUniDic.reading(::check)
+
+        // End-to-end HeardReadingPlan disambiguation for a curated lyric substitution (都会 -> まち).
+        val cityLines = listOf("都会のりんかくが")
+        val cityRead = Readings.of(cityLines, Script.JAPANESE)
+        val plan = HeardReadingPlan(cityLines, cityRead, emptyList(), emptyList(), AmbiguousReadings.bundled)
+        val window = checkNotNull(plan.inWindow(listOf(LyricLine(2_000, cityLines[0], endMs = 4_000)), 0, 20_000))
+        val scores = checkNotNull(window.decode { _, silence ->
+            if (silence) floatArrayOf(-20f, -20f) else floatArrayOf(-20f, -5f)
+        })
+        val fixes = plan.heard(scores)
+        assertEquals(listOf(HeardReading(0, 0, "都会", "とかい", "まち")), fixes)
+        assertEquals("まちのりんかくが", withHeardReadings(cityRead, fixes, emptyList()).single().kana)
+    }
+
+    @Test
     fun theEdgeKanaOfTheSyllabaryAreNotParticlesAndAConjugationMustFit() {
         for (suffix in listOf("ぁ", "ゖ")) {
             assertTrue(table.candidates(tomorrow.copy(parts = listOf(Ruby("明日", "あした"), Ruby(suffix))), emptyList()).isEmpty())

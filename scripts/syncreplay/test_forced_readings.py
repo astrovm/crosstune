@@ -48,3 +48,20 @@ class ForcedReadingsTest(unittest.TestCase):
         self.assertEqual(2, tally["words"])
         self.assertEqual(1, tally["fixes"])
         self.assertEqual(1, tally["breaks"])
+
+    def test_lyric_readings_extracts_curated_substitutions_and_kotlin_source_compiles(self):
+        hearing = (replay.APP / "HeardReadings.kt").read_text()
+        curated = replay.lyric_readings(hearing)
+        self.assertEqual({"とかい", "まち"}, curated["都会"])
+        self.assertEqual({"いのち", "せいめい"}, curated["生命"])
+        self.assertEqual({"じかん", "とき"}, curated["時間"])
+        self.assertEqual({"からだじゅう", "しんたいじゅう"}, curated["身体中"])
+        self.assertEqual({"じゅういろ", "といろ"}, curated["十色"])
+        source = replay.kotlin_source(
+            (replay.APP / "Readings.kt").read_text(),
+            hearing,
+            (replay.APP / "SyncedLyrics.kt").read_text(),
+        )
+        self.assertIn("fun joinedKana(", source)
+        self.assertNotIn("AtomicReference", source)
+        self.assertEqual(1, source.count("private const val KATAKANA_TO_HIRAGANA"))
