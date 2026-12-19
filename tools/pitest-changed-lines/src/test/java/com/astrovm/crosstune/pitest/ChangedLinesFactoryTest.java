@@ -200,13 +200,13 @@ public class ChangedLinesFactoryTest {
         String add = "Replaced integer addition with subtraction";
         assertTrue(AppMutationExclusions.matches(changedCall(screen + "$2$1$1", file, "invokeSuspend", add)));
         assertTrue(AppMutationExclusions.matches(changedCall(screen + "$3$1", file, "invoke-ZmokQxo", add)));
-        assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, "lambda__2089500128$lambda$0",
+        assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, "lambda__1570207841$lambda$0",
             "removed call to com/astrovm/crosstune/LyricsScreenKt::access$LoadingLines")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen + "$2$1$1", file, "invokeSuspend", "negated conditional")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen + "$3$1", file, "invoke-ZmokQxo", "negated conditional")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen + "$3$1", file, "invoke", add)));
         assertFalse(AppMutationExclusions.matches(changedCall("com/astrovm/crosstune/LyricsScreenKt", file, "invokeSuspend", add)));
-        assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, "lambda__2089500128$lambda$0",
+        assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, "lambda__1570207841$lambda$0",
             "removed call to com/astrovm/crosstune/LyricsScreenKt::access$LyricsMessage")));
         assertFalse(AppMutationExclusions.matches(changedCall("com/astrovm/crosstune/LyricsScreenKt$LyricsScreen$9", file,
             "invoke_ek8zF_U$lambda$0$2$0$8$1$0$0", "removed call to androidx/compose/ui/semantics/SemanticsPropertiesKt::setContentDescription")));
@@ -876,7 +876,7 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(changedCall(projectM, file, "open", "(II)Z", "negated conditional")));
         assertFalse(AppMutationExclusions.matches(changedCall(projectM, file, "open", "(II)Z", "replaced boolean return with true for " + projectM + "::open")));
         assertFalse(AppMutationExclusions.matches(changedCall(projectM, file, "size", "(II)V", "removed call to " + projectM + "::nativeDraw")));
-        assertFalse(AppMutationExclusions.matches(changedCall(projectM, file, "darken", "(FF)V", "removed call to android/opengl/GLES30::glDrawArrays")));
+        assertFalse(AppMutationExclusions.matches(changedCall(projectM, file, "darken", "(F)V", "removed call to android/opengl/GLES30::glDrawArrays")));
         assertFalse(AppMutationExclusions.matches(changedCall(projectM + "$Companion", file, "start", "(II)Z", "negated conditional")));
         // The frames' size set through projectM, and what the window behind the words hands it.
         String companion = projectM + "$Companion";
