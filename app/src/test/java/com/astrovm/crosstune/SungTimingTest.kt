@@ -1511,6 +1511,11 @@ class SungTimingTest {
         assertEquals(mapOf(1 to 11_200L), SungTiming.alignWindow(oneLine, exactEdge))
         val upperEdge = LineAligner { _, requested, _ -> List(requested.size) { 19_000L..19_500L } }
         assertEquals(mapOf(1 to 28_700L), SungTiming.alignWindow(oneLine, upperEdge))
+        // Zero-duration span (span.first == span.last) in one pass is accepted when the paired pass brings mean duration >= 200 ms.
+        val zeroSpan = LineAligner { _, requested, _ ->
+            if (requested.size == 1) listOf(5_000L..5_000L) else listOf(1_000L..2_000L, 5_000L..5_400L, 18_000L..19_000L)
+        }
+        assertEquals(mapOf(1 to 14_700L), SungTiming.alignWindow(oneLine, zeroSpan))
         val edgePlaced = AlignmentWindow("ja", jp, mapOf(0 to 9_000L, 3 to 30_000L), 10_000L, 30_000L)
         val edgeCalls = mutableListOf<List<String>>()
         val edgeResult = SungTiming.alignWindow(edgePlaced, LineAligner { _, req, _ -> edgeCalls += req; List(req.size) { 5_000L..6_000L } })
