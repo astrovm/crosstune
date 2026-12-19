@@ -7,6 +7,7 @@
 #include "whisper-scoring.h"
 
 extern "C" size_t crosstune_whisper_cross_cache(whisper_context*, void*, bool);
+extern "C" int crosstune_whisper_align_dtw(whisper_context*, const char*, const whisper_token*, int, int, int, int64_t*);
 
 namespace {
 struct Session {
@@ -84,6 +85,7 @@ JNIEXPORT jbyteArray JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeWord
     params.print_special = false;
     params.print_timestamps = false;
     const char* lang = language == nullptr ? nullptr : env->GetStringUTFChars(language, nullptr);
+    if (language != nullptr && lang == nullptr) return nullptr;
     params.language = lang == nullptr ? "auto" : lang;
     jsize count = env->GetArrayLength(samples);
     WindowEncoding window;
@@ -185,6 +187,82 @@ JNIEXPORT jfloatArray JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeSco
 } catch (...) {
     session(instance)->ready_to_score = false;
     return nullptr;
+}
+
+// Align known lines against the window already encoded on this context via cross-attention DTW.
+// Returns [start0Ms, end0Ms, start1Ms, end1Ms, ...] relative to the window start, or null on failure.
+JNIEXPORT jlongArray JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeAlign(
+    JNIEnv* env, jobject, jlong instance, jstring language, jobjectArray lines, jint durationMs, jint threads) {
+    auto* opened = session(instance);
+    if (!opened->ready_to_score || durationMs <= 0) return nullptr;
+    auto* ctx = opened->context;
+    const char* lang = language == nullptr ? nullptr : env->GetStringUTFChars(language, nullptr);
+    if (language != nullptr && lang == nullptr) return nullptr;
+    jlongArray result = nullptr;
+    try {
+        const jsize count = env->GetArrayLength(lines);
+        std::vector<whisper_token> tokens;
+        std::vector<std::pair<int, int>> spans;
+        spans.reserve(count);
+        bool ok = count > 0;
+        for (jsize i = 0; i < count && ok; ++i) {
+            auto line = static_cast<jbyteArray>(env->GetObjectArrayElement(lines, i));
+            if (line == nullptr) {
+                ok = false;
+                break;
+            }
+            const auto length = env->GetArrayLength(line);
+            std::string text;
+            if (length > 0) {
+                if (!tokens.empty()) text.push_back(' ');
+                const size_t offset = text.size();
+                text.resize(offset + static_cast<size_t>(length));
+                env->GetByteArrayRegion(line, 0, length, reinterpret_cast<jbyte*>(text.data() + offset));
+            }
+            env->DeleteLocalRef(line);
+            if (env->ExceptionCheck()) {
+                ok = false;
+                break;
+            }
+            const int n = text.empty() ? 0 : whisper_token_count(ctx, text.c_str());
+            const int start = static_cast<int>(tokens.size());
+            if (n > 0) {
+                tokens.resize(static_cast<size_t>(start + n));
+                if (whisper_tokenize(ctx, text.c_str(), tokens.data() + start, n) != n) {
+                    ok = false;
+                    break;
+                }
+            }
+            spans.emplace_back(start, static_cast<int>(tokens.size()));
+        }
+        if (ok && !tokens.empty()) {
+            std::vector<int64_t> out(tokens.size(), -1);
+            const int n_frames = std::min(3000, static_cast<int>(durationMs / 10));
+            const int aligned = crosstune_whisper_align_dtw(
+                ctx, lang == nullptr ? "" : lang, tokens.data(), static_cast<int>(tokens.size()),
+                n_frames, threads, out.data());
+            if (aligned >= 0) {
+                std::vector<jlong> times;
+                times.reserve(static_cast<size_t>(count) * 2);
+                for (const auto& [a, b] : spans) {
+                    if (a < b) {
+                        times.push_back(out[a] < 0 ? -1 : out[a] * 10);
+                        times.push_back(out[b - 1] < 0 ? -1 : out[b - 1] * 10);
+                    } else {
+                        times.push_back(-1);
+                        times.push_back(-1);
+                    }
+                }
+                result = env->NewLongArray(static_cast<jsize>(times.size()));
+                if (result != nullptr) env->SetLongArrayRegion(result, 0, static_cast<jsize>(times.size()), times.data());
+            }
+        }
+    } catch (...) {
+        opened->ready_to_score = false;
+        result = nullptr;
+    }
+    if (lang != nullptr) env->ReleaseStringUTFChars(language, lang);
+    return result;
 }
 
 }

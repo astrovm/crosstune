@@ -1477,4 +1477,145 @@ class SungTimingTest {
         val heardUnspacedFirst = listOf("えお" to 10_000L + SungTiming.HEARD_LATE_MS) + heardAs(12_000, unspacedFirst[1], "rivar ah me id")
         assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(unspacedFirst, listOf(heard(8_000, heardUnspacedFirst)), 100_000))
     }
+
+    @Test
+    fun hybridAlignmentRefinesAgreedUnspacedLinesAndGuardsBoundaries() {
+        val jp = listOf("朝の光", "さくらのはなびら", "青空に光る星", "夕暮れの風")
+        val calls = mutableListOf<Triple<String?, List<String>, Long>>()
+        val aligner = LineAligner { language, requested, durationMs ->
+            calls += Triple(language, requested, durationMs)
+            when (requested.size) {
+                2 -> listOf(4_000L..8_000L, 10_000L..14_000L)
+                4 -> listOf(500L..3_000L, 4_400L..8_200L, 10_800L..14_200L, 16_000L..19_000L)
+                else -> error("unexpected span $requested")
+            }
+        }
+        val window = AlignmentWindow("ja", jp, mapOf(1 to 14_000L, 2 to 20_000L), 10_000L, 30_000L)
+        // Average of (4000, 4400) minus 300 = 3900 -> 13900; average of (10000, 10800) minus 300 = 10100 -> 20100.
+        assertEquals(mapOf(1 to 13_900L, 2 to 20_100L), SungTiming.alignWindow(window, aligner))
+        assertEquals(listOf(Triple("ja", jp.subList(1, 3), 20_000L), Triple("ja", jp, 20_000L)), calls)
+
+        // When the window already spans all lines, padding adds nothing and aligner runs once.
+        calls.clear()
+        val full = AlignmentWindow("ja", jp.take(2), mapOf(0 to 14_000L, 1 to 20_000L), 10_000L, 30_000L)
+        assertEquals(mapOf(0 to 13_700L, 1 to 19_700L), SungTiming.alignWindow(full, aligner))
+        assertEquals(1, calls.size)
+
+        // Exact boundary checks: edge 1000..19000, end <= 19500, agreement <= 1000, duration >= 200,
+        // and placed lines right on window boundaries (line 0 at fromMs - 1000, lastIndex at toMs).
+        val exactEdge = LineAligner { _, requested, _ ->
+            if (requested.size == 1) listOf(1_000L..1_200L) else listOf(2_000L..19_500L, 2_000L..2_200L, 19_000L..19_500L).take(requested.size)
+        }
+        val oneLine = AlignmentWindow("ja", listOf("朝の光", "さくら", "夕暮れ"), mapOf(1 to 12_000L), 10_000L, 30_000L)
+        // span0=[1] gives 1000..1200, span1=[0,1,2] gives index 1 = 2000..2200 -> diff 1000 (allowed), avg start 1500, avg end 1700 (dur 200 allowed).
+        assertEquals(mapOf(1 to 11_200L), SungTiming.alignWindow(oneLine, exactEdge))
+        val upperEdge = LineAligner { _, requested, _ -> List(requested.size) { 19_000L..19_500L } }
+        assertEquals(mapOf(1 to 28_700L), SungTiming.alignWindow(oneLine, upperEdge))
+        // Zero-duration span (span.first == span.last) in one pass is accepted when the paired pass brings mean duration >= 200 ms.
+        val zeroSpan = LineAligner { _, requested, _ ->
+            if (requested.size == 1) listOf(5_000L..5_000L) else listOf(1_000L..2_000L, 5_000L..5_400L, 18_000L..19_000L)
+        }
+        assertEquals(mapOf(1 to 14_700L), SungTiming.alignWindow(oneLine, zeroSpan))
+        val edgePlaced = AlignmentWindow("ja", jp, mapOf(0 to 9_000L, 3 to 30_000L), 10_000L, 30_000L)
+        val edgeCalls = mutableListOf<List<String>>()
+        val edgeResult = SungTiming.alignWindow(edgePlaced, LineAligner { _, req, _ -> edgeCalls += req; List(req.size) { 5_000L..6_000L } })
+        assertEquals(mapOf(0 to 14_700L, 3 to 14_700L), edgeResult)
+        assertEquals(listOf(jp), edgeCalls)
+
+        // Reject: non-positive duration (without calling aligner), spaced-only lines, out-of-window placements, null/mismatched aligner results (short-circuiting span1).
+        calls.clear()
+        assertEquals(emptyMap<Int, Long>(), SungTiming.alignWindow(window.copy(placed = mapOf(1 to 10_000L), toMs = window.fromMs, audioDurationMs = 0L), aligner))
+        assertEquals(emptyList<Triple<String?, List<String>, Long>>(), calls)
+        assertEquals(emptyMap<Int, Long>(), SungTiming.alignWindow(window.copy(lines = listOf("Hello", "World", "Again", "Now")), aligner))
+        assertEquals(emptyMap<Int, Long>(), SungTiming.alignWindow(window.copy(placed = mapOf(-1 to 15_000L, 1 to 8_999L, 2 to 30_001L, 4 to 15_000L)), aligner))
+        var failCalls = 0
+        assertEquals(emptyMap<Int, Long>(), SungTiming.alignWindow(window, LineAligner { _, _, _ -> failCalls++; null }))
+        assertEquals(1, failCalls)
+        failCalls = 0
+        assertEquals(emptyMap<Int, Long>(), SungTiming.alignWindow(window, LineAligner { _, _, _ -> failCalls++; emptyList() }))
+        assertEquals(1, failCalls)
+        var secondFail = 0
+        assertEquals(emptyMap<Int, Long>(), SungTiming.alignWindow(window, LineAligner { _, req, _ -> if (secondFail++ == 0) List(req.size) { 5_000L..6_000L } else null }))
+
+        // Reject: start < 1000, start > 19000, end < start (e.g. failed -1), end > 19500, disagreement > 1000, duration < 200, or line past MAX_LINES=14 cap.
+        val badCases = listOf(
+            (999L..5_000L) to (1_000L..5_000L),
+            (1_000L..5_000L) to (999L..5_000L),
+            (19_001L..19_400L) to (19_000L..19_400L),
+            (5_000L..-1L) to (5_000L..12_000L),
+            (5_000L..12_000L) to (5_000L..-1L),
+            (5_000L..19_501L) to (5_000L..19_000L),
+            (5_000L..19_000L) to (5_000L..19_501L),
+            (5_000L..6_000L) to (6_001L..7_000L),
+            (5_000L..5_199L) to (5_000L..5_199L),
+        )
+        for ((firstSpan, secondSpan) in badCases) {
+            val bad = LineAligner { _, req, _ ->
+                if (req.size == 1) listOf(firstSpan) else listOf(1_000L..2_000L, secondSpan, 18_000L..19_000L)
+            }
+            assertEquals("$firstSpan vs $secondSpan", emptyMap<Int, Long>(), SungTiming.alignWindow(oneLine, bad))
+        }
+
+        // Variable playback speed passes wall-clock audio duration to DTW and scales audio offsets to song time.
+        val speedCalls = mutableListOf<Long>()
+        val speedAligner = LineAligner { _, req, durationMs ->
+            speedCalls += durationMs
+            List(req.size) { 10_000L..12_000L }
+        }
+        val fast = AlignmentWindow("ja", jp.take(2), mapOf(0 to 25_000L), fromMs = 10_000L, toMs = 50_000L, audioDurationMs = 20_000L, speed = 2f)
+        assertEquals(mapOf(0 to 29_400L), SungTiming.alignWindow(fast, speedAligner))
+        val slow = AlignmentWindow("ja", jp.take(2), mapOf(0 to 15_000L), fromMs = 10_000L, toMs = 20_000L, audioDurationMs = 20_000L, speed = 0.5f)
+        assertEquals(mapOf(0 to 14_850L), SungTiming.alignWindow(slow, speedAligner))
+        assertEquals(listOf(20_000L, 20_000L, 20_000L, 20_000L), speedCalls)
+        // Span cap at 14 lines: line 15 is outside span0 (0..13), and line 14 is in span0 (1..14) but outside padded span1 (0..13).
+        val many = List(16) { "さくら${'あ' + it}" }
+        val capped = AlignmentWindow("ja", many, mapOf(0 to 12_000L, 15 to 25_000L), 10_000L, 30_000L)
+        val capCalls = mutableListOf<Int>()
+        val capAligner = LineAligner { _, req, _ -> capCalls += req.size; List(req.size) { 5_000L..6_000L } }
+        assertEquals(mapOf(0 to 14_700L), SungTiming.alignWindow(capped, capAligner))
+        assertEquals(listOf(14), capCalls)
+        val shiftedCap = AlignmentWindow("ja", many, mapOf(1 to 12_000L, 14 to 25_000L), 10_000L, 30_000L)
+        capCalls.clear()
+        assertEquals(mapOf(1 to 14_700L), SungTiming.alignWindow(shiftedCap, capAligner))
+        assertEquals(listOf(14, 14), capCalls)
+    }
+
+    @Test
+    fun alignedStretchStartsRefineLinesPreferringCenteredObservationsAndPreservingOrder() {
+        val jp = listOf("さくらのはなびら", "青空に光る星", "夕暮れの風吹く")
+        val w0 = jp[0] to 14_000L + SungTiming.HEARD_LATE_MS
+        val w1 = jp[1] to 18_000L + SungTiming.HEARD_LATE_MS
+        val w2 = jp[2] to 22_000L + SungTiming.HEARD_LATE_MS
+        // Stretch 1 puts line 1 near start edge (margin 7.2s), stretch 2 near end edge (margin 2s), stretch 3 centered (margin 9.8s) -> picks stretch 3.
+        val edge = HeardStretch(10_000L, 30_000L, listOf(w0, w1, w2), aligned = mapOf(1 to 17_200L))
+        val endEdge = HeardStretch(0L, 20_000L, listOf(w0, w1), aligned = mapOf(1 to 18_000L))
+        val centered = HeardStretch(8_000L, 28_000L, listOf(w0, w1, w2), aligned = mapOf(1 to 17_800L))
+        assertEquals(mapOf(0 to 14_000L, 1 to 17_800L, 2 to 22_000L), SungTiming.linesMs(jp, listOf(edge, endEdge, centered), 60_000L))
+
+        // Shifts over 4000 ms are rejected; shifts of exactly 4000 ms are kept if ordered.
+        val tooFar = HeardStretch(10_000L, 30_000L, listOf(w0, w1, w2), aligned = mapOf(0 to 9_999L, 2 to 26_001L))
+        assertEquals(mapOf(0 to 14_000L, 1 to 18_000L, 2 to 22_000L), SungTiming.linesMs(jp, listOf(tooFar), 60_000L))
+        val exactMax = HeardStretch(10_000L, 30_000L, listOf(w0, w1, w2), aligned = mapOf(0 to 10_000L, 2 to 26_000L))
+        assertEquals(mapOf(0 to 10_000L, 1 to 18_000L, 2 to 26_000L), SungTiming.linesMs(jp, listOf(exactMax), 60_000L))
+
+        // Monotone guard: crossing the previous or next line (within max shift) reverts to base; matching a neighbor is allowed.
+        val close = listOf(jp[0] to 15_000L + SungTiming.HEARD_LATE_MS, w1, jp[2] to 21_000L + SungTiming.HEARD_LATE_MS)
+        val crossPrev = HeardStretch(10_000L, 30_000L, close, aligned = mapOf(1 to 14_999L))
+        assertEquals(mapOf(0 to 15_000L, 1 to 18_000L, 2 to 21_000L), SungTiming.linesMs(jp, listOf(crossPrev), 60_000L))
+        val touchPrev = HeardStretch(10_000L, 30_000L, close, aligned = mapOf(1 to 15_000L))
+        assertEquals(mapOf(0 to 15_000L, 1 to 15_000L, 2 to 21_000L), SungTiming.linesMs(jp, listOf(touchPrev), 60_000L))
+        val crossNext = HeardStretch(10_000L, 30_000L, close, aligned = mapOf(1 to 21_001L))
+        assertEquals(mapOf(0 to 15_000L, 1 to 18_000L, 2 to 21_000L), SungTiming.linesMs(jp, listOf(crossNext), 60_000L))
+        val touchNext = HeardStretch(10_000L, 30_000L, close, aligned = mapOf(1 to 21_000L))
+        assertEquals(mapOf(0 to 15_000L, 1 to 21_000L, 2 to 21_000L), SungTiming.linesMs(jp, listOf(touchNext), 60_000L))
+
+        // Cascading monotone revert: reverting line 1 to base (12_000) exposes line 0 (13_500 > 12_000), so a second pass reverts line 0 too.
+        val cascadeBase = listOf(
+            jp[0] to 10_000L + SungTiming.HEARD_LATE_MS,
+            jp[1] to 12_000L + SungTiming.HEARD_LATE_MS,
+            jp[2] to 14_000L + SungTiming.HEARD_LATE_MS,
+        )
+        val cascade = HeardStretch(8_000L, 28_000L, cascadeBase, aligned = mapOf(0 to 13_500L, 1 to 15_000L, 2 to 14_000L))
+        assertEquals(mapOf(0 to 10_000L, 1 to 12_000L, 2 to 14_000L), SungTiming.linesMs(jp, listOf(cascade), 60_000L))
+    }
 }

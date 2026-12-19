@@ -1503,12 +1503,195 @@ class UntimedSingingTest {
         assertEquals(0, singing.hears)
     }
 
+    @Test
+    fun untimedJapaneseHearingRequestsHybridAlignmentAndAppliesRefinedStart() {
+        val jp = listOf("さくらのはなびらまいおちて", "青空に光る星を見上げて")
+        lines = jp
+        untimedWords()
+        MainActivity.lyricsLanguageFactory = { LyricsLanguage { "ja-JP" } }
+        val windows = mutableListOf<AlignmentWindow?>()
+        singing.onAlign = { window ->
+            windows += window
+            if (window == null) emptyMap() else SungTiming.alignWindow(window, LineAligner { lang, req, _ ->
+                assertEquals("ja", lang)
+                List(req.size) { index ->
+                    val start = 5_000L + index * 6_000L
+                    start..(start + 3_000L)
+                }
+            })
+        }
+        singing.most = 1
+        singing.answer = {
+            Sung(startedAt, listOf(HeardWord(jp[0], 6_000L + SungTiming.HEARD_LATE_MS), HeardWord(jp[1], 12_000L + SungTiming.HEARD_LATE_MS)))
+        }
+        openLyrics()
+        plays(durationMs = null)
+        waitUntil { lineStarts().any { it != LyricLine.NOT_HEARD } }
+        assertTrue("expected an AlignmentWindow for Japanese lines", windows.any { it != null })
+        assertEquals(4_700L, lineStarts()[0])
+        assertEquals(10_700L, lineStarts()[1])
+    }
+
+    @Test
+    fun untimedAlignmentSkipsSpacedLyrics() {
+        val windows = mutableListOf<AlignmentWindow?>()
+        singing.onAlign = { window -> windows += window; emptyMap() }
+        singing.most = 1
+        singing.answer = { sung() }
+        openLyrics()
+        plays()
+        waitUntil { lineStarts().any { it != LyricLine.NOT_HEARD } }
+        assertTrue("spaced lines should not build an AlignmentWindow", windows.all { it == null })
+    }
+
+    @Test
+    fun untimedJapaneseHearingWithKnownDurationRefinesStarts() {
+        val jp = listOf("さくらのはなびらまいおちて", "青空に光る星を見上げて")
+        lines = jp
+        untimedWords(seconds = 20)
+        MainActivity.lyricsLanguageFactory = { LyricsLanguage { "ja" } }
+        val windows = mutableListOf<AlignmentWindow?>()
+        singing.onAlign = { window ->
+            windows += window
+            emptyMap()
+        }
+        singing.most = 1
+        // Heard 200 ms before the end of a 20 s song: with known player duration, oneCompletePlay drops it as too late.
+        singing.answer = {
+            Sung(startedAt, listOf(HeardWord(jp[0], 19_800L + SungTiming.HEARD_LATE_MS)))
+        }
+        openLyrics()
+        plays(durationMs = 20_000L)
+        waitUntil { windows.isNotEmpty() }
+        val known = checkNotNull(windows.single())
+        assertTrue("known player duration should apply oneCompletePlay end bound", known.placed.isEmpty())
+    }
+
+    @Test
+    fun untimedAlignmentSkipsMovedClock() {
+        val jp = listOf("さくらのはなびらまいおちて", "青空に光る星を見上げて")
+        lines = jp
+        untimedWords(seconds = 60)
+        val windows = mutableListOf<AlignmentWindow?>()
+        singing.onAlign = { window -> windows += window; emptyMap() }
+        val answer = CompletableDeferred<Sung?>()
+        singing.most = 1
+        singing.answer = { answer.await() }
+        openLyrics()
+        plays(positionMs = 0L, durationMs = 60_000L)
+        waitUntil { singing.hears == 1 }
+        val atStart = startedAt
+        plays(positionMs = 25_000L, durationMs = 60_000L)
+        answer.complete(Sung(atStart, listOf(HeardWord(jp[0], 6_000L + SungTiming.HEARD_LATE_MS))))
+        waitUntil { windows.isNotEmpty() }
+        assertTrue("a moved clock should skip hybrid alignment", windows.all { it == null })
+    }
+
+    @Test
+    fun untimedJapaneseHearingAtVariableSpeedPassesWallClockDurationAndScalesStarts() {
+        val jp = listOf("さくらのはなびらまいおちて", "青空に光る星を見上げて")
+        lines = jp
+        untimedWords(seconds = 80)
+        MainActivity.lyricsLanguageFactory = { LyricsLanguage { "ja" } }
+        val windows = mutableListOf<AlignmentWindow>()
+        singing.onAlign = { window ->
+            if (window != null) {
+                windows += window
+                SungTiming.alignWindow(window, LineAligner { _, req, durationMs ->
+                    assertEquals(SingingListener.SECONDS * 1_000L, durationMs)
+                    List(req.size) { index ->
+                        val start = 5_000L + index * 5_000L
+                        start..(start + 2_000L)
+                    }
+                })
+            } else {
+                emptyMap()
+            }
+        }
+        singing.most = 1
+        singing.answer = {
+            // Heard at 5 s and 10 s of wall-clock audio at 2x speed -> 10 s and 20 s in song time.
+            Sung(
+                startedAt,
+                listOf(
+                    HeardWord("ignored", -1L),
+                    HeardWord(jp[0], 5_000L + SungTiming.HEARD_LATE_MS / 2),
+                    HeardWord(jp[1], 10_000L + SungTiming.HEARD_LATE_MS / 2),
+                ),
+            )
+        }
+        openLyrics()
+        plays(positionMs = 0L, durationMs = 80_000L, speed = 2f)
+        waitUntil { lineStarts().any { it != LyricLine.NOT_HEARD } }
+        val window = windows.single()
+        assertEquals(SingingListener.SECONDS * 1_000L, window.audioDurationMs)
+        assertEquals(2f, window.speed, 0f)
+        // Wall-clock 5_000 ms minus 300 ms late offset, scaled by 2x = 9_400 ms; 10_000 -> 19_400 ms.
+        assertEquals(9_400L, lineStarts()[0])
+        assertEquals(19_400L, lineStarts()[1])
+    }
+
+    @Test
+    fun untimedAlignmentSkipsWhenTimedCopyArrivesDuringHearing() {
+        val jp = listOf("さくらのはなびらまいおちて", "青空に光る星を見上げて")
+        lines = jp
+        val synced = jp.indices.joinToString("\\n") { "[00:${10 + it * 4}.00] ${jp[it]}" }
+        val lookedUp = AtomicInteger()
+        val again = CountDownLatch(1)
+        fake.handler = { request ->
+            val body = when {
+                request.url.host != "lrclib.net" -> """{"title":"Demo","author_name":"Band"}"""
+                request.url.queryParameter("track_name") == null || lookedUp.incrementAndGet() == 1 ->
+                    """[{"trackName":"Demo","artistName":"Band","plainLyrics":"${jp.joinToString("\\n")}"}]"""
+                else -> again.await().let { """[{"trackName":"Demo","artistName":"Band","syncedLyrics":"$synced"}]""" }
+            }
+            FakeSpotify.html(request, body)
+        }
+        val windows = mutableListOf<AlignmentWindow?>()
+        singing.onAlign = { window -> windows += window; emptyMap() }
+        val answer = CompletableDeferred<Sung?>()
+        singing.most = 1
+        singing.answer = { answer.await() }
+        openLyrics()
+        waitUntil { lookedUp.get() == 2 }
+        plays(positionMs = 0L, durationMs = 60_000L)
+        waitUntil { singing.hears == 1 }
+        val atStart = startedAt
+        again.countDown()
+        waitUntil { lineStarts().firstOrNull() == 10_000L }
+        answer.complete(Sung(atStart, listOf(HeardWord(jp[0], 6_000L + SungTiming.HEARD_LATE_MS))))
+        waitUntil { windows.isNotEmpty() }
+        assertTrue("retimed lyrics should skip hybrid alignment", windows.all { it == null })
+    }
+
+    @Test
+    fun untimedAlignmentSkipsWhenLyricsDismissedBeforeAlignmentCheck() {
+        val jp = listOf("さくらのはなびらまいおちて", "青空に光る星を見上げて")
+        lines = jp
+        untimedWords(seconds = 60)
+        val windows = mutableListOf<AlignmentWindow?>()
+        singing.onAlign = { window -> windows += window; emptyMap() }
+        singing.most = 1
+        singing.answer = {
+            val atStart = startedAt
+            model().dismissLyrics()
+            Sung(atStart, listOf(HeardWord(jp[0], 6_000L + SungTiming.HEARD_LATE_MS)))
+        }
+        openLyrics()
+        plays(positionMs = 0L, durationMs = 60_000L)
+        waitUntil { windows.isNotEmpty() }
+        assertTrue("dismissed lyrics should skip hybrid alignment", windows.all { it == null })
+    }
+
     /** whisper.cpp, answering what a test says. */
     private class FakeSinging : SingingHearing {
         val languages: MutableList<String?> = CopyOnWriteArrayList()
 
         @Volatile
         var answer: suspend () -> Sung? = { null }
+
+        @Volatile
+        var onAlign: (suspend (AlignmentWindow?) -> Map<Int, Long>)? = null
 
         @Volatile
         var missing = false
@@ -1525,10 +1708,19 @@ class UntimedSingingTest {
         override suspend fun fetchModel() = false
         override suspend fun fetchModelIfAllowed() = false
 
-        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
+        override suspend fun hear(
+            language: String?,
+            readings: (suspend (Sung) -> ReadingWindow?)?,
+            align: (suspend (Sung) -> AlignmentWindow?)?,
+            first: (suspend (Sung) -> Boolean)?,
+        ): Sung? {
             languages += language
             if (hears > most) awaitCancellation()
-            return if (missing) null else answer()?.also { readings?.invoke(it).let {} }
+            val base = (if (missing) null else answer()) ?: return null
+            val aligned = align?.let { cb -> onAlign?.invoke(cb(base)) }.orEmpty()
+            val sung = if (aligned.isEmpty()) base else base.copy(aligned = aligned)
+            readings?.invoke(sung)
+            return sung
         }
     }
 

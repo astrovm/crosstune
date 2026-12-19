@@ -4,7 +4,7 @@ import java.text.Normalizer
 import kotlin.math.abs
 
 /** A while of the song heard, from [fromMs] to [toMs] in it, and each word heard sung in it, with where in the song it starts. */
-internal data class HeardStretch(val fromMs: Long, val toMs: Long, val words: List<Pair<String, Long>>)
+internal data class HeardStretch(val fromMs: Long, val toMs: Long, val words: List<Pair<String, Long>>, val aligned: Map<Int, Long> = emptyMap())
 
 /**
  * A piece of a word heard: where it's sung, about, and where its word starts, with [within] letters of the word before it.
@@ -127,7 +127,7 @@ internal object SungTiming {
         val durations = byLine.mapValues { (_, pieces) -> pieces.sumOf { SpokenWords.sungLetters(it.text) } * LETTER_MS }
         val chain = backed(sure(candidates, byLine.keys.max() + 2, durations, lines.map { SpokenWords.pieces(it) }, if (oneCompletePlay) lines else emptyList()), firstLetters)
         val placed = chain + filled(chain, firstLetters, stretches, byLine)
-        return placed.filter { placed -> stretches.any { placed.ms in it.fromMs - EDGE_MS..it.toMs } }.associate { it.line to it.ms }
+        return refineAligned(placed.filter { placed -> stretches.any { placed.ms in it.fromMs - EDGE_MS..it.toMs } }.associate { it.line to it.ms }, stretches)
     }
 
     /**
@@ -831,7 +831,120 @@ internal object SungTiming {
     /** About how long a line takes to sing, a letter written at a time, at an everyday pace, and a moment more it stays lit after. */
     private const val SUNG_LETTER_MS = 120L
     private const val LINGER_MS = 1_000L
+
+    /** Hybrid cross-attention DTW refinement bounds (Issue #667). */
+    private const val ALIGN_MAX_LINES = 14
+    private const val ALIGN_EDGE_MS = 1_000L
+    private const val ALIGN_END_GUARD_MS = 500L
+    private const val ALIGN_AGREE_MS = 1_000L
+    private const val ALIGN_MIN_DURATION_MS = 200L
+    private const val ALIGN_LATE_MS = 300L
+    private const val ALIGN_MAX_SHIFT_MS = 4_000L
+    private val alignPhraseLetter = phoneRegex("[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}]")
+
+    /** Whether [text] contains unspaced phrase script (Japanese or Chinese) that Whisper tends to group into long blobs. */
+    fun hasPhraseLetter(text: String): Boolean = alignPhraseLetter.containsMatchIn(text)
+
+    /**
+     * Refines unspaced-script lines placed inside [window] via cross-attention DTW on the same encoded audio.
+     * Runs both the tight contiguous span and a 1-line padded span, keeping only lines where both agree away
+     * from the window boundaries (Issue #667).
+     */
+    fun alignWindow(window: AlignmentWindow, aligner: LineAligner): Map<Int, Long> {
+        val duration = window.audioDurationMs
+        if (duration <= 0L) return emptyMap()
+        val inWindow = window.placed.filter { (line, ms) -> line in window.lines.indices && ms in window.fromMs - EDGE_MS..window.toMs }.keys.sorted()
+        val targets = inWindow.filter { hasPhraseLetter(window.lines[it]) }
+        if (targets.isEmpty()) return emptyMap()
+        val lo = inWindow.first()
+        val hi = inWindow.last()
+        val span0 = (lo..minOf(hi, lo + ALIGN_MAX_LINES - 1)).toList()
+        val padLo = maxOf(0, lo - 1)
+        val padHi = minOf(window.lines.lastIndex, hi + 1, padLo + ALIGN_MAX_LINES - 1)
+        val span1 = (padLo..padHi).toList()
+        val first = alignSpan(aligner, window.language, window.lines, span0, duration) ?: return emptyMap()
+        val second = if (span1 == span0) first else alignSpan(aligner, window.language, window.lines, span1, duration) ?: return emptyMap()
+        return buildMap {
+            for (line in targets) {
+                agreedStartMs(first[line], second[line], duration)?.let {
+                    put(line, window.fromMs + ((it - ALIGN_LATE_MS) * window.speed).toLong())
+                }
+            }
+        }
+    }
+
+    private fun alignSpan(
+        aligner: LineAligner,
+        language: String?,
+        lines: List<String>,
+        indices: List<Int>,
+        durationMs: Long,
+    ): Map<Int, LongRange>? {
+        val spans = aligner.align(language, indices.map(lines::get), durationMs) ?: return null
+        if (spans.size != indices.size) return null
+        return indices.zip(spans).toMap()
+    }
+
+    private fun agreedStartMs(first: LongRange?, second: LongRange?, durationMs: Long): Long? {
+        if (first == null || second == null) return null
+        if (!inAlignedWindow(first, durationMs) || !inAlignedWindow(second, durationMs)) return null
+        if (abs(first.first - second.first) > ALIGN_AGREE_MS) return null
+        val start = (first.first + second.first) / 2
+        val end = (first.last + second.last) / 2
+        return start.takeIf { end - start >= ALIGN_MIN_DURATION_MS }
+    }
+
+    private fun inAlignedWindow(span: LongRange, durationMs: Long): Boolean =
+        span.first in ALIGN_EDGE_MS..(durationMs - ALIGN_EDGE_MS) && span.last in span.first..(durationMs - ALIGN_END_GUARD_MS)
+
+    /** Applies DTW-refined starts from [stretches] when consistent with [base] and neighboring line order. */
+    private fun refineAligned(base: Map<Int, Long>, stretches: List<HeardStretch>): Map<Int, Long> {
+        if (base.isEmpty() || stretches.none { it.aligned.isNotEmpty() }) return base
+        val refined = base.toMutableMap()
+        for ((line, baseMs) in base) {
+            val best = stretches.mapNotNull { stretch ->
+                stretch.aligned[line]?.takeIf { abs(it - baseMs) <= ALIGN_MAX_SHIFT_MS }?.let { obs ->
+                    minOf(obs - stretch.fromMs, stretch.toMs - obs) to obs
+                }
+            }.maxByOrNull { it.first }
+            if (best != null) refined[line] = best.second
+        }
+        val ordered = refined.keys.sorted()
+        var changed = true
+        while (changed) {
+            changed = false
+            for (i in ordered.indices) {
+                val line = ordered[i]
+                val ms = refined.getValue(line)
+                val baseMs = base.getValue(line)
+                if (ms == baseMs) continue
+                val before = ordered.getOrNull(i - 1)?.let(refined::getValue) ?: Long.MIN_VALUE
+                val after = ordered.getOrNull(i + 1)?.let(refined::getValue) ?: Long.MAX_VALUE
+                if (ms < before || ms > after) {
+                    refined[line] = baseMs
+                    changed = true
+                }
+            }
+        }
+        return refined
+    }
 }
+
+/** Aligns known lyric lines against the already-encoded audio window via cross-attention DTW, returning relative ms spans. */
+internal fun interface LineAligner {
+    fun align(language: String?, lines: List<String>, durationMs: Long): List<LongRange>?
+}
+
+/** Known lines and coarse placements inside one heard window, ready for cross-attention DTW refinement. */
+internal data class AlignmentWindow(
+    val language: String?,
+    val lines: List<String>,
+    val placed: Map<Int, Long>,
+    val fromMs: Long,
+    val toMs: Long,
+    val audioDurationMs: Long = toMs - fromMs,
+    val speed: Float = 1f,
+)
 
 /** The model can spread a sound like "(upbeat music)" across several words. Read them in order. */
 internal class SoundCues {

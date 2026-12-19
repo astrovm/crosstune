@@ -73,7 +73,7 @@ internal class TimedReadingScorer(
 }
 
 /** What was heard sung, from [startedAtMs] on the clock that counts since the phone started. */
-internal data class Sung(val startedAtMs: Long, val words: List<HeardWord>, val readings: ReadingScores? = null) {
+internal data class Sung(val startedAtMs: Long, val words: List<HeardWord>, val readings: ReadingScores? = null, val aligned: Map<Int, Long> = emptyMap()) {
     /** When, into what was heard, the first word's sung, not just the sound the model tells of, as "[MUSIC]", "(upbeat music)" or "♪"; null when none is. */
     val voiceAtMs: Long?
         get() {
@@ -115,7 +115,7 @@ internal interface SingingHearing {
     suspend fun hear(
         language: String?,
         readings: (suspend (Sung) -> ReadingWindow?)? = null,
-        first: (suspend (Sung) -> Boolean)? = null,
+        align: (suspend (Sung) -> AlignmentWindow?)? = null, first: (suspend (Sung) -> Boolean)? = null,
     ): Sung?
 
     /** Whether the last try heard nothing for want of the speech model, which wasn't fetched then, e.g. on mobile data. */
@@ -173,7 +173,7 @@ internal class SingingListener(
 
     override suspend fun fetchModelIfAllowed(): Boolean = fetchIfAllowed() != null
 
-    override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
+    override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, align: (suspend (Sung) -> AlignmentWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
         // A phone that won't share its sound has nothing to hear, so the model isn't fetched for it.
         val recording = withContext(recordDispatcher) { sound.open() }
         heardNoSound = recording == null
@@ -211,7 +211,7 @@ internal class SingingListener(
         heardNoSound = heard.second.all { it.toInt() == 0 }
         if (heardNoSound) return null
         keepTo?.let { File(it, "heard-${heard.first}.pcm").writeBytes(ByteBuffer.allocate(heard.second.size * 2).order(ByteOrder.LITTLE_ENDIAN).apply { asShortBuffer().put(heard.second) }.array()) }
-        return words(file, heard, language, readings)
+        return words(file, heard, language, readings, align)
     }
 
     /** The sound in [part], from when it started, heard with [model] and told [first]: whether it says to hear the first seconds again; null when nothing's heard in it. */
@@ -219,7 +219,13 @@ internal class SingingListener(
         words(model, part, language)?.takeIf { it.words.isNotEmpty() }?.let { first(it) }
 
     /** The words sung in [audio], heard with [model], in [language] when it's known: none when none are sung; null when it can't be loaded or fails on them. */
-    private suspend fun words(model: File, audio: Pair<Long, ShortArray>, language: String?, readings: (suspend (Sung) -> ReadingWindow?)? = null): Sung? {
+    private suspend fun words(
+        model: File,
+        audio: Pair<Long, ShortArray>,
+        language: String?,
+        readings: (suspend (Sung) -> ReadingWindow?)? = null,
+        align: (suspend (Sung) -> AlignmentWindow?)? = null,
+    ): Sung? {
         val caller = currentCoroutineContext().minusKey(Job)
         return withContext(computeDispatcher) {
             val hears = hearing(model) ?: return@withContext null
@@ -229,7 +235,10 @@ internal class SingingListener(
                 Busy.during {
                     val samples = audio.second
                     val words = hears.words(samples.asFloats(), language) ?: return@during null
-                    val sung = Sung(audio.first, words)
+                    val base = Sung(audio.first, words)
+                    val alignment = align?.let { withContext(caller) { it(base) } }
+                    val aligned = if (alignment != null && hears is LineAligner) SungTiming.alignWindow(alignment, hears) else emptyMap()
+                    val sung = if (aligned.isEmpty()) base else base.copy(aligned = aligned)
                     // Place the timing on the caller before decoding readings. Keep this context's audio encoding.
                     val window = readings?.let { withContext(caller) { it(sung) } }
                     val scorer = hears as? ReadingScorer
@@ -773,14 +782,28 @@ internal class HeardSongs(private val cache: LookupCache) {
 
     suspend fun save(song: MusicMetadata, words: String, heard: List<HeardStretch>) {
         val kept = heard.takeLast(MAX_STRETCHES).map { stretch ->
-            JSONObject().put("from", stretch.fromMs).put("to", stretch.toMs).put("words", JSONArray(stretch.words.map { (text, ms) -> JSONArray().put(text).put(ms) }))
+            JSONObject().put("from", stretch.fromMs).put("to", stretch.toMs)
+                .put("words", JSONArray(stretch.words.map { (text, ms) -> JSONArray().put(text).put(ms) }))
+                .apply {
+                    if (stretch.aligned.isNotEmpty()) {
+                        put("aligned", JSONObject().apply { stretch.aligned.forEach { (line, ms) -> put(line.toString(), ms) } })
+                    }
+                }
         }
         cache.keep(keyOf(song, words), JSONArray(kept).toString())
     }
 
     private fun stretch(json: JSONObject): HeardStretch {
         val words = json.getJSONArray("words")
-        return HeardStretch(json.getLong("from"), json.getLong("to"), (0 until words.length()).map { words.getJSONArray(it).let { word -> word.getString(0) to word.getLong(1) } })
+        val aligned = json.optJSONObject("aligned")?.let { map ->
+            buildMap { map.keys().forEach { key -> key.toIntOrNull()?.let { put(it, map.getLong(key)) } } }
+        }.orEmpty()
+        return HeardStretch(
+            json.getLong("from"),
+            json.getLong("to"),
+            (0 until words.length()).map { words.getJSONArray(it).let { word -> word.getString(0) to word.getLong(1) } },
+            aligned,
+        )
     }
 
     companion object {

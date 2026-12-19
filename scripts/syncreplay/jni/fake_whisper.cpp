@@ -54,8 +54,8 @@ whisper_token whisper_token_transcribe(whisper_context*) { return 6; }
 whisper_token whisper_token_not(whisper_context*) { return 7; }
 int whisper_token_count(whisper_context*, const char* text) { return std::strlen(text) == 0 ? 0 : 2; }
 int whisper_tokenize(whisper_context*, const char* text, whisper_token* tokens, int n) {
-    if (n != 2) return -2;
-    tokens[0] = 0;
+    if (n != 2 || std::strcmp(text, "bad-tok") == 0 || std::strcmp(text, " bad-tok") == 0) return -2;
+    tokens[0] = text[0] == ' ' ? 10 : 0;
     tokens[1] = std::strcmp(text, "あす😀") == 0 ? 1 : 2;
     return n;
 }
@@ -73,5 +73,27 @@ size_t crosstune_whisper_cross_cache(whisper_context* ctx, void* bytes, bool res
     if (restore) std::memcpy(&ctx->outcome, bytes, sizeof(ctx->outcome));
     else if (bytes != nullptr) std::memcpy(bytes, &ctx->outcome, sizeof(ctx->outcome));
     return sizeof(ctx->outcome);
+}
+int crosstune_whisper_align_dtw(
+    whisper_context* ctx, const char* language, const whisper_token* tokens, int n_text_tokens, int n_frames, int threads, int64_t* out_t_dtw) {
+    if (ctx->outcome == 43) {
+        ctx->outcome = 1;
+        throw std::bad_alloc();
+    }
+    if (ctx->outcome == 46) return -4;
+    if (language == nullptr || threads <= 0 || n_frames < 4 || n_text_tokens <= 0) return -2;
+    if (ctx->outcome == 47) return 0; // 0 tokens aligned: out_t_dtw remains -1
+    if (ctx->outcome == 48) {
+        // Verify exact frame count clamping, language, threads, and leading-space tokenization.
+        if (n_frames != 3000 || std::strcmp(language, "") != 0 || threads != 3) return -9;
+        if (n_text_tokens >= 4 && (tokens[0] != 0 || tokens[2] != 10)) return -10;
+        out_t_dtw[0] = -1;
+        for (int i = 1; i < n_text_tokens; ++i) out_t_dtw[i] = 100 + i * 50;
+        return n_text_tokens - 1;
+    }
+    if (std::strcmp(language, "ja") != 0 || n_frames != 2000 || threads != 2) return -11;
+    if (n_text_tokens >= 4 && (tokens[0] != 0 || tokens[2] != 10)) return -12;
+    for (int i = 0; i < n_text_tokens; ++i) out_t_dtw[i] = 100 + i * 50;
+    return n_text_tokens;
 }
 }
