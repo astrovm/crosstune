@@ -58,6 +58,7 @@ class UnsungTest {
     private val playback = FakePlayback().apply { access = true }
     private val singing = Hearing()
     private val realSinging = MainActivity.singingFactory
+    private val realSoundTap = MainActivity.soundTapFactory
     private val realPhone = MainActivity.phoneFactory
 
     /** What the phone is: a TV, or else what Android says. */
@@ -121,7 +122,7 @@ class UnsungTest {
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.milkdropFactory = ::NativeMilkdrop
-        MainActivity.soundTapFactory = MainActivity.phoneSound::open
+        MainActivity.soundTapFactory = realSoundTap
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.lookAheadLyrics = true
         MainActivity.listenAlongPauseMs = MainViewModel.LISTEN_ALONG_PAUSE_MS
@@ -177,6 +178,7 @@ class UnsungTest {
         singing.answers = listOf(music, null, voice)
         openLyrics()
         waitUntil { singing.hears == 1 }
+        assertTrue(TimingLog.lastMinute().contains("no words, likely instrumental false, a voice is listened for"))
         // Nothing goes while it may be music alone.
         assertEquals(emptyList<String>(), problems())
         passes(MainViewModel.VOICE_PAUSE_MS)
@@ -419,6 +421,7 @@ class UnsungTest {
         openLyrics()
         waitUntil { problems() == listOf("no_lyrics") }
         assertEquals(0, singing.hears)
+        assertTrue(TimingLog.lastMinute().contains("no words, likely instrumental false, a voice can't be heard"))
     }
 
     @Test
@@ -861,6 +864,7 @@ class UnsungTest {
         singing.answers = listOf(music, voice)
         openLyrics(shown = R.string.lyrics_instrumental)
         assertFalse(showsWords())
+        assertTrue(TimingLog.lastMinute().contains("LRCLIB or the title says no one sings in it: a voice is listened for before its words show"))
         passes(MainViewModel.VOICE_PAUSE_MS)
         waitUntil { showsWords() }
         assertFalse(shows(R.string.lyrics_instrumental))

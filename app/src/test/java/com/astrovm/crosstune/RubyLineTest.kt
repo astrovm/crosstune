@@ -628,4 +628,20 @@ class RubyLineTest {
         assertEquals(listOf(1), rows())
         assertEquals("compositions as the line was laid out again", before, compositions())
     }
+
+    @Test
+    fun anUnspacedPieceUsesItsLaidOutBoundsWithoutRoundingUp() {
+        val fractional = TextStyle(fontSize = 19.3.sp, lineHeight = 26.sp)
+        val overFractional = readingStyle(fractional, READING_SCALE)
+        val parts = listOf(Ruby("AVAV", "a"), Ruby("x"))
+        val words = measurer.measure(
+            rubyText(parts, measurer.spacing(fractional, overFractional, Density(1f))),
+            fractional,
+            constraints = Constraints(maxWidth = 400)
+        )
+        val laidWidth = words.getBoundingBox(3).right - words.getBoundingBox(0).left
+        val measuredWidth = measurer.measure("AVAV", fractional).size.width.toFloat()
+        assertTrue("Expected measured width ($measuredWidth) > laid width ($laidWidth)", measuredWidth > laidWidth)
+        assertEquals(words.getBoundingBox(3).right, readingPlaces(parts, words, overFractional, measurer).single().right, 0f)
+    }
 }

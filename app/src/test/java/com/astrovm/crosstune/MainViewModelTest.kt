@@ -13653,6 +13653,101 @@ class MainViewModelTest {
         assertEquals(listOf<String?>(null), seen)
     }
 
+    @Test
+    fun heardReadingForAnUnpinnedSongIsNotPinnedToAnotherOfflineSong() = runBlocking {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        Readings.uniDic = null
+        val dir = File(app.cacheDir, "unpinned-heard-reading").apply { deleteRecursively() }
+        val file = File(dir, "heard.json")
+        fun cache() = LookupCache(file, Dispatchers.Unconfined, maxEntries = 1)
+        val onDisk = cache()
+        val store = HeardReadingStore(onDisk)
+        val kept = OfflineSongs(File(dir, "songs.json"), listOf(onDisk), null, Dispatchers.Unconfined)
+        kept.keep(MusicMetadata("Other", "OtherBand", lengthMs = 60_000))
+        val lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
+        val timed = JSONArray().put(
+            JSONObject().put("trackName", song.title).put("artistName", song.artist).put("duration", 40)
+                .put("syncedLyrics", lines.mapIndexed { i, text -> "[00:%02d.00] %s".format((i + 1) * 3, text) }.joinToString("\n"))
+        ).toString()
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") timed else "") }
+        val heardWords = listOf(HeardWord("あすの予定", 3_000), HeardWord("古い箱", 6_000), HeardWord("机の上", 9_000), HeardWord("乾いた紙", 12_000))
+        val scorer = ReadingScorer { texts, silence, received ->
+            for (text in texts) received(text, if (!silence && "あすの予定" in text) -5f else -30f)
+            true
+        }
+        var heardOnce = false
+        val singing = object : SingingHearing {
+            override var missesModel = false
+            override var heardNoSound = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?
+            ): Sung {
+                if (heardOnce) awaitCancellation()
+                heardOnce = true
+                val sung = Sung(0, heardWords)
+                val window = readings?.invoke(sung) ?: return sung
+                val delivery = window.delivery ?: return sung.copy(readings = window.decode(scorer))
+                delivery.start({ it.decode(scorer) }, {}, { it.decode(scorer) })
+                return sung
+            }
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun fetchModel() = false
+        }
+        val playback = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(song, null, app = "com.spotify")
+            playing.value = following(playing = true).copy(clock = PlaybackClock(2_000, SystemClock.elapsedRealtime(), playing = true), durationMs = 40_000)
+        }
+        val finder = LyricsFinder(fake.client(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val model = model(
+            playback = playback, lyricsFinder = finder, offline = kept, heardReadings = store,
+            singing = singing, mayCalibrate = { true }, lookAhead = false
+        )
+        try {
+            model.viewModelScope.launch { model.watchPlayingNow() }
+            until("song on bar") { model.uiState.playingNow != null }
+            model.peekPlayingNow()
+            idle()
+            model.playerLyrics()
+            until("heard reading applied") { model.uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あす" }
+            val reopened = HeardReadingStore(cache())
+            assertTrue(reopened.load(song, lines).isNotEmpty())
+            reopened.save(MusicMetadata("Evictor", "Band"), lines, listOf(HeardReading(0, 0, "明日", "あした", "あす")))
+            assertEquals(emptyList<HeardReading>(), reopened.load(song, lines))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun openingAYouTubeMusicSongPlayingInYouTubeTvContinuesThereOnlyWhenYouTubeMusicIsNotInstalled() {
+        val url = "https://music.youtube.com/watch?v=sPmul8b17AU"
+        val track = MusicMetadata("Night Song", "Band", ItemType.TRACK, url = url)
+        fake.handler = { request -> FakeSpotify.html(request, """{"title":"Night Song","author_name":"Band"}""") }
+        val youtubeTv = MusicService.YOUTUBE_MUSIC.appPackages.last()
+        val playback = FakePlayback().apply {
+            access = true
+            playing.value = following(app = youtubeTv)
+        }
+        fun openTapped(): Effect {
+            val model = model(playback = playback, lookAhead = false)
+            val effects = mutableListOf<Effect>()
+            model.viewModelScope.launch { model.effects.collect { effects += it } }
+            model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+            model.showHistoryEntry(HistoryEntry(MusicLink(MusicService.YOUTUBE_MUSIC, ItemType.TRACK, "sPmul8b17AU", url), track))
+            until("song card open") { model.uiState.result != null }
+            model.openResult(Destination.Service(MusicService.YOUTUBE_MUSIC), finishAfterOpen = false)
+            until("effect sent") { effects.isNotEmpty() }
+            return effects.single()
+        }
+        assertEquals(Effect.Show(youtubeTv, finishAfterOpen = false), openTapped())
+        shadowOf(app.packageManager).installPackage(installedApp(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music"))
+        assertTrue(openTapped() is Effect.Open)
+    }
+
     private companion object {
         /** How long UtaTen takes to answer: a slow one, as a test machine with much else to do may be. */
         const val UTATEN_MS = 200L

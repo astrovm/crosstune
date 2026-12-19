@@ -6,7 +6,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -19,7 +22,6 @@ import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
@@ -587,12 +589,29 @@ class PracticeScreenTest {
     @Test
     fun readingsTypedSoFarAreKeptOnATurn() {
         val ruby = SavedLine("夜空", title = "T", artist = "A", ruby = listOf(Ruby("夜", "よる"), Ruby("の"), Ruby("空", "そら")), line = "夜の空")
-        val restoration = StateRestorationTester(composeRule)
-        restoration.setContent { CrosstuneTheme { ReadingFields(ruby, {}, {}) } }
+        var show by mutableStateOf(true)
+        var registry by mutableStateOf(SaveableStateRegistry(restoredValues = null) { true })
+        composeRule.setContent {
+            CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
+                CrosstuneTheme { if (show) ReadingFields(ruby, {}, {}) }
+            }
+        }
         composeRule.onNodeWithText("夜").performTextClearance()
-        composeRule.onNodeWithText("夜").performTextInput("よ")
-        restoration.emulateSavedInstanceStateRestore()
-        composeRule.onNodeWithText("夜").assert(hasText("よ"))
+        composeRule.onNodeWithText("夜").performTextInput("yoru")
+        composeRule.onNodeWithText(string(R.string.save_button)).assertIsNotEnabled()
+        val saved = composeRule.runOnIdle { registry.performSave() }
+        show = false
+        composeRule.waitForIdle()
+        registry = SaveableStateRegistry(restoredValues = saved) { true }
+        composeRule.mainClock.autoAdvance = false
+        show = true
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        // Before LabeledTextField's LaunchedEffect runs, ReadingFields' own saved list must already keep the invalid input.
+        composeRule.onNodeWithText(string(R.string.save_button)).assertIsNotEnabled()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("夜").assert(hasText("yoru"))
         composeRule.onNodeWithText("空").assert(hasText("そら"))
     }
 

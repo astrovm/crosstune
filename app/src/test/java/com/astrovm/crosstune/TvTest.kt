@@ -255,7 +255,17 @@ class TvTest {
         val paste = composeRule.onNode(hasContentDescription(string(R.string.paste_button)))
         paste.assertIsFocused()
         field().assert(!hasSetTextAction())
-        paste.performKeyInput { pressKey(Key.DirectionLeft) }
+        val window = checkNotNull(controller).get().window
+        assertTrue(
+            window.decorView.dispatchKeyEvent(
+                KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_DPAD)
+            )
+        )
+        assertTrue(
+            window.decorView.dispatchKeyEvent(
+                KeyEvent(0L, 0L, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_DPAD)
+            )
+        )
         composeRule.waitForIdle()
         recognize.assertIsFocused()
         recognize.performKeyInput { pressKey(Key.DirectionLeft) }
@@ -1856,6 +1866,24 @@ class TvTest {
         pressOnFocused(Key.DirectionCenter)
         assertEquals("Song 2", model().uiState.result?.title)
         play.assertIsFocused()
+    }
+
+    @Test
+    fun onATvOpeningARecentSongIntoItsCardFocusesTheCardsMainButton() {
+        prefs().edit().putString("default_target", "SPOTIFY").putBoolean("play_right_away", true).putBoolean("links_in_crosstune", true).commit()
+        for (n in 1..2) {
+            val url = "https://open.spotify.com/track/song$n"
+            HistoryStore(prefs()).add(HistoryEntry(MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "song$n", url), MusicMetadata("Song $n", "Band")))
+        }
+        launch()
+        val play = composeRule.onNode(hasContentDescription(string(R.string.history_open, "Song 1")) and hasClickAction())
+        play.performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        awaitCard("Song 1")
+        composeRule.waitForIdle()
+        composeRule.onNode(
+            hasContentDescription(string(R.string.open_in_spotify)) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG))
+        ).assertIsFocused()
     }
 
     @Test

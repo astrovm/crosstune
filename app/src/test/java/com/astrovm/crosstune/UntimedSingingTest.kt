@@ -61,6 +61,7 @@ class UntimedSingingTest {
     private var controller: ActivityController<MainActivity>? = null
     private val playback = FakePlayback().apply { access = true }
     private val singing = FakeSinging()
+    private val realSoundTap = MainActivity.soundTapFactory
     private val link = "https://music.youtube.com/watch?v=sPmul8b17AU"
     private val realSinging = MainActivity.singingFactory
 
@@ -104,7 +105,7 @@ class UntimedSingingTest {
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.playbackFactory = MainActivity.sessionPlayback
-        MainActivity.soundTapFactory = MainActivity.phoneSound::open
+        MainActivity.soundTapFactory = realSoundTap
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.lookAheadLyrics = true
         MainActivity.listenAlongPauseMs = MainViewModel.LISTEN_ALONG_PAUSE_MS

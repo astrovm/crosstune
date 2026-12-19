@@ -40,6 +40,7 @@ class LongerTakeTest {
     private val fake = FakeSpotify()
     private val playback = FakePlayback().apply { access = true }
     private var controller: ActivityController<MainActivity>? = null
+    private val realSoundTap = MainActivity.soundTapFactory
     private val song = MusicMetadata("Demo", "Band", lengthMs = 309_000)
     private val lines = listOf(
         LyricLine(122_780, "Dancing through the night"),
@@ -83,7 +84,7 @@ class LongerTakeTest {
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.playbackFactory = MainActivity.sessionPlayback
-        MainActivity.soundTapFactory = MainActivity.phoneSound::open
+        MainActivity.soundTapFactory = realSoundTap
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.lookAheadLyrics = true
     }

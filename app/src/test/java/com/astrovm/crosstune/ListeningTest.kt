@@ -261,6 +261,7 @@ class ListeningTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
     /** The widget drawn as the app draws it, which a test that counts redraws puts back, so later ones draw it so too. */
     private val redrawBefore = MainActivity.redrawRecentWidget
+    private val realSoundTap = MainActivity.soundTapFactory
     private val fake = FakeSpotify()
     private var microphone = FakeMicrophone()
     private var controller: ActivityController<MainActivity>? = null
@@ -320,7 +321,7 @@ class ListeningTest {
         MainActivity.lookAheadLyrics = true
         MainActivity.redrawRecentWidget = redrawBefore
         MainActivity.milkdropFactory = ::NativeMilkdrop
-        MainActivity.soundTapFactory = MainActivity.phoneSound::open
+        MainActivity.soundTapFactory = realSoundTap
         MainActivity.lyricsLanguageFactory = null
         MainActivity.phoneFactory = realPhone
         MainActivity.uniDicFactory = realUniDic

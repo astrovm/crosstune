@@ -56,6 +56,7 @@ class SyncReplayTest(private val name: String, private val index: Int) {
     private var controller: ActivityController<MainActivity>? = null
     private val playback = FakePlayback().apply { access = true }
     private val realSinging = MainActivity.singingFactory
+    private val realSoundTap = MainActivity.soundTapFactory
 
     @Before
     fun setUp() {
@@ -87,7 +88,7 @@ class SyncReplayTest(private val name: String, private val index: Int) {
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.milkdropFactory = ::NativeMilkdrop
-        MainActivity.soundTapFactory = MainActivity.phoneSound::open
+        MainActivity.soundTapFactory = realSoundTap
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.lookAheadLyrics = true
         MainActivity.listenAlongPauseMs = MainViewModel.LISTEN_ALONG_PAUSE_MS
