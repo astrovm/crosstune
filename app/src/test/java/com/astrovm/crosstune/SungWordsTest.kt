@@ -772,6 +772,25 @@ class SungWordsTest {
     }
 
     @Test
+    fun captureClosesTheRecorderBeforeDecodingSoTheNextCaptureCanOverlap() = runBlocking {
+        val microphone = FakeMicrophone().apply {
+            play(SingingListener.SECONDS.toDouble())
+            play(SingingListener.SECONDS.toDouble())
+        }
+        val words = FakeWords(listOf(HeardWord("Oh", 320)))
+        val listener = SingingListener(microphone, { File("model") }, { words }, Dispatchers.Unconfined, Dispatchers.Unconfined, clock = { 1_234L })
+        val first = checkNotNull(listener.capture("es"))
+        assertEquals(1_234L, first.startedAtMs)
+        // Recorder is closed before decode runs, and the decoder has not been invoked yet.
+        assertTrue(microphone.closed)
+        assertNull(words.samples)
+        val second = checkNotNull(listener.capture("es"))
+        assertEquals(1_234L, second.startedAtMs)
+        assertEquals(Sung(1_234, listOf(HeardWord("Oh", 320))), first.decode("es"))
+        assertEquals(Sung(1_234, listOf(HeardWord("Oh", 320))), second.decode("es"))
+    }
+
+    @Test
     fun whatsHeardStartedWhenThePhonesClockSays() = runBlocking {
         val listener = SingingListener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, { File("model") }, { FakeWords(listOf(HeardWord("Oh", 320))) }, Dispatchers.Unconfined, Dispatchers.Unconfined)
         assertEquals(SystemClock.elapsedRealtime(), listener.hear(null)?.startedAtMs)

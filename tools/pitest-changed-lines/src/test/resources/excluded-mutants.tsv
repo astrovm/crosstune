@@ -518,5 +518,5 @@ SungTiming.kt:551-552 SungTiming::traced	552	changed conditional boundary	1
 SungTiming.kt:719-722 SungTiming::likeness	719	changed conditional boundary	1
 SungTiming.kt:719-722 SungTiming::likeness	722	changed conditional boundary	1
 SungTiming.kt:73-73 SpokenWords::plain	73	changed conditional boundary	1
-SungWords.kt:182-182 SingingListener::hear	182	replaced return value with null for com/astrovm/crosstune/SingingListener::hear	2
+SungWords.kt:203-203 SingingListener::capture	203	replaced return value with null for com/astrovm/crosstune/SingingListener::capture	2
 Tutoring.kt:186-186 Tutoring::explainSong	186	removed call to kotlinx/coroutines/Job::cancel$default	1
