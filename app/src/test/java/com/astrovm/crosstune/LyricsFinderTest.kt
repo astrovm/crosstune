@@ -199,6 +199,127 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aSingleMarkedCopyOnTheSameInstrumentalAlbumHoldsBackItsWords() {
+        val album = "Album (Instrumentals)"
+        val sung = onAlbum(lasting(timedOnLrclib, 200.0), "Album")
+        val sameAlbum = onAlbum(lasting(instrumentalCopy(), 200.0), album)
+        val singular = onAlbum(lasting(instrumentalCopy(), 200.0), "Album (Instrumental)")
+        // Issue #1089: one marked copy naming the same instrumental album confirms the recording is instrumental.
+        for (copy in listOf(sameAlbum, singular)) {
+            respond("[$sung,$copy]")
+            assertEquals("First\nSecond", heldBack(found(song.copy(lengthMs = 200_000, album = album))))
+        }
+        // A sung copy on that same instrumental album ties the vote, so mixed albums stay unmarked.
+        val sungOnSameAlbum = onAlbum(lasting(timedOnLrclib, 200.0), album)
+        respond("[$sungOnSameAlbum,$sameAlbum]")
+        assertEquals(null, heldBack(found(song.copy(lengthMs = 200_000, album = album))))
+        // One copy with a blank album does not confirm the instrumental album on its own.
+        val blank = lasting(instrumentalCopy(), 200.0)
+        respond("[$sung,$blank]")
+        assertEquals(null, heldBack(found(song.copy(lengthMs = 200_000, album = album))))
+        // Playing the sung album (or with no album) never borrows a mark from an instrumental album.
+        respond("[$sung,$sameAlbum]")
+        for (playing in listOf(song.copy(lengthMs = 200_000), song.copy(lengthMs = 200_000, album = "Album"))) {
+            assertEquals(null, heldBack(found(playing)))
+        }
+        // A karaoke album stays available to sing along to even with a confirmed single mark.
+        val karaoke = "Album (Karaoke Version)"
+        respond("[$sung,${onAlbum(lasting(instrumentalCopy(), 200.0), karaoke)}]")
+        assertEquals(null, heldBack(found(song.copy(lengthMs = 200_000, album = karaoke))))
+    }
+
+    @Test
+    fun untimedWordsInAWordlessGenreAreHeldForAVoiceCheck() {
+        // Issue #921: untimed words (e.g. YouTube Music or LRCLIB plain) for a recording whose store genre is in
+        // WORDLESS_GENRES are held for the voice check, while timed sheets and non-wordless genres show immediately.
+        fun stub(
+            genre: String?,
+            lrclib: String = "[]",
+            ytMusic: String? = null,
+            storeTitle: String = "Song"
+        ) {
+            fake.handler = { request ->
+                val url = request.url
+                when {
+                    url.host == "lrclib.net" -> FakeSpotify.html(request, lrclib)
+                    url.host == "itunes.apple.com" && url.encodedPath == "/search" -> {
+                        val term = url.queryParameter("term").orEmpty()
+                        val body = if (genre != null && storeTitle in term) {
+                            """{"results":[{"trackId":7,"trackName":${quote(storeTitle)},"artistName":"Band","primaryGenreName":${quote(genre)},"trackTimeMillis":200000}]}"""
+                        } else {
+                            """{"results":[]}"""
+                        }
+                        FakeSpotify.html(request, body)
+                    }
+                    url.encodedPath == "/youtubei/v1/search" -> FakeSpotify.html(request, """{"videoId":"vid1"}""")
+                    url.encodedPath == "/youtubei/v1/next" -> FakeSpotify.html(
+                        request,
+                        if (ytMusic != null) """{"tabs":[{"browseEndpoint":{"browseId":"MPLYt_words"}}]}""" else "{}"
+                    )
+                    url.encodedPath == "/youtubei/v1/browse" -> FakeSpotify.html(request, ytMusic ?: "{}")
+                    else -> FakeSpotify.html(request, "{}")
+                }
+            }
+        }
+
+        // Reports 139, 140, 148: YouTube Music untimed words on a Jazz (or any WORDLESS_GENRES) recording.
+        for (genre in LyricsFinder.WORDLESS_GENRES) {
+            stub(genre, ytMusic = youTubeMusicPage("Standard words" to null))
+            val answer = runBlocking { withYouTubeMusic().lyricsOf(song) } as Lyrics.Found
+            assertEquals(genre, "Standard words", answer.words)
+            assertEquals(genre, true, answer.markedInstrumental)
+        }
+
+        // Plain untimed LRCLIB words in a wordless genre are also held and kept marked in cache.
+        stub("Jazz", lrclib = "[${answer("Song", "Band", "Plain standard words")}]")
+        val file = File.createTempFile("lyrics-wordless", ".json").apply { delete(); deleteOnExit() }
+        try {
+            val cached = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = LookupCache(file, Dispatchers.Unconfined))
+            repeat(2) {
+                val answer = runBlocking { cached.lyricsOf(song) } as Lyrics.Found
+                assertEquals("Plain standard words", answer.words)
+                assertEquals(true, answer.markedInstrumental)
+            }
+        } finally {
+            file.delete()
+        }
+
+        // Normal non-wordless untimed songs are never delayed.
+        stub("Pop", lrclib = "[${answer("Song", "Band", "Pop untimed words")}]")
+        val pop = found(song) as Lyrics.Found
+        assertEquals("Pop untimed words", pop.words)
+        assertEquals(false, pop.markedInstrumental)
+
+        // Timed lyrics in a wordless genre are never delayed, even when the store lookup runs first.
+        stub("Jazz", ytMusic = youTubeMusicPage("First sung line" to 10_000, "Second sung line" to 20_000))
+        val timedJazz = runBlocking { withYouTubeMusic().lyricsOf(song) } as Lyrics.Found
+        assertEquals("First sung line\nSecond sung line", timedJazz.words)
+        assertEquals(false, timedJazz.markedInstrumental)
+
+        // Sing-along / karaoke tracks in a wordless genre stay unmarked.
+        val karaoke = MusicMetadata("Song (Karaoke)", "Band")
+        stub("Jazz", lrclib = "[${answer("Song (Karaoke)", "Band", "Sing along words")}]", storeTitle = "Song (Karaoke)")
+        val karaokeFound = found(karaoke) as Lyrics.Found
+        assertEquals(false, karaokeFound.markedInstrumental)
+
+        // A bare-title store genre does not leak onto a tagged title that is not listed itself.
+        val tagged = MusicMetadata("Song (Live)", "Band")
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.host == "lrclib.net" && url.queryParameter("track_name") == "Song" ->
+                    FakeSpotify.html(request, "[${answer("Song", "Band", "Live untimed words")}]")
+                url.host == "itunes.apple.com" && url.queryParameter("term") == "Song Band" ->
+                    FakeSpotify.html(request, """{"results":[{"trackId":7,"trackName":"Song","artistName":"Band","primaryGenreName":"Jazz","trackTimeMillis":200000}]}""")
+                else -> FakeSpotify.html(request, if (url.host == "lrclib.net") "[]" else """{"results":[]}""")
+            }
+        }
+        val bare = found(tagged) as Lyrics.Found
+        assertEquals("Live untimed words", bare.words)
+        assertEquals(false, bare.markedInstrumental)
+    }
+
+    @Test
     fun offlineTheExactRecordingsWordsKeepTheirMarkOverANewerOtherRecordings() {
         val file = File.createTempFile("lyrics", ".json")
         try {

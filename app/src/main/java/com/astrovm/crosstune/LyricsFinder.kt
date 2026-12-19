@@ -811,12 +811,14 @@ internal class LyricsFinder(
     }
 
     /**
-     * [found], as LRCLIB's marks or the title say no one sings in the recording: its words marked so, or with none,
-     * likely an instrumental, which a voice heard says is sung after all. Not a cover's words, from the song it covers, nor a track's to sing along to, which
-     * show the song's words as they always did (Issue #922).
+     * [found], as LRCLIB's marks, the title, or the store's wordless genre for untimed-only words say no one sings in
+     * the recording: its words marked so, or with none, likely an instrumental, which a voice heard says is sung after
+     * all. Not a cover's words, from the song it covers, nor a track's to sing along to, which show the song's words as
+     * they always did (Issue #921, Issue #922).
      */
     private fun saidInstrumental(metadata: MusicMetadata, found: Lyrics, lookup: Answers): Lyrics {
-        val said = lookup.marks(metadata.title) || SongNames.saysInstrumental(metadata.title, metadata.artist)
+        val said = lookup.marks(metadata.title) || SongNames.saysInstrumental(metadata.title, metadata.artist) ||
+            isWordlessUntimed(found, lookup)
         if (!said || SongNames.sungAlong(metadata.title, metadata.artist) ||
             metadata.instrumentalAlbum?.let { SongNames.sungAlong(it, "") } == true) return found
         return when {
@@ -825,6 +827,10 @@ internal class LyricsFinder(
             else -> found
         }
     }
+
+    /** Untimed words of a recording the store files in [WORDLESS_GENRES] wait for a voice check (Issue #921). */
+    private fun isWordlessUntimed(found: Lyrics, lookup: Answers): Boolean =
+        found is Lyrics.Found && found.lines.isEmpty() && lookup.wordless
 
     /**
      * With nothing reachable, e.g. offline, the newest words kept for another recording of the song: a
@@ -1424,10 +1430,9 @@ internal class LyricsFinder(
             // A bare title may name another edit; timedWell checks whether its times can be lent.
             if (title !in names && kept != null && romanizedScript(kept.words) == null) return kept
             val marks = Marks()
-            withContext(marks) { underName(metadata.copy(title = title), metadata, timeoutMs, recording) }.also { answer ->
+            withContext(marks) { underName(metadata.copy(title = title), metadata, timeoutMs, recording, marks) }.also { answer ->
                 // The bare title is another recording's name, as "Song" is for "Song (Piano Version)".
-                val lookup = recording?.takeIf { title in names }?.lookup
-                if (marks.marked) lookup?.marked?.add(title) else if (answer is Lyrics.Found) lookup?.foundNamed()
+                if (recording != null && title in names) recording.lookup.note(title, marks, answer)
                 if (answer is Lyrics.Found) {
                     val native = romanizedScript(answer.words) == null
                     fallback = if (kept == null) answer else betterNamed(kept, answer)
@@ -1451,11 +1456,12 @@ internal class LyricsFinder(
      * way to the song's own, in its script, from wherever else has them; words with no timings give
      * way to timed ones, which can follow the song.
      */
-    private suspend fun underName(metadata: MusicMetadata, requested: MusicMetadata, timeoutMs: Long, tie: ArtistTie?): Lyrics {
+    private suspend fun underName(metadata: MusicMetadata, requested: MusicMetadata, timeoutMs: Long, tie: ArtistTie?, marks: Marks): Lyrics {
         val first = fromLrclib(metadata, timeoutMs, requested).seen()
         val check = UnderNameCheck.of(first, metadata) ?: return first
         val answers = mutableListOf(first)
         val recording = withTimeoutOrNull(timeoutMs) { inStore(metadata, tie) }
+        if (recording != null && recording.genre in WORDLESS_GENRES) marks.wordless = true
         // A song given in its own script is often kept under the store's names in Latin letters, ILLIT's
         // Magnetic for 아일릿's; one given in Latin letters, under the names its own country gives it.
         val own = recording?.let { inLatin(metadata, it) ?: withTimeoutOrNull(timeoutMs) { ownNames(metadata, it.id) } }
@@ -1787,14 +1793,16 @@ internal class LyricsFinder(
 
     /**
      * Whether LRCLIB's copies of the very recording [metadata] names mostly say no one sings in it: two at least,
-     * as one may be a copy sent with no words, as a sung song of 欅坂46's has. Another recording's copies say
-     * nothing of it, so they're left out (Issue #861).
+     * as one may be a copy sent with no words, as a sung song of 欅坂46's has, unless a marked copy confirms the
+     * played instrumental album itself. Another recording's copies say nothing of it, so they're left out
+     * (Issue #861, Issue #1089).
      */
     private fun noOneSings(answers: List<Answer>, metadata: MusicMetadata): Boolean {
         val artists = SongNames.artists(metadata.artist)
         val copies = answers.filter { it.isRecording(metadata, artists) }
-        val marked = copies.count(Answer::instrumental)
-        return marked >= MIN_MARKED && marked * 2 > copies.size
+        val marked = copies.filter(Answer::instrumental)
+        val enough = marked.size >= MIN_MARKED || marked.any { it.sameInstrumentalAlbum(metadata) }
+        return enough && marked.size * 2 > copies.size
     }
 
     /**
@@ -2198,8 +2206,13 @@ internal class LyricsFinder(
         @Volatile
         private var named = false
 
-        fun foundNamed() {
-            named = true
+        /** Whether the store files the recording under a genre in [WORDLESS_GENRES] (Issue #921). */
+        @Volatile
+        var wordless = false
+
+        fun note(title: String, marks: Marks, answer: Lyrics) {
+            if (marks.marked) marked.add(title) else if (answer is Lyrics.Found) named = true
+            if (marks.wordless) wordless = true
         }
 
         /**
@@ -2225,12 +2238,15 @@ internal class LyricsFinder(
         }
     }
 
-    /** Whether LRCLIB's copies, asked for under one name, mark the recording instrumental: see [noOneSings]. */
+    /** Whether LRCLIB's copies, or the store's genre, under one name mark the recording instrumental: see [noOneSings]. */
     private class Marks : AbstractCoroutineContextElement(Marks) {
         companion object Key : CoroutineContext.Key<Marks>
 
         @Volatile
         var marked = false
+
+        @Volatile
+        var wordless = false
     }
 
     private suspend fun parse(url: String, referer: String? = null): Any {
@@ -2305,7 +2321,7 @@ internal class LyricsFinder(
             if (SongNames.artists(artist).none { it in artists }) return false
             val playedAlbum = metadata.instrumentalAlbum
             val copyAlbum = json.optString("albumName")
-            val sameInstrumentalAlbum = playedAlbum != null && RecordingKey.sameAlbum(playedAlbum, copyAlbum)
+            val sameInstrumentalAlbum = sameInstrumentalAlbum(metadata)
             // A copy with no album says nothing against the played one: it goes by its length and title, as it always did.
             val albumsMatter = playedAlbum != null || SongNames.albumOfInstrumentals(copyAlbum)
             if (copyAlbum.isNotBlank() && albumsMatter && !sameInstrumentalAlbum) return false
@@ -2314,6 +2330,12 @@ internal class LyricsFinder(
             val copyMs = lengthMs() ?: return true
             val playingMs = metadata.lengthMs ?: return true
             return abs(copyMs - playingMs) <= SAME_LENGTH_MS
+        }
+
+        /** Whether this copy's album matches [metadata]'s named instrumental album. */
+        fun sameInstrumentalAlbum(metadata: MusicMetadata): Boolean {
+            val playedAlbum = metadata.instrumentalAlbum ?: return false
+            return RecordingKey.sameAlbum(playedAlbum, json.optString("albumName"))
         }
 
         /** LRCLIB may add its instrumental tag after the title the album uses. */
