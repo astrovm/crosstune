@@ -8,6 +8,7 @@ public class NativeWhisper {
     private native byte[] nativeWords(long instance, float[] samples, String language, int threads);
     private native boolean nativeEncode(long instance, float[] samples, int threads);
     private native float[] nativeScores(long instance, byte[][] lines, boolean silence, int threads);
+    private native long[] nativeAlign(long instance, String language, byte[][] lines, int durationMs, int threads);
     private native void nativeClose(long instance);
 
     public static void main(String[] args) {
@@ -52,6 +53,32 @@ public class NativeWhisper {
                 if (bridge.nativeEncode(instance, samples, 1) ||
                     bridge.nativeScores(instance, new byte[][] {{'a'}}, false, 1) != null) {
                     throw new AssertionError("scored audio after a failed encode");
+                }
+                return;
+            }
+            if (args[1].equals("align")) {
+                float[] samples = new float[20 * 16000];
+                samples[0] = 1;
+                bridge.nativeWords(instance, samples, "ja", 1);
+                byte[][] lines = Arrays.stream(new String[]{"一", "二", ""})
+                    .map(line -> line.getBytes(StandardCharsets.UTF_8)).toArray(byte[][]::new);
+                long[] times = bridge.nativeAlign(instance, "ja", lines, 20000, 1);
+                if (!Arrays.equals(times, new long[]{1000, 1500, 2000, 2500, -1, -1})) {
+                    throw new AssertionError("aligned times " + Arrays.toString(times));
+                }
+                if (bridge.nativeAlign(instance, null, new byte[][] {{}}, 20000, 1) != null
+                    || bridge.nativeAlign(instance, "ja", lines, 0, 1) != null) {
+                    throw new AssertionError("aligned invalid input");
+                }
+                samples[0] = 46;
+                bridge.nativeWords(instance, samples, "ja", 1);
+                if (bridge.nativeAlign(instance, "ja", lines, 20000, 1) != null) {
+                    throw new AssertionError("aligned after dtw error");
+                }
+                samples[0] = 43;
+                bridge.nativeWords(instance, samples, "ja", 1);
+                if (bridge.nativeAlign(instance, "ja", lines, 20000, 1) != null) {
+                    throw new AssertionError("aligned after allocation error");
                 }
                 return;
             }

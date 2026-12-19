@@ -136,6 +136,8 @@ class ActivityFactoriesTest {
                 return "125\thello\n".toByteArray()
             }
 
+            override fun align(whisper: NativeWhisper, handle: Long, language: String?, lines: Array<ByteArray>, durationMs: Int, threads: Int): LongArray? = null
+
             override fun close(whisper: NativeWhisper, handle: Long) {
                 closed += handle
             }
