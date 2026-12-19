@@ -39,7 +39,7 @@ class MilkdropThreadsTest {
             }
             calls += if (Thread.currentThread() === first) "draw" else "draw again"
         }
-        override fun darken(shade: Float, ceiling: Float) = Unit
+        override fun darken(shade: Float) = Unit
         override fun finish() = Unit
         override fun close() {
             calls += "close"

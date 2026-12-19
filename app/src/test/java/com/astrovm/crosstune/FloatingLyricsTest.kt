@@ -123,7 +123,7 @@ class FloatingLyricsTest {
     }
 
     @Test
-    fun visualsBehindFloatingWordsKeepTheirBrightestDownToo() {
+    fun visualsBehindFloatingWordsDrawUnshadedAndLeaveShadingToTheBand() {
         var visuals by mutableStateOf(false)
         var drawn: VisualsPlay? = null
         compose.setContent {
@@ -135,7 +135,7 @@ class FloatingLyricsTest {
         assertNull(drawn)
         visuals = true
         compose.waitForIdle()
-        assertEquals(VISUALS_CEILING, checkNotNull(drawn).ceiling, 0f)
+        assertEquals(0f, checkNotNull(drawn).shade, 0f)
     }
 
     @Test

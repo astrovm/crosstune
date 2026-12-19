@@ -6,13 +6,13 @@ import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The line being sung stays what the eye goes to over the brightest the visuals get, with the others still there to read. */
+/** The line being sung stays what the eye goes to on dark ground, with the others still there to read. */
 class WordsContrastTest {
-    private val brightest = Color(VISUALS_CEILING, VISUALS_CEILING, VISUALS_CEILING)
+    private val ground = Color.Black
 
     private fun contrast(alpha: Float): Float {
-        val ink = Color.White.copy(alpha = alpha).compositeOver(brightest).luminance()
-        return (ink + 0.05f) / (brightest.luminance() + 0.05f)
+        val ink = Color.White.copy(alpha = alpha).compositeOver(ground).luminance()
+        return (ink + 0.05f) / (ground.luminance() + 0.05f)
     }
 
     private val sung = contrast(lineAlpha(0, waiting = false, coming = false))

@@ -140,14 +140,14 @@ class WordsAsPickerTest {
         compose.onNodeWithText(app.getString(R.string.lyrics_follow_allow)).assertDoesNotExist()
     }
 
-    /** The lyrics over visuals set as bright as they go, saying how they're asked to draw. */
-    private fun overBrightestVisuals(): () -> VisualsPlay {
+    /** The lyrics over visuals at [shade], saying how they're asked to draw. */
+    private fun overVisuals(shade: Float = 0f): () -> VisualsPlay {
         var drawn = VisualsPlay()
         compose.setContent {
             CompositionLocalProvider(LocalVisuals provides { play, _ -> drawn = play }) {
                 CrosstuneTheme {
                     LyricsScreen(UiState(lyricsFor = MusicMetadata("Demo", "Band"), lyrics = "One", visuals = true,
-                        visualsShade = 0f, canFollowApps = true, lyricLines = listOf(LyricLine(0, "One"))), ScreenActions())
+                        visualsShade = shade, canFollowApps = true, lyricLines = listOf(LyricLine(0, "One"))), ScreenActions())
                 }
             }
         }
@@ -156,15 +156,16 @@ class WordsAsPickerTest {
     }
 
     @Test
-    fun evenTheBrightestVisualLeavesReadableWordsAndSoftensFurtherBehindAMenu() {
-        val play = overBrightestVisuals()
-        assertEquals("A bright visual must stay behind the words", VISUALS_CEILING, play().ceiling, 0.001f)
-        assertEquals(0.5f, play().shade, 0.001f)
+    fun fullBrightnessLeavesTheVisualsUnshadedEvenBehindAMenu() {
+        val play = overVisuals(shade = 0f)
+        assertEquals(0f, play().shade, 0f)
         val app = ApplicationProvider.getApplicationContext<Application>()
+        compose.onNodeWithContentDescription(app.getString(R.string.visuals_options)).performClick()
+        compose.waitForIdle()
+        assertEquals(0f, play().shade, 0f)
         compose.onNodeWithContentDescription(app.getString(R.string.lyrics_learn)).performClick()
         compose.waitForIdle()
-        assertEquals("An open menu should soften the background further", 0.75f, play().shade, 0.001f)
-        assertEquals(VISUALS_CEILING, play().ceiling, 0.001f)
+        assertEquals(0f, play().shade, 0f)
     }
 
     @Test
@@ -199,7 +200,7 @@ class WordsAsPickerTest {
 
     @Test
     fun aToolOfTheBarIsSelectedWhileItsMenuIsOpen() {
-        overBrightestVisuals()
+        overVisuals()
         val app = ApplicationProvider.getApplicationContext<Application>()
         val learn = compose.onNodeWithContentDescription(app.getString(R.string.lyrics_learn))
         val visuals = compose.onNodeWithContentDescription(app.getString(R.string.visuals_options))
@@ -264,19 +265,9 @@ class WordsAsPickerTest {
     }
 
     @Test
-    fun theVisualsAreDarkenedAsFarAsSetOverTheShadeTheWordsNeed() {
-        var drawn = VisualsPlay()
-        compose.setContent {
-            CompositionLocalProvider(LocalVisuals provides { play, _ -> drawn = play }) {
-                CrosstuneTheme {
-                    LyricsScreen(UiState(lyricsFor = MusicMetadata("Demo", "Band"), lyrics = "One", visuals = true,
-                        visualsShade = 0.5f, canFollowApps = true, lyricLines = listOf(LyricLine(0, "One"))), ScreenActions())
-                }
-            }
-        }
-        compose.waitForIdle()
-        // Half of what's left over the words' own half.
-        assertEquals(0.75f, drawn.shade, 0.001f)
+    fun theVisualsAreDarkenedDirectlyByTheShadeSet() {
+        val play = overVisuals(shade = 0.5f)
+        assertEquals(0.5f, play().shade, 0.001f)
     }
 
     @Test
@@ -302,21 +293,19 @@ class WordsAsPickerTest {
     }
 
     @Test
-    fun theVisualsAloneAreDrawnAsTheyAreAndTheWordsBringTheirCeilingBack() {
-        val play = overBrightestVisuals()
+    fun theVisualsAloneAreDrawnAsTheyAreAndTheWordsBringTheirShadeBack() {
+        val play = overVisuals(shade = DEFAULT_VISUALS_SHADE)
         val app = ApplicationProvider.getApplicationContext<Application>()
         compose.onNodeWithContentDescription(app.getString(R.string.visuals_options)).performClick()
         compose.onNodeWithText(app.getString(R.string.visuals_only)).performClick()
         compose.waitForIdle()
         assertEquals(0f, play().shade, 0f)
-        assertEquals(1f, play().ceiling, 0f)
         val showWords = app.getString(R.string.visuals_show_words)
         compose.onNode(SemanticsMatcher("shows the words") {
             SemanticsActions.OnClick in it.config && it.config[SemanticsActions.OnClick].label == showWords
         }).performClick()
         compose.waitForIdle()
-        assertEquals(0.5f, play().shade, 0.001f)
-        assertEquals(VISUALS_CEILING, play().ceiling, 0.001f)
+        assertEquals(DEFAULT_VISUALS_SHADE, play().shade, 0.001f)
     }
 
     @Test
