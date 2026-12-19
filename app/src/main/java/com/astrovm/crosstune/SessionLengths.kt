@@ -9,7 +9,7 @@ import android.media.session.MediaSession
  * when one starts listening after the others have already heard the stream grow.
  */
 internal class SessionLengths {
-    private data class Item(val title: String?, val artist: String?, val uri: String?, val queueId: Long?)
+    private data class Item(private val title: String?, private val artist: String?, private val uri: String?, private val queueId: Long?)
 
     /** Each watch starts with a distinct marker until Android sends a real callback, even one with no clock. */
     private class Report(val clock: PlaybackClock?, val initial: Boolean = false)

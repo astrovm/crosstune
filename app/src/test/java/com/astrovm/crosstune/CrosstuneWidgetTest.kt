@@ -388,7 +388,11 @@ class CrosstuneWidgetTest {
         assertNotEquals(first, changed)
         // Covers are known by address first, as their hash is, so the same picture elsewhere is another.
         val picture = checkNotNull(changed.single().cover).bitmap
-        assertNotEquals(WidgetCover(cover, picture), WidgetCover("https://i.ytimg.com/vi/other/mqdefault.jpg", picture))
+        val sameCover = WidgetCover(cover, picture)
+        val otherCover = WidgetCover("https://i.ytimg.com/vi/other/mqdefault.jpg", picture)
+        assertNotEquals(sameCover, otherCover)
+        assertEquals(cover.hashCode(), sameCover.hashCode())
+        assertNotEquals(sameCover.hashCode(), otherCover.hashCode())
     }
 
     @Test

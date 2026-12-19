@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -200,5 +201,25 @@ class LicensePageTest {
         list().performScrollToNode(hasText("using that material should obtain approval", substring = true))
         compose.onNodeWithText(last).assertIsDisplayed()
         compose.onNodeWithText("Licenses").assertIsDisplayed()
+    }
+
+    @Test
+    fun disposingRememberLicenseCacheReleasesTheSharedCache() {
+        var mounted by mutableStateOf(true)
+        var seen: LicenseCache? = null
+        compose.setContent {
+            if (mounted) seen = rememberLicenseCache(active = true)
+        }
+        compose.waitForIdle()
+        val first = checkNotNull(seen)
+        mounted = false
+        compose.waitForIdle()
+        seen = null
+        mounted = true
+        compose.waitForIdle()
+        val second = checkNotNull(seen)
+        assertNotSame(first, second)
+        mounted = false
+        compose.waitForIdle()
     }
 }

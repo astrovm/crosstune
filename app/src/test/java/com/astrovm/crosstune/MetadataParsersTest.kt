@@ -1294,4 +1294,14 @@ class MetadataParsersTest {
         )) { "Expected MetadataParsers.bandcamp( album(\"\"\"{\"track\":{\"itemListElement\":[5,{},{\"item\":{}},{\"item\":{\"name\":... to be non-null" }.tracks
         assertEquals(listOf(MusicMetadata("Key", "")), listed)
     }
+
+    @Test
+    fun withoutFileNumberStripsPaddedTrackDashOnlyWhenSpaced() {
+        assertEquals("Song", MetadataParsers.withoutFileNumber("01 - Song"))
+        assertEquals("Song", MetadataParsers.withoutFileNumber("01  -  Song"))
+        assertEquals("-Song", MetadataParsers.withoutFileNumber("01 -Song"))
+        assertEquals("-", MetadataParsers.withoutFileNumber("01 -"))
+        assertEquals("A Song", MetadataParsers.withoutFileNumber("01 A Song"))
+        assertEquals("- Song", MetadataParsers.withoutFileNumber("1. - Song"))
+    }
 }

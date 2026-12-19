@@ -5246,8 +5246,10 @@ class LyricsFinderTest {
                         else -> FakeSpotify.html(request, """{"results":[]}""")
                     }
                 }
+                fake.requestedUrls.clear()
                 val preserved = finder.firstLook(otherSong).lyrics as Lyrics.Found
                 assertEquals("Other take", preserved.words)
+                assertTrue(fake.requestedUrls.isNotEmpty())
 
                 // Earlier (v18) YouTube Music well-timed fitting sheet is kept with no network call.
                 val earlierSong = MusicMetadata("Earlier Song", credit, lengthMs = 267_000)

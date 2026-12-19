@@ -8929,6 +8929,29 @@ class PlaybackTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun metadataCallbackForgetsCachedCoverEvenIfListenerClosesBeforeReading() {
+        allow()
+        sounding()
+        val controller = player("com.example.player", "Player", "Same Song", "Same Artist", album = "Same Album")
+        val red = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, red).build())
+        shadowOf(sessions).addController(controller)
+        val job = CoroutineScope(Dispatchers.Unconfined).launch { playback.nowPlayingUpdates().collect {} }
+        collecting += job
+        shadowOf(Looper.getMainLooper()).idle()
+        val oldCover = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
+        val blue = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        val updated = MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, blue).build()
+        shadowOf(controller).setMetadata(updated)
+        shadowOf(controller).callbacks.toList().forEach { it.onMetadataChanged(updated) }
+        // Close the listener before the main looper runs, so later reads have no session metadata number.
+        job.cancel()
+        val newCover = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl?.takeIf { it != oldCover } }
+        assertNotEquals(oldCover, newCover)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun filesWithTheSameTitleUseTheirOwnCovers() {
         allow()
         sounding()

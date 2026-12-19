@@ -247,19 +247,14 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
 
     /**
      * The matcher's version what's found for [link] on [service] is kept at, so what was found before
-     * a fix for it is found again: the highest that applies. An album's, and a playlist's looked up as an album, on every
-     * service, from [FIRST_LINK_ALBUM_MATCH_VERSION]; a TIDAL album's from [FIRST_TIDAL_EDITION_MATCH_VERSION]; a TIDAL
-     * artist's from [FIRST_TIDAL_ARTIST_MATCH_VERSION], see [matchVersion].
+     * a fix for it is found again. A playlist's exact destination comes from the album lookup for a set
+     * without tracks. Historical floors ([FIRST_LINK_ALBUM_MATCH_VERSION], [FIRST_TIDAL_EDITION_MATCH_VERSION])
+     * are below [BASE_MATCH_VERSION], which [matchVersion] already enforces.
      */
     private fun destinationMatchVersion(link: MusicLink, service: MusicService?): Int {
         // An exact destination for a playlist comes from the album lookup for a set without tracks.
         val type = if (link.type == ItemType.PLAYLIST) ItemType.ALBUM else link.type
-        val floor = when {
-            isTidalAlbum(service, type) -> FIRST_TIDAL_EDITION_MATCH_VERSION
-            type == ItemType.ALBUM -> FIRST_LINK_ALBUM_MATCH_VERSION
-            else -> BASE_MATCH_VERSION
-        }
-        return maxOf(matchVersion(service, type, link), floor)
+        return matchVersion(service, type, link)
     }
 
     private fun destinationService(key: String): MusicService? {

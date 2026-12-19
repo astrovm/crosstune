@@ -323,6 +323,19 @@ class ChordWikiTest {
     }
 
     @Test
+    @Config(shadows = [ClickableInitiallyWebView::class])
+    fun hiddenBrowserClearsClickableBeforeLoading() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val root = activity.window.decorView as ViewGroup
+        val done = open(activity, gapMs = 20, waitMs = 10_000)
+        val web = findWeb(root)
+        assertFalse(web.isClickable)
+        answer(web, page(source = "[C]川の道", hasEditor = true))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(30))
+        assertEquals("[C]川の道", done.within().getOrThrow())
+    }
+
+    @Test
     fun wordsSeparateAutomaticChecksFromCheckboxes() {
         val automatic = chordWikiSeen("""{"href":"https://ja.chordwiki.org/","title":"Just a moment..."}""")
         val interactive = chordWikiSeen("""{"href":"https://ja.chordwiki.org/","title":"Just a moment...","text":"Click the checkbox"}""")
@@ -942,5 +955,20 @@ class AssetsBlockedInitiallyWebView : ShadowWebView() {
         imagesAtLoad = settings.loadsImagesAutomatically to settings.blockNetworkImage
         observerAtLoad = observerInstalled
         super.loadUrl(url)
+    }
+}
+
+/** A web view that starts clickable, as Chromium WebView does on Android. */
+@Implements(WebView::class)
+class ClickableInitiallyWebView : ShadowWebView() {
+    private var markedClickable = false
+
+    @Implementation
+    override fun getSettings(): android.webkit.WebSettings {
+        if (!markedClickable) {
+            markedClickable = true
+            realView.isClickable = true
+        }
+        return super.getSettings()
     }
 }
