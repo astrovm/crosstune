@@ -398,12 +398,12 @@ internal object SungAlignment {
         val timed = lines.filter { it.heard }
         // A rest can stretch the last syllables of a phrase past the next line. Keep any shift the
         // word starts tell us, even one found further away, before trying the syllables instead.
-        val shift = near(pieces, timed)?.first ?: far(pieces, timed)
+        val shift = near(pieces, timed)?.shiftMs ?: far(pieces, timed)
         if (shift != null) return shift
         // Syllable times are estimates. Fragments on either side of music must stand on their own.
         return pieces.groupBy { it.section }.values.firstNotNullOfOrNull { section ->
             if (section.none { it.ms != it.wordMs }) null
-            else near(section, timed, syllables = true)?.first
+            else near(section, timed, syllables = true)?.shiftMs
         }
     }
 
@@ -498,16 +498,19 @@ internal object SungAlignment {
         return agreed(shifts, AGREE_MS) { it.size * 2 > shifts.size }
     }
 
+    private class NearMatch(val shiftMs: Long, val matching: Int, val lines: Set<Int>)
+
     /**
      * How far off the lines timed near what was [heard] are, and how many words heard match them; null when too few.
      * Try the word starts first. Use [syllables] only for a phrase that runs across lines.
      */
-    private fun near(heard: List<Heard>, lines: List<LyricLine>, syllables: Boolean = false): Pair<Long, Int>? {
+    private fun near(heard: List<Heard>, lines: List<LyricLine>, syllables: Boolean = false): NearMatch? {
         fun guessedAt(piece: Heard) = if (syllables) piece.ms else piece.wordMs
         // Only the lines near what was heard, so a chorus sung again elsewhere isn't matched to it.
         val from = heard.first().ms - MAX_SHIFT_MS
         val to = latestMs(heard) + MAX_SHIFT_MS
-        val near = lines.filter { it.timeMs in from..to }
+        val nearIndices = lines.indices.filter { lines[it].timeMs in from..to }
+        val near = nearIndices.map(lines::get)
         val timed = near.indices.flatMap { line -> wordsOf(near[line], near.getOrNull(line + 1)?.timeMs, line) }
         val pairs = matched(heard.map { it.text }, timed.map { it.text })
         // Lines timed a line at a time have a time for their first words only, so a few lines are enough.
@@ -522,7 +525,7 @@ internal object SungAlignment {
             ?: return null
         if (syllables && !crossesLine(heard, timed, pairs, told)) return null
         val shift = told - HEARD_LATE_MS
-        return (shift to pairs.size).takeIf { abs(shift) <= MAX_SHIFT_MS }
+        return NearMatch(shift, pairs.size, pairs.mapTo(mutableSetOf()) { (_, t) -> nearIndices[timed[t].line] }).takeIf { abs(shift) <= MAX_SHIFT_MS }
     }
 
     /**
@@ -549,13 +552,14 @@ internal object SungAlignment {
         val found = tries.mapNotNull { offset ->
             // Near reads only when lines and their words start, so their ends stay.
             near(heard, lines.map { it.copy(timeMs = it.timeMs + offset, words = it.words.map { word -> word.copy(timeMs = word.timeMs + offset) }) })
-                ?.let { (shift, matching) -> offset + shift to matching }
-        }.sortedByDescending { it.second }
-        val best = found.firstOrNull()?.takeIf { it.second >= MIN_FAR_WORDS } ?: return null
-        val other = found.firstOrNull { abs(it.first - best.first) > AGREE_MS }
+                ?.let { NearMatch(offset + it.shiftMs, it.matching, it.lines) }
+        }.sortedByDescending { it.matching }
+        val best = found.firstOrNull()?.takeIf { it.matching >= MIN_FAR_WORDS } ?: return null
+        val other = found.firstOrNull { abs(it.shiftMs - best.shiftMs) > AGREE_MS }
         // Where the lines are is a place too, though the words heard there may not agree how far off they are.
-        val stays = abs(best.first) > MAX_SHIFT_MS && matchingWhereTimed(heard, lines) * FAR_CLEARLY >= best.second
-        return best.first.takeIf { !stays && (other == null || other.second * FAR_CLEARLY < best.second) }
+        // Exclude the matched lines themselves: a line shifted 10-19 s still overlaps the 20 s hearing window.
+        val stays = abs(best.shiftMs) > MAX_SHIFT_MS && matchingWhereTimed(heard, lines, best.lines) * FAR_CLEARLY >= best.matching
+        return best.shiftMs.takeIf { !stays && (other == null || other.matching * FAR_CLEARLY < best.matching) }
     }
 
     /**
@@ -589,7 +593,7 @@ internal object SungAlignment {
         // As for [far], where the lines are timed is a place too: a while whose words match the lines timed while it was
         // heard about half as well as they agree here is more likely a chorus heard as another. Counted alike, one after
         // the other, as a Japanese line's letters one at a time match almost any other line's.
-        if (abs(best) > MAX_SHIFT_MS && whiles.indices.any { runsWhereTimed(whiles[it], timed) * FAR_CLEARLY >= both[it].size }) return null
+        if (abs(best) > MAX_SHIFT_MS && whiles.indices.any { runsWhereTimed(whiles[it], timed, its[it]) * FAR_CLEARLY >= both[it].size }) return null
         val offs = both.flatten().map { it.first }.sorted()
         val guessed = offs[offs.size / 2] - HEARD_LATE_MS
         // Where in a line a word is sung is a guess by its letters, a second or more off, but where a line starts is
@@ -618,15 +622,15 @@ internal object SungAlignment {
         pairs.zipWithNext().filter { (a, b) -> b.first == a.first + 1 && b.second == a.second + 1 }.flatMap { it.toList() }.toSet()
 
     /** How many words [heard] match the lines timed to be sung while they were heard, however far off each says it is. */
-    private fun matchingWhereTimed(heard: List<Heard>, lines: List<LyricLine>) = matchedWhereTimed(heard, lines).size
+    private fun matchingWhereTimed(heard: List<Heard>, lines: List<LyricLine>, exclude: Set<Int>) = matchedWhereTimed(heard, lines, exclude).size
 
     /** Of those, how many are heard one after the other matching words one after the other, as [runsAt] counts them. */
-    private fun runsWhereTimed(heard: List<Heard>, lines: List<LyricLine>) = inRuns(matchedWhereTimed(heard, lines)).size
+    private fun runsWhereTimed(heard: List<Heard>, lines: List<LyricLine>, exclude: Set<Int>) = inRuns(matchedWhereTimed(heard, lines, exclude)).size
 
-    private fun matchedWhereTimed(heard: List<Heard>, lines: List<LyricLine>): List<Pair<Int, Int>> {
+    private fun matchedWhereTimed(heard: List<Heard>, lines: List<LyricLine>, exclude: Set<Int>): List<Pair<Int, Int>> {
         val lastMs = latestMs(heard)
         val here = lines.filterIndexed { index, line ->
-            line.timeMs <= lastMs && (lines.getOrNull(index + 1)?.timeMs ?: Long.MAX_VALUE) > heard.first().ms
+            index !in exclude && line.timeMs <= lastMs && (lines.getOrNull(index + 1)?.timeMs ?: Long.MAX_VALUE) > heard.first().ms
         }
         // Which words only: not when, nor which line.
         val timed = here.flatMap { wordsOf(it, null, 0) }

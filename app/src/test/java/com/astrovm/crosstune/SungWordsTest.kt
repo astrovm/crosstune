@@ -631,6 +631,14 @@ class SungWordsTest {
     }
 
     @Test
+    fun farLinesWhoseOwnTimingOverlapsTheHearingWindowAreStillFound() {
+        // Three lines 8 s apart, sung 11 s late: the matched lines themselves overlap the 11..28 s hearing window,
+        // so excluding them from where-timed prevents them from blocking their own match.
+        val sparse = timed("Sing to me tonight", "Under yellow moon above", "Morning light dancing water", startMs = 0, gapMs = 8_000)
+        assertEquals(11_000L, SungAlignment.shiftMs(heard(sparse, 11_000), fromTheStart, sparse))
+    }
+
+    @Test
     fun linesTimedExactlyTenSecondsOffAreToldEvenWhenSungAsWellWhereTheyAre() {
         // Not further off than near looks; heard from 30.4 s, the verse timed 20 s on, a line of it too early for near to see.
         assertEquals(10_000L, farShift(20_000, 10_000, LyricLine(28_000, "Ooh ooh"), echo(31_000, 6)))
@@ -1436,6 +1444,14 @@ class SungWordsTest {
         val nearEcho = withEchoAt(4, again)
         assertEquals(9_600L, corroborated(middles(nearEcho, listOf(2, 3), 9_600), middles(nearEcho, listOf(8, 9), 9_600), nearEcho))
         assertNull(corroborated(middles(nearEcho, listOf(2, 3), 10_600), middles(nearEcho, listOf(8, 9), 10_600), nearEcho))
+    }
+
+    @Test
+    fun corroboratedWhilesWhoseOwnLinesOverlapTheirWindowsStillAgree() {
+        // Lines 8 s apart, sung 11 s late: each while's matched lines overlap its own hearing window,
+        // as on Plastic Love, and must not count as a competing chorus timed at offset 0.
+        val wide = takeLines.mapIndexed { index, line -> line.copy(timeMs = 4_000L + index * 8_000L) }
+        assertEquals(11_000L, corroborated(middles(wide, listOf(2, 3), 11_000), middles(wide, listOf(7, 8), 11_000), wide))
     }
 
     @Test
