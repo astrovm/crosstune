@@ -64,8 +64,37 @@ internal class AmbiguousReadings private constructor(private val words: Map<Stri
             'る' to "らりるれろっ", 'い' to "くかけさいそ",
         )
 
+        /**
+         * Curated lyricist substitutions and multi-reading compounds omitted from JMdict's common-only
+         * table, merged into [bundled] so monthly JMdict refreshes of ambiguous-readings.txt keep them.
+         */
+        private val LYRIC_READINGS = listOf(
+            "一瞬\tいっしゅん,ひととき",
+            "何歳\tいくつ,なんさい",
+            "前世\tぜんせ,ぜんせい",
+            "十色\tじゅういろ,といろ",
+            "宇宙\tうちゅう,そら",
+            "宙\tそら,ちゅう",
+            "幸福\tこうふく,しあわせ",
+            "時間\tじかん,とき",
+            "春風\tしゅんぷう,はるかぜ",
+            "本気\tほんき,まじ",
+            "永遠\tえいえん,とわ",
+            "永久\tえいきゅう,とわ",
+            "現在\tいま,げんざい",
+            "生命\tいのち,せいめい",
+            "理由\tりゆう,わけ",
+            "瞬間\tしゅんかん,とき",
+            "破片\tかけら,はへん",
+            "能力\tちから,のうりょく",
+            "身体中\tからだじゅう,しんたいじゅう",
+            "運命\tうんめい,さだめ",
+            "都会\tとかい,まち",
+        )
+
         val bundled by lazy {
-            checkNotNull(AmbiguousReadings::class.java.getResourceAsStream("ambiguous-readings.txt")).bufferedReader().useLines(::read)
+            checkNotNull(AmbiguousReadings::class.java.getResourceAsStream("ambiguous-readings.txt"))
+                .bufferedReader().useLines { lines -> read(lines + LYRIC_READINGS.asSequence()) }
         }
 
         fun read(lines: Sequence<String>): AmbiguousReadings {
