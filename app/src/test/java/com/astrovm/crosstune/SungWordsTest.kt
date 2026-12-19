@@ -639,6 +639,56 @@ class SungWordsTest {
     }
 
     @Test
+    fun aCompetingLineMatchedByUntimedLcsAtADisagreeingOffsetStillBlocksFarShift() {
+        // Lines 0-2 at 0..6 s heard 12 s late (12.4..19.15 s) plus "echoes" at 19.5 s. Competing line 3 at 15 s
+        // sits in the hearing window with 7 verse words + "echoes": shifted +12 s to 27 s it falls inside near's
+        // +10 s range, so untimed LCS pairs "echoes" to line 3 ~8 s off told. Line 3 must stay in matchingWhereTimed.
+        val competing = LyricLine(15_000, "Sing to me tonight under yellow moon echoes")
+        val lines = verse(0) + competing
+        val heard = Sung(0, heard(verse(0), 12_000).words + HeardWord("echoes", 19_500))
+        assertNull(SungAlignment.shiftMs(heard, fromTheStart, lines))
+    }
+
+    @Test
+    fun overlappingFarLinesKeepAgreeingTimedAndGuessedWordsUpToTheirLimits() {
+        // Word-by-word timed sparse lines (every word has word.ms != null), sung 11 s late: lines 1 and 2 overlap
+        // the hearing window, so excluding them relies solely on timed-word agreement within AGREE_MS (400 ms).
+        val sparse = timed("Sing to me tonight", "Under yellow moon above", "Morning light dancing water", startMs = 0, gapMs = 8_000)
+        val byWord = sparse.map { line -> line.copy(words = line.text.split(' ').mapIndexed { at, word -> TimedWord(line.timeMs + at * 250L, "$word ") }) }
+        assertEquals(11_000L, SungAlignment.shiftMs(heard(byWord, 11_000), fromTheStart, byWord))
+        // Line 1 at +400 ms and line 2 at -400 ms from told = 400 ms sit right on the AGREE_MS boundary.
+        val boundaryTimed = Sung(
+            0,
+            heard(listOf(byWord[0]), 11_000).words +
+                heard(listOf(byWord[1]), 11_400).words +
+                heard(listOf(byWord[2]), 10_600).words,
+        )
+        assertEquals(11_000L, SungAlignment.shiftMs(boundaryTimed, fromTheStart, byWord))
+
+        // Line-timed sparse lines where the first 3 words are skipped so every matched word has word.ms == null:
+        // 8 five-letter words per 8 s line put word i's guessMs at line.timeMs + i * 800 ms, relying solely on GUESSED_AGREE_MS (500 ms).
+        val guessedLines = listOf(
+            LyricLine(0, "qaaaa qbbbb qcccc alpha bravo delta gamma qdddd"),
+            LyricLine(8_000, "qeeee qffff qgggg hotel india kappa lamda qhhhh"),
+            LyricLine(16_000, "qiiii qjjjj qkkkk mango olive pearl quart qllll"),
+            LyricLine(24_000, "zzzzz"),
+        )
+        fun guessedHeard(line: LyricLine, shiftMs: Long) = line.text.split(' ').drop(3).take(4).mapIndexed { i, word ->
+            HeardWord(word, line.timeMs + (i + 3) * 800L + shiftMs + SungAlignment.HEARD_LATE_MS)
+        }
+        val exactGuessed = Sung(0, guessedLines.take(3).flatMap { guessedHeard(it, 11_000) })
+        assertEquals(11_000L, SungAlignment.shiftMs(exactGuessed, fromTheStart, guessedLines))
+        // Line 1 at +500 ms and line 2 at -500 ms from told = 400 ms sit right on the GUESSED_AGREE_MS boundary.
+        val boundaryGuessed = Sung(
+            0,
+            guessedHeard(guessedLines[0], 11_000) +
+                guessedHeard(guessedLines[1], 11_500) +
+                guessedHeard(guessedLines[2], 10_500),
+        )
+        assertEquals(11_000L, SungAlignment.shiftMs(boundaryGuessed, fromTheStart, guessedLines))
+    }
+
+    @Test
     fun linesTimedExactlyTenSecondsOffAreToldEvenWhenSungAsWellWhereTheyAre() {
         // Not further off than near looks; heard from 30.4 s, the verse timed 20 s on, a line of it too early for near to see.
         assertEquals(10_000L, farShift(20_000, 10_000, LyricLine(28_000, "Ooh ooh"), echo(31_000, 6)))

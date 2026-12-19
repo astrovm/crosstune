@@ -534,7 +534,18 @@ internal object SungAlignment {
             ?: return null
         if (syllables && !crossesLine(heard, timed, pairs, told)) return null
         val shift = told - HEARD_LATE_MS
-        return NearMatch(shift, pairs.size, pairs.mapTo(mutableSetOf()) { (_, t) -> nearIndices[timed[t].line] }).takeIf { abs(shift) <= MAX_SHIFT_MS }
+        val matchedLines = buildSet {
+            for ((h, t) in pairs) {
+                if (agreesWith(heard[h].ms, guessedAt(heard[h]), timed[t], told)) add(nearIndices[timed[t].line])
+            }
+        }
+        return NearMatch(shift, pairs.size, matchedLines).takeIf { abs(shift) <= MAX_SHIFT_MS }
+    }
+
+    private fun agreesWith(pieceMs: Long, guessedMs: Long, word: Word, told: Long): Boolean {
+        val ms = word.ms
+        return if (ms != null) abs(pieceMs - ms - told) <= AGREE_MS
+        else abs(guessedMs - word.guessMs - told) <= GUESSED_AGREE_MS
     }
 
     /**

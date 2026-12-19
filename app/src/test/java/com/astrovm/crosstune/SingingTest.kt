@@ -4010,6 +4010,62 @@ class SingingTest {
     }
 
     @Test
+    fun aBlankPauseLineInsideAnInstrumentalBreakDoesNotLiftTimingDoubt() {
+        // A blank pause line timed during a break (25 s) ahead of the next sung line (50 s) must be skipped by voiceNearLine.
+        lines = lines.take(3) + "" + lines.drop(3)
+        lyricsTimedFor(null, listOf(2, 5, 8, 25, 50, 53, 56))
+        val last = CompletableDeferred<Sung?>()
+        singing.early = { if (singing.hears == 1) musicAlone() else Sung(startedAt + 20_500, listOf(HeardWord("la", 500))) }
+        singing.answer = { if (singing.hears == 1) musicAlone() else if (singing.hears == 2) Sung(startedAt + 20_500, listOf(HeardWord("la", 500))) else last.await() }
+        openLyrics()
+        plays()
+        passes(500)
+        waitUntil { singing.hears == 1 && model().uiState.following?.timingKnown == false }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertFalse(checkNotNull(model().uiState.following) { "Expected model().uiState.following to be non-null" }.timingKnown)
+        last.complete(null)
+    }
+
+    @Test
+    fun aVoiceLongAfterALineAtWhileStartDoesNotLiftTimingDoubt() {
+        // Music alone in early 8 s of While 2, then an unmatched voice 19 s after the line at 20.5 s
+        // (voiceAt = 39.5 s, far past 20.5 s and 41 s before 80.5 s) must not lift timing doubt.
+        lyricsTimedFor(null, timesMs = listOf(2_000L, 5_000L, 8_000L, 20_500L, 80_500L, 83_500L))
+        val last = CompletableDeferred<Sung?>()
+        singing.early = { musicAlone() }
+        singing.answer = { if (singing.hears == 1) musicAlone() else if (singing.hears == 2) Sung(startedAt + 20_500, listOf(HeardWord("la", 19_000))) else last.await() }
+        openLyrics()
+        plays()
+        passes(500)
+        waitUntil { singing.hears == 1 && model().uiState.following?.timingKnown == false }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertFalse(checkNotNull(model().uiState.following) { "Expected model().uiState.following to be non-null" }.timingKnown)
+        last.complete(null)
+    }
+
+    @Test
+    fun aVoiceFarAfterTheFirstLineOfAWhileStillLiftsTimingDoubtNearALaterLine() {
+        // Same 19 s voice after the 20.5 s line, but with a later line at 35 s (4.5 s away): within MAX_SHIFT_MS, so doubt lifts.
+        lyricsTimedFor(null, timesMs = listOf(2_000L, 5_000L, 8_000L, 20_500L, 35_000L, 80_500L))
+        val last = CompletableDeferred<Sung?>()
+        singing.early = { musicAlone() }
+        singing.answer = { if (singing.hears == 1) musicAlone() else if (singing.hears == 2) Sung(startedAt + 20_500, listOf(HeardWord("la", 19_000))) else last.await() }
+        openLyrics()
+        plays()
+        passes(500)
+        waitUntil { singing.hears == 1 && model().uiState.following?.timingKnown == false }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertTrue(checkNotNull(model().uiState.following) { "Expected model().uiState.following to be non-null" }.timingKnown)
+        last.complete(null)
+    }
+
+    @Test
     fun laterWhilesFirstSecondsHeardAsMusicAloneArentHeardAgain() {
         val times = listOf(2, 5, 8, 30, 33, 36)
         lyricsTimedFor(null, times)

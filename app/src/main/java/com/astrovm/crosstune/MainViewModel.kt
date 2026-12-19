@@ -2484,12 +2484,11 @@ internal class MainViewModel(
         return sungBy != null && voiceAt > sungBy
     }
 
-    /** Whether the voice in [sung] is near the next non-blank line in [shown], rather than inside a long instrumental break. */
+    /** Whether the voice in [sung] is near a non-blank line in [shown] at or after the while starts, rather than inside a long instrumental break. */
     private fun voiceNearLine(sung: Sung, clock: PlaybackClock, shown: List<LyricLine>): Boolean {
         val start = clock.positionAt(sung.startedAtMs)
         val voiceAt = sung.voiceAtMs?.let { clock.positionAt(sung.startedAtMs + it) } ?: return false
-        val next = shown.firstOrNull { it.text.isNotBlank() && it.timeMs >= start } ?: return false
-        return next.timeMs - voiceAt <= SungAlignment.MAX_SHIFT_MS
+        return shown.any { it.text.isNotBlank() && it.timeMs >= start && abs(it.timeMs - voiceAt) <= SungAlignment.MAX_SHIFT_MS }
     }
 
     /**
