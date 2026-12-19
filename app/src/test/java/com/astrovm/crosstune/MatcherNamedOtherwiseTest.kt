@@ -143,6 +143,8 @@ class MatcherNamedOtherwiseTest {
         // 話のつづき reads "hanashi no tsuzuki": "hana" begins 話's word but isn't 話, and ためいき's "tame" ends in "ame" in kana.
         assertEquals(null, find("Hana Kaze", 242_760, listOf(song("話のつづき", "story000000", "4:02"), wind)))
         assertEquals(null, find("Ame Kaze", 242_760, listOf(song("ためいき", "sigh0000000", "4:02"), wind)))
+        // 今日のうた reads "kyou no uta": cutting 今 off 今日 would read "ima", so cuts are only tried when the word appears in the reading.
+        assertEquals(null, find("Ima Kaze", 242_760, listOf(song("今日のうた", "today000000", "4:02"), wind)))
         // Whole words are still read, alone or one after another: 花のみち for "Hana", 雨のうた for "Ame", 夜空のイヤリング,
         // "yozora no iyaringu", for "Yozorano".
         assertEquals(WATCH + "flower00000", find("Hana Kaze", 242_760, listOf(song("花のみち", "flower00000", "4:02"), wind)))
@@ -253,6 +255,9 @@ class MatcherNamedOtherwiseTest {
         // Nor ruled out beside a named take when Japan's lookup failed and could still name the candidate's kanji.
         assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(song("偽の歌 (ライブ)", "live0000000", "4:23"), song("別の歌", "other000000", "4:23")),
             native = "偽の歌", failing = "JP"))
+        // Nor ruled out alone by disjoint kanji or romaji-kana checks when Japan's lookup failed.
+        assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(other), native = "今生今世", failing = "JP"))
+        assertEquals(WATCH + "sayonara000", find("Kimini Mune Kyun", 263_760, listOf(song("さよなら", "sayonara000", "4:23")), failing = "JP"))
     }
 
     // Before Android 10, there's no telling 戀愛 is 恋爱 simplified: no row is ruled out by its kanji.
@@ -262,6 +267,7 @@ class MatcherNamedOtherwiseTest {
         assertEquals(WATCH + "simple00000", find(LIFETIME, 263_760, listOf(song("恋爱", "simple00000", "4:23")), listOf(video("戀愛", "named000000", "4:06")), native = "戀愛"))
         assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(song("共同渡過", "other000000", "4:23")), listOf(video("今生今世", "named000000", "4:06")),
             native = "今生今世"))
+        assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(song("共同渡過", "other000000", "4:23")), native = "今生今世"))
         assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(song("偽の歌 (ライブ)", "live0000000", "4:23"), song("別の歌", "other000000", "4:23")),
             native = "偽の歌"))
         // Its reading still rules a row out.
@@ -273,6 +279,7 @@ class MatcherNamedOtherwiseTest {
     fun androidTenAlreadyRulesOutARowInOtherKanji() {
         assertEquals(WATCH + "named000000", find(LIFETIME, 263_760, listOf(song("共同渡過", "other000000", "4:23")), listOf(video("今生今世", "named000000", "4:06")),
             native = "今生今世"))
+        assertEquals(null, find(LIFETIME, 263_760, listOf(song("共同渡過", "other000000", "4:23")), native = "今生今世"))
         assertEquals(null, find(LIFETIME, 263_760, listOf(song("偽の歌 (ライブ)", "live0000000", "4:23"), song("別の歌", "other000000", "4:23")),
             native = "偽の歌"))
     }
@@ -295,16 +302,20 @@ class MatcherNamedOtherwiseTest {
     @Test
     fun aRowInOtherKanjiThanTheStoresNameIsNotTheSongBesideThatName() {
         val other = song("共同渡過", "other000000", "4:23")
+        val kana = song("こんじょう", "kana0000000", "4:22")
         val named = video("今生今世", "named000000", "4:06")
         assertEquals(WATCH + "named000000", find(LIFETIME, 263_760, listOf(other), listOf(named), native = "今生今世"))
         // A song row of that name, of any length, says it too.
         assertEquals(null, find(LIFETIME, 263_760, listOf(other, song("今生今世", "named000000", "4:40")), native = "今生今世"))
-        // Without that name in the results, or without the store's, the row opens as before.
-        assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(other), native = "今生今世"))
+        // Disjoint kanji are rejected even without the named result, while without the store's kanji name the row still opens.
+        assertEquals(null, find(LIFETIME, 263_760, listOf(other), native = "今生今世"))
         assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(other), listOf(named)))
-        // Nor does another artist's.
-        assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(other, song("今生今世", "named000000", "4:40", artist = "Other Singer")), native = "今生今世"))
-        assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(other), listOf(video("今生今世", "named000000", "4:06", channel = "Other Singer")), native = "今生今世"))
+        // Without a result by the artist carrying the store's name, a kana row behind the disjoint-kanji row still opens,
+        // and another artist's named row or video does not rule that kana row out.
+        assertEquals(WATCH + "kana0000000", find(LIFETIME, 263_760, listOf(other, kana), native = "今生今世"))
+        assertEquals(null, find(LIFETIME, 263_760, listOf(other, kana, song("今生今世", "named000000", "4:40")), native = "今生今世"))
+        assertEquals(WATCH + "kana0000000", find(LIFETIME, 263_760, listOf(other, kana, song("今生今世", "named000000", "4:40", artist = "Other Singer")), native = "今生今世"))
+        assertEquals(WATCH + "kana0000000", find(LIFETIME, 263_760, listOf(other, kana), listOf(video("今生今世", "named000000", "4:06", channel = "Other Singer")), native = "今生今世"))
         // A shared kanji, one written the other way, or a part in kana, may be the song written otherwise.
         assertEquals(WATCH + "shared00000", find(LIFETIME, 263_760, listOf(song("今世情", "shared00000", "4:23")), listOf(named), native = "今生今世"))
         assertEquals(WATCH + "simple00000", find(LIFETIME, 263_760, listOf(song("恋爱", "simple00000", "4:23")), listOf(video("戀愛", "named000000", "4:06")), native = "戀愛"))
