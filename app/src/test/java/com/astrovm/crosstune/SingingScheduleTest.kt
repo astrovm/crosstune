@@ -73,4 +73,34 @@ class SingingScheduleTest {
         assertEquals(41_950L, MainViewModel.untilSung(later, 0, 1f, null))
         assertEquals(41_950L, MainViewModel.untilSung(later.drop(1), 0, 1f, after = 1_000))
     }
+
+    @Test
+    fun afterAnEarlierWhileASoloLineDefersToAThreeLineStretchStartingDuringItsDecodePause() {
+        // Solo line at 10 s starts at 8.5 s; its 17 s usable window (20 s - SINGING_TAIL_MS) ends at 25.5 s and its 20 s + 6 s decode span ends at 34.5 s.
+        fun schedule(chorusAt: Long, after: Long?): Long? {
+            val lines = listOf(
+                LyricLine(10_000, phrase),
+                LyricLine(chorusAt, "One"),
+                LyricLine(chorusAt + 3_000, "Two"),
+                LyricLine(chorusAt + 6_000, "Three"),
+            )
+            return MainViewModel.untilSung(lines, here = 0, speed = 1f, after = after)
+        }
+        // Chorus at 27_001 starts its 3-line hearing at 25_501 (1 ms past solo + 17 s): wait for the 3-line stretch.
+        assertEquals(25_501L, schedule(chorusAt = 27_001, after = 1_000))
+        // Before any earlier while, the opening still uses the solo line right away.
+        assertEquals(8_500L, schedule(chorusAt = 27_001, after = null))
+        // Chorus hearing starting at exactly solo + 17 s (25_500) still overlaps the solo recording: keep solo.
+        assertEquals(8_500L, schedule(chorusAt = 27_000, after = 1_000))
+        // Chorus hearing starting 1 ms before the decode span ends (34_499) still collides: wait for the 3-line stretch.
+        assertEquals(34_499L, schedule(chorusAt = 35_999, after = 1_000))
+        // Chorus hearing starting at exactly solo + 26 s (34_500) clears the decode pause: keep solo.
+        assertEquals(8_500L, schedule(chorusAt = 36_000, after = 1_000))
+        // A 3-line stretch starting before the solo line always wins.
+        val denseFirst = listOf(
+            LyricLine(5_000, "One"), LyricLine(8_000, "Two"), LyricLine(11_000, "Three"),
+            LyricLine(40_000, phrase),
+        )
+        assertEquals(3_500L, MainViewModel.untilSung(denseFirst, here = 0, speed = 1f, after = 1_000))
+    }
 }

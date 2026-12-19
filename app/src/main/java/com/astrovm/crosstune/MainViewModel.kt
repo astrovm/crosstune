@@ -2180,8 +2180,9 @@ internal class MainViewModel(
         var straightOn = false
         // Whether any singing was found where the words are, while hearing on.
         var found = false
-        // The last while heard, for the next to agree with when neither tells how far off the words are alone.
-        var earlier: Pair<Sung, PlaybackClock>? = null
+        // Recent whiles heard, for a later one to agree with when neither tells how far off the words are alone,
+        // even across an intervening quiet or noisy stretch.
+        val earlier = ArrayDeque<Pair<Sung, PlaybackClock>>()
         val readings = ReadingPass(this, song, lines, putInTime)
         var done = false
         while (!done) {
@@ -2202,7 +2203,7 @@ internal class MainViewModel(
                 val (shift, corroborated) = heardShiftOf(earlier, sung, clock, shown, putInTime)
                 // Worked out off the main thread: a seek or a change of speed meanwhile leaves what was heard behind.
                 if (!stillPlays(song, lines, playing)) return@hearOnce null
-                earlier = sung to clock
+                rememberEarlier(earlier, sung to clock)
                 straightOn = shift == null
                 if (putInTime) found = foundSinging(found, sung, clock, shown, shift, voiced)
                 val first = heardTo == null
@@ -2216,8 +2217,13 @@ internal class MainViewModel(
         readings.finished()
     }
 
+    private fun rememberEarlier(earlier: ArrayDeque<Pair<Sung, PlaybackClock>>, heard: Pair<Sung, PlaybackClock>) {
+        if (earlier.size == CORROBORATION_WHILES) earlier.removeLast()
+        earlier.addFirst(heard)
+    }
+
     private suspend fun heardShiftOf(
-        earlier: Pair<Sung, PlaybackClock>?, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, putInTime: Boolean
+        earlier: List<Pair<Sung, PlaybackClock>>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, putInTime: Boolean
     ): Pair<Long?, Boolean> {
         SungAlignment.shiftMs(sung, clock::positionAt, shown)?.let { return it to false }
         if (!putInTime) return null to false
@@ -2226,16 +2232,19 @@ internal class MainViewModel(
     }
 
     /**
-     * How far off the [shown] lines are by [sung] and the while heard [earlier], when it alone can't tell: only words
+     * How far off the [shown] lines are by [sung] and a while heard [earlier], when it alone can't tell: only words
      * timed far off, as for another take, and only while nothing's kept for them yet. Never over timing kept from
      * before, nor lines put in time by hand, as two whiles that each heard little can't undo what's kept, and what
      * they agree on is kept for good. Worked out off the main thread, so asked again once it's back.
      */
-    private suspend fun corroborated(earlier: Pair<Sung, PlaybackClock>?, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>): Long? {
-        if (earlier == null || !mayKeepPending()) return null
-        val (before, itsClock) = earlier
-        return withContext(systemDispatcher) { SungAlignment.corroboratedMs(before, itsClock::positionAt, sung, clock::positionAt, shown) }
-            ?.takeIf { abs(it) >= WORDS_OFF_MS && mayKeepPending() }
+    private suspend fun corroborated(earlier: List<Pair<Sung, PlaybackClock>>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>): Long? {
+        if (earlier.isEmpty() || !mayKeepPending()) return null
+        val candidates = earlier.toList()
+        return withContext(systemDispatcher) {
+            candidates.firstNotNullOfOrNull { (before, itsClock) ->
+                SungAlignment.corroboratedMs(before, itsClock::positionAt, sung, clock::positionAt, shown)
+            }
+        }?.takeIf { abs(it) >= WORDS_OFF_MS && mayKeepPending() }
     }
 
     private fun stopReadingPass(shift: Long?): Boolean {
@@ -2373,7 +2382,7 @@ internal class MainViewModel(
                 }
                 !noVoice(heard, clock, shown) -> {
                     voiced()
-                    doubtTiming(false)
+                    if (voiceNearLine(heard, clock, shown)) doubtTiming(false)
                     false
                 }
                 !first -> false
@@ -2432,7 +2441,10 @@ internal class MainViewModel(
      */
     private fun foundSinging(found: Boolean, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long?, voiced: Boolean): Boolean {
         if (found) return true
-        if (sung.words.isNotEmpty()) doubtTiming(shift == null && !voiced && noVoice(sung, clock, shown))
+        if (sung.words.isNotEmpty()) {
+            val quiet = shift == null && !voiced && noVoice(sung, clock, shown)
+            if (quiet) doubtTiming(true) else if (shift != null || voiceNearLine(sung, clock, shown)) doubtTiming(false)
+        }
         return shift != null
     }
 
@@ -2441,6 +2453,14 @@ internal class MainViewModel(
         val voiceAt = sung.voiceAtMs?.let { clock.positionAt(sung.startedAtMs + it) } ?: return true
         val sungBy = shown.filter { it.text.isNotBlank() && it.timeMs >= clock.positionAt(sung.startedAtMs) }.getOrNull(SINGING_LINES - 1)?.timeMs
         return sungBy != null && voiceAt > sungBy
+    }
+
+    /** Whether the voice in [sung] is near the next non-blank line in [shown], rather than inside a long instrumental break. */
+    private fun voiceNearLine(sung: Sung, clock: PlaybackClock, shown: List<LyricLine>): Boolean {
+        val start = clock.positionAt(sung.startedAtMs)
+        val voiceAt = sung.voiceAtMs?.let { clock.positionAt(sung.startedAtMs + it) } ?: return false
+        val next = shown.firstOrNull { it.text.isNotBlank() && it.timeMs >= start } ?: return false
+        return next.timeMs - voiceAt <= SungAlignment.MAX_SHIFT_MS
     }
 
     /**
@@ -4009,13 +4029,31 @@ internal class MainViewModel(
             // Heard from just before a line starts, or now, as one just has: a while opening on music alone, the model may hear only that.
             // Less just before, when that's what lets enough lines after it be heard too, so the line isn't left to the next while.
             // A line alone only when it's heard from its start: its words are all that tell it apart, so one already begun may not be placed.
-            val from = if (straightOn) at else starts.withIndex().firstNotNullOfOrNull { (index, line) ->
-                val alone = line.timeMs >= at && SungAlignment.canPlaceAlone(line, lines)
-                val last = if (alone) line.timeMs else starts.getOrNull(index + SINGING_LINES - 1)?.timeMs
-                val lead = if (opening && index == 0 && alone) openingLead(starts, here, speed) else SINGING_LEAD_MS
-                last?.let { maxOf(at, line.timeMs - lead, it - heardMs + 1).takeIf { from -> from <= maxOf(at, line.timeMs) } }
-            } ?: return null
+            val from = if (straightOn) at else nextHearingStart(starts, lines, here, speed, at, heardMs, opening, after != null) ?: return null
             return ((from - here) / speed).toLong()
+        }
+
+        private fun nextHearingStart(
+            starts: List<LyricLine>, lines: List<LyricLine>, here: Long, speed: Float, at: Long, heardMs: Long, opening: Boolean, hasEarlier: Boolean
+        ): Long? {
+            val three = starts.withIndex().firstNotNullOfOrNull { (index, line) ->
+                starts.getOrNull(index + SINGING_LINES - 1)?.timeMs?.let { last ->
+                    maxOf(at, line.timeMs - SINGING_LEAD_MS, last - heardMs + 1).takeIf { it <= maxOf(at, line.timeMs) }
+                }
+            }
+            val solo = starts.withIndex().firstNotNullOfOrNull { (index, line) ->
+                if (line.timeMs < at || !SungAlignment.canPlaceAlone(line, lines)) return@firstNotNullOfOrNull null
+                val lead = if (opening && index == 0) openingLead(starts, here, speed) else SINGING_LEAD_MS
+                maxOf(at, line.timeMs - lead)
+            }
+            return when {
+                solo == null -> three
+                three == null -> solo
+                // Once a while has already been heard, don't start a solo recording that ends before a 3-line stretch
+                // begins yet stays busy decoding across its start.
+                hasEarlier && three in (solo + heardMs + 1) until (solo + SingingListener.SECONDS * 1_000L + OPENING_DECODE_MS) -> three
+                else -> minOf(solo, three)
+            }
         }
 
         /**
@@ -4080,6 +4118,8 @@ internal class MainViewModel(
         private val LEAD_SPEEDS = 0.9f..1.1f
         /** Lines sung in what's heard, at least, so enough words to match are heard. */
         const val SINGING_LINES = 3
+        /** How many recent whiles stay available for two-while corroboration across an intervening noisy stretch. */
+        private const val CORROBORATION_WHILES = 2
         /** How many of a while's first seconds heard as music alone doubt the words' timing: the speech model often misses a voice once. */
         const val QUIET_HEARINGS = 2
         /** The last moment of what's heard, where a line starting hasn't been sung yet. */
