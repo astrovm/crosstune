@@ -1043,8 +1043,9 @@ class UnsungTest {
         }
         // Deliver the same cover lookup that runs when playback first names the song.
         composeRule.runOnIdle {
-            MainViewModel::class.java.getDeclaredMethod("remember", Heard.Song::class.java)
-                .apply { isAccessible = true }.invoke(model(), Heard.Song(shown, null))
+            val session = MainViewModel::class.java.getDeclaredField("lyricsSession").apply { isAccessible = true }.get(model())
+            LyricsSession::class.java.getDeclaredMethod("remember", Heard.Song::class.java)
+                .apply { isAccessible = true }.invoke(session, Heard.Song(shown, null))
         }
         waitUntil { model().uiState.lyricsFor?.artworkUrl == cover }
         passes(MainViewModel.VOICE_PAUSE_MS)

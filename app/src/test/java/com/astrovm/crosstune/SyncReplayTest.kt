@@ -303,7 +303,8 @@ class SyncReplayTest(private val name: String, private val index: Int) {
 
     /** The loading flag clears before copies have finished being checked for better times. */
     private fun lyricsLookupFinished(): Boolean {
-        val lookup = model().javaClass.getDeclaredField("lyricsJob").apply { isAccessible = true }.get(model()) as? Job
+        val session = model().javaClass.getDeclaredField("lyricsSession").apply { isAccessible = true }.get(model())
+        val lookup = LyricsSession::class.java.getDeclaredField("lyricsJob").apply { isAccessible = true }.get(session) as? Job
         return lookup?.isActive != true
     }
 
