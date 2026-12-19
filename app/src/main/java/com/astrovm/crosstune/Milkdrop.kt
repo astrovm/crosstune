@@ -57,11 +57,8 @@ internal interface Milkdrop {
     /** The first [count] of [samples], 8-bit mono, centred on 128. */
     fun hear(samples: ByteArray, count: Int)
     fun draw()
-    /**
-     * Darkens what was just drawn by [shade], from 0, as it is, to 1, black, then holds every color
-     * at or under [ceiling], so the brightest of it stays under words; 1 lets it be as bright as it got.
-     */
-    fun darken(shade: Float, ceiling: Float)
+    /** Darkens what was just drawn by [shade], from 0, as it is, to 1, black. */
+    fun darken(shade: Float)
     /** Waits till what's drawn is on the screen, to time it. */
     fun finish()
     fun close()
@@ -101,11 +98,11 @@ internal class NativeMilkdrop(private val context: Context) : Milkdrop {
     private var shadeColor = 0
 
     /**
-     * A black triangle over the whole frame, its darkness blended over what's there, then one of the
-     * ceiling's gray that only takes over where what's there is brighter. Both by blending, which
-     * costs a phone or a TV next to nothing, rather than by reading the frame back to curve it.
+     * A black triangle over the whole frame, its darkness blended over what's there, which costs a
+     * phone or a TV next to nothing.
      */
-    override fun darken(shade: Float, ceiling: Float) {
+    override fun darken(shade: Float) {
+        if (shade <= 0f) return
         if (shadeProgram == 0) shadeProgram = shadeProgram()
         if (shadeProgram == 0) return
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
@@ -114,16 +111,8 @@ internal class NativeMilkdrop(private val context: Context) : Milkdrop {
         GLES30.glBindVertexArray(0)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-        if (shade > 0f) {
-            GLES30.glUniform4f(shadeColor, 0f, 0f, 0f, shade)
-            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
-        }
-        if (ceiling < 1f) {
-            GLES30.glBlendEquation(GLES30.GL_MIN)
-            GLES30.glUniform4f(shadeColor, ceiling, ceiling, ceiling, 1f)
-            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
-            GLES30.glBlendEquation(GLES30.GL_FUNC_ADD)
-        }
+        GLES30.glUniform4f(shadeColor, 0f, 0f, 0f, shade)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
         // As projectM found it, so its next frame draws as it expects.
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glUseProgram(0)
@@ -521,10 +510,6 @@ internal class MilkdropRenderer(
     @Volatile
     private var shade = 0f
 
-    /** How bright the brightest of them can be, from the main thread; 1 as bright as they get. */
-    @Volatile
-    private var ceiling = 1f
-
     /** Found too slow, once or twice, dropped, or sized, till [settings] have caught up. */
     private val slowOnce = mutableSetOf<String>()
     private val slow = mutableSetOf<String>()
@@ -587,7 +572,7 @@ internal class MilkdropRenderer(
         }
         listen()
         milkdrop.draw()
-        if (shade > 0f || ceiling < 1f) milkdrop.darken(shade, ceiling)
+        if (shade > 0f) milkdrop.darken(shade)
         // Waited for, so a frame's time is how long the phone took to draw it, not just to be asked to.
         milkdrop.finish()
     }
@@ -786,7 +771,6 @@ internal class MilkdropRenderer(
     /** Takes up what the screen asks of the visuals now, from the main thread. */
     fun follow(play: VisualsPlay) {
         shade = play.shade
-        ceiling = play.ceiling
         settings = play.settings
         skipTo(play.skips)
         dropTo(play.drops)
@@ -1139,7 +1123,7 @@ internal class GlThread(
  * from then on each time [drops] does, and pick as [settings] say. With [only], just that one shows.
  * [onFps] is told each second, on the main thread, how many frames a second the phone could draw it at.
  * [hears] is whether Android lets them hear what plays, which needs the microphone. [shade] darkens
- * them and [ceiling] holds their brightest down, so words read over them. [behind] puts them behind the window, filling it, as behind the
+ * them, so words read over them. [behind] puts them behind the window, filling it, as behind the
  * words; otherwise they're in among the views, clipped and moved like any other.
  */
 internal data class VisualsPlay(
@@ -1150,7 +1134,6 @@ internal data class VisualsPlay(
     val onFps: (Int) -> Unit = {},
     val hears: Boolean = true,
     val shade: Float = 0f,
-    val ceiling: Float = 1f,
     val behind: Boolean = false
 )
 

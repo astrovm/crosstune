@@ -66,8 +66,8 @@ class MilkdropTest {
             calls += "draw"
             if (fails == "draw") throw IllegalStateException("projectM failed to draw")
         }
-        override fun darken(shade: Float, ceiling: Float) {
-            calls += "darken $shade $ceiling"
+        override fun darken(shade: Float) {
+            calls += "darken $shade"
         }
         override fun finish() = Unit
         override fun close() {
@@ -182,11 +182,11 @@ class MilkdropTest {
         renderer.follow(VisualsPlay(shade = 0.6f))
         clock += 40
         renderer.frame()
-        assertEquals(listOf("draw", "darken 0.6 1.0"), milkdrop.calls.takeLast(2))
-        renderer.follow(VisualsPlay(shade = 0.6f, ceiling = 0.2f))
+        assertEquals(listOf("draw", "darken 0.6"), milkdrop.calls.takeLast(2))
+        renderer.follow(VisualsPlay(shade = 0f))
         clock += 40
         renderer.frame()
-        assertEquals(listOf("draw", "darken 0.6 0.2"), milkdrop.calls.takeLast(2))
+        assertEquals("draw", milkdrop.calls.last())
     }
 
     @Test
@@ -194,19 +194,9 @@ class MilkdropTest {
         val milkdrop = FakeMilkdrop()
         val renderer = renderer(milkdrop)
         renderer.created()
-        renderer.follow(VisualsPlay(shade = 0.5f, ceiling = 0.3f))
+        renderer.follow(VisualsPlay(shade = 0.5f))
         renderer.frame()
-        assertEquals(listOf("draw", "darken 0.5 0.3"), milkdrop.calls.takeLast(2))
-    }
-
-    @Test
-    fun aCeilingAloneStillHoldsTheBrightestDown() {
-        val milkdrop = FakeMilkdrop()
-        val renderer = renderer(milkdrop)
-        renderer.created()
-        renderer.follow(VisualsPlay(ceiling = 0.2f))
-        renderer.frame()
-        assertEquals(listOf("draw", "darken 0.0 0.2"), milkdrop.calls.takeLast(2))
+        assertEquals(listOf("draw", "darken 0.5"), milkdrop.calls.takeLast(2))
     }
 
     @Test
@@ -763,7 +753,7 @@ class MilkdropTest {
         override fun draw() {
             clock += drawMs.getValue(showing)
         }
-        override fun darken(shade: Float, ceiling: Float) = Unit
+        override fun darken(shade: Float) = Unit
         override fun finish() {
             clock += finishMs[showing] ?: 0
         }
@@ -816,7 +806,7 @@ class MilkdropTest {
         override fun draw() {
             clock += ms[renderer.size]
         }
-        override fun darken(shade: Float, ceiling: Float) = Unit
+        override fun darken(shade: Float) = Unit
         override fun finish() = Unit
         override fun close() = Unit
     }

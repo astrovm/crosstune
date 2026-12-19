@@ -434,7 +434,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val landing = { remote.landOn(practised && state.lyrics.isNotEmpty(), toolsIn(state), bar) }
     // A line open to study puts the remote on its own first tool as its words are written again, so the bar leaves it there.
     val barTakesTheRemote = tv && toolsShown && studying == null
-    WithVisuals(state, onlyVisuals, wordsBack, barMenu != null, onShowWords = showWords) { ground ->
+    WithVisuals(state, onlyVisuals, wordsBack, onShowWords = showWords) { ground ->
     Surface(color = ground, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxSize()) {
     Box(
         modifier = Modifier
@@ -638,18 +638,14 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
  * are either way, so the words coming and going don't start them over.
  */
 @Composable
-private fun WithVisuals(state: UiState, only: Boolean, wordsBack: Animatable<Float, AnimationVector1D>, menuOpen: Boolean, onShowWords: () -> Unit, content: @Composable (ground: Color) -> Unit) {
+private fun WithVisuals(state: UiState, only: Boolean, wordsBack: Animatable<Float, AnimationVector1D>, onShowWords: () -> Unit, content: @Composable (ground: Color) -> Unit) {
     if (!state.visuals) return content(MaterialTheme.colorScheme.surface)
     CrosstuneTheme(darkTheme = true, palette = state.palette, pureBlack = true) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Keep a reading scrim even at the lightest setting. Menus soften the moving background further.
-            val readingShade = if (menuOpen) 0.75f else 0.5f
             // Darkened as they're drawn, smaller than the screen, rather than under a shade over the whole of it.
-            val reading = readingShade + (1f - readingShade) * state.visualsShade
             // Swiped back to, the words and their shade come as far as the swipe has.
             val coming = if (only) wordsBack.value else 1f
-            val ceiling = 1f - (1f - VISUALS_CEILING) * coming
-            LocalVisuals.current(state.visualsPlay.copy(shade = reading * coming, ceiling = ceiling, behind = true), Modifier.fillMaxSize())
+            LocalVisuals.current(state.visualsPlay.copy(shade = state.visualsShade * coming, behind = true), Modifier.fillMaxSize())
             if (only) {
                 HiddenSystemBars()
                 if (coming > 0f) Box(Modifier.graphicsLayer { alpha = coming }) { content(Color.Transparent) }
@@ -2771,13 +2767,6 @@ internal fun Learning.shownInLines() = Learning(
     translationScale = translationScale, script = script, lines = lines, translations = translations, wordsAs = wordsAs,
     romajiTyped = romajiTyped, katakanaAsHiragana = katakanaAsHiragana
 )
-
-/**
- * The brightest any color of the visuals gets under words, however bright they're set or a preset goes,
- * so the lines stand apart even over a white frame. At the usual brightness only the top fifth of a
- * preset's range goes flat, where darkening it all this far would dim everything by a fifth.
- */
-internal const val VISUALS_CEILING = 0.22f
 
 /**
  * How bright a line is by its [place]: the one being sung brightest, those to come less, those sung

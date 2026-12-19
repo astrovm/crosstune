@@ -42,7 +42,7 @@ class MilkdropVisualsTest {
         var shows = 0
         /** The text of each preset shown. */
         val texts = mutableListOf<String>()
-        val darkened = mutableListOf<Pair<Float, Float>>()
+        val darkened = mutableListOf<Float>()
         /** How long the phone takes to draw a frame, on Android's clock. */
         var drawMs = 0L
 
@@ -55,8 +55,8 @@ class MilkdropVisualsTest {
         }
         override fun hear(samples: ByteArray, count: Int) = Unit
         override fun draw() = SystemClock.sleep(drawMs)
-        override fun darken(shade: Float, ceiling: Float) {
-            darkened += shade to ceiling
+        override fun darken(shade: Float) {
+            darkened += shade
         }
         override fun finish() = Unit
         override fun close() = Unit
@@ -270,12 +270,12 @@ class MilkdropVisualsTest {
     }
 
     @Test
-    fun aNewShadeAndCeilingDarkenTheNextFrame() {
+    fun aNewShadeDarkensTheNextFrame() {
         val renderer = drawing()
-        play = play.copy(shade = 0.6f, ceiling = 0.3f)
+        play = play.copy(shade = 0.6f)
         composeRule.waitForIdle()
         renderer.frame()
-        assertEquals(0.6f to 0.3f, milkdrop.darkened.last())
+        assertEquals(0.6f, milkdrop.darkened.last(), 0f)
     }
 
     @Test

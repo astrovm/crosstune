@@ -108,7 +108,7 @@ internal fun FloatingLyrics(state: UiState, modifier: Modifier) {
     ) {
         // Shade the background once, whether the visuals are behind the words or not.
         if (options.visuals) {
-            LocalVisuals.current(state.visualsPlay.copy(ceiling = VISUALS_CEILING), Modifier.matchParentSize())
+            LocalVisuals.current(state.visualsPlay, Modifier.matchParentSize())
         }
         Box(Modifier.matchParentSize().background(shade))
         // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.

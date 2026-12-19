@@ -27,7 +27,7 @@ class MilkdropShadeTest {
     @Test
     fun finishingAFrameWaitsForTheGpuToDrawIt() {
         val milkdrop = NativeMilkdrop(app)
-        milkdrop.darken(shade = 0.25f, ceiling = 1f)
+        milkdrop.darken(shade = 0.25f)
         assertTrue(FrameGl.draws > 0)
         assertEquals(0, FrameGl.finished)
         milkdrop.finish()
@@ -35,25 +35,23 @@ class MilkdropShadeTest {
     }
 
     @Test
-    fun theShadeDarkensAllColorsBeforeTheCeilingLimitsTheBrightest() {
+    fun theShadeDarkensAllColorsAndReusesTheLinkedShader() {
         val milkdrop = MainActivity.milkdropFactory(app)
         FrameGl.frame = listOf(0.875f, 0.25f, 0.625f)
-        milkdrop.darken(shade = 0.25f, ceiling = 0.5f)
-        assertEquals(listOf(0.5f, 0.1875f, 0.46875f), FrameGl.frame)
+        milkdrop.darken(shade = 0.25f)
+        assertEquals(listOf(0.65625f, 0.1875f, 0.46875f), FrameGl.frame)
         assertFalse(FrameGl.blended)
         assertEquals(0, FrameGl.program)
 
-        // The next frame has no ceiling. It must blend normally and use the shader already linked.
         FrameGl.frame = listOf(0.75f, 0.25f, 0.5f)
-        milkdrop.darken(shade = 0.5f, ceiling = 1f)
+        milkdrop.darken(shade = 0.5f)
         assertEquals(listOf(0.375f, 0.125f, 0.25f), FrameGl.frame)
         assertEquals(1, FrameGl.linkedPrograms)
 
-        milkdrop.darken(shade = 0f, ceiling = 1f)
+        milkdrop.darken(shade = 0f)
         assertEquals(listOf(0.375f, 0.125f, 0.25f), FrameGl.frame)
-        // The neutral shade and ceiling don't use a draw. The two passes for the first
-        // frame and one for the next are all the GPU gets.
-        assertEquals(3, FrameGl.draws)
+        // A neutral shade doesn't use a draw. The two shaded frames are all the GPU gets.
+        assertEquals(2, FrameGl.draws)
     }
 
     @Test
@@ -61,14 +59,14 @@ class MilkdropShadeTest {
         val milkdrop = NativeMilkdrop(app)
         FrameGl.rejectShader = true
         FrameGl.frame = listOf(0.75f, 0.25f, 0.5f)
-        milkdrop.darken(shade = 0f, ceiling = 0.5f)
+        milkdrop.darken(shade = 0.5f)
         assertEquals(listOf(0.75f, 0.25f, 0.5f), FrameGl.frame)
         assertFalse(FrameGl.blended)
         assertEquals(0, FrameGl.draws)
 
         FrameGl.rejectShader = false
-        milkdrop.darken(shade = 0f, ceiling = 0.5f)
-        assertEquals(listOf(0.5f, 0.25f, 0.5f), FrameGl.frame)
+        milkdrop.darken(shade = 0.5f)
+        assertEquals(listOf(0.375f, 0.125f, 0.25f), FrameGl.frame)
     }
 
     /** One pixel of the framebuffer. The GL fake blends its three channels and keeps state between draws. */
@@ -83,7 +81,6 @@ class MilkdropShadeTest {
             var draws = 0
             var finished = 0
             var vertexArray = 9
-            private var equation = GLES30.GL_FUNC_ADD
             private var blend = 0 to 0
             private var ink = listOf(0f, 0f, 0f)
             private var alpha = 0f
@@ -103,7 +100,6 @@ class MilkdropShadeTest {
                 draws = 0
                 finished = 0
                 vertexArray = 9
-                equation = GLES30.GL_FUNC_ADD
                 blend = GLES30.GL_ONE to GLES30.GL_ZERO
                 ink = listOf(0f, 0f, 0f)
                 alpha = 0f
@@ -137,7 +133,6 @@ class MilkdropShadeTest {
             @JvmStatic @Implementation fun glEnable(what: Int) { if (what == GLES30.GL_BLEND) blended = true }
             @JvmStatic @Implementation fun glDisable(what: Int) { if (what == GLES30.GL_BLEND) blended = false }
             @JvmStatic @Implementation fun glBlendFunc(source: Int, target: Int) { blend = source to target }
-            @JvmStatic @Implementation fun glBlendEquation(mode: Int) { equation = mode }
             @JvmStatic @Implementation fun glUniform4f(location: Int, red: Float, green: Float, blue: Float, a: Float) {
                 if (location == 2) {
                     ink = listOf(red, green, blue)
@@ -150,7 +145,6 @@ class MilkdropShadeTest {
                 frame = frame.zip(ink) { current, next ->
                     when {
                         !blended -> next
-                        equation == GLES30.GL_MIN -> minOf(current, next)
                         blend == (GLES30.GL_SRC_ALPHA to GLES30.GL_ONE_MINUS_SRC_ALPHA) -> next * alpha + current * (1f - alpha)
                         else -> next
                     }

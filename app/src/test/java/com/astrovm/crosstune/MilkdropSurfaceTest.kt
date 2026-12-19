@@ -56,7 +56,7 @@ class MilkdropSurfaceTest {
         override fun show(preset: String, smooth: Boolean) = true
         override fun hear(samples: ByteArray, count: Int) = Unit
         override fun draw() { calls.add("frame") }
-        override fun darken(shade: Float, ceiling: Float) = Unit
+        override fun darken(shade: Float) = Unit
         override fun finish() = Unit
         override fun close() { calls.add("close") }
     }, { emptyList() }, { null }, fixedSize = 2)
