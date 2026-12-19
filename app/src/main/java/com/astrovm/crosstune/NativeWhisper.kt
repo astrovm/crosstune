@@ -15,7 +15,7 @@ internal class NativeWhisper private constructor(private var handle: Long, priva
     override fun align(language: String?, lines: List<String>, durationMs: Long): List<LongRange>? {
         if (handle == 0L || lines.isEmpty() || durationMs <= 0L) return null
         val encoded = Array(lines.size) { lines[it].encodeToByteArray() }
-        val raw = engine.align(this, handle, language, encoded, durationMs.toInt(), THREADS) ?: return null
+        val raw = engine.align(this, handle, language, encoded, durationMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), THREADS) ?: return null
         if (raw.size != lines.size * 2) return null
         return List(lines.size) { i -> raw[i * 2]..raw[i * 2 + 1] }
     }

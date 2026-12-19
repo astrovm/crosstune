@@ -1881,21 +1881,19 @@ internal class MainViewModel(
     private suspend fun hearStretch(hearing: SingingHearing, song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found): HeardStretch? {
         val clock = untimedClock() ?: return null
         singingTries++
-        val words = sheet.words
         val lines = uiState.lyrics.lines()
         val sung = hearOnce(hearing, lines, null, align = { heard, language ->
             alignmentWindow(heard, clock, song, sheet, lines, language)
         }) ?: return null
-        if (!sameUntimedClock(clock, song, words)) return null
+        if (!sameUntimedClock(clock)) return null
         if (sung.words.isNotEmpty()) singingTries = 0
         val stretch = stretchFrom(sung, clock)
         return stretch.copy(aligned = sung.aligned)
     }
 
-    private fun sameUntimedClock(clock: PlaybackClock, song: MusicMetadata, words: String): Boolean {
+    private fun sameUntimedClock(clock: PlaybackClock): Boolean {
         val playing = untimedClock() ?: return false
-        val same = uiState.lyricsFor == song && found?.words == words && foundLines.isEmpty()
-        return same && abs(playing.positionAt(now()) - clock.positionAt(now())) <= STEADY_CLOCK_MS
+        return foundLines.isEmpty() && abs(playing.positionAt(now()) - clock.positionAt(now())) <= STEADY_CLOCK_MS
     }
 
     private fun stretchFrom(sung: Sung, clock: PlaybackClock): HeardStretch {
@@ -1913,13 +1911,13 @@ internal class MainViewModel(
         lines: List<String>,
         language: String?,
     ): AlignmentWindow? {
-        if (!sameUntimedClock(clock, song, sheet.words) || lines.none(SungTiming::hasPhraseLetter)) return null
+        if (!sameUntimedClock(clock) || lines.none(SungTiming::hasPhraseLetter)) return null
         val stretch = stretchFrom(heard, clock)
         val all = heardStretches + stretch
         val playerLength = playerLengthMs
         val length = untimedLengthMs(song, sheet) ?: all.fold(0L) { end, it -> maxOf(end, it.toMs) }
         val placed = withContext(systemDispatcher) { SungTiming.linesMs(lines, all, length, playerLength != null) }
-        return AlignmentWindow(language, lines, placed, stretch.fromMs, stretch.toMs)
+        return AlignmentWindow(language, lines, placed, stretch.fromMs, stretch.toMs, SingingListener.SECONDS * 1_000L, clock.speed)
     }
 
     /** Untimed words are placed on the player's clock, except on a stream, where only the hearing locates the song. */

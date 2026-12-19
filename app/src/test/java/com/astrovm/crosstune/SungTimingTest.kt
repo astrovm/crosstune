@@ -1519,7 +1519,7 @@ class SungTimingTest {
 
         // Reject: non-positive duration (without calling aligner), spaced-only lines, out-of-window placements, null/mismatched aligner results (short-circuiting span1).
         calls.clear()
-        assertEquals(emptyMap<Int, Long>(), SungTiming.alignWindow(window.copy(placed = mapOf(1 to 10_000L), toMs = window.fromMs), aligner))
+        assertEquals(emptyMap<Int, Long>(), SungTiming.alignWindow(window.copy(placed = mapOf(1 to 10_000L), toMs = window.fromMs, audioDurationMs = 0L), aligner))
         assertEquals(emptyList<Triple<String?, List<String>, Long>>(), calls)
         assertEquals(emptyMap<Int, Long>(), SungTiming.alignWindow(window.copy(lines = listOf("Hello", "World", "Again", "Now")), aligner))
         assertEquals(emptyMap<Int, Long>(), SungTiming.alignWindow(window.copy(placed = mapOf(-1 to 15_000L, 1 to 8_999L, 2 to 30_001L, 4 to 15_000L)), aligner))
@@ -1532,11 +1532,13 @@ class SungTimingTest {
         var secondFail = 0
         assertEquals(emptyMap<Int, Long>(), SungTiming.alignWindow(window, LineAligner { _, req, _ -> if (secondFail++ == 0) List(req.size) { 5_000L..6_000L } else null }))
 
-        // Reject: start < 1000, start > 19000, end > 19500, disagreement > 1000, duration < 200, or line past MAX_LINES=14 cap.
+        // Reject: start < 1000, start > 19000, end < start (e.g. failed -1), end > 19500, disagreement > 1000, duration < 200, or line past MAX_LINES=14 cap.
         val badCases = listOf(
             (999L..5_000L) to (1_000L..5_000L),
             (1_000L..5_000L) to (999L..5_000L),
             (19_001L..19_400L) to (19_000L..19_400L),
+            (5_000L..-1L) to (5_000L..12_000L),
+            (5_000L..12_000L) to (5_000L..-1L),
             (5_000L..19_501L) to (5_000L..19_000L),
             (5_000L..19_000L) to (5_000L..19_501L),
             (5_000L..6_000L) to (6_001L..7_000L),
@@ -1548,6 +1550,18 @@ class SungTimingTest {
             }
             assertEquals("$firstSpan vs $secondSpan", emptyMap<Int, Long>(), SungTiming.alignWindow(oneLine, bad))
         }
+
+        // Variable playback speed passes wall-clock audio duration to DTW and scales audio offsets to song time.
+        val speedCalls = mutableListOf<Long>()
+        val speedAligner = LineAligner { _, req, durationMs ->
+            speedCalls += durationMs
+            List(req.size) { 10_000L..12_000L }
+        }
+        val fast = AlignmentWindow("ja", jp.take(2), mapOf(0 to 25_000L), fromMs = 10_000L, toMs = 50_000L, audioDurationMs = 20_000L, speed = 2f)
+        assertEquals(mapOf(0 to 29_400L), SungTiming.alignWindow(fast, speedAligner))
+        val slow = AlignmentWindow("ja", jp.take(2), mapOf(0 to 15_000L), fromMs = 10_000L, toMs = 20_000L, audioDurationMs = 20_000L, speed = 0.5f)
+        assertEquals(mapOf(0 to 14_850L), SungTiming.alignWindow(slow, speedAligner))
+        assertEquals(listOf(20_000L, 20_000L, 20_000L, 20_000L), speedCalls)
         // Span cap at 14 lines: line 15 is outside span0 (0..13), and line 14 is in span0 (1..14) but outside padded span1 (0..13).
         val many = List(16) { "さくら${'あ' + it}" }
         val capped = AlignmentWindow("ja", many, mapOf(0 to 12_000L, 15 to 25_000L), 10_000L, 30_000L)
@@ -1589,5 +1603,14 @@ class SungTimingTest {
         assertEquals(mapOf(0 to 15_000L, 1 to 18_000L, 2 to 21_000L), SungTiming.linesMs(jp, listOf(crossNext), 60_000L))
         val touchNext = HeardStretch(10_000L, 30_000L, close, aligned = mapOf(1 to 21_000L))
         assertEquals(mapOf(0 to 15_000L, 1 to 21_000L, 2 to 21_000L), SungTiming.linesMs(jp, listOf(touchNext), 60_000L))
+
+        // Cascading monotone revert: reverting line 1 to base (12_000) exposes line 0 (13_500 > 12_000), so a second pass reverts line 0 too.
+        val cascadeBase = listOf(
+            jp[0] to 10_000L + SungTiming.HEARD_LATE_MS,
+            jp[1] to 12_000L + SungTiming.HEARD_LATE_MS,
+            jp[2] to 14_000L + SungTiming.HEARD_LATE_MS,
+        )
+        val cascade = HeardStretch(8_000L, 28_000L, cascadeBase, aligned = mapOf(0 to 13_500L, 1 to 15_000L, 2 to 14_000L))
+        assertEquals(mapOf(0 to 10_000L, 1 to 12_000L, 2 to 14_000L), SungTiming.linesMs(jp, listOf(cascade), 60_000L))
     }
 }

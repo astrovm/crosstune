@@ -62,11 +62,16 @@ class NativeWhisperTest {
         assertEquals(20_000, call.durationMs)
         assertTrue(call.threads in 1..4)
 
+        // Durations exceeding Int.MAX_VALUE clamp instead of wrapping to negative or tiny ints.
+        engine.aligned = longArrayOf(1_000L, 2_000L)
+        assertEquals(listOf(1_000L..2_000L), whisper.align("ja", listOf("桜"), Int.MAX_VALUE.toLong() + 5_000L))
+        assertEquals(Int.MAX_VALUE, engine.alignments.last().durationMs)
+
         // Empty lines, non-positive duration, null answer, wrong length, or closed handle return null.
         engine.aligned = longArrayOf(1_000L, 2_000L)
         assertNull(whisper.align("ja", emptyList(), 20_000L))
         assertNull(whisper.align("ja", listOf("桜"), 0L))
-        assertEquals(1, engine.alignments.size)
+        assertEquals(2, engine.alignments.size)
         engine.aligned = null
         assertNull(whisper.align(null, listOf("桜"), 20_000L))
         engine.aligned = longArrayOf(1_000L)

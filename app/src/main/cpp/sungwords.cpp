@@ -85,6 +85,7 @@ JNIEXPORT jbyteArray JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeWord
     params.print_special = false;
     params.print_timestamps = false;
     const char* lang = language == nullptr ? nullptr : env->GetStringUTFChars(language, nullptr);
+    if (language != nullptr && lang == nullptr) return nullptr;
     params.language = lang == nullptr ? "auto" : lang;
     jsize count = env->GetArrayLength(samples);
     WindowEncoding window;
@@ -196,6 +197,7 @@ JNIEXPORT jlongArray JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeAlig
     if (!opened->ready_to_score || durationMs <= 0) return nullptr;
     auto* ctx = opened->context;
     const char* lang = language == nullptr ? nullptr : env->GetStringUTFChars(language, nullptr);
+    if (language != nullptr && lang == nullptr) return nullptr;
     jlongArray result = nullptr;
     try {
         const jsize count = env->GetArrayLength(lines);

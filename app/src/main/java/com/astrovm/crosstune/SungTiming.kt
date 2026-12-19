@@ -851,7 +851,7 @@ internal object SungTiming {
      * from the window boundaries (Issue #667).
      */
     fun alignWindow(window: AlignmentWindow, aligner: LineAligner): Map<Int, Long> {
-        val duration = window.toMs - window.fromMs
+        val duration = window.audioDurationMs
         if (duration <= 0L) return emptyMap()
         val inWindow = window.placed.filter { (line, ms) -> line in window.lines.indices && ms in window.fromMs - EDGE_MS..window.toMs }.keys.sorted()
         val targets = inWindow.filter { hasPhraseLetter(window.lines[it]) }
@@ -866,7 +866,9 @@ internal object SungTiming {
         val second = if (span1 == span0) first else alignSpan(aligner, window.language, window.lines, span1, duration) ?: return emptyMap()
         return buildMap {
             for (line in targets) {
-                agreedStartMs(first[line], second[line], duration)?.let { put(line, window.fromMs + it - ALIGN_LATE_MS) }
+                agreedStartMs(first[line], second[line], duration)?.let {
+                    put(line, window.fromMs + ((it - ALIGN_LATE_MS) * window.speed).toLong())
+                }
             }
         }
     }
@@ -893,7 +895,7 @@ internal object SungTiming {
     }
 
     private fun inAlignedWindow(span: LongRange, durationMs: Long): Boolean =
-        span.first in ALIGN_EDGE_MS..(durationMs - ALIGN_EDGE_MS) && span.last <= durationMs - ALIGN_END_GUARD_MS
+        span.first in ALIGN_EDGE_MS..(durationMs - ALIGN_EDGE_MS) && span.last in span.first..(durationMs - ALIGN_END_GUARD_MS)
 
     /** Applies DTW-refined starts from [stretches] when consistent with [base] and neighboring line order. */
     private fun refineAligned(base: Map<Int, Long>, stretches: List<HeardStretch>): Map<Int, Long> {
@@ -908,12 +910,21 @@ internal object SungTiming {
             if (best != null) refined[line] = best.second
         }
         val ordered = refined.keys.sorted()
-        for (i in ordered.indices) {
-            val line = ordered[i]
-            val ms = refined.getValue(line)
-            val before = ordered.getOrNull(i - 1)?.let(refined::getValue) ?: Long.MIN_VALUE
-            val after = ordered.getOrNull(i + 1)?.let(refined::getValue) ?: Long.MAX_VALUE
-            if (ms < before || ms > after) refined[line] = base.getValue(line)
+        var changed = true
+        while (changed) {
+            changed = false
+            for (i in ordered.indices) {
+                val line = ordered[i]
+                val ms = refined.getValue(line)
+                val baseMs = base.getValue(line)
+                if (ms == baseMs) continue
+                val before = ordered.getOrNull(i - 1)?.let(refined::getValue) ?: Long.MIN_VALUE
+                val after = ordered.getOrNull(i + 1)?.let(refined::getValue) ?: Long.MAX_VALUE
+                if (ms < before || ms > after) {
+                    refined[line] = baseMs
+                    changed = true
+                }
+            }
         }
         return refined
     }
@@ -931,6 +942,8 @@ internal data class AlignmentWindow(
     val placed: Map<Int, Long>,
     val fromMs: Long,
     val toMs: Long,
+    val audioDurationMs: Long = toMs - fromMs,
+    val speed: Float = 1f,
 )
 
 /** The model can spread a sound like "(upbeat music)" across several words. Read them in order. */

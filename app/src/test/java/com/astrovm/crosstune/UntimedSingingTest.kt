@@ -1587,6 +1587,102 @@ class UntimedSingingTest {
         assertTrue("a moved clock should skip hybrid alignment", windows.all { it == null })
     }
 
+    @Test
+    fun untimedJapaneseHearingAtVariableSpeedPassesWallClockDurationAndScalesStarts() {
+        val jp = listOf("さくらのはなびらまいおちて", "青空に光る星を見上げて")
+        lines = jp
+        untimedWords(seconds = 80)
+        MainActivity.lyricsLanguageFactory = { LyricsLanguage { "ja" } }
+        val windows = mutableListOf<AlignmentWindow>()
+        singing.onAlign = { window ->
+            if (window != null) {
+                windows += window
+                SungTiming.alignWindow(window, LineAligner { _, req, durationMs ->
+                    assertEquals(SingingListener.SECONDS * 1_000L, durationMs)
+                    List(req.size) { index ->
+                        val start = 5_000L + index * 5_000L
+                        start..(start + 2_000L)
+                    }
+                })
+            } else {
+                emptyMap()
+            }
+        }
+        singing.most = 1
+        singing.answer = {
+            // Heard at 5 s and 10 s of wall-clock audio at 2x speed -> 10 s and 20 s in song time.
+            Sung(
+                startedAt,
+                listOf(
+                    HeardWord("ignored", -1L),
+                    HeardWord(jp[0], 5_000L + SungTiming.HEARD_LATE_MS / 2),
+                    HeardWord(jp[1], 10_000L + SungTiming.HEARD_LATE_MS / 2),
+                ),
+            )
+        }
+        openLyrics()
+        plays(positionMs = 0L, durationMs = 80_000L, speed = 2f)
+        waitUntil { lineStarts().any { it != LyricLine.NOT_HEARD } }
+        val window = windows.single()
+        assertEquals(SingingListener.SECONDS * 1_000L, window.audioDurationMs)
+        assertEquals(2f, window.speed, 0f)
+        // Wall-clock 5_000 ms minus 300 ms late offset, scaled by 2x = 9_400 ms; 10_000 -> 19_400 ms.
+        assertEquals(9_400L, lineStarts()[0])
+        assertEquals(19_400L, lineStarts()[1])
+    }
+
+    @Test
+    fun untimedAlignmentSkipsWhenTimedCopyArrivesDuringHearing() {
+        val jp = listOf("さくらのはなびらまいおちて", "青空に光る星を見上げて")
+        lines = jp
+        val synced = jp.indices.joinToString("\\n") { "[00:${10 + it * 4}.00] ${jp[it]}" }
+        val lookedUp = AtomicInteger()
+        val again = CountDownLatch(1)
+        fake.handler = { request ->
+            val body = when {
+                request.url.host != "lrclib.net" -> """{"title":"Demo","author_name":"Band"}"""
+                request.url.queryParameter("track_name") == null || lookedUp.incrementAndGet() == 1 ->
+                    """[{"trackName":"Demo","artistName":"Band","plainLyrics":"${jp.joinToString("\\n")}"}]"""
+                else -> again.await().let { """[{"trackName":"Demo","artistName":"Band","syncedLyrics":"$synced"}]""" }
+            }
+            FakeSpotify.html(request, body)
+        }
+        val windows = mutableListOf<AlignmentWindow?>()
+        singing.onAlign = { window -> windows += window; emptyMap() }
+        val answer = CompletableDeferred<Sung?>()
+        singing.most = 1
+        singing.answer = { answer.await() }
+        openLyrics()
+        waitUntil { lookedUp.get() == 2 }
+        plays(positionMs = 0L, durationMs = 60_000L)
+        waitUntil { singing.hears == 1 }
+        val atStart = startedAt
+        again.countDown()
+        waitUntil { lineStarts().firstOrNull() == 10_000L }
+        answer.complete(Sung(atStart, listOf(HeardWord(jp[0], 6_000L + SungTiming.HEARD_LATE_MS))))
+        waitUntil { windows.isNotEmpty() }
+        assertTrue("retimed lyrics should skip hybrid alignment", windows.all { it == null })
+    }
+
+    @Test
+    fun untimedAlignmentSkipsWhenLyricsDismissedBeforeAlignmentCheck() {
+        val jp = listOf("さくらのはなびらまいおちて", "青空に光る星を見上げて")
+        lines = jp
+        untimedWords(seconds = 60)
+        val windows = mutableListOf<AlignmentWindow?>()
+        singing.onAlign = { window -> windows += window; emptyMap() }
+        singing.most = 1
+        singing.answer = {
+            val atStart = startedAt
+            model().dismissLyrics()
+            Sung(atStart, listOf(HeardWord(jp[0], 6_000L + SungTiming.HEARD_LATE_MS)))
+        }
+        openLyrics()
+        plays(positionMs = 0L, durationMs = 60_000L)
+        waitUntil { windows.isNotEmpty() }
+        assertTrue("dismissed lyrics should skip hybrid alignment", windows.all { it == null })
+    }
+
     /** whisper.cpp, answering what a test says. */
     private class FakeSinging : SingingHearing {
         val languages: MutableList<String?> = CopyOnWriteArrayList()

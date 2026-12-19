@@ -44,7 +44,8 @@ int whisper_decode(struct whisper_context * ctx,]=]
 
     std::vector<whisper_token> tokens = { whisper_token_sot(ctx) };
     if (whisper_is_multilingual(ctx)) {
-        const int lang_id = whisper_lang_id(language && language[0] ? language : "en");
+        int lang_id = (language && language[0]) ? whisper_lang_id(language) : -1;
+        if (lang_id < 0) lang_id = state->lang_id >= 0 ? state->lang_id : whisper_lang_id("en");
         if (lang_id >= 0) {
             state->lang_id = lang_id;
             tokens.push_back(whisper_token_lang(ctx, lang_id));
@@ -60,16 +61,22 @@ int whisper_decode(struct whisper_context * ctx,]=]
     whisper_kv_cache_clear(state->kv_self);
     whisper_batch_prep_legacy(state->batch, tokens.data(), static_cast<int>(tokens.size()), 0, 0);
     whisper_kv_cache_seq_rm(state->kv_self, 0, 0, -1);
+    state->aheads_cross_QKs = nullptr;
     if (!whisper_decode_internal(*ctx, *state, state->batch, n_threads, true, nullptr, nullptr)) return -4;
     if (!state->aheads_cross_QKs) return -5;
-
-    struct ggml_init_params gparams = { ctx->params.dtw_mem_size, nullptr, false };
-    struct ggml_context * gctx = ggml_init(gparams);
-    if (!gctx) return -6;
 
     const int n_audio_tokens = n_frames / 2;
     const int64_t n_tokens = state->aheads_cross_QKs->ne[0];
     const int64_t n_heads = state->aheads_cross_QKs->ne[2];
+    if (n_tokens != static_cast<int64_t>(tokens.size()) || state->aheads_cross_QKs->ne[1] != n_audio_ctx || n_audio_tokens > n_audio_ctx) {
+        return -5;
+    }
+
+    struct ggml_init_params gparams = { ctx->params.dtw_mem_size, nullptr, false };
+    std::unique_ptr<ggml_context, decltype(&ggml_free)> gctx_guard(ggml_init(gparams), ggml_free);
+    struct ggml_context * gctx = gctx_guard.get();
+    if (!gctx) return -6;
+
     ggml_tensor * w = ggml_new_tensor_3d(gctx, GGML_TYPE_F32, n_tokens, n_audio_tokens, n_heads);
     auto & data = state->aheads_cross_QKs_data;
     data.resize(static_cast<size_t>(n_tokens * n_audio_ctx * n_heads));
@@ -96,7 +103,8 @@ int whisper_decode(struct whisper_context * ctx,]=]
     struct ggml_cgraph * gf = ggml_new_graph(gctx);
     ggml_build_forward_expand(gf, w);
     ggml_backend_ptr backend { ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, nullptr) };
-    ggml_backend_graph_compute(backend.get(), gf);
+    if (!backend) return -7;
+    if (ggml_backend_graph_compute(backend.get(), gf) != GGML_STATUS_SUCCESS) return -8;
 
     ggml_tensor * alignment = dtw_and_backtrace(gctx, w);
     for (int i = 0; i < n_text_tokens; ++i) out_t_dtw[i] = -1;
@@ -110,7 +118,6 @@ int whisper_decode(struct whisper_context * ctx,]=]
             if (tok_idx < n_text_tokens) out_t_dtw[tok_idx++] = static_cast<int64_t>(time_index) * 2;
         }
     }
-    ggml_free(gctx);
     return tok_idx;
 }
 
