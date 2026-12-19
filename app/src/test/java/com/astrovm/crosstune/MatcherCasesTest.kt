@@ -423,8 +423,8 @@ class MatcherCasesTest {
         Case("2 $live", null, videos = listOf(video("Fake Song ($live)")))
     } + listOf("ばら" to "原", "きんか" to "銀河", "かっこう" to "学校", "雨" to "飴").map { (kana, kanji) ->
         // 4. Kana against kanji can't be told apart: main's row opens, as only what says it's another takes it away (the
-        // seventh review). 雨 and 飴 are two words, rain and candy, that only read alike: main is wrong there, Issue #983.
-        Case("4 $kana $kanji", "song0", title = "Fake Song", japan = japanese(kana), songs = listOf(row(kanji)), picked = SAYS_NONE, knownWrong = 983.takeIf { kana == "雨" })
+        // seventh review). 雨 and 飴 are two words, rain and candy, that only read alike: disjoint kanji are rejected (Issue #983).
+        Case("4 $kana $kanji", "song0", title = "Fake Song", japan = japanese(kana), songs = listOf(row(kanji)), picked = SAYS_NONE)
     } + listOf(
         // 4. Homophones, kana against kanji, as main: Issue #983.
         Case("4 あめ 飴", "song0", japan = japanese("あめ"), songs = listOf(row("飴")), picked = SAYS_NONE),
@@ -434,8 +434,8 @@ class MatcherCasesTest {
         // 5. The song's own album says "& Instrumental", and the row is that album's instrumental track: main opens it, Issue #983.
         Case("5 own album instrumental", "song0", album = "Naughty Boys & Instrumental", songs = listOf(row("偽の歌 (Instrumental)", "Naughty Boys & Instrumental")), knownWrong = 983),
         Case("5 own album", "song0", album = "Naughty Boys & Instrumental", songs = listOf(row("偽の歌", "Naughty Boys & Instrumental"))),
-        // The artist's only song as long, in kana, with nothing to say it isn't: as main, Issue #983.
-        Case("issue kimini mune kyun", "song0", title = "Kimini Mune Kyun", songs = listOf(row("さよなら")), knownWrong = 983)
+        // An unambiguous multi-word Japanese romaji title rejects an unrelated pure-kana row (Issue #983).
+        Case("issue kimini mune kyun", "song0", title = "Kimini Mune Kyun", songs = listOf(row("さよなら")))
     )
 
     private val angel = Case("", null, title = "A Cruel Angel's Thesis", artist = "Yoko Takahashi", lengthMs = 245_093)
@@ -601,6 +601,60 @@ class MatcherCasesTest {
             assertEquals("video0", find(own.copy(japan = japanese("偽の歌"), songs = listOf(row("にせのうた"), row(other)))))
         }
         assertEquals("song0", find(own.copy(songs = listOf(row("Fake Søng"), row("別の歌")))))
+    }
+
+    @Test
+    fun disjointKanjiAgainstAKnownStoreKanjiTitleAreRejectedSignedOutAndInThePicker() {
+        val rain = Case("rain vs candy", null, japan = japanese("雨"), songs = listOf(row("飴")))
+        assertEquals(null, find(rain))
+        val picked = found(rain.copy(picked = 0))
+        assertEquals(null, picked.id)
+        assertEquals(false, picked.asked)
+        // Kanji only inside a store tag or a row tag do not trigger a false disjoint-kanji rejection.
+        assertEquals("song0", find(rain.copy(japan = japanese("Fake Song (ドラマ「偽物」主題歌)"), songs = listOf(row("別の歌")))))
+        assertEquals("song0", find(rain.copy(songs = listOf(row("あめ (映画「別の夜」主題歌)")))))
+        // Pure kana, bilingual rows with a non-kanji part, shared kanji, and simplified/old forms stay allowed.
+        assertEquals("song0", find(rain.copy(songs = listOf(row("あめ")))))
+        assertEquals("song0", find(rain.copy(songs = listOf(row("Other Latin - 飴")))))
+        assertEquals("song0", find(rain.copy(japan = japanese("明日の歌"), songs = listOf(row("あすの歌")))))
+        assertEquals("song0", find(rain.copy(japan = japanese("櫻"), songs = listOf(row("桜")))))
+        assertEquals("song0", find(rain.copy(japan = japanese("あめ"), songs = listOf(row("飴")))))
+    }
+
+    @Test
+    fun anUnambiguousRomajiTitleRejectsUnrelatedPureKanaRows() {
+        val kyun = Case("kimini mune kyun", null, title = "Kimini Mune Kyun", songs = listOf(row("さよなら")))
+        assertEquals(null, find(kyun))
+        val picked = found(kyun.copy(picked = 0))
+        assertEquals(null, picked.id)
+        assertEquals(false, picked.asked)
+        // Works with edition tags on the source title, tie-in tags on the kana row, and punctuation inside the kana row.
+        assertEquals(null, find(kyun.copy(title = "Kimini Mune Kyun (Single Version)")))
+        assertEquals(null, find(kyun.copy(songs = listOf(row("さよなら (TVアニメ「偽物」オープニングテーマ)")))))
+        assertEquals(null, find(kyun.copy(songs = listOf(row("さよなら、また。")))))
+        // Matching kana readings (hiragana, katakana, run-together, and katakana cuts) still open.
+        assertEquals("song0", find(kyun.copy(songs = listOf(row("きみに、むねきゅん。")))))
+        assertEquals("song0", find(kyun.copy(songs = listOf(row("キミニムネキュン")))))
+        assertEquals("song0", find(kyun.copy(title = "Natsu Matsuri", songs = listOf(row("ナツマツリ")))))
+        assertEquals(null, find(kyun.copy(title = "Natsu Matsuri", songs = listOf(row("さよなら")))))
+        // Two Japanese particles (with at least one 3-letter word) also qualify, and require a >= 3-letter match.
+        assertEquals(null, find(kyun.copy(title = "Kimi no Na wa", songs = listOf(row("さよなら")))))
+        assertEquals(null, find(kyun.copy(title = "Kimi no Na wa", songs = listOf(row("のわ")))))
+        assertEquals("song0", find(kyun.copy(title = "Kimi no Na wa", songs = listOf(row("きみのなは")))))
+        assertEquals(null, find(kyun.copy(title = "Wa ga Uta", songs = listOf(row("さよなら")))))
+        assertEquals("song0", find(kyun.copy(title = "Wa ga Uta", songs = listOf(row("うた")))))
+        assertEquals("song0", find(kyun.copy(title = "Wa ga Ame", songs = listOf(row("アメフト")))))
+        assertEquals("song0", find(kyun.copy(title = "Kou i Kyun", songs = listOf(row("こい")))))
+        // Non-kana rows, rows with kanji, known other-script store names, single-word/short/non-Hepburn/English titles stay allowed.
+        assertEquals("song0", find(kyun.copy(songs = listOf(row("別の歌")))))
+        assertEquals("song0", find(kyun.copy(songs = listOf(row("Другая песня")))))
+        assertEquals("song0", find(kyun.copy(japan = japanese("偽の歌"))))
+        assertEquals("song0", find(kyun.copy(title = "Kyun")))
+        assertEquals("song0", find(kyun.copy(title = "Wa ga Yo")))
+        assertEquals("song0", find(kyun.copy(title = "Kyun Song")))
+        assertEquals("song0", find(kyun.copy(title = "Kimi wa Love")))
+        assertEquals("song0", find(kyun.copy(title = "Take Me Home")))
+        assertEquals("song0", find(kyun.copy(title = "Kimi Take")))
     }
 
     @Test
@@ -2046,8 +2100,11 @@ class MatcherCasesTest {
             "7 own video" to "video0",
             "3 tv size first" to "song1",
             "7 tv" to null,
+            "2 first in its own script" to "song1",
             "5 Live at Budokan" to null,
+            "4 雨 飴" to null,
             "5 own album instrumental" to null,
+            "issue kimini mune kyun" to null,
             "945 karaoke" to null
         )
 

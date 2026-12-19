@@ -2067,6 +2067,8 @@ class ExactMatcherTest {
         assertNull(find(row("Café 〇", "mark0000000")))
         // Another song by the artist, as long, with nothing to say it isn't, opens: no evidence takes it away (Issues #945, #983).
         assertEquals(url("other000000"), find(row("魂のルフラン", "other000000", length = "4:04")))
+        // Once Japan's store names the song in kanji, a row with completely disjoint kanji is rejected even alone (Issue #983).
+        assertNull(find(row("魂のルフラン", "other000000", length = "4:04"), other = named))
     }
 
     @Test
