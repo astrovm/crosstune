@@ -331,7 +331,7 @@ final class AppMutationExclusions {
         place("SungTiming.kt", "SungTiming", "starting", 291, 296, "for (line in lines - 2 downTo 0) {", "if (sorted[k].line >= line) continue", "ab3dbbede3e5"),
         place("SungTiming.kt", "SungTiming", "traced", 551, 552, "abs(best[i][j] - best[i - 1][j - 1] - score[i - 1][j - 1]) <", "abs(best[i][j] - best[i - 1][j] + SKIP_HEARD) < 1e-9 -> i--", "653121cdf818"),
         place("SungTiming.kt", "SungTiming$ChainScores", "better", 393, "a >= 0 && (b < 0 || weights[a] > weights[b] || weights[a] ==", "be347e516493"),
-        place("SungWords.kt", "SingingListener", "hear", 182, "val (file, heard) = recording.use {", "194007e43981"),
+        place("SungWords.kt", "SingingListener", "capture", 203, "val (file, heard) = recording.use {", "194007e43981"),
         place("Tutoring.kt", "Tutoring", "explainSong", 186, "songExplanationJob?.cancel()", "9770e5b9ad11")
     );
 
@@ -491,7 +491,7 @@ final class AppMutationExclusions {
                     method.equals("key") && mutation.getLineNumber() == 933);
             // Both returns inside the recording's use already return null.
             case "SungWords.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SingingListener") &&
-                method.equals("hear") && change.startsWith("replaced return value with null") && mutation.getLineNumber() == 182;
+                method.equals("capture") && change.startsWith("replaced return value with null") && mutation.getLineNumber() == 203;
             case "LyricsFinder.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/LyricsFinderKt") &&
                 change.equals("changed conditional boundary") && (
                     // Code 0x7F is DEL, which is no letter, so a letter past plain ASCII is found the same from it or past it.

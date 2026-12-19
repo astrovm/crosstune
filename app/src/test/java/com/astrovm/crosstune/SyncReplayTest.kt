@@ -329,7 +329,7 @@ class SyncReplayTest(private val name: String, private val index: Int) {
      * What whisper.cpp heard in the seconds asked for from where the song is when it's asked, from the
      * stretch heard beforehand that starts nearest, given back once hearing it would be done.
      */
-    private inner class Replayed(private val heard: Map<Int, Map<Long, List<Pair<Long, String>>>>) : SingingHearing {
+    private inner class Replayed(private val heard: Map<Int, Map<Long, List<Pair<Long, String>>>>) : OverlappingSingingHearing {
         override val missesModel = false
         override val heardNoSound = false
         private var whiles = 0
@@ -337,12 +337,16 @@ class SyncReplayTest(private val name: String, private val index: Int) {
         override suspend fun fetchModel() = true
         override suspend fun fetchModelIfAllowed() = false
 
-        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? = coroutineScope {
+        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? =
+            capture(language, first).decode(language, readings)
+
+        override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging = coroutineScope {
             // What's heard is where the song really is, ahead of the app's clock.
             fun position() = checkNotNull(playback.playing.value) { "Expected playback.playing.value to be non-null" }.clock.positionAt(SystemClock.elapsedRealtime()) + behindMs
             whilesFrom.getOrNull(whiles)?.let { delay(maxOf(0L, ((it - position()) / playerSpeed).toLong())) }
             val at = SystemClock.elapsedRealtime()
             val from = position()
+            val work = workedOut.getOrElse(whiles++) { workMs }
             if (first != null) launch {
                 val again = SingingListener.AGAIN_SECONDS * 1000L
                 if (first(heard(SingingListener.FIRST_SECONDS, at, from))) {
@@ -351,7 +355,12 @@ class SyncReplayTest(private val name: String, private val index: Int) {
                 }
             }
             // A while waits for what's still being worked out from before it, so the phone took 3.8 s over one and 27 s over the next.
-            heard(SingingListener.SECONDS, at, from, workedOut.getOrElse(whiles++) { workMs }).also { readings?.invoke(it).let {} }
+            delay(maxOf(0L, at + (SingingListener.SECONDS * 1000L / playerSpeed).toLong() - SystemClock.elapsedRealtime()))
+            object : RecordedSinging {
+                override val startedAtMs = at
+                override suspend fun decode(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?): Sung =
+                    heard(SingingListener.SECONDS, at, from, work).also { readings?.invoke(it).let {} }
+            }
         }
 
         /** What was heard in the [seconds] from [from] in the song, at [at], once it's worked out. */

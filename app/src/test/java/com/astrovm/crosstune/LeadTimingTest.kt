@@ -236,4 +236,43 @@ class LeadTimingTest {
         prefs.edit().putString("video_timing", raw.toString()).commit()
         assertEquals(12_000L, store.loadMostRecent(withLength, song))
     }
+
+    @Test fun gapArbitratorHoldsPlayerLagRangeUntilSingingDistinguishesLagFromReleaseIntro() {
+        // Without singing yet: negligible (<500 ms) and large (>=2000 ms) gaps save directly; [500, 2000) ms holds.
+        assertEquals(GapArbitration.Save(0L), GapArbitrator.decide(0L, null))
+        assertEquals(GapArbitration.Save(-499L), GapArbitrator.decide(-499L, null))
+        assertEquals(GapArbitration.Save(499L), GapArbitrator.decide(499L, null))
+        assertEquals(GapArbitration.Hold, GapArbitrator.decide(-500L, null))
+        assertEquals(GapArbitration.Hold, GapArbitrator.decide(500L, null))
+        assertEquals(GapArbitration.Hold, GapArbitrator.decide(-1_000L, null))
+        assertEquals(GapArbitration.Hold, GapArbitrator.decide(-1_999L, null))
+        assertEquals(GapArbitration.Hold, GapArbitrator.decide(1_999L, null))
+        assertEquals(GapArbitration.Save(-2_000L), GapArbitrator.decide(-2_000L, null))
+        assertEquals(GapArbitration.Save(2_000L), GapArbitrator.decide(2_000L, null))
+        assertEquals(GapArbitration.Save(-20_000L), GapArbitrator.decide(-20_000L, null))
+
+        // With singing matching a ~1 s lag: treated as transient player lag, never saved as Shazam gap.
+        val lag = GapArbitrator.decide(-1_000L, -1_000L) as GapArbitration.PlayerLag
+        assertEquals(-1_000L, lag.lagMs)
+        assertEquals(GapArbitration.PlayerLag(-1_000L), GapArbitrator.decide(-1_000L, -501L))
+        assertEquals(GapArbitration.PlayerLag(1_000L), GapArbitrator.decide(1_000L, 900L))
+        // Residual at or above 500 ms is a genuine Shazam gap (e.g. accurate clock or mixed lag + intro).
+        val saved = GapArbitrator.decide(-1_000L, -500L) as GapArbitration.Save
+        assertEquals(-500L, saved.gapMs)
+        assertEquals(GapArbitration.Save(-1_000L), GapArbitrator.decide(-1_000L, 0L))
+        assertEquals(GapArbitration.Save(-1_000L), GapArbitrator.decide(-1_000L, -149L))
+        assertEquals(GapArbitration.Save(-850L), GapArbitrator.decide(-1_000L, -150L))
+        assertEquals(GapArbitration.Save(-1_150L), GapArbitrator.decide(-1_000L, 150L))
+        assertEquals(GapArbitration.Save(-1_000L), GapArbitrator.decide(-1_000L, 149L))
+        // Outside player-lag range: large genuine gap strips player lag; tiny gap saves normally.
+        assertEquals(GapArbitration.Save(-19_000L), GapArbitrator.decide(-20_000L, -1_000L))
+        assertEquals(GapArbitration.Save(0L), GapArbitrator.decide(-400L, -400L))
+        // Lyrics sheet far off (>=2000 ms) or adjusted gap beyond MAX_GAP_MS discards instead of saving.
+        assertEquals(GapArbitration.Discard, GapArbitrator.decide(-1_000L, -2_000L))
+        assertEquals(GapArbitration.Discard, GapArbitrator.decide(-1_000L, 2_000L))
+        assertEquals(GapArbitration.PlayerLag(-1_999L), GapArbitrator.decide(-1_999L, -1_999L))
+        assertEquals(GapArbitration.Save(60_000L), GapArbitrator.decide(60_000L, 0L))
+        assertEquals(GapArbitration.Discard, GapArbitrator.decide(60_000L, -150L))
+        assertEquals(GapArbitration.Discard, GapArbitrator.decide(-60_000L, 150L))
+    }
 }
