@@ -5072,7 +5072,7 @@ class SingingTest {
         private var hearingAt = Long.MIN_VALUE
         private var hearingsThen = 0
 
-        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
+        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, align: (suspend (Sung) -> AlignmentWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
             // The real recorder waits for sound. Catch a loop in the fake before it can run out of memory.
             val now = SystemClock.elapsedRealtime()
             if (now != hearingAt) {

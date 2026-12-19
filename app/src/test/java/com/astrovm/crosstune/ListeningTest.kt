@@ -6335,7 +6335,7 @@ class ListeningTest {
         override suspend fun fetchModel() = true
         override suspend fun fetchModelIfAllowed() = false
 
-        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung {
+        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, align: (suspend (Sung) -> AlignmentWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung {
             if (hears >= answers) kotlinx.coroutines.awaitCancellation()
             hears++
             return Sung(0, listOf(HeardWord("[Music]", 0))).also { readings?.invoke(it).let {} }

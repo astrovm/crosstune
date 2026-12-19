@@ -74,4 +74,12 @@ size_t crosstune_whisper_cross_cache(whisper_context* ctx, void* bytes, bool res
     else if (bytes != nullptr) std::memcpy(bytes, &ctx->outcome, sizeof(ctx->outcome));
     return sizeof(ctx->outcome);
 }
+int crosstune_whisper_align_dtw(
+    whisper_context* ctx, const char*, const whisper_token*, int n_text_tokens, int n_frames, int, int64_t* out_t_dtw) {
+    if (ctx->outcome == 43) throw std::bad_alloc();
+    if (ctx->outcome == 46) return -4;
+    if (n_frames < 4 || n_text_tokens <= 0) return -2;
+    for (int i = 0; i < n_text_tokens; ++i) out_t_dtw[i] = 100 + i * 50;
+    return n_text_tokens;
+}
 }

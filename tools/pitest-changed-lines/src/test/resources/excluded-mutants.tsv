@@ -411,10 +411,11 @@ Motion.kt:92-92 MotionKt::slideAlong$lambda$1	92	Replaced integer division with 
 Motion.kt:92-92 MotionKt::slideAlong$lambda$1	92	Replaced integer multiplication with division	1
 Motion.kt:92-92 MotionKt::slideAlong$lambda$1	92	removed negation	1
 Motion.kt:92-92 MotionKt::slideAlong$lambda$1	92	replaced int return with 0 for com/astrovm/crosstune/MotionKt::slideAlong$lambda$1	1
-NativeWhisper.kt:44-44 NativeWhisper$Jni::loadLibrary	44	removed call to java/lang/System::loadLibrary	1
-NativeWhisper.kt:45-45 NativeWhisper$Jni::open	45	replaced long return with 0 for com/astrovm/crosstune/NativeWhisper$Jni::open	1
-NativeWhisper.kt:47-47 NativeWhisper$Jni::words	47	replaced return value with null for com/astrovm/crosstune/NativeWhisper$Jni::words	1
-NativeWhisper.kt:48-48 NativeWhisper$Jni::close	48	removed call to com/astrovm/crosstune/NativeWhisper::access$nativeClose	1
+NativeWhisper.kt:55-55 NativeWhisper$Jni::loadLibrary	55	removed call to java/lang/System::loadLibrary	1
+NativeWhisper.kt:56-56 NativeWhisper$Jni::open	56	replaced long return with 0 for com/astrovm/crosstune/NativeWhisper$Jni::open	1
+NativeWhisper.kt:58-58 NativeWhisper$Jni::words	58	replaced return value with null for com/astrovm/crosstune/NativeWhisper$Jni::words	1
+NativeWhisper.kt:60-60 NativeWhisper$Jni::align	60	replaced return value with null for com/astrovm/crosstune/NativeWhisper$Jni::align	1
+NativeWhisper.kt:61-61 NativeWhisper$Jni::close	61	removed call to com/astrovm/crosstune/NativeWhisper::access$nativeClose	1
 OpenSongActivity.kt:16-16 OpenSongActivity::onCreate	16	removed call to android/app/Activity::onCreate	1
 Playback.kt:870-870 MediaSessionPlayback::scheduleQueueRefresh	870	changed conditional boundary	1
 PlayerScreen.kt:167-167 PlayerScreenKt::PlayerScreen$lambda$16	167	replaced long return with 0 for com/astrovm/crosstune/PlayerScreenKt::PlayerScreen$lambda$16	1
