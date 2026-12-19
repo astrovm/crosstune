@@ -597,6 +597,1141 @@ class SingingTest {
         assertTrue("Capture starts $starts", starts[1] + READING_TIMING_MS <= 39_900 && starts[1] + window - READING_TIMING_MS >= 45_900)
     }
 
+    /** Overlapping capture helper that separates 20 s recording from [decodeMs] decoding. */
+    private fun overlappingOpening(
+        times: List<Long>,
+        clear: IntRange,
+        cueShiftMs: Long = 3_550L,
+        decodeMs: Long = 5_801L,
+        onCapture: (Long) -> Unit = {},
+    ): Pair<List<Long>, List<Long>> {
+        lines = listOf(
+            "The lantern by the gate", "Two bells", "Almost home", "Down the hill",
+            "Every river winds through the valley to the sea", "Morning comes",
+        )
+        lyricsTimedFor(null, timesMs = times)
+        val starts = mutableListOf<Long>()
+        val decodedStarts = mutableListOf<Long>()
+        val window = SingingListener.SECONDS * 1_000L
+        val overlapping = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = capture(language, first).decode(language, readings, align)
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val now = SystemClock.elapsedRealtime()
+                val from = now - startedAt
+                starts += from
+                onCapture(from)
+                val words = clear.flatMap { line ->
+                    lines[line].split(' ').mapIndexedNotNull { i, word ->
+                        val at = times[line] - cueShiftMs + i * 600 - from
+                        if (at in 0 until window) HeardWord(word, at + SungAlignment.HEARD_LATE_MS) else null
+                    }
+                }
+                kotlinx.coroutines.delay(window)
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        kotlinx.coroutines.delay(decodeMs)
+                        decodedStarts += from
+                        return Sung(now, words).also { readings?.invoke(it).let {} }
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> overlapping }
+        openLyrics()
+        plays()
+        return starts to decodedStarts
+    }
+
+    @Test
+    fun overlappingCaptureCoversSixSecondSpacingWithoutHurtingOpeningVoiceCheck() {
+        // Reconstructed Case 2 (6 s spacing): opening keeps its 18 s start (preserving the 8 s voice check),
+        // and capture 2 begins at 38 s while capture 1 decodes so the 39.9 s line is heard whole.
+        val times = listOf(19_500L, 25_500, 32_500, 38_500, 43_450, 49_450)
+        val (starts, decoded) = overlappingOpening(times, clear = 4..4, cueShiftMs = 3_550L)
+        passes(70_000)
+        assertEquals("Capture starts $starts", 18_000L, starts[0])
+        assertEquals("Capture starts $starts", 38_000L, starts[1])
+        assertEquals("Decoded starts $decoded", listOf(18_000L, 38_000L), decoded)
+        assertEquals("Capture starts $starts", 39_900L, model().uiState.lyricLines[4].timeMs)
+    }
+
+    @Test
+    fun overlappingCaptureCoversShiftedOpeningCuesDuringDecode() {
+        // Reconstructed Case 3 (+3.55 s shifted cues): line 4 timed at 47.0 s (sung at 43.45 s) falls inside
+        // the 38-43.8 s decode pause sequentially, but overlapping pre-capture starts at 39.5 s and places it.
+        val times = listOf(19_500L, 27_500, 32_500, 36_000, 47_000, 53_000)
+        val (starts, decoded) = overlappingOpening(times, clear = 4..4, cueShiftMs = 3_550L)
+        passes(75_000)
+        assertEquals("Capture starts $starts", 18_000L, starts[0])
+        assertEquals("Capture starts $starts", 39_500L, starts[1])
+        assertEquals("Decoded starts $decoded", listOf(18_000L, 39_500L), decoded)
+        assertEquals("Capture starts $starts", 43_450L, model().uiState.lyricLines[4].timeMs)
+    }
+
+    @Test
+    fun fastDecodeCancelsUnstartedPreCaptureAndSchedulesFreshly() {
+        // Line 4 at 47.0 s gives preDelay = 1_500 ms at end = 38.0 s, but decode finishes in 500 ms
+        // (before pre-capture starts recording), so the unstarted pre-capture is cancelled and capture 2
+        // waits normally until 45.5 s (47.0 s - 1.5 s).
+        val times = listOf(19_500L, 27_500, 32_500, 36_000, 47_000, 53_000)
+        val (starts, decoded) = overlappingOpening(times, clear = 0..4, cueShiftMs = 0L, decodeMs = 500L)
+        passes(75_000)
+        assertEquals("Capture starts $starts", listOf(18_000L, 45_500L), starts.take(2))
+        assertEquals("Decoded starts $decoded", listOf(18_000L, 45_500L), decoded)
+    }
+
+    @Test
+    fun overlappingCaptureDoesNotPreCaptureForLinesAlreadyInsideWindowOne() {
+        // A solo line already inside window 1 (34 s) with the next line far away (90 s) must NOT start a pre-capture
+        // during decode.
+        val sparseTimes = listOf(19_500L, 25_000, 28_000, 31_000, 34_000, 90_000)
+        val (sparseStarts, _) = overlappingOpening(sparseTimes, clear = 0..4, cueShiftMs = 0L, decodeMs = 5_801L)
+        passes(50_000)
+        assertEquals("Sparse starts $sparseStarts", listOf(18_000L), sparseStarts)
+    }
+
+    @Test
+    fun overlappingCaptureReusesPreCaptureAfterAlignedFirstWindowUsingRealStartTime() {
+        // Window 1 aligns cleanly (clear = 0..4, cueShiftMs = 0L -> straightOn = false) so takeUsablePreCapture
+        // checks preCaptureCovers against PreCapture.startedAtWallMs (38 s). Kills returning 0L from startedAtWallMs.
+        val times = listOf(19_500L, 25_500, 32_500, 38_500, 43_450, 49_450)
+        val (starts, decoded) = overlappingOpening(times, clear = 0..4, cueShiftMs = 0L, decodeMs = 5_801L)
+        passes(70_000)
+        assertEquals("Starts $starts", listOf(18_000L, 38_000L), starts.take(2))
+        assertEquals("Decoded $decoded", listOf(18_000L, 38_000L), decoded)
+    }
+
+    @Test
+    fun overlappingCaptureCancelsUnusedPreCaptureWhenSongEnds() {
+        // After 2 unmatched windows, pausing and resuming starts a fresh SingingPass (straightOn = false, singingTries = 2).
+        // Window 3 (line at 55 s) starts a pre-capture during decode for line at 79 s, then decode #3 returns unmatched
+        // (singingTries == 3 -> done = true), so normal exit of while (!done) cancels the active pre-capture.
+        lines = listOf(
+            "The lantern by the gate", "Every river winds through the valley to the sea",
+            "Under the yellow moon tonight", "Hold the morning light ahead",
+            "Down the narrow road we go", "Morning comes again soon",
+        )
+        val times = listOf(2_000L, 35_000, 58_000, 90_000, 120_000, 150_000)
+        lyricsTimedFor(null, timesMs = times)
+        var preCaptureStarted = false
+        var preCaptureCancelled = false
+        var preCaptureCompleted = false
+        val decoded = mutableListOf<Long>()
+        val window = SingingListener.SECONDS * 1_000L
+        var captures = 0
+        val overlapping = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = capture(language, first).decode(language, readings, align)
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val index = captures++
+                val now = SystemClock.elapsedRealtime()
+                val from = now - startedAt
+                if (index == 3) {
+                    preCaptureStarted = true
+                    try {
+                        kotlinx.coroutines.delay(window)
+                        preCaptureCompleted = true
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        preCaptureCancelled = true
+                        throw e
+                    }
+                } else {
+                    kotlinx.coroutines.delay(window)
+                }
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        kotlinx.coroutines.delay(2_000L)
+                        decoded += from
+                        return Sung(now, emptyList()).also { readings?.invoke(it).let {} }
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> overlapping }
+        openLyrics()
+        plays()
+        // Window 1 (0.5..22.5 s) finishes unmatched (singingTries == 1), then Window 2 starts at 22.5 s (singingTries == 2).
+        // Pause during Window 2 at 25 s so singingTries stays 2 while SingingPass aborts.
+        passes(25_000)
+        assertEquals(2, captures)
+        val posNow = checkNotNull(playback.playing.value).clock.positionAt(SystemClock.elapsedRealtime())
+        plays(positionMs = posNow, playing = false)
+        passes(20_000)
+        // Resume without jumping: fresh SingingPass starts with straightOn = false and singingTries = 2.
+        // Window 3 starts at 53.5 s (line at 55 s), finishes at 73.5 s, launches pre-capture #4 during decode (for line at 79 s),
+        // and decode #3 returns unmatched (singingTries == 3 -> done = true) so normal exit cancels pre-capture #4.
+        plays(positionMs = posNow, playing = true)
+        passes(75_000)
+        assertTrue("Expected pre-capture #4 to start during decode #3", preCaptureStarted)
+        assertTrue("Expected pre-capture #4 to be cancelled when done = true", preCaptureCancelled)
+        assertFalse("Cancelled pre-capture #4 must not run to completion", preCaptureCompleted)
+        // Kills singingTries++ -> singingTries-- (which would keep decoding past 3 tries).
+        assertEquals(2, decoded.size)
+    }
+
+    @Test
+    fun overlappingCaptureFetchesMissingSpeechModelAutomatically() {
+        var autoFetched = 0
+        val missing = object : OverlappingSingingHearing {
+            override val missesModel = true
+            override val heardNoSound = false
+            override suspend fun fetchModel() = false
+            override suspend fun fetchModelIfAllowed(): Boolean {
+                autoFetched++
+                return false
+            }
+
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = null
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging? = null
+        }
+        MainActivity.singingFactory = { _, _ -> missing }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { autoFetched == 1 }
+    }
+
+    @Test
+    fun overlappingCaptureDiscardsStalePreCaptureWhenFirstWindowShiftsLinesPastItsWindow() {
+        // Window 1 starts at 500 ms (ends 20.5 s). Line 4 is timed at 29.5 s so pre-capture starts at 22.0 s
+        // (usable tail 39.0 s), then window 1 shifts lines +11.0 s later (putting line 4 at 40.5 s -> start 39.0 s,
+        // past the usable tail), so the stale pre-capture is cancelled and a fresh capture runs at 39.0 s instead.
+        lines = listOf(
+            "The lantern by the gate", "Two bells", "Almost home", "Down the hill",
+            "Every river winds through the valley to the sea", "Morning comes",
+        )
+        val times = listOf(2_000L, 4_500, 7_000, 10_000, 29_500, 65_000)
+        lyricsTimedFor(null, timesMs = times)
+        val starts = mutableListOf<Long>()
+        val decoded = mutableListOf<Long>()
+        val window = SingingListener.SECONDS * 1_000L
+        val overlapping = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = capture(language, first).decode(language, readings, align)
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val now = SystemClock.elapsedRealtime()
+                val from = now - startedAt
+                starts += from
+                val words = (0..4).flatMap { line ->
+                    lines[line].split(' ').mapIndexedNotNull { i, word ->
+                        val at = times[line] + 11_000 + i * 200 - from
+                        if (at in 0 until window) HeardWord(word, at + SungAlignment.HEARD_LATE_MS) else null
+                    }
+                }
+                kotlinx.coroutines.delay(window)
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        kotlinx.coroutines.delay(5_801L)
+                        decoded += from
+                        return Sung(now, words).also { readings?.invoke(it).let {} }
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> overlapping }
+        openLyrics()
+        plays()
+        passes(70_000)
+        // Capture 0 (500 ms) decoded; pre-capture 1 (22.0 s) was discarded without decoding; fresh capture 2 (39.0 s) decoded.
+        assertEquals("Starts $starts", listOf(500L, 22_000L, 39_000L), starts.take(3))
+        assertEquals("Decoded $decoded", listOf(500L, 39_000L), decoded.take(2))
+    }
+
+    @Test
+    fun preCapturedUnmatchedWindowStillCountsTowardMaxSingingTries() {
+        // When Window 2 consumes a pre-capture (pre != null path) and all windows go unmatched, singingTries must
+        // still increment on Window 2 so decoding stops after 3 total unmatched windows (kills singingTries++ -> -- on pre != null).
+        lines = listOf(
+            "The lantern by the gate", "Two bells ring", "Almost home now",
+            "Every river winds through the valley to the sea",
+            "Under the yellow moon tonight we sing aloud",
+            "Hold the morning light across the ridge ahead",
+            "Down the narrow road we go together again",
+            "Morning comes again across the quiet valley",
+        )
+        val preTimes = listOf(2_000L, 5_000, 8_000, 23_000, 46_000, 70_000, 95_000, 120_000)
+        lyricsTimedFor(null, timesMs = preTimes)
+        val window = SingingListener.SECONDS * 1_000L
+        var preDecoded = 0
+        val preFirstFlags = mutableListOf<Boolean>()
+        val preUnmatched = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = capture(language, first).decode(language, readings, align)
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val now = SystemClock.elapsedRealtime()
+                preFirstFlags += (first != null)
+                kotlinx.coroutines.delay(window)
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        kotlinx.coroutines.delay(2_000L)
+                        preDecoded++
+                        return Sung(now, emptyList()).also { readings?.invoke(it).let {} }
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> preUnmatched }
+        openLyrics()
+        plays()
+        passes(150_000)
+        assertEquals(listOf(true, false, true), preFirstFlags)
+        assertEquals(3, preDecoded)
+    }
+
+    @Test
+    fun overlappingCaptureStopsAfterMaxUnmatchedTriesAndHandlesNullCapture() {
+        // 3 consecutive unmatched windows hit SINGING_TRIES = 3 and stop decoding (kills singingTries++ -> --).
+        lines = listOf(
+            "The lantern by the gate", "Every river winds through the valley to the sea",
+            "Under the yellow moon tonight", "Hold the morning light ahead",
+            "Down the narrow road we go", "Morning comes again soon",
+        )
+        val times = listOf(2_000L, 45_000, 90_000, 135_000, 180_000, 225_000)
+        lyricsTimedFor(null, timesMs = times)
+        var decoded = 0
+        val starts = mutableListOf<Long>()
+        val firstCallbacks = mutableListOf<Boolean>()
+        val window = SingingListener.SECONDS * 1_000L
+        val unmatched = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = capture(language, first).decode(language, readings, align)
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val now = SystemClock.elapsedRealtime()
+                starts += now
+                firstCallbacks += (first != null)
+                kotlinx.coroutines.delay(window)
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        kotlinx.coroutines.delay(500L)
+                        decoded++
+                        return Sung(now, emptyList()).also { readings?.invoke(it).let {} }
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> unmatched }
+        openLyrics()
+        plays()
+        passes(200_000)
+        assertEquals(3, decoded)
+        assertEquals(3, starts.size)
+        // Window 2 enters with straightOn == true, so stepOverlapping must NOT launch a blind pre-capture for Window 3
+        // during Window 2's decode; Window 3 starts only after Window 2's 500 ms decode ends and keeps first != null.
+        assertTrue(
+            "Expected Window 3 to start after Window 2 decode finished (starts=$starts)",
+            starts[2] >= starts[1] + window + 500L,
+        )
+        assertEquals(listOf(true, true, true), firstCallbacks)
+
+        // When capture returns null with missesModel == false (e.g. heardNoSound), captureOnce aborts without auto-fetching.
+        controller?.destroyAndSettle()
+        var autoFetched = 0
+        var nullCaptures = 0
+        val silent = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = true
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed(): Boolean {
+                autoFetched++
+                return false
+            }
+
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = null
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging? {
+                nullCaptures++
+                return null
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> silent }
+        openLyrics()
+        plays(positionMs = 1_000)
+        passes(5_000)
+        assertEquals(1, nullCaptures)
+        assertEquals(0, autoFetched)
+    }
+
+    @Test
+    fun overlappingCaptureDoubtsTimingOnQuietFirstCheckAndSkipsPreCaptureWhileDoubted() {
+        // Kills putInTime and heardTo == null conditionals in nextRecordedWindow and verifies F7 (!unheard skips pre-capture).
+        lines = listOf(
+            "The lantern by the gate", "Two bells", "Almost home", "Down the hill",
+            "Every river winds through the valley to the sea", "Morning comes",
+        )
+        val times = listOf(2_000L, 5_000, 8_000, 11_000, 25_000, 60_000)
+        lyricsTimedFor(null, timesMs = times)
+        val starts = mutableListOf<Long>()
+        val firstPassed = mutableListOf<Boolean>()
+        val window = SingingListener.SECONDS * 1_000L
+        val overlapping = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = capture(language, first).decode(language, readings, align)
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val now = SystemClock.elapsedRealtime()
+                val from = now - startedAt
+                starts += from
+                firstPassed += (first != null)
+                kotlinx.coroutines.delay(SingingListener.FIRST_SECONDS * 1_000L)
+                // QUIET_HEARINGS (2) quiet early checks on Window 1 trigger doubtTiming(true) (unheard = true).
+                if (first?.invoke(Sung(now, emptyList())) == true) {
+                    first.invoke(Sung(now, emptyList()))
+                }
+                kotlinx.coroutines.delay(window - SingingListener.FIRST_SECONDS * 1_000L)
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        kotlinx.coroutines.delay(5_801L)
+                        return Sung(now, emptyList()).also { readings?.invoke(it).let {} }
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> overlapping }
+        openLyrics()
+        plays()
+        passes(35_000)
+        // Window 1 doubted timing via first check, so pre-capture was skipped during decode (Window 2 waited until after decode at 26.3 s).
+        assertFalse(model().uiState.following?.timingKnown ?: true)
+        assertTrue("Expected capture 2 to run after decode, starts=$starts", starts.size >= 2 && starts[1] >= 26_000L)
+        assertEquals(listOf(true, true), firstPassed.take(2))
+    }
+
+    @Test
+    fun overlappingCaptureAbortsAndCancelsPreCaptureOnNullDecodePauseOrNullPreCapture() {
+        lines = listOf(
+            "The lantern by the gate", "Two bells", "Almost home", "Down the hill",
+            "Every river winds through the valley to the sea", "Morning comes",
+        )
+        val times = listOf(2_000L, 5_000, 8_000, 11_000, 25_000, 60_000)
+        lyricsTimedFor(null, timesMs = times)
+        val window = SingingListener.SECONDS * 1_000L
+
+        // Case A: decode returns null while pre-capture is active -> ABORTED cancels pre-capture (kills Mutant #8/#10).
+        var preCancelledA = false
+        var preCompletedA = false
+        var callsA = 0
+        val nullDecode = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = null
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val idx = callsA++
+                val now = SystemClock.elapsedRealtime()
+                if (idx == 1) {
+                    try {
+                        kotlinx.coroutines.delay(window)
+                        preCompletedA = true
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        preCancelledA = true
+                        throw e
+                    }
+                } else {
+                    kotlinx.coroutines.delay(window)
+                }
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung? {
+                        kotlinx.coroutines.delay(2_000L)
+                        return null
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> nullDecode }
+        openLyrics()
+        plays()
+        passes(45_000)
+        assertTrue("Expected pre-capture cancelled on null decode", preCancelledA)
+        assertFalse(preCompletedA)
+
+        // Case B: playback pauses during decode (stillPlays false inside recordSung and after decode) -> ABORTED cancels pre-capture.
+        controller?.destroyAndSettle()
+        var preCancelledB = false
+        var callsB = 0
+        val pauseInDecode = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = null
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val idx = callsB++
+                val now = SystemClock.elapsedRealtime()
+                if (idx == 1) {
+                    try {
+                        kotlinx.coroutines.delay(window)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        preCancelledB = true
+                        throw e
+                    }
+                } else {
+                    kotlinx.coroutines.delay(window)
+                }
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        kotlinx.coroutines.delay(1_000L)
+                        // Pause playback mid-decode without cancelling singingJob (same song, paused clock).
+                        playback.playing.value = checkNotNull(playback.playing.value).let {
+                            it.copy(clock = it.clock.copy(playing = false))
+                        }
+                        return Sung(now, emptyList()).also { readings?.invoke(it).let {} }
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> pauseInDecode }
+        openLyrics()
+        plays()
+        passes(45_000)
+        assertTrue("Expected pre-capture cancelled when playback paused during decode", preCancelledB)
+
+        // Case C: pre-capture returns null -> nextRecordedWindow returns null cleanly (Uncovered #9).
+        controller?.destroyAndSettle()
+        var callsC = 0
+        val nullPre = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = null
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging? {
+                val idx = callsC++
+                val now = SystemClock.elapsedRealtime()
+                if (idx == 1) {
+                    kotlinx.coroutines.delay(3_000L)
+                    return null
+                }
+                kotlinx.coroutines.delay(window)
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        kotlinx.coroutines.delay(1_000L)
+                        return Sung(now, emptyList()).also { readings?.invoke(it).let {} }
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> nullPre }
+        openLyrics()
+        plays()
+        passes(45_000)
+        assertEquals(2, callsC)
+
+        // Case D: playback pauses while awaiting a usable pre-capture -> nextRecordedWindow sees !stillPlays and returns null.
+        controller?.destroyAndSettle()
+        var decodedD = 0
+        var callsD = 0
+        val pauseDuringPreAwait = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = null
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val idx = callsD++
+                val now = SystemClock.elapsedRealtime()
+                if (idx == 1) {
+                    kotlinx.coroutines.delay(5_000L)
+                    // Window 1 decode (1 s) has already finished and step 2 is suspended in pre.await(); pause now!
+                    playback.playing.value = checkNotNull(playback.playing.value).let {
+                        it.copy(clock = it.clock.copy(playing = false))
+                    }
+                    kotlinx.coroutines.delay(1_000L)
+                } else {
+                    kotlinx.coroutines.delay(window)
+                }
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        kotlinx.coroutines.delay(1_000L)
+                        decodedD++
+                        return Sung(now, emptyList()).also { readings?.invoke(it).let {} }
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> pauseDuringPreAwait }
+        openLyrics()
+        plays()
+        passes(45_000)
+        assertEquals(2, callsD)
+        assertEquals(1, decodedD)
+
+        // Case E: playback stops completely (uiState.following becomes null) while awaiting a usable pre-capture.
+        controller?.destroyAndSettle()
+        var decodedE = 0
+        var callsE = 0
+        val stopDuringPreAwait = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = null
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val idx = callsE++
+                val now = SystemClock.elapsedRealtime()
+                if (idx == 1) {
+                    kotlinx.coroutines.delay(5_000L)
+                    playback.playing.value = null
+                    kotlinx.coroutines.delay(1_000L)
+                } else {
+                    kotlinx.coroutines.delay(window)
+                }
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        kotlinx.coroutines.delay(1_000L)
+                        decodedE++
+                        return Sung(now, emptyList()).also { readings?.invoke(it).let {} }
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> stopDuringPreAwait }
+        openLyrics()
+        plays()
+        passes(45_000)
+        assertEquals(2, callsE)
+        assertEquals(1, decodedE)
+
+        // Case F: playback seeks +10 s (linedUpFollowing stays non-null, stillPlays becomes false) while awaiting a usable pre-capture.
+        controller?.destroyAndSettle()
+        var decodedF = 0
+        var callsF = 0
+        val seekDuringPreAwait = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = null
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val idx = callsF++
+                val now = SystemClock.elapsedRealtime()
+                if (idx == 1) {
+                    kotlinx.coroutines.delay(5_000L)
+                    val cur = checkNotNull(playback.playing.value)
+                    val at = SystemClock.elapsedRealtime()
+                    playback.playing.value = cur.copy(
+                        clock = PlaybackClock(positionMs = cur.clock.positionAt(at) + 10_000L, atMs = at, playing = true),
+                    )
+                    kotlinx.coroutines.delay(1_000L)
+                } else {
+                    kotlinx.coroutines.delay(window)
+                }
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        kotlinx.coroutines.delay(1_000L)
+                        decodedF++
+                        return Sung(now, emptyList()).also { readings?.invoke(it).let {} }
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> seekDuringPreAwait }
+        openLyrics()
+        plays()
+        passes(45_000)
+        assertEquals(2, callsF)
+        assertEquals(1, decodedF)
+    }
+
+    @Test
+    fun chainedPreCapturesRefreshPlayingClockAcrossSmallDriftsAndDiscardPreCaptureWhenDecodeDoubtsTiming() {
+        // Finding 1: 3 chained pre-captures each receive a +180 ms MediaSession clock nudge (< STEADY_CLOCK_MS = 300 ms
+        // per step, +360 ms total > 300 ms vs Window 1). Because nextRecordedWindow returns fresh uiState.following,
+        // Window 3 does NOT abort with !stillPlays against Window 1's frozen clock.
+        lines = listOf(
+            "The lantern by the gate", "Two bells", "Almost home", "Down the hill",
+            "Every river winds through the valley to the sea",
+            "Under the yellow moon tonight we sing",
+            "Hold the morning light across the ridge",
+            "Morning comes again",
+        )
+        val times = listOf(2_000L, 5_000, 8_000, 11_000, 23_000, 44_000, 65_000, 85_000)
+        lyricsTimedFor(null, timesMs = times)
+        val window = SingingListener.SECONDS * 1_000L
+        var decoded = 0
+        var captures = 0
+        val chained = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = capture(language, first).decode(language, readings, align)
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val idx = captures++
+                val now = SystemClock.elapsedRealtime()
+                kotlinx.coroutines.delay(window)
+                // Small +180 ms MediaSession clock update at the end of pre-captures 1 and 2 (+360 ms cumulative > 300 ms
+                // vs Window 0, while each step is 180 ms < STEADY_CLOCK_MS = 300 ms against the refreshed previous window).
+                if (idx == 1 || idx == 2) {
+                    val cur = checkNotNull(playback.playing.value)
+                    val at = SystemClock.elapsedRealtime()
+                    playback.playing.value = cur.copy(clock = cur.clock.copy(positionMs = cur.clock.positionAt(at) + 180L, atMs = at))
+                }
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        kotlinx.coroutines.delay(2_000L)
+                        decoded++
+                        // Match one solo line cleanly on each window so singingTries resets and windows chain via pre-capture.
+                        val lineIdx = when (idx) {
+                            0 -> 0
+                            1 -> 4
+                            else -> 5
+                        }
+                        val posAtStart = checkNotNull(playback.playing.value).clock.positionAt(now)
+                        val words = lines[lineIdx].split(' ').mapIndexed { i, w ->
+                            HeardWord(w, times[lineIdx] + i * 200L + SungAlignment.HEARD_LATE_MS - posAtStart)
+                        }
+                        return Sung(now, words).also { readings?.invoke(it).let {} }
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> chained }
+        openLyrics()
+        plays()
+        passes(85_000)
+        assertTrue("Expected at least 3 chained windows decoded despite +360 ms cumulative small nudges, got $decoded", decoded >= 3)
+
+        // Finding 3: When Window 1's decode doubts timing (foundSinging -> doubtTiming(true), unheard = true) while
+        // a first = null pre-capture is already running, takeUsablePreCapture must cancel that pre-capture and run a
+        // fresh capture with first != null so the 8 s heardFirst recovery is preserved.
+        controller?.destroyAndSettle()
+        prefs().edit().clear().commit()
+        var preCancelled = false
+        val firstCallbacks = mutableListOf<Boolean>()
+        var calls = 0
+        val doubtInDecode = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = capture(language, first).decode(language, readings, align)
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val idx = calls++
+                firstCallbacks += (first != null)
+                val now = SystemClock.elapsedRealtime()
+                if (idx == 1) {
+                    try {
+                        kotlinx.coroutines.delay(window)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        preCancelled = true
+                        throw e
+                    }
+                } else {
+                    kotlinx.coroutines.delay(window)
+                }
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        kotlinx.coroutines.delay(2_000L)
+                        // Unmatched voice heard at 15 s (past the 3rd line at 8 s) with voiced == false -> foundSinging calls doubtTiming(true).
+                        return Sung(now, listOf(HeardWord("unrelated", 15_000L))).also { readings?.invoke(it).let {} }
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> doubtInDecode }
+        openLyrics()
+        plays()
+        passes(50_000)
+        assertTrue("Expected first=null pre-capture to be cancelled once decode doubted timing", preCancelled)
+        // Call 0 (initial, first!=null), Call 1 (cancelled pre-capture, first==null), Call 2 (fresh recovery, first!=null).
+        assertEquals(listOf(true, false, true), firstCallbacks.take(3))
+    }
+
+    @Test
+    fun overlappingCaptureAbortsWhenPlaybackChangesDuringCaptureOrPreCaptureDelay() {
+        lines = listOf(
+            "The lantern by the gate", "Two bells", "Almost home", "Down the hill",
+            "Every river winds through the valley to the sea", "Morning comes",
+        )
+        val times = listOf(19_500L, 27_500, 32_500, 36_000, 47_000, 53_000)
+        lyricsTimedFor(null, timesMs = times)
+        val window = SingingListener.SECONDS * 1_000L
+
+        // Case A: playback pauses during captureOnce -> nextRecordedWindow returns null without decoding.
+        var decodedA = 0
+        val pauseInCapture = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = null
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                val now = SystemClock.elapsedRealtime()
+                kotlinx.coroutines.delay(1_000L)
+                playback.playing.value = checkNotNull(playback.playing.value).let {
+                    it.copy(clock = it.clock.copy(playing = false))
+                }
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        decodedA++
+                        return Sung(now, emptyList())
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> pauseInCapture }
+        openLyrics()
+        plays()
+        passes(25_000)
+        assertEquals(0, decodedA)
+
+        // Case B: playback pauses during pre-capture's delay(delayMs) -> startPreCapture skips captureOnce (Uncovered #13).
+        controller?.destroyAndSettle()
+        var capturesB = 0
+        val pauseInPreDelay = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = null
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                capturesB++
+                val now = SystemClock.elapsedRealtime()
+                kotlinx.coroutines.delay(window)
+                return object : RecordedSinging {
+                    override val startedAtMs = now
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        // preDelay is 1_500 ms; pause at 500 ms so startPreCapture wakes at 1_500 ms with !stillPlays.
+                        kotlinx.coroutines.delay(500L)
+                        playback.playing.value = checkNotNull(playback.playing.value).let {
+                            it.copy(clock = it.clock.copy(playing = false))
+                        }
+                        kotlinx.coroutines.delay(2_000L)
+                        return Sung(now, emptyList())
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> pauseInPreDelay }
+        openLyrics()
+        plays()
+        passes(50_000)
+        assertEquals(1, capturesB)
+
+        // Case C: playback pauses during initial untilSung delay on overlapping path -> linedUpFollowing() returns null.
+        controller?.destroyAndSettle()
+        var capturesC = 0
+        val neverCalled = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = null
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging? {
+                capturesC++
+                return null
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> neverCalled }
+        openLyrics()
+        plays()
+        passes(5_000)
+        playback.playing.value = checkNotNull(playback.playing.value).let {
+            it.copy(clock = it.clock.copy(playing = false))
+        }
+        passes(20_000)
+        assertEquals(0, capturesC)
+
+        // Case D: playback pauses during initial untilSung delay on sequential path -> stepSequential aborts cleanly.
+        controller?.destroyAndSettle()
+        var hearsD = 0
+        val seqNeverCalled = object : SingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? {
+                hearsD++
+                return null
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> seqNeverCalled }
+        openLyrics()
+        plays()
+        passes(5_000)
+        playback.playing.value = checkNotNull(playback.playing.value).let {
+            it.copy(clock = it.clock.copy(playing = false))
+        }
+        passes(20_000)
+        assertEquals(0, hearsD)
+    }
+
+    @Test
+    fun overlappingReadingOnlyPassFinishesAndScoresReadingsWithoutEarlyCheck() {
+        // Kills Mutant #12 (stepOverlapping return FINISHED vs ABORTED), Mutant #13 (recordSung returns ReadingWindow),
+        // and covers putInTime == false (first == null) in nextRecordedWindow.
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "身体を休める", "机の上の時計", "乾いた紙を折る", "またあした")
+        val times = listOf(3, 6, 9, 12, 15)
+        lyricsTimedFor(seconds = 40, times = times, noSungReadings = true)
+        val firstCallbacks = mutableListOf<Boolean>()
+        val scorer = readingScorer { texts, silence ->
+            texts.map { if (!silence && "あすの予定" in it) -10f else -30f }.toFloatArray()
+        }
+        val overlapping = object : OverlappingSingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? = capture(language, first).decode(language, readings, align)
+
+            override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging {
+                firstCallbacks += (first != null)
+                val heard = sungAt(times, List(times.size) { 0L })
+                kotlinx.coroutines.delay(SingingListener.SECONDS * 1_000L)
+                return object : RecordedSinging {
+                    override val startedAtMs = heard.startedAtMs
+                    override suspend fun decode(
+                        language: String?,
+                        readings: (suspend (Sung) -> ReadingWindow?)?,
+                        align: (suspend (Sung) -> AlignmentWindow?)?,
+                    ): Sung {
+                        val wanted = readings?.invoke(heard)
+                        if (wanted != null) {
+                            val delivery = wanted.delivery
+                            if (delivery != null) {
+                                delivery.start({ it.decode(scorer) }, {}, { it.decode(scorer) })
+                            } else {
+                                return heard.copy(readings = wanted.decode(scorer))
+                            }
+                        }
+                        return heard
+                    }
+                }
+            }
+        }
+        MainActivity.singingFactory = { _, _ -> overlapping }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        // Mark the song already timed so hearSinging runs a reading-only pass (putInTime == false).
+        SungStore(prefs()).save(checkNotNull(model().uiState.lyricsFor), model().uiState.lyricLines)
+        plays(positionMs = 500, durationMs = 40_000)
+        passes(30_000)
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.by == Reader.HEARD }
+        assertEquals(listOf(false), firstCallbacks)
+        assertEquals(Ruby("明日", "あす", Reader.HEARD), model().uiState.learning.lines.first().parts.first())
+        waitUntil { prefs().contains("sung_readings_scored") }
+    }
+
     @Test
     fun heardNoSingingWhereTheWordsAreTimedItHearsOnWithNothingElseHappening() {
         // Timed into an intro, as YouTube Music's words for an edit can be: the first while hears only music.

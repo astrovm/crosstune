@@ -6032,6 +6032,885 @@ class ListeningTest {
         assertTrue(saved.toString(), saved != null && saved in -21_000..-19_000)
     }
 
+    /** Controlled singing stub whose single window returns when [deliver] completes. */
+    private class ScriptedSinging(
+        private val deliver: suspend (first: (suspend (Sung) -> Boolean)?) -> Sung?,
+    ) : SingingHearing {
+        override val missesModel = false
+        override val heardNoSound = false
+        override suspend fun fetchModel() = true
+        override suspend fun fetchModelIfAllowed() = false
+
+        override suspend fun hear(
+            language: String?,
+            readings: (suspend (Sung) -> ReadingWindow?)?,
+            align: (suspend (Sung) -> AlignmentWindow?)?,
+            first: (suspend (Sung) -> Boolean)?,
+        ): Sung? = deliver(first)?.also { readings?.invoke(it).let {} }
+    }
+
+    /** Controlled overlapping singing stub whose single window returns when [deliver] completes. */
+    private class ScriptedOverlappingSinging(
+        private val deliver: suspend (first: (suspend (Sung) -> Boolean)?) -> Sung?,
+    ) : OverlappingSingingHearing {
+        override val missesModel = false
+        override val heardNoSound = false
+        override suspend fun fetchModel() = true
+        override suspend fun fetchModelIfAllowed() = false
+
+        override suspend fun hear(
+            language: String?,
+            readings: (suspend (Sung) -> ReadingWindow?)?,
+            align: (suspend (Sung) -> AlignmentWindow?)?,
+            first: (suspend (Sung) -> Boolean)?,
+        ): Sung? = deliver(first)?.also { readings?.invoke(it).let {} }
+
+        override suspend fun capture(
+            language: String?,
+            first: (suspend (Sung) -> Boolean)?,
+        ): RecordedSinging? {
+            val sung = deliver(first) ?: return null
+            return object : RecordedSinging {
+                override val startedAtMs = sung.startedAtMs
+                override suspend fun decode(
+                    language: String?,
+                    readings: (suspend (Sung) -> ReadingWindow?)?,
+                    align: (suspend (Sung) -> AlignmentWindow?)?,
+                ): Sung = sung.also { readings?.invoke(it).let {} }
+            }
+        }
+    }
+
+    private val arbitrationSynced =
+        "[00:00.00] Demo one\\n[00:13.50] Sing to me tonight\\n[00:16.50] Under the yellow moon\\n[00:19.50] Every river finds the sea\\n[00:22.50] Hold the morning light"
+
+    private fun sungLines(startedAt: Long, fromMs: Long, shiftMs: Long): Sung {
+        val texts = listOf("Sing to me tonight", "Under the yellow moon", "Every river finds the sea", "Hold the morning light")
+        val times = listOf(13_500L, 16_500L, 19_500L, 22_500L)
+        return Sung(
+            startedAt,
+            texts.flatMapIndexed { index, line ->
+                line.split(' ').mapIndexed { word, text ->
+                    HeardWord(text, times[index] + shiftMs + SungAlignment.HEARD_LATE_MS + word * 200L - fromMs)
+                }
+            }.filter { it.atMs >= 0 },
+        )
+    }
+
+    /** Sends three Shazam hearings 4 s apart on a smoothly advancing player clock with [offsetAheadMs] above player time. */
+    private fun sendSmoothHearings(
+        phone: FakePlayback,
+        hearing: FakeHearing,
+        matchId: String,
+        offsetAheadMs: Long,
+        stopOnLast: Boolean = true,
+        speed: Float = 1f,
+    ) {
+        val main = shadowOf(Looper.getMainLooper())
+        val start = hearing.listens
+        for (index in 0..2) {
+            if (index > 0) main.idleFor(java.time.Duration.ofSeconds(4))
+            composeRule.runOnIdle {
+                val now = SystemClock.elapsedRealtime()
+                val appPos = checkNotNull(phone.playing.value).clock.positionAt(now)
+                if (stopOnLast && index == 2) phone.onThePhone = null
+                hearing.song("Demo", (appPos + offsetAheadMs) / 1000.0, matchId = matchId, speed = speed)
+            }
+            if (index < 2) {
+                main.idleFor(java.time.Duration.ofSeconds(5))
+                waitUntil(TIMEOUT_MS) { hearing.listens == start + index + 1 }
+            }
+        }
+    }
+
+    @Test
+    fun playerClockLagOnNonVideoMorpheIsNotSavedAsShazamGapAndAdjustsClockViaLeadTaken() {
+        val realSinging = MainActivity.singingFactory
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var sungCalls = 0
+        try {
+            MainActivity.singingFactory = { _, _ ->
+                ScriptedSinging { _ ->
+                    if (sungCalls++ > 0) kotlinx.coroutines.awaitCancellation()
+                    val capturedAt = SystemClock.elapsedRealtime()
+                    val capturedFrom = checkNotNull(controllerModel().uiState.following).clock.positionAt(capturedAt)
+                    gate.await()
+                    sungLines(capturedAt, capturedFrom, shiftMs = -900L)
+                }
+            }
+            val hearing = FakeHearing()
+            val phone = videoWithWords(
+                hearing,
+                video = false,
+                durationMs = 52_000,
+                synced = arbitrationSynced,
+                appPackage = "app.morphe.android.apps.youtube.music",
+            )
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 && sungCalls == 1 }
+            val song = checkNotNull(controllerModel().uiState.lyricsFor)
+            // Player clock lags real audio by 900 ms (Shazam hears +900 ms ahead of app.clock).
+            // Using 900 ms also kills `shift -= lag` -> `shift += lag` (-1800 ms < WORDS_OFF_MS would shift lyricLines),
+            // and speed = 1.002f (< MIN_SKEW) populates leadSpeeds so asserting speed == 1f kills removing leadSpeeds.clear().
+            sendSmoothHearings(phone, hearing, matchId = "lagged", offsetAheadMs = 900L, speed = 1.002f)
+            waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+            // Held in memory until singing arbitrates: NOT saved to ShazamGapStore.
+            assertNull(ShazamGapStore(prefs()).load(52_000, "lagged"))
+            assertTrue(TimingLog.lastMinute(), "held for singing" in TimingLog.lastMinute())
+            // Singing hears -900 ms lag on the same smoothly playing clock.
+            gate.complete(Unit)
+            waitUntil(TIMEOUT_MS) {
+                val at = SystemClock.elapsedRealtime()
+                val shownPos = controllerModel().uiState.following?.clock?.positionAt(at) ?: 0L
+                val rawPos = phone.playing.value?.clock?.positionAt(at) ?: 0L
+                shownPos - rawPos in 700L..1_100L
+            }
+            // Player lag confirmed: ShazamGapStore, LeadStore, LyricsSyncStore, speed, and displayed lines stay clean.
+            assertNull(ShazamGapStore(prefs()).load(52_000, "lagged"))
+            assertNull(LeadStore(prefs()).load(song))
+            assertEquals(1f, checkNotNull(controllerModel().uiState.following).clock.speed)
+            assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs()).load(song, SyncedLyrics.parse(arbitrationSynced.replace("\\n", "\n"))))
+            assertEquals(13_500L, controllerModel().uiState.lyricLines[1].timeMs)
+            val log = TimingLog.lastMinute()
+            assertTrue(log, "player lag" in log && "confirmed by singing" in log)
+        } finally {
+            MainActivity.singingFactory = realSinging
+        }
+    }
+
+    @Test
+    fun genuineOneSecondShazamIntroGapSavesOnceSingingConfirmsAccuratePlayerClock() {
+        val realSinging = MainActivity.singingFactory
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var sungCalls = 0
+        try {
+            MainActivity.singingFactory = { _, _ ->
+                ScriptedSinging { _ ->
+                    if (sungCalls++ > 0) kotlinx.coroutines.awaitCancellation()
+                    val capturedAt = SystemClock.elapsedRealtime()
+                    val capturedFrom = checkNotNull(controllerModel().uiState.following).clock.positionAt(capturedAt)
+                    gate.await()
+                    sungLines(capturedAt, capturedFrom, shiftMs = 0L)
+                }
+            }
+            val hearing = FakeHearing()
+            val phone = videoWithWords(hearing, video = false, durationMs = 52_000, synced = arbitrationSynced)
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 && sungCalls == 1 }
+            // Shazam's matched recording has a genuine 1 s longer intro than this release.
+            sendSmoothHearings(phone, hearing, matchId = "intro1s", offsetAheadMs = 1_000L)
+            waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+            assertNull(ShazamGapStore(prefs()).load(52_000, "intro1s"))
+            // Singing confirms the player clock is accurate (shift = 0 ms) -> genuine -1 s Shazam gap is saved.
+            gate.complete(Unit)
+            waitUntil(TIMEOUT_MS) { ShazamGapStore(prefs()).load(52_000, "intro1s") != null }
+            val saved = checkNotNull(ShazamGapStore(prefs()).load(52_000, "intro1s"))
+            assertTrue(saved.toString(), saved in -1_200L..-800L)
+            assertTrue(TimingLog.lastMinute(), "to match intro1s confirmed by singing" in TimingLog.lastMinute())
+            composeRule.runOnIdle {
+                val at = SystemClock.elapsedRealtime()
+                val shownPos = checkNotNull(controllerModel().uiState.following).clock.positionAt(at)
+                val rawPos = checkNotNull(phone.playing.value).clock.positionAt(at)
+                assertTrue("Expected unshifted clock: shown=$shownPos raw=$rawPos", kotlin.math.abs(shownPos - rawPos) < 200L)
+            }
+        } finally {
+            MainActivity.singingFactory = realSinging
+        }
+    }
+
+    @Test
+    fun earlySingingCheckResolvesHeldPlayerLagAndOffTakeSingingDiscardsHeldGap() {
+        val realSinging = MainActivity.singingFactory
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val afterFirst = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val firstDone = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var sungCalls = 0
+        try {
+            MainActivity.singingFactory = { _, _ ->
+                ScriptedSinging { first ->
+                    if (sungCalls++ > 0) kotlinx.coroutines.awaitCancellation()
+                    val capturedAt = SystemClock.elapsedRealtime()
+                    val capturedFrom = checkNotNull(controllerModel().uiState.following).clock.positionAt(capturedAt)
+                    gate.await()
+                    // Lag is -1_000 ms while singing hears -700 ms -> residual +300 ms must shift line 1 to 13_800 ms right in first().
+                    val sung = sungLines(capturedAt, capturedFrom, shiftMs = -700L)
+                    first?.invoke(sung)
+                    firstDone.complete(Unit)
+                    afterFirst.await()
+                    sung
+                }
+            }
+            val hearing = FakeHearing()
+            val phone = videoWithWords(hearing, video = false, durationMs = 52_000, synced = arbitrationSynced)
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 && sungCalls == 1 }
+            sendSmoothHearings(phone, hearing, matchId = "earlylag", offsetAheadMs = 1_000L)
+            waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+            // While pendingGap is held, learnsGap must return false so listening again does not overwrite pendingGap.
+            composeRule.runOnIdle { controllerModel().listenAlong() }
+            waitUntil(TIMEOUT_MS) { hearing.listens == 4 }
+            composeRule.runOnIdle {
+                val now = SystemClock.elapsedRealtime()
+                val appPos = checkNotNull(phone.playing.value).clock.positionAt(now)
+                hearing.song("Demo", (appPos + 1_000L) / 1000.0, matchId = "earlylag")
+                controllerModel().listenAlong()
+            }
+            gate.complete(Unit)
+            waitUntil(TIMEOUT_MS) { firstDone.isCompleted }
+            composeRule.runOnIdle {
+                val at = SystemClock.elapsedRealtime()
+                val shownPos = checkNotNull(controllerModel().uiState.following).clock.positionAt(at)
+                val rawPos = checkNotNull(phone.playing.value).clock.positionAt(at)
+                assertTrue("Expected +1 s player lag: shown=$shownPos raw=$rawPos", shownPos - rawPos in 800L..1_200L)
+                // Kills `shift - adjusted.first` -> `shift + adjusted.first` (-1_700 ms) and removing `placeHeard(...)`.
+                assertEquals(13_800L, controllerModel().uiState.lyricLines[1].timeMs)
+            }
+            afterFirst.complete(Unit)
+            composeRule.waitForIdle()
+            assertNull(ShazamGapStore(prefs()).load(52_000, "earlylag"))
+        } finally {
+            MainActivity.singingFactory = realSinging
+        }
+
+        // Overlapping singing early check also resolves held player lag and updates active playing clock.
+        controller?.destroyAndSettle()
+        val overlapGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val overlapFirstDone = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var overlapCalls = 0
+        try {
+            MainActivity.singingFactory = { _, _ ->
+                ScriptedOverlappingSinging { first ->
+                    if (overlapCalls++ > 0) kotlinx.coroutines.awaitCancellation()
+                    val capturedAt = SystemClock.elapsedRealtime()
+                    val capturedFrom = checkNotNull(controllerModel().uiState.following).clock.positionAt(capturedAt)
+                    overlapGate.await()
+                    val sung = sungLines(capturedAt, capturedFrom, shiftMs = -1_000L)
+                    first?.invoke(sung)
+                    overlapFirstDone.complete(Unit)
+                    sung
+                }
+            }
+            val hearing = FakeHearing()
+            val phone = videoWithWords(hearing, video = false, durationMs = 52_000, synced = arbitrationSynced)
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 && overlapCalls == 1 }
+            sendSmoothHearings(phone, hearing, matchId = "overlaplag", offsetAheadMs = 1_000L)
+            waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+            overlapGate.complete(Unit)
+            waitUntil(TIMEOUT_MS) { overlapFirstDone.isCompleted }
+            composeRule.runOnIdle {
+                val at = SystemClock.elapsedRealtime()
+                val shownPos = checkNotNull(controllerModel().uiState.following).clock.positionAt(at)
+                val rawPos = checkNotNull(phone.playing.value).clock.positionAt(at)
+                assertTrue("Expected +1 s player lag on overlapping path: shown=$shownPos raw=$rawPos", shownPos - rawPos in 800L..1_200L)
+            }
+            assertNull(ShazamGapStore(prefs()).load(52_000, "overlaplag"))
+        } finally {
+            MainActivity.singingFactory = realSinging
+        }
+
+        // Held gap is discarded when singing shows the lyrics sheet itself is far off (>= WORDS_OFF_MS).
+        controller?.destroyAndSettle()
+        val discardGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var discardCalls = 0
+        try {
+            MainActivity.singingFactory = { _, _ ->
+                ScriptedSinging { _ ->
+                    if (discardCalls++ > 0) kotlinx.coroutines.awaitCancellation()
+                    val capturedAt = SystemClock.elapsedRealtime()
+                    val capturedFrom = checkNotNull(controllerModel().uiState.following).clock.positionAt(capturedAt)
+                    discardGate.await()
+                    sungLines(capturedAt, capturedFrom, shiftMs = -3_000L)
+                }
+            }
+            val hearing = FakeHearing()
+            val phone = videoWithWords(hearing, video = false, durationMs = 52_000, synced = arbitrationSynced)
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 && discardCalls == 1 }
+            sendSmoothHearings(phone, hearing, matchId = "offtake", offsetAheadMs = 1_000L)
+            waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+            discardGate.complete(Unit)
+            waitUntil(TIMEOUT_MS) { "discarded by singing" in TimingLog.lastMinute() }
+            assertNull(ShazamGapStore(prefs()).load(52_000, "offtake"))
+        } finally {
+            MainActivity.singingFactory = realSinging
+        }
+    }
+
+    @Test
+    fun singingBeforeShazamBlocksPlayerLagAndDiscardsOffTakeGap() {
+        val realSinging = MainActivity.singingFactory
+        for ((matchId, singingShiftMs, expectedLog) in listOf(
+            Triple("singlag", -1_000L, "player lag"),
+            Triple("singoff", -3_000L, "discarded against singing"),
+        )) {
+            controller?.destroyAndSettle()
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            var sungCalls = 0
+            try {
+                MainActivity.singingFactory = { _, _ ->
+                    ScriptedSinging { _ ->
+                        if (sungCalls++ > 0) kotlinx.coroutines.awaitCancellation()
+                        val capturedAt = SystemClock.elapsedRealtime()
+                        val capturedFrom = checkNotNull(controllerModel().uiState.following).clock.positionAt(capturedAt)
+                        gate.await()
+                        sungLines(capturedAt, capturedFrom, shiftMs = singingShiftMs)
+                    }
+                }
+                val hearing = FakeHearing()
+                val phone = videoWithWords(hearing, video = false, durationMs = 52_000, synced = arbitrationSynced)
+                waitUntil(TIMEOUT_MS) { hearing.listens == 1 && sungCalls == 1 }
+                gate.complete(Unit)
+                composeRule.waitForIdle()
+                sendSmoothHearings(phone, hearing, matchId = matchId, offsetAheadMs = 1_000L)
+                waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+                assertNull(matchId, ShazamGapStore(prefs()).load(52_000, matchId))
+                assertTrue(TimingLog.lastMinute(), expectedLog in TimingLog.lastMinute())
+            } finally {
+                MainActivity.singingFactory = realSinging
+            }
+        }
+    }
+
+    @Test
+    fun adjustedOrRestartedPlayDoesNotPoisonShazamGapAndUnnamedAudioDoesNotKeepLead() {
+        val realSinging = MainActivity.singingFactory
+        val window1 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val window2 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var sungCalls = 0
+        val twoWindowSynced = arbitrationSynced +
+            "\\n[00:35.00] Follow the road again\\n[00:38.00] Over the silver ridge\\n[00:41.00] Into the quiet dawn"
+        try {
+            MainActivity.singingFactory = { _, _ ->
+                ScriptedSinging { _ ->
+                    val call = sungCalls++
+                    val capturedAt = SystemClock.elapsedRealtime()
+                    val capturedFrom = checkNotNull(controllerModel().uiState.following).clock.positionAt(capturedAt)
+                    when (call) {
+                        0 -> {
+                            window1.await()
+                            // Window 1 hears -1 s lag on raw lines (writes heardPoints on unconfirmed clock).
+                            sungLines(capturedAt, capturedFrom, shiftMs = -1_000L)
+                        }
+                        1 -> {
+                            window2.await()
+                            // Window 2 hears 0 ms against already-shifted shown lines (34s/37s/40s): must NOT overwrite singingShiftMs to 0!
+                            val texts = listOf("Follow the road again", "Over the silver ridge", "Into the quiet dawn")
+                            val times = listOf(35_000L, 38_000L, 41_000L)
+                            Sung(
+                                capturedAt,
+                                texts.flatMapIndexed { index, line ->
+                                    line.split(' ').mapIndexed { word, text ->
+                                        HeardWord(text, times[index] - 1_000L + SungAlignment.HEARD_LATE_MS + word * 200L - capturedFrom)
+                                    }
+                                }.filter { it.atMs >= 0 },
+                            )
+                        }
+                        else -> kotlinx.coroutines.awaitCancellation()
+                    }
+                }
+            }
+            val hearing = FakeHearing()
+            val phone = videoWithWords(hearing, video = false, durationMs = 52_000, synced = twoWindowSynced)
+            // videoWithWords starts at positionMs = 12_000 (clockSure == false), so Window 1 writes heardPoints.
+            waitUntil(TIMEOUT_MS) { sungCalls >= 1 }
+            window1.complete(Unit)
+            waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricLines[1].timeMs == 12_500L }
+            // Advance clock so Window 2 runs after heardTo (~32 s).
+            val main = shadowOf(Looper.getMainLooper())
+            main.idleFor(java.time.Duration.ofSeconds(22))
+            waitUntil(TIMEOUT_MS) { sungCalls >= 2 }
+            window2.complete(Unit)
+            composeRule.waitForIdle()
+            // Shazam now finishes with +1 s offset: singingShiftMs must still be -1 s (not overwritten to 0 by Window 2).
+            sendSmoothHearings(phone, hearing, matchId = "multiwin", offsetAheadMs = 1_000L)
+            waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+            assertNull(ShazamGapStore(prefs()).load(52_000, "multiwin"))
+            // Restarting the same play from 0:00 (jumped == true) clears stale singingShiftMs so a fresh Shazam offset holds instead of using it.
+            composeRule.runOnIdle {
+                val now = SystemClock.elapsedRealtime()
+                phone.playing.value = checkNotNull(phone.playing.value).copy(
+                    clock = PlaybackClock(positionMs = 0L, atMs = now, playing = true),
+                )
+            }
+            composeRule.waitForIdle()
+            val afterRestartAt = SystemClock.elapsedRealtime()
+            composeRule.runOnIdle { controllerModel().listenAlong() }
+            waitUntil(TIMEOUT_MS) { hearing.listens == 4 }
+            sendSmoothHearings(phone, hearing, matchId = "postrestart", offsetAheadMs = 1_000L, stopOnLast = false)
+            assertNull(ShazamGapStore(prefs()).load(52_000, "postrestart"))
+            assertTrue(TimingLog.lastMinute(), "to match postrestart held for singing" in TimingLog.lastMinute())
+            assertTrue(afterRestartAt > 0L)
+        } finally {
+            MainActivity.singingFactory = realSinging
+        }
+    }
+
+    @Test
+    fun restartAndSeekClearHeldGapStaleSingingShiftAndTransientPlayerLag() {
+        // Finding 2 & 4: (a) Restart from 0:00 while clockSure == true and heardPoints.isEmpty() clears pendingGap so
+        // Play 2's accurate 0 ms singing does NOT save Play 1's stale -1 s lag into ShazamGapStore;
+        // (b) Restart clears transient appLeadMs on same-length non-video playback back to raw player clock;
+        // (c) Mid-song seek clears stale singingShiftMs so subsequent Shazam offset holds instead of using it.
+        val realSinging = MainActivity.singingFactory
+
+        // Part A: Play 1 starts from 0:00 (clockSure == true), holds pendingGap, then restarts from 0:00 before Play 2 sings 0 ms.
+        val play1Gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val play2Gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var callsA = 0
+        try {
+            MainActivity.singingFactory = { _, _ ->
+                ScriptedSinging { _ ->
+                    val call = callsA++
+                    val at = SystemClock.elapsedRealtime()
+                    val from = checkNotNull(controllerModel().uiState.following).clock.positionAt(at)
+                    when (call) {
+                        0 -> {
+                            play1Gate.await()
+                            sungLines(at, from, shiftMs = 0L)
+                        }
+                        1 -> {
+                            play2Gate.await()
+                            sungLines(at, from, shiftMs = 0L)
+                        }
+                        else -> kotlinx.coroutines.awaitCancellation()
+                    }
+                }
+            }
+            val hearing = FakeHearing()
+            val phone = videoWithWords(hearing, video = false, durationMs = 52_000, synced = arbitrationSynced)
+            // Start Play 1 cleanly from 0:00 so clockSure == true and heardPoints is empty.
+            composeRule.runOnIdle {
+                val now = SystemClock.elapsedRealtime()
+                phone.playing.value = checkNotNull(phone.playing.value).copy(
+                    clock = PlaybackClock(positionMs = 0L, atMs = now, playing = true),
+                )
+            }
+            composeRule.waitForIdle()
+            val main = shadowOf(Looper.getMainLooper())
+            main.idleFor(java.time.Duration.ofSeconds(13))
+            waitUntil(TIMEOUT_MS) { hearing.listens >= 1 && callsA >= 1 }
+            // Hold pendingGap = -1 s on Play 1 (clockSure == true, heardPoints.isEmpty()).
+            sendSmoothHearings(phone, hearing, matchId = "stalehold", offsetAheadMs = 1_000L, stopOnLast = false)
+            waitUntil(TIMEOUT_MS) { "to match stalehold held for singing" in TimingLog.lastMinute() }
+            // User restarts to 0:00 (jumped == true while clockSure == true && heardPoints.isEmpty()): must clear pendingGap!
+            composeRule.runOnIdle {
+                val now = SystemClock.elapsedRealtime()
+                phone.playing.value = checkNotNull(phone.playing.value).copy(
+                    clock = PlaybackClock(positionMs = 0L, atMs = now, playing = true),
+                )
+            }
+            play1Gate.complete(Unit)
+            composeRule.waitForIdle()
+            // Next steady tick from Play 2 starts singing for Play 2 after Play 1's stale job exited.
+            composeRule.runOnIdle {
+                val now = SystemClock.elapsedRealtime()
+                phone.playing.value = checkNotNull(phone.playing.value).copy(
+                    clock = PlaybackClock(positionMs = 100L, atMs = now, playing = true),
+                )
+            }
+            main.idleFor(java.time.Duration.ofSeconds(13))
+            waitUntil(TIMEOUT_MS) { callsA >= 2 }
+            play2Gate.complete(Unit)
+            composeRule.waitForIdle()
+            // Because pendingGap was cleared on restart, accurate 0 ms singing on Play 2 must NOT save stalehold to ShazamGapStore.
+            assertNull(ShazamGapStore(prefs()).load(52_000, "stalehold"))
+        } finally {
+            MainActivity.singingFactory = realSinging
+        }
+
+        // Part B: Apply transient PlayerLag (-1 s), then restart to 0:00 -> clears appLeadMs back to raw player clock.
+        controller?.destroyAndSettle()
+        prefs().edit().clear().commit()
+        val lagGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var callsB = 0
+        try {
+            MainActivity.singingFactory = { _, _ ->
+                ScriptedSinging { _ ->
+                    if (callsB++ > 0) kotlinx.coroutines.awaitCancellation()
+                    val at = SystemClock.elapsedRealtime()
+                    val from = checkNotNull(controllerModel().uiState.following).clock.positionAt(at)
+                    lagGate.await()
+                    sungLines(at, from, shiftMs = -1_000L)
+                }
+            }
+            val hearing = FakeHearing()
+            val phone = videoWithWords(hearing, video = false, durationMs = 52_000, synced = arbitrationSynced)
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 && callsB == 1 }
+            sendSmoothHearings(phone, hearing, matchId = "lagreset", offsetAheadMs = 1_000L, stopOnLast = false)
+            waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+            lagGate.complete(Unit)
+            waitUntil(TIMEOUT_MS) {
+                val at = SystemClock.elapsedRealtime()
+                val shownPos = controllerModel().uiState.following?.clock?.positionAt(at) ?: 0L
+                val rawPos = phone.playing.value?.clock?.positionAt(at) ?: 0L
+                shownPos - rawPos in 800L..1_200L
+            }
+            // Restart to 0:00 -> transient appLeadMs on same-length non-video must clear back to raw player clock!
+            composeRule.runOnIdle {
+                val now = SystemClock.elapsedRealtime()
+                phone.playing.value = checkNotNull(phone.playing.value).copy(
+                    clock = PlaybackClock(positionMs = 0L, atMs = now, playing = true),
+                )
+            }
+            composeRule.waitForIdle()
+            composeRule.runOnIdle {
+                val at = SystemClock.elapsedRealtime()
+                val shownPos = checkNotNull(controllerModel().uiState.following).clock.positionAt(at)
+                val rawPos = checkNotNull(phone.playing.value).clock.positionAt(at)
+                assertTrue("Expected transient appLeadMs cleared on restart: shown=$shownPos raw=$rawPos", kotlin.math.abs(shownPos - rawPos) < 200L)
+            }
+        } finally {
+            MainActivity.singingFactory = realSinging
+        }
+
+        // Part C: Mid-song play (clockSure == false -> syncPoints stays empty) records singingShiftMs = -1 s,
+        // then seeks to 25 s -> noteClock else-if(jumped) must clear singingShiftMs so Shazam holds instead of deciding PlayerLag.
+        controller?.destroyAndSettle()
+        prefs().edit().clear().commit()
+        val shiftGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var callsC = 0
+        try {
+            MainActivity.singingFactory = { _, _ ->
+                ScriptedSinging { _ ->
+                    if (callsC++ > 0) kotlinx.coroutines.awaitCancellation()
+                    val at = SystemClock.elapsedRealtime()
+                    val from = checkNotNull(controllerModel().uiState.following).clock.positionAt(at)
+                    shiftGate.await()
+                    sungLines(at, from, shiftMs = -1_000L)
+                }
+            }
+            val hearing = FakeHearing()
+            val phone = videoWithWords(hearing, video = false, durationMs = 52_000, synced = arbitrationSynced)
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 && callsC == 1 }
+            shiftGate.complete(Unit)
+            waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricLines[1].timeMs == 12_500L }
+            // Seek to 25 s (starts == false, jumped == true): clears singingShiftMs!
+            composeRule.runOnIdle {
+                val now = SystemClock.elapsedRealtime()
+                phone.playing.value = checkNotNull(phone.playing.value).copy(
+                    clock = PlaybackClock(positionMs = 25_000L, atMs = now, playing = true),
+                )
+            }
+            composeRule.waitForIdle()
+            sendSmoothHearings(phone, hearing, matchId = "postseek", offsetAheadMs = 1_000L)
+            waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+            assertNull(ShazamGapStore(prefs()).load(52_000, "postseek"))
+            assertTrue(TimingLog.lastMinute(), "to match postseek held for singing" in TimingLog.lastMinute())
+        } finally {
+            MainActivity.singingFactory = realSinging
+        }
+
+        // Part D: Play 1 records 2 lagged (-1000 ms) Shazam hearings with matchId = "samegap", then restarts to 0:00
+        // (resetPlayHearing) on an accurate 0 ms clock; 1 accurate hearing for the SAME matchId + accurate singing must
+        // NOT combine with Play 1's stale gapTiming points to save -1000 ms into ShazamGapStore.
+        controller?.destroyAndSettle()
+        prefs().edit().clear().commit()
+        val restartGapGate1 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val restartGapGate2 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var callsD = 0
+        try {
+            MainActivity.singingFactory = { _, _ ->
+                ScriptedSinging { _ ->
+                    val call = callsD++
+                    val at = SystemClock.elapsedRealtime()
+                    val from = checkNotNull(controllerModel().uiState.following).clock.positionAt(at)
+                    when (call) {
+                        0 -> {
+                            restartGapGate1.await()
+                            sungLines(at, from, shiftMs = 0L)
+                        }
+                        1 -> {
+                            restartGapGate2.await()
+                            sungLines(at, from, shiftMs = 0L)
+                        }
+                        else -> kotlinx.coroutines.awaitCancellation()
+                    }
+                }
+            }
+            val hearing = FakeHearing()
+            val phone = videoWithWords(hearing, video = false, durationMs = 52_000, synced = arbitrationSynced)
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 && callsD == 1 }
+            val main = shadowOf(Looper.getMainLooper())
+            // Two lagged (-1000 ms) hearings on Play 1 (span >= 8 s, not yet 3 points so pendingGap is still null).
+            for (index in 0..1) {
+                if (index > 0) main.idleFor(java.time.Duration.ofSeconds(4))
+                composeRule.runOnIdle {
+                    val now = SystemClock.elapsedRealtime()
+                    val appPos = checkNotNull(phone.playing.value).clock.positionAt(now)
+                    hearing.song("Demo", (appPos + 1_000L) / 1000.0, matchId = "samegap")
+                }
+                main.idleFor(java.time.Duration.ofSeconds(5))
+                waitUntil(TIMEOUT_MS) { hearing.listens == index + 2 }
+            }
+            // Restart Play 2 from 0:00 -> resetPlayHearing must clear gapTiming and gapMatch!
+            composeRule.runOnIdle {
+                val now = SystemClock.elapsedRealtime()
+                phone.playing.value = checkNotNull(phone.playing.value).copy(
+                    clock = PlaybackClock(positionMs = 0L, atMs = now, playing = true),
+                )
+            }
+            restartGapGate1.complete(Unit)
+            composeRule.waitForIdle()
+            main.idleFor(java.time.Duration.ofSeconds(4))
+            // Send 1 accurate (0 ms) hearing for the SAME matchId on Play 2.
+            composeRule.runOnIdle {
+                val now = SystemClock.elapsedRealtime()
+                val appPos = checkNotNull(phone.playing.value).clock.positionAt(now)
+                phone.onThePhone = null
+                hearing.song("Demo", appPos / 1000.0, matchId = "samegap")
+            }
+            main.idleFor(java.time.Duration.ofSeconds(10))
+            waitUntil(TIMEOUT_MS) { callsD >= 2 }
+            restartGapGate2.complete(Unit)
+            composeRule.waitForIdle()
+            assertNull(ShazamGapStore(prefs()).load(52_000, "samegap"))
+            assertFalse(TimingLog.lastMinute(), "to match samegap held for singing" in TimingLog.lastMinute())
+        } finally {
+            MainActivity.singingFactory = realSinging
+        }
+
+        // Part E: Same stale gapTiming scenario across an app switch (switchedPlay -> newPlay).
+        controller?.destroyAndSettle()
+        prefs().edit().clear().commit()
+        val switchGapGate1 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val switchGapGate2 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var callsE = 0
+        try {
+            MainActivity.singingFactory = { _, _ ->
+                ScriptedSinging { _ ->
+                    val call = callsE++
+                    val at = SystemClock.elapsedRealtime()
+                    val from = checkNotNull(controllerModel().uiState.following).clock.positionAt(at)
+                    when (call) {
+                        0 -> {
+                            switchGapGate1.await()
+                            sungLines(at, from, shiftMs = 0L)
+                        }
+                        1 -> {
+                            switchGapGate2.await()
+                            sungLines(at, from, shiftMs = 0L)
+                        }
+                        else -> kotlinx.coroutines.awaitCancellation()
+                    }
+                }
+            }
+            val hearing = FakeHearing()
+            val phone = videoWithWords(hearing, video = false, durationMs = 52_000, synced = arbitrationSynced)
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 && callsE == 1 }
+            val main = shadowOf(Looper.getMainLooper())
+            for (index in 0..1) {
+                if (index > 0) main.idleFor(java.time.Duration.ofSeconds(4))
+                composeRule.runOnIdle {
+                    val now = SystemClock.elapsedRealtime()
+                    val appPos = checkNotNull(phone.playing.value).clock.positionAt(now)
+                    hearing.song("Demo", (appPos + 1_000L) / 1000.0, matchId = "switchgap")
+                }
+                main.idleFor(java.time.Duration.ofSeconds(5))
+                waitUntil(TIMEOUT_MS) { hearing.listens == index + 2 }
+            }
+            // Switch to another music app playing the same song mid-song (12 s, so starts == false and ONLY newPlay()
+            // clears gapTiming/gapMatch, not noteClock's restart branch). Waiting 6 s puts Hearing 3 at ~18 s (>4 s clear
+            // of both Hearing 1 at ~13 s and Hearing 2 at ~22 s) so LeadTiming's 3 s dedup guard cannot mask a missing reset.
+            composeRule.runOnIdle {
+                val now = SystemClock.elapsedRealtime()
+                val cur = checkNotNull(phone.playing.value)
+                phone.playing.value = cur.copy(
+                    appPackage = "com.other.music",
+                    session = cur.session + 1,
+                    clock = PlaybackClock(positionMs = 12_000L, atMs = now, playing = true),
+                )
+            }
+            switchGapGate1.complete(Unit)
+            composeRule.waitForIdle()
+            main.idleFor(java.time.Duration.ofSeconds(6))
+            waitUntil(TIMEOUT_MS) { hearing.listens >= 4 }
+            composeRule.runOnIdle {
+                val now = SystemClock.elapsedRealtime()
+                val appPos = checkNotNull(phone.playing.value).clock.positionAt(now)
+                phone.onThePhone = null
+                hearing.song("Demo", appPos / 1000.0, matchId = "switchgap")
+            }
+            composeRule.waitForIdle()
+            waitUntil(TIMEOUT_MS) { callsE >= 2 }
+            switchGapGate2.complete(Unit)
+            composeRule.waitForIdle()
+            assertNull(ShazamGapStore(prefs()).load(52_000, "switchgap"))
+            assertFalse(TimingLog.lastMinute(), "to match switchgap held for singing" in TimingLog.lastMinute())
+        } finally {
+            MainActivity.singingFactory = realSinging
+        }
+    }
+
+    @Test
+    fun unnamedNonVideoRecordingWithPlayerLagDoesNotPersistLeadWhenNamedLater() {
+        val realSinging = MainActivity.singingFactory
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var sungCalls = 0
+        try {
+            MainActivity.singingFactory = { _, _ ->
+                ScriptedSinging { _ ->
+                    if (sungCalls++ > 0) kotlinx.coroutines.awaitCancellation()
+                    val capturedAt = SystemClock.elapsedRealtime()
+                    val capturedFrom = checkNotNull(controllerModel().uiState.following).clock.positionAt(capturedAt)
+                    gate.await()
+                    sungLines(capturedAt, capturedFrom, shiftMs = -1_000L)
+                }
+            }
+            val hearing = FakeHearing()
+            val phone = videoWithWords(
+                hearing,
+                video = false,
+                durationMs = 52_000,
+                synced = arbitrationSynced,
+                recording = null,
+                opened = null,
+            )
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 && sungCalls == 1 }
+            val song = checkNotNull(controllerModel().uiState.lyricsFor)
+            sendSmoothHearings(phone, hearing, matchId = "unnamedlag", offsetAheadMs = 1_000L)
+            waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+            gate.complete(Unit)
+            waitUntil(TIMEOUT_MS) {
+                val at = SystemClock.elapsedRealtime()
+                val shownPos = controllerModel().uiState.following?.clock?.positionAt(at) ?: 0L
+                val rawPos = phone.playing.value?.clock?.positionAt(at) ?: 0L
+                shownPos - rawPos in 800L..1_200L
+            }
+            // Now the non-video player names its recording: needsLead(playing) is false so LeadStore must stay empty.
+            composeRule.runOnIdle {
+                phone.playing.value = checkNotNull(phone.playing.value).copy(recording = "named-audio")
+            }
+            composeRule.waitForIdle()
+            assertNull(LeadStore(prefs()).load(song))
+        } finally {
+            MainActivity.singingFactory = realSinging
+        }
+    }
+
+    @Test
+    fun playerLagClearsEarlierUnconfirmedWhilesFromCorroboration() {
+        // Kills removing `earlier.clear()` in both `recordSung` (and `HeardWindowResult.lagApplied`) and `earlyCheck` (`heardFirst`).
+        val realSinging = MainActivity.singingFactory
+        val corrLines = listOf(
+            0L to "Demo one",
+            13_500L to "Sing to me tonight",
+            16_500L to "Under the yellow moon",
+            19_500L to "Every river finds the sea",
+            22_500L to "Hold the morning light",
+            36_000L to "Silver bells ring softly",
+            39_000L to "Across the quiet valley",
+            42_000L to "Golden lanterns glow tonight",
+            45_000L to "Until the morning breaks",
+            50_000L to "Waves roll past the harbor",
+            53_000L to "Stars fade in the east",
+            60_000L to "Lanterns line the shore",
+            63_000L to "Shadows leave the sand",
+            66_000L to "Daylight meets the bay",
+        )
+        val corrSynced = corrLines.joinToString("\\n") { (ms, text) ->
+            val secs = ms / 1000
+            val hundredths = (ms % 1000) / 10
+            "[%02d:%02d.%02d] %s".format(java.util.Locale.US, secs / 60, secs % 60, hundredths, text)
+        }
+        fun partialWords(indices: List<Int>, wordSlice: IntRange, shiftMs: Long, startedAt: Long, fromMs: Long): Sung =
+            Sung(
+                startedAt,
+                indices.flatMap { idx ->
+                    val (lineMs, text) = corrLines[idx]
+                    text.split(' ').slice(wordSlice).mapIndexed { i, word ->
+                        HeardWord(word, lineMs + shiftMs + SungAlignment.HEARD_LATE_MS + (wordSlice.first + i) * 200L - fromMs)
+                    }
+                }.filter { it.atMs in 0 until SingingListener.SECONDS * 1_000L },
+            )
+
+        for (inEarly in listOf(false, true)) {
+            controller?.destroyAndSettle()
+            val w1 = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val w2 = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val w3 = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val w3Done = kotlinx.coroutines.CompletableDeferred<Unit>()
+            var calls = 0
+            try {
+                MainActivity.singingFactory = { _, _ ->
+                    ScriptedSinging { first ->
+                        val call = calls++
+                        val at = SystemClock.elapsedRealtime()
+                        val from = checkNotNull(controllerModel().uiState.following).clock.positionAt(at)
+                        when (call) {
+                            0 -> {
+                                w1.await()
+                                // Window 1 (from ~12 s): partial far-shifted words (+12 s off -> 25.5 s, 28.5 s) -> shift == null, saved in `earlier`.
+                                val res = partialWords(listOf(1, 2), 0..2, shiftMs = 12_000L, startedAt = at, fromMs = from)
+                                assertTrue("Window 1 words must be non-empty", res.words.size == 6)
+                                res
+                            }
+                            1 -> {
+                                w2.await()
+                                // Window 2 (from ~34 s): hears -1 s player lag on lines 5..8 -> resolves held Shazam gap and clears `earlier`.
+                                val sung = Sung(
+                                    at,
+                                    (5..8).flatMap { idx ->
+                                        val (lineMs, text) = corrLines[idx]
+                                        text.split(' ').mapIndexed { i, word ->
+                                            HeardWord(word, lineMs - 1_000L + SungAlignment.HEARD_LATE_MS + i * 200L - from)
+                                        }
+                                    }.filter { it.atMs in 0 until SingingListener.SECONDS * 1_000L },
+                                )
+                                if (inEarly) {
+                                    first?.invoke(sung)
+                                    // Immediately return partial far-shifted words matching Window 1 (+12 s on shifted clock):
+                                    // kills removing `earlier.clear()` inside `earlyCheck` before Window 2's full decode runs.
+                                    val shiftedFrom = checkNotNull(controllerModel().uiState.following).clock.positionAt(at)
+                                    val res = partialWords(listOf(5, 6), 0..2, shiftMs = 12_000L, startedAt = at, fromMs = shiftedFrom)
+                                    assertTrue("Window 2 early-corroboration words must be non-empty", res.words.size == 6)
+                                    w3Done.complete(Unit)
+                                    res
+                                } else {
+                                    sung
+                                }
+                            }
+                            2 -> {
+                                w3.await()
+                                // Window 3 (from ~58.5 s): partial far-shifted words on lines 11..12 (+12 s -> 72 s, 75 s) matching Window 1.
+                                // Because `earlier` was cleared when player lag applied, this MUST NOT corroborate with Window 1!
+                                val res = partialWords(listOf(11, 12), 0..2, shiftMs = 12_000L, startedAt = at, fromMs = from)
+                                assertTrue("Window 3 words must be non-empty: from=$from words=${res.words}", res.words.size == 6)
+                                w3Done.complete(Unit)
+                                res
+                            }
+                            else -> kotlinx.coroutines.awaitCancellation()
+                        }
+                    }
+                }
+                val hearing = FakeHearing()
+                val phone = videoWithWords(hearing, video = false, durationMs = 90_000, synced = corrSynced, lyricsSeconds = 90)
+                waitUntil(TIMEOUT_MS) { hearing.listens == 1 && calls >= 1 }
+                // Complete Window 1 (stores unconfirmed far while in `earlier`), then hold a 1 s Shazam gap.
+                w1.complete(Unit)
+                val main = shadowOf(Looper.getMainLooper())
+                main.idleFor(java.time.Duration.ofSeconds(22))
+                waitUntil(TIMEOUT_MS) { calls >= 2 }
+                sendSmoothHearings(phone, hearing, matchId = "clrearlier$inEarly", offsetAheadMs = 1_000L)
+                waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+                // Window 2 resolves PlayerLag (+1 s clock shift) and must clear `earlier`.
+                w2.complete(Unit)
+                waitUntil(TIMEOUT_MS) {
+                    val now = SystemClock.elapsedRealtime()
+                    val shownPos = controllerModel().uiState.following?.clock?.positionAt(now) ?: 0L
+                    val rawPos = phone.playing.value?.clock?.positionAt(now) ?: 0L
+                    shownPos - rawPos in 800L..1_200L
+                }
+                if (!inEarly) {
+                    // Advance into Window 3 (~58.5 s on shifted clock) and deliver words that corroborate with Window 1 unless `earlier` was cleared.
+                    main.idleFor(java.time.Duration.ofSeconds(12))
+                    waitUntil(TIMEOUT_MS) { calls >= 3 }
+                    w3.complete(Unit)
+                }
+                waitUntil(TIMEOUT_MS) { w3Done.isCompleted }
+                composeRule.waitForIdle()
+                assertEquals("inEarly=$inEarly must not corroborate against stale pre-lag earlier while", 13_500L, controllerModel().uiState.lyricLines[1].timeMs)
+            } finally {
+                MainActivity.singingFactory = realSinging
+            }
+        }
+    }
+
     @Test
     fun anotherReleaseShazamMatchesToARecordingWithAKnownGapIsLinedUpByIt() {
         // Learnt on the release the words are timed for, which names it its own way: Shazam's recording is twenty seconds ahead of them.

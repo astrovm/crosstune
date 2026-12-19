@@ -101,6 +101,25 @@ internal data class Sung(val startedAtMs: Long, val words: List<HeardWord>, val 
     }
 }
 
+/** One recorded singing window, whose recorder is already closed and ready to decode. */
+internal interface RecordedSinging {
+    val startedAtMs: Long
+
+    suspend fun decode(
+        language: String?,
+        readings: (suspend (Sung) -> ReadingWindow?)? = null,
+        align: (suspend (Sung) -> AlignmentWindow?)? = null,
+    ): Sung?
+}
+
+/** A [SingingHearing] that closes its recorder before decoding so the next capture can overlap decode. */
+internal interface OverlappingSingingHearing : SingingHearing {
+    suspend fun capture(
+        language: String?,
+        first: (suspend (Sung) -> Boolean)? = null,
+    ): RecordedSinging?
+}
+
 /** Hears the words of the song the phone plays now; null when it can't. */
 internal interface SingingHearing {
     /**
@@ -160,7 +179,7 @@ internal class SingingListener(
     private val keepTo: File? = null,
     /** The speech model fetched now while the network allows it (unmetered); null when it couldn't be. */
     private val fetchIfAllowed: suspend () -> File? = { null }
-) : SingingHearing {
+) : OverlappingSingingHearing {
     @Volatile
     override var missesModel = false
         private set
@@ -173,7 +192,14 @@ internal class SingingListener(
 
     override suspend fun fetchModelIfAllowed(): Boolean = fetchIfAllowed() != null
 
-    override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, align: (suspend (Sung) -> AlignmentWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
+    override suspend fun hear(
+        language: String?,
+        readings: (suspend (Sung) -> ReadingWindow?)?,
+        align: (suspend (Sung) -> AlignmentWindow?)?,
+        first: (suspend (Sung) -> Boolean)?,
+    ): Sung? = capture(language, first)?.decode(language, readings, align)
+
+    override suspend fun capture(language: String?, first: (suspend (Sung) -> Boolean)?): RecordedSinging? {
         // A phone that won't share its sound has nothing to hear, so the model isn't fetched for it.
         val recording = withContext(recordDispatcher) { sound.open() }
         heardNoSound = recording == null
@@ -211,7 +237,14 @@ internal class SingingListener(
         heardNoSound = heard.second.all { it.toInt() == 0 }
         if (heardNoSound) return null
         keepTo?.let { File(it, "heard-${heard.first}.pcm").writeBytes(ByteBuffer.allocate(heard.second.size * 2).order(ByteOrder.LITTLE_ENDIAN).apply { asShortBuffer().put(heard.second) }.array()) }
-        return words(file, heard, language, readings, align)
+        return object : RecordedSinging {
+            override val startedAtMs = heard.first
+            override suspend fun decode(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+            ): Sung? = words(file, heard, language, readings, align)
+        }
     }
 
     /** The sound in [part], from when it started, heard with [model] and told [first]: whether it says to hear the first seconds again; null when nothing's heard in it. */

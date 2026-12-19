@@ -175,6 +175,7 @@ class MainViewModelTest {
         translator: Translator? = null,
         newLinePlayer: (() -> LinePlayer)? = null,
         lyricsLanguage: LyricsLanguage? = null,
+        singing: SingingHearing? = null,
         resolverClient: OkHttpClient? = null,
         matchCache: LookupCache? = null,
         uniDic: UniDic? = null
@@ -215,7 +216,8 @@ class MainViewModelTest {
             mayCapture = mayCapture,
             coverSound = coverSound,
             newLinePlayer = newLinePlayer,
-            lyricsLanguage = lyricsLanguage
+            lyricsLanguage = lyricsLanguage,
+            singing = singing
         ).also { made += it }
     }
 
@@ -756,7 +758,9 @@ class MainViewModelTest {
         chatGpt: ChatGpt? = null,
         tutor: ChatGptTutor? = null,
         uniDic: UniDic? = null,
-        song: MusicMetadata = this.song
+        song: MusicMetadata = this.song,
+        mayCalibrate: () -> Boolean = { false },
+        singing: SingingHearing? = null
     ): MainViewModel {
         playback.access = true
         playback.onThePhone = Heard.Song(song, null, app = "com.spotify")
@@ -766,7 +770,7 @@ class MainViewModelTest {
             lyricsFinder = lyricsFinder, chordFinder = chordFinder, keptOnDisk = keptOnDisk, reports = reports, listener = listener,
             queueOrder = queueOrder, playQueue = playQueue, lookAhead = lookAhead, sungReadings = sungReadings,
             heardReadings = heardReadings, translator = translator, lyricsLanguage = lyricsLanguage, systemDispatcher = systemDispatcher,
-            chatGpt = chatGpt, tutor = tutor, uniDic = uniDic
+            chatGpt = chatGpt, tutor = tutor, uniDic = uniDic, mayCalibrate = mayCalibrate, singing = singing
         )
         model.viewModelScope.launch { model.watchPlayingNow() }
         idle()
@@ -4173,7 +4177,9 @@ class MainViewModelTest {
         chatGpt: ChatGpt? = null,
         tutor: ChatGptTutor? = null,
         song: MusicMetadata = this.song,
-        cache: LookupCache? = null
+        cache: LookupCache? = null,
+        mayCalibrate: () -> Boolean = { false },
+        singing: SingingHearing? = null
     ): MainViewModel {
         fake.handler = { request ->
             // No answer at all is a service that can't be reached.
@@ -4185,7 +4191,8 @@ class MainViewModelTest {
         val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined, cache = cache)
         val model = playingModel(
             playback, lyricsFinder = finder, keptOnDisk = keptOnDisk, reports = reports, listener = listener,
-            translator = translator, chatGpt = chatGpt, tutor = tutor, song = song
+            translator = translator, chatGpt = chatGpt, tutor = tutor, song = song,
+            mayCalibrate = mayCalibrate, singing = singing
         )
         model.playerLyrics()
         if (words) until("found the words") { model.uiState.lyrics.isNotEmpty() }
@@ -13615,6 +13622,35 @@ class MainViewModelTest {
         model.setRule(MusicService.YOUTUBE_MUSIC, null)
         model.setRule(MusicService.YOUTUBE_MUSIC, Destination.Service(MusicService.SPOTIFY))
         assertTrue(model.uiState.intercepted.isEmpty())
+    }
+
+    @Test
+    fun singingWithoutLyricsLanguagePassesNullLanguage() {
+        val seen = mutableListOf<String?>()
+        val called = CompletableDeferred<Unit>()
+        val stub = object : SingingHearing {
+            override val missesModel = false
+            override val heardNoSound = false
+            override suspend fun fetchModel() = true
+            override suspend fun fetchModelIfAllowed() = false
+            override suspend fun hear(
+                language: String?,
+                readings: (suspend (Sung) -> ReadingWindow?)?,
+                align: (suspend (Sung) -> AlignmentWindow?)?,
+                first: (suspend (Sung) -> Boolean)?,
+            ): Sung? {
+                seen += language
+                called.complete(Unit)
+                return null
+            }
+        }
+        val playback = FakePlayback()
+        val lyrics = """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:01.00] One\n[00:04.00] Two\n[00:07.00] Three"}]"""
+        lyricsModel(playback, answer = lyrics, app = following(), mayCalibrate = { true }, singing = stub)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(15))
+        idle()
+        assertTrue(called.isCompleted)
+        assertEquals(listOf<String?>(null), seen)
     }
 
     private companion object {

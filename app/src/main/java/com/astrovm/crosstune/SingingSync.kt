@@ -7,7 +7,9 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,7 +56,9 @@ internal class SingingSync(
     private val followAgain: () -> Unit,
     private val repeatWindow: (List<LyricLine>, Int) -> LineWindow?,
     private val stopRepeating: () -> Unit,
-    private val repeatLine: (Int) -> Unit
+    private val repeatLine: (Int) -> Unit,
+    private val arbitrateSingingShift: (MusicMetadata, Long, Following) -> Pair<Long, Following>?,
+    private val clearPlayGap: (Following, Boolean) -> Unit
 ) {
     private var uiState by screen
 
@@ -224,7 +228,7 @@ internal class SingingSync(
         val lines = foundLines()
         if (lines.isEmpty()) return hearUntimed(song)
         val hearing = singing ?: return
-        if (!canHearSinging()) return
+        val initial = canHearSinging() ?: return
         // With the app's clock sure, the words are heard once for the song; unsure, once each time it's picked up.
         val putInTime = shouldPutInTime(song, lines)
         if (!putInTime && !needsReadingHearing(song, lines)) return
@@ -234,7 +238,7 @@ internal class SingingSync(
         }) {
             playingNow.byEarLetsGo()
             try {
-                hearOn(hearing, song, lines, putInTime)
+                hearOn(hearing, song, lines, initial, putInTime)
             } finally {
                 // Given up on, or stopped, nothing says the words are wrong, so they're shown as timed.
                 if (putInTime) doubtTiming(false)
@@ -242,10 +246,10 @@ internal class SingingSync(
         }
     }
 
-    private fun canHearSinging(): Boolean {
-        if (singingJob?.isActive == true || singingTries >= MainViewModel.SINGING_TRIES) return false
-        if (shazamLeads() || nextPaused()) return false
-        return playingLinedUp() && mayCalibrate()
+    private fun canHearSinging(): Following? {
+        if (singingJob?.isActive == true || singingTries >= MainViewModel.SINGING_TRIES) return null
+        if (shazamLeads() || nextPaused() || !mayCalibrate()) return null
+        return linedUpFollowing()
     }
 
     private fun shouldPutInTime(song: MusicMetadata, lines: List<LyricLine>): Boolean {
@@ -407,55 +411,251 @@ internal class SingingSync(
     }
 
     /** Hears the singing a while at a time, through the song, and puts the words where it's heard. */
-    private suspend fun hearOn(hearing: SingingHearing, song: MusicMetadata, lines: List<LyricLine>, putInTime: Boolean) = coroutineScope {
-        // Where in the song the singing was heard up to, so the next while heard is further on.
-        var heardTo: Long? = null
+    private suspend fun hearOn(
+        hearing: SingingHearing,
+        song: MusicMetadata,
+        lines: List<LyricLine>,
+        initial: Following,
+        putInTime: Boolean,
+    ) = coroutineScope {
         if (putInTime) pendingBeforePlay = syncStore.pending(song, lines)
-        // Heard nothing to match, the words may be timed far off, so where they're timed says nothing.
-        var straightOn = false
-        // Whether any singing was found where the words are, while hearing on.
-        var found = false
+        val pass = SingingPass(this, hearing, song, lines, initial, putInTime)
+        if (pass.run()) pass.finish()
+    }
+
+    private enum class StepOutcome { CONTINUE, FINISHED, ABORTED }
+
+    /** Stateful loop for [hearOn], keeping pre-captured audio overlapped with the previous decode. */
+    private inner class SingingPass(
+        private val scope: CoroutineScope,
+        private val hearing: SingingHearing,
+        private val song: MusicMetadata,
+        private val lines: List<LyricLine>,
+        initial: Following,
+        private val putInTime: Boolean,
+    ) {
+        private val readings = ReadingPass(scope, song, lines, putInTime)
+        private val overlapping = hearing as? OverlappingSingingHearing
+        private val lineTexts = lines.map { it.text }
+        private var lastPlaying = initial
+        private var heardTo: Long? = null
+        private var straightOn = false
+        private var found = false
         // Recent whiles heard, for a later one to agree with when neither tells how far off the words are alone,
         // even across an intervening quiet or noisy stretch.
-        val earlier = ArrayDeque<Pair<Sung, PlaybackClock>>()
-        val readings = ReadingPass(this, song, lines, putInTime)
-        var done = false
-        while (!done) {
-            // Whether a voice was heard in this while's first seconds, before the rest of it is in.
-            var voiced = false
-            // Heard against the lines as they're shown, so already where they're sung, a little off at most.
-            val shown = LyricsSync.adjust(lines, shownPoints, pace())
-            // Heard where lines are sung, so there are words to hear.
-            val before = uiState.following ?: return@coroutineScope
-            delay(untilSung(shown, before.clock, heardTo, straightOn, putInTime) ?: break)
-            val playing = uiState.following?.takeIf { playingLinedUp() } ?: return@coroutineScope
-            val clock = playing.clock
-            singingTries++
-            val early = if (putInTime) heardFirst(song, lines, playing, shown, heardTo == null) { voiced = true } else null
-            hearOnce(hearing, lines.map { it.text }, early) { sung ->
-                if (!stillPlays(song, lines, playing)) return@hearOnce null
-                // Nothing where the words are timed may mean they're far off. Hear the next while straight on.
-                val (shift, corroborated) = heardShiftOf(earlier, sung, clock, shown, putInTime)
-                // Worked out off the main thread: a seek or a change of speed meanwhile leaves what was heard behind.
-                if (!stillPlays(song, lines, playing)) return@hearOnce null
-                rememberEarlier(earlier, sung to clock)
-                straightOn = shift == null
-                if (putInTime) found = foundSinging(found, sung, clock, shown, shift, voiced)
-                val first = heardTo == null
-                val end = sung.startedAtMs + SingingListener.SECONDS * 1000L
-                heardTo = clock.positionAt(end)
-                done = if (putInTime) placeHearing(song, lines, sung, clock, shown, shift, first, corroborated) else stopReadingPass(shift)
-                readings.window(sung, playing, shown, shift, end)
-            } ?: return@coroutineScope
-            if (!stillPlays(song, lines, playing)) return@coroutineScope
+        private val earlier = ArrayDeque<Pair<Sung, PlaybackClock>>()
+        private var nextCapture: PreCapture? = null
+        private var done = false
+
+        suspend fun run(): Boolean {
+            while (!done) {
+                when (step()) {
+                    StepOutcome.CONTINUE -> Unit
+                    StepOutcome.FINISHED -> break
+                    StepOutcome.ABORTED -> {
+                        cancelPreCapture()
+                        return false
+                    }
+                }
+            }
+            cancelPreCapture()
+            return true
         }
-        readings.finished()
+
+        suspend fun finish() = readings.finished()
+
+        private suspend fun cancelPreCapture() {
+            val active = nextCapture ?: return
+            nextCapture = null
+            active.job.cancelAndJoin()
+        }
+
+        private suspend fun step(): StepOutcome {
+            val shown = LyricsSync.adjust(lines, shownPoints, pace())
+            val pre = takeUsablePreCapture(nextCapture, lastPlaying.clock, shown, heardTo, straightOn)
+            nextCapture = null
+            val current = overlapping
+            return if (current == null) stepSequential(shown) else stepOverlapping(current, pre, shown)
+        }
+
+        private fun earlyCheck(
+            playing: Following,
+            shown: List<LyricLine>,
+            voiced: () -> Unit,
+            onAdjusted: (Following) -> Unit,
+        ): (suspend (Sung) -> Boolean)? = if (putInTime) {
+            heardFirst(song, lines, playing, shown, heardTo == null, voiced) {
+                onAdjusted(it)
+                earlier.clear()
+            }
+        } else null
+
+        private suspend fun stepSequential(shown: List<LyricLine>): StepOutcome {
+            delay(untilSung(shown, lastPlaying.clock, heardTo, straightOn, putInTime) ?: return StepOutcome.FINISHED)
+            var activePlaying = linedUpFollowing() ?: return StepOutcome.ABORTED
+            var voiced = false
+            singingTries++
+            val early = earlyCheck(activePlaying, shown, { voiced = true }) { activePlaying = it }
+            hearOnce(hearing, lineTexts, early) { sung ->
+                recordSung(activePlaying, shown, voiced, sung)?.also { activePlaying = it.first }?.second
+            } ?: return StepOutcome.ABORTED
+            lastPlaying = activePlaying
+            return if (stillPlays(song, lines, activePlaying)) StepOutcome.CONTINUE else StepOutcome.ABORTED
+        }
+
+        private suspend fun stepOverlapping(
+            current: OverlappingSingingHearing,
+            pre: Deferred<RecordedSinging?>?,
+            shown: List<LyricLine>,
+        ): StepOutcome {
+            if (pre == null) delay(untilSung(shown, lastPlaying.clock, heardTo, straightOn, putInTime) ?: return StepOutcome.FINISHED)
+            var voiced = false
+            val (playing, recorded) = nextRecordedWindow(current, pre, song, lines, lineTexts, lastPlaying, shown, { voiced = true }) { p, s, v, onAdjusted ->
+                earlyCheck(p, s, v, onAdjusted)
+            } ?: return StepOutcome.ABORTED
+            var activePlaying = playing
+            // Skip pre-capture while timing is doubted (unheard) or searching blind (straightOn) so the next
+            // window keeps 8 s heardFirst recovery and avoids chaining unaligned 20 s recordings across far-off intros.
+            if (!unheard && !straightOn) {
+                nextCapture = scope.startPreCapture(current, song, lines, lineTexts, { activePlaying }, found)
+            }
+            recorded.decode(singingLanguage(lineTexts), readings = { sung ->
+                recordSung(activePlaying, shown, voiced, sung)?.also { activePlaying = it.first }?.second
+            }) ?: return StepOutcome.ABORTED
+            lastPlaying = activePlaying
+            return if (stillPlays(song, lines, activePlaying)) StepOutcome.CONTINUE else StepOutcome.ABORTED
+        }
+
+        private suspend fun recordSung(playing: Following, shown: List<LyricLine>, voiced: Boolean, sung: Sung): Pair<Following, ReadingWindow?>? =
+            applyHeardWindow(song, lines, playing, shown, putInTime, earlier, found, voiced, heardTo == null, sung, readings)?.let {
+                if (it.lagApplied) earlier.clear()
+                rememberEarlier(earlier, it.heard)
+                straightOn = it.straightOn
+                found = it.found
+                heardTo = it.heardTo
+                done = it.done
+                it.playing to it.window
+            }
     }
 
     private fun rememberEarlier(earlier: ArrayDeque<Pair<Sung, PlaybackClock>>, heard: Pair<Sung, PlaybackClock>) {
         if (earlier.size == CORROBORATION_WHILES) earlier.removeLast()
         earlier.addFirst(heard)
     }
+
+    private suspend fun nextRecordedWindow(
+        hearing: OverlappingSingingHearing,
+        pre: Deferred<RecordedSinging?>?,
+        song: MusicMetadata,
+        lines: List<LyricLine>,
+        lineTexts: List<String>,
+        before: Following,
+        shown: List<LyricLine>,
+        voiced: () -> Unit,
+        earlyFor: (Following, List<LyricLine>, () -> Unit, (Following) -> Unit) -> (suspend (Sung) -> Boolean)?,
+    ): Pair<Following, RecordedSinging>? {
+        if (pre != null) {
+            val recorded = pre.await()
+            val current = linedUpFollowing()
+            if (recorded == null || current == null || !stillPlays(song, lines, before)) return null
+            singingTries++
+            return current to recorded
+        }
+        var playing = linedUpFollowing() ?: return null
+        singingTries++
+        val early = earlyFor(playing, shown, voiced) { playing = it }
+        val recorded = captureOnce(hearing, lineTexts, early) ?: return null
+        if (!stillPlays(song, lines, playing)) return null
+        return playing to recorded
+    }
+
+    private suspend fun takeUsablePreCapture(
+        pre: PreCapture?,
+        clock: PlaybackClock,
+        shown: List<LyricLine>,
+        heardTo: Long?,
+        straightOn: Boolean,
+    ): Deferred<RecordedSinging?>? {
+        if (pre == null) return null
+        val pos = pre.startedAtWallMs()?.let(clock::positionAt)
+        if (!unheard && pos != null && MainViewModel.preCaptureCovers(shown, pos, clock.speed, heardTo, straightOn)) return pre.job
+        pre.job.cancelAndJoin()
+        return null
+    }
+
+    private fun CoroutineScope.startPreCapture(
+        hearing: OverlappingSingingHearing,
+        song: MusicMetadata,
+        lines: List<LyricLine>,
+        lineTexts: List<String>,
+        playing: () -> Following,
+        aligned: Boolean,
+    ): PreCapture? {
+        val latest = LyricsSync.adjust(lines, shownPoints, pace())
+        val initial = playing()
+        val hereMs = initial.clock.positionAt(now())
+        val delayMs = MainViewModel.preCaptureDelayMs(latest, hereMs, initial.clock.speed, aligned) ?: return null
+        var startedWallMs: Long? = null
+        val job = asyncKept({}) {
+            delay(delayMs)
+            if (!stillPlays(song, lines, playing())) return@asyncKept null
+            startedWallMs = now()
+            captureOnce(hearing, lineTexts, first = null)
+        }
+        return PreCapture({ startedWallMs }, job)
+    }
+
+    private suspend fun applyHeardWindow(
+        song: MusicMetadata,
+        lines: List<LyricLine>,
+        playing: Following,
+        shown: List<LyricLine>,
+        putInTime: Boolean,
+        earlier: List<Pair<Sung, PlaybackClock>>,
+        found: Boolean,
+        voiced: Boolean,
+        first: Boolean,
+        sung: Sung,
+        readings: ReadingPass,
+    ): HeardWindowResult? {
+        if (!stillPlays(song, lines, playing)) return null
+        var current = playing
+        var clock = current.clock
+        // Nothing where the words are timed may mean they're far off. Hear the next while straight on.
+        var (shift, corroborated) = heardShiftOf(earlier, sung, clock, shown, putInTime)
+        // Worked out off the main thread: a seek or a change of speed meanwhile leaves what was heard behind.
+        if (!stillPlays(song, lines, current)) return null
+        var lagApplied = false
+        if (putInTime && shift != null) {
+            arbitrateSingingShift(song, shift, current)?.let { (lag, adjusted) ->
+                current = adjusted
+                clock = adjusted.clock
+                shift -= lag
+                lagApplied = true
+            }
+        }
+        val nowFound = if (putInTime) foundSinging(found, sung, clock, shown, shift, voiced) else found
+        val end = sung.startedAtMs + SingingListener.SECONDS * 1000L
+        val heardTo = clock.positionAt(end)
+        val done = if (putInTime) placeHearing(song, lines, sung, clock, shown, shift, first, corroborated) else stopReadingPass(shift)
+        return HeardWindowResult(current, sung to clock, lagApplied, shift == null, nowFound, heardTo, done, readings.window(sung, current, shown, shift, end))
+    }
+
+    private class PreCapture(
+        val startedAtWallMs: () -> Long?,
+        val job: Deferred<RecordedSinging?>,
+    )
+
+    private data class HeardWindowResult(
+        val playing: Following,
+        val heard: Pair<Sung, PlaybackClock>,
+        val lagApplied: Boolean,
+        val straightOn: Boolean,
+        val found: Boolean,
+        val heardTo: Long,
+        val done: Boolean,
+        val window: ReadingWindow?,
+    )
 
     private suspend fun heardShiftOf(
         earlier: List<Pair<Sung, PlaybackClock>>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, putInTime: Boolean
@@ -603,7 +803,15 @@ internal class SingingSync(
      * when the seconds heard again a little later, as asked for, have none either. On any while, a voice
      * there lifts that doubt, as soon as it's heard, and is told [voiced].
      */
-    private fun heardFirst(song: MusicMetadata, lines: List<LyricLine>, playing: Following, shown: List<LyricLine>, first: Boolean, voiced: () -> Unit): suspend (Sung) -> Boolean {
+    private fun heardFirst(
+        song: MusicMetadata,
+        lines: List<LyricLine>,
+        playing: Following,
+        shown: List<LyricLine>,
+        first: Boolean,
+        voiced: () -> Unit,
+        onLagApplied: (Following) -> Unit,
+    ): suspend (Sung) -> Boolean {
         var quiet = 0
         val clock = playing.clock
         return heard@{ heard ->
@@ -612,7 +820,13 @@ internal class SingingSync(
             when {
                 shift != null -> {
                     voiced()
-                    placeHeard(song, heard, clock, shown, shift)
+                    val adjusted = arbitrateSingingShift(song, shift, playing)
+                    if (adjusted != null) {
+                        onLagApplied(adjusted.second)
+                        placeHeard(song, heard, adjusted.second.clock, shown, shift - adjusted.first)
+                    } else {
+                        placeHeard(song, heard, clock, shown, shift)
+                    }
                     false
                 }
                 !noVoice(heard, clock, shown) -> {
@@ -638,6 +852,8 @@ internal class SingingSync(
         else placeSung(song, SungAlignment.linesMs(sung, clock::positionAt, shown, shift.takeIf { abs(it) >= MainViewModel.SINGING_NUDGE_MS } ?: 0L))
     }
 
+    private suspend fun singingLanguage(lines: List<String>): String? = lyricsLanguage?.of(lines)?.substringBefore('-')
+
     /** What's heard sung, in the words' language, its [first] seconds told as they're heard; null when it can't be heard, as for want of the speech model, which is fetched in the background if allowed or offered by hand. */
     private suspend fun hearOnce(
         hearing: SingingHearing,
@@ -646,10 +862,20 @@ internal class SingingSync(
         align: (suspend (Sung, String?) -> AlignmentWindow?)? = null,
         readings: (suspend (Sung) -> ReadingWindow?)? = null,
     ): Sung? {
-        val language = lyricsLanguage?.of(lines)?.substringBefore('-')
+        val language = singingLanguage(lines)
         val sung = hearing.hear(language, readings, align?.let { plan -> { heard -> plan(heard, language) } }, first)
         if (sung == null && hearing.missesModel) singingModel.fetchIfAllowed(hearing, offer = true)
         return sung
+    }
+
+    private suspend fun captureOnce(
+        hearing: OverlappingSingingHearing,
+        lines: List<String>,
+        first: (suspend (Sung) -> Boolean)?,
+    ): RecordedSinging? {
+        val captured = hearing.capture(singingLanguage(lines), first)
+        if (captured == null && hearing.missesModel) singingModel.fetchIfAllowed(hearing, offer = true)
+        return captured
     }
 
     /** Whether [song] still plays as it did by [before], with the same words. */
@@ -886,28 +1112,31 @@ internal class SingingSync(
      * again after a pause from somewhere else. Said fresh as the song starts, it's sure; jumped
      * otherwise, it may be behind, so the singing is heard again.
      */
-    fun noteClock(clock: PlaybackClock) {
+    fun noteClock(playing: Following) {
+        val clock = playing.clock
         val at = now()
         val last = lastAppClock
         lastAppClock = clock
+        val jumped = last != null && abs(clock.positionAt(at) - last.positionAt(at)) > MainViewModel.SAME_CLOCK_MS
         val starts = clock.playing && clock.positionMs <= MainViewModel.SURE_START_MS && at - clock.atMs <= MainViewModel.SURE_START_MS
         if (starts) {
             // Each time it's played again, the singing may be heard a few more times.
-            if (!clockSure || heardPoints.isNotEmpty()) {
-                heardThisTime = false
-                farOffMs = null
-                singingTries = 0
-            }
+            if (!clockSure || jumped) resetPlayHearing(playing, clearGapTiming = true)
             clockSure = true
             // The play that ended may have left the words moved far by a while alone.
             reporting.reportFarIfStillMoved(movedFar, syncPoints())
             forgetHeard()
-        } else if (last == null || abs(clock.positionAt(at) - last.positionAt(at)) > MainViewModel.SAME_CLOCK_MS) {
+        } else if (last == null || jumped) {
             clockSure = false
-            heardThisTime = false
-            farOffMs = null
-            singingTries = 0
+            resetPlayHearing(playing, clearGapTiming = false)
         }
+    }
+
+    private fun resetPlayHearing(playing: Following, clearGapTiming: Boolean) {
+        heardThisTime = false
+        farOffMs = null
+        singingTries = 0
+        clearPlayGap(playing, clearGapTiming)
     }
 
     /**
@@ -916,6 +1145,8 @@ internal class SingingSync(
      * is what's left to line it up by.
      */
     private fun playingLinedUp() = uiState.following?.let { it.app != null && it.clock.playing && (it.timingKnown || unheard || !songMayNotHaveStarted()) } == true
+
+    private fun linedUpFollowing(): Following? = if (playingLinedUp()) uiState.following else null
 
     /**
      * Whether to [doubt] where the words are timed, with no singing heard there, so no line's shown sung till it's found.
