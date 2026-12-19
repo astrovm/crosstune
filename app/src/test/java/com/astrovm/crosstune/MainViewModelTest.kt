@@ -5565,8 +5565,9 @@ class MainViewModelTest {
         try {
             model.playerLyrics()
             assertTrue(arrived.await(5, TimeUnit.SECONDS))
-            val field = MainViewModel::class.java.getDeclaredField("lyricsJob").apply { isAccessible = true }
-            val old = field.get(model) as Job
+            val session = MainViewModel::class.java.getDeclaredField("lyricsSession").apply { isAccessible = true }.get(model)
+            val field = LyricsSession::class.java.getDeclaredField("lyricsJob").apply { isAccessible = true }
+            val old = field.get(session) as Job
             leave(model, playback)
             val expectedSong = model.uiState.lyricsFor
             val expectedWords = model.uiState.lyrics

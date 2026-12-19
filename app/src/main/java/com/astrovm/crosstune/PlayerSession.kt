@@ -4,6 +4,8 @@ import android.os.SystemClock
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Manages play queues, starting playback in music apps, ad/left watches, and the player overlay and controls. */
@@ -51,8 +54,8 @@ internal class PlayerSession(
     private val streamLeadFor: (MusicMetadata, Following) -> Long?,
     private val wordsGoOnTo: (Heard.Song) -> Unit,
     private val showLyricsFor: (MusicMetadata, Boolean) -> Unit,
-    private val uncover: () -> Unit,
-    private val hearUnderCover: suspend () -> Unit
+    private val systemDispatcher: CoroutineDispatcher,
+    private val coverSound: CoverSound?
 ) {
     private var uiState by screen
 
@@ -74,6 +77,35 @@ internal class PlayerSession(
 
     private var playerJob: Job? = null
     private var peekJob: Job? = null
+
+    /** How many plays are taking the sound for their covers now. */
+    private var takingSound = 0
+
+    /** Crosstune no longer covers the app playing, closed or back in sight itself. */
+    fun uncover() {
+        uiState = uiState.copy(coveringApp = false)
+        // Not while it's being taken for a cover about to come up: this is then the end of one before, or of none.
+        if (takingSound == 0) coverSound?.letGo()
+    }
+
+    /**
+     * The phone's own sound is taken before an app is covered, while Crosstune's still in front, and kept until
+     * the cover goes: under it Android can't be asked, as the ask opens a screen over the app, and one that only
+     * plays in front then stops. Already covering, it's kept as it is.
+     */
+    private suspend fun hearUnderCover() {
+        val sound = coverSound?.takeIf { !uiState.coveringApp } ?: return
+        takingSound++
+        try {
+            withContext(systemDispatcher) { sound.keep() }
+        } catch (canceled: CancellationException) {
+            // The play given up meanwhile, no cover comes to let go of it.
+            sound.letGo()
+            throw canceled
+        } finally {
+            takingSound--
+        }
+    }
 
     /** YouTube can name an ad first and give just the video's title when the song comes back. */
     internal class BeforeAd(val song: MusicMetadata) {
