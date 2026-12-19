@@ -11,6 +11,7 @@ import base64
 import hashlib
 import json
 import math
+import re
 import statistics
 import subprocess
 import sys
@@ -42,6 +43,17 @@ def held_out(recording):
     return int(hashlib.sha1(recording.encode(), usedforsecurity=False).hexdigest(), 16) % 3 == 0
 
 
+def lyric_readings(hearing):
+    """Curated lyric substitutions from HeardReadings.kt, so the replay counts both fixes and breaks on them."""
+    start = hearing.index("private val LYRIC_READINGS = listOf(")
+    end = hearing.index(")", start)
+    out = defaultdict(set)
+    for match in re.finditer(r'"([^"\\]+)\\t([^"\\]+)"', hearing[start:end]):
+        word, readings = match.groups()
+        out[word].update(audit.hiragana(r) for r in readings.split(","))
+    return out
+
+
 def kotlin_source(readings, hearing, lyrics):
     """Compile the app's Android-free declarations. Fail if a moved declaration needs a new source."""
     def between(text, start, end):
@@ -52,15 +64,19 @@ def kotlin_source(readings, hearing, lyrics):
 
     return "\n".join((
         "package com.astrovm.crosstune",
+        "import java.text.Normalizer",
         between(readings, "internal enum class Reader", "/**\n * A word of a line:"),
         line(readings, "internal data class ReadingFix("),
         "internal object Readings {",
+        between(readings, "    /** Each boundary in the dictionary's text", "    /** A mark at the end"),
+        line(readings, "    fun isKana("),
         line(readings, "    fun isHan("),
-        line(readings, "    fun hiragana("),
+        between(readings, "    /** Katakana as hiragana", "    /**\n     * Kana in Latin letters"),
         "}",
         between(lyrics, "internal data class LyricLine(", "/** Timed words,"),
         between(hearing, "internal const val READING_TIMING_MS", "/** A reading changes only"),
-        between(hearing, "/** Queries for one", "internal class HeardReadingStore"),
+        between(hearing, "/** Queries for one", "/** Release transferred"),
+        between(hearing, "internal data class ReadingQuery", "internal class HeardReadingStore"),
     ))
 
 
@@ -282,6 +298,8 @@ def main(argv=None):
     wide = audit.load_jmdict(folder)
     if wide is None:
         parser.error("the audit needs jmdict.json to count the same baseline as Issue #932")
+    for word, readings in lyric_readings((APP / "HeardReadings.kt").read_text()).items():
+        wide[word].update(readings)
     args.scratch.mkdir(parents=True, exist_ok=True)
     command = kotlin_command(args.scratch)
     sums, costs, counts = defaultdict(Counter), [], Counter()
