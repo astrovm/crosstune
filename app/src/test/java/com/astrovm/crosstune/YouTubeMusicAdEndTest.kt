@@ -1503,6 +1503,76 @@ class YouTubeMusicAdEndTest {
         assertNull(history.heard(episode, PlaybackClock(35_000, 41_900), 41_900, 41_900))
     }
 
+    @Test
+    fun aCompletedAdStaysAtItsEndWhileWaitingForTheEpisodeLength() {
+        for (metadataAt in listOf(41_500L, 41_501L, 41_610L)) {
+            val history = YouTubeMusicAdEnd()
+            val ad = item(30_000)
+            val episode = item(240_000)
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            val stall = PlaybackClock(30_000, 40_500, playing = false)
+            history.heard(ad, stall, 40_500, 40_500)
+            if (metadataAt < 41_600) history.heard(episode, stall, metadataAt, metadataAt)
+            val target = PlaybackClock(40_000, 41_600)
+            history.heard(if (metadataAt < 41_600) episode else ad, target, 41_600, 41_600)
+            if (metadataAt > 41_600) history.heard(episode, target, metadataAt, metadataAt)
+            assertEquals("metadata at $metadataAt", ad, history.heard(episode, PlaybackClock(40_000, 41_900), 41_900, 41_900))
+        }
+    }
+
+    @Test
+    fun bufferingAtZeroBeforeTheSeekDoesNotSetTheEpisodeTarget() {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        val history = YouTubeMusicAdEnd()
+        history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+        val stall = PlaybackClock(30_000, 40_500, playing = false)
+        history.heard(ad, stall, 40_500, 40_500)
+        history.heard(episode, stall, 40_510, 40_510)
+        history.heard(episode, PlaybackClock(0, 40_600, playing = false), 40_600, 40_600)
+        assertTrue(history.waitsFor(episode))
+        assertNull(history.heard(episode, PlaybackClock(40_000, 41_600), 41_600, 41_600))
+        assertEquals(ad, history.heard(episode, PlaybackClock(40_000, 41_900), 41_900, 41_900))
+    }
+
+    @Test
+    fun repeatedStallsCanPrecedeTheTargetAndTheNewLengthInEitherOrder() {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        for (metadataAt in listOf(41_520L, 41_550L, 41_610L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            for (at in listOf(40_500L, 41_501L)) {
+                history.heard(ad, PlaybackClock(30_000, at, playing = false), at, at)
+            }
+            val zero = PlaybackClock(0, 41_540, playing = false)
+            val target = PlaybackClock(40_000, 41_600)
+            for (at in listOf(metadataAt, zero.atMs, target.atMs).sorted()) {
+                val clock = when {
+                    at >= target.atMs -> target
+                    at >= zero.atMs -> zero
+                    else -> PlaybackClock(30_000, at, playing = false)
+                }
+                assertNull(history.heard(if (at >= metadataAt) episode else ad, clock, at, at))
+            }
+            assertEquals("metadata at $metadataAt", ad, history.heard(episode, PlaybackClock(40_000, 41_900), 41_900, 41_900))
+        }
+    }
+
+    @Test
+    fun theFirstBufferingPositionAfterACompletedAdCanStillStartASong() {
+        val ad = item(30_000)
+        val song = item(240_000)
+        val history = YouTubeMusicAdEnd()
+        history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(ad, PlaybackClock(30_000, 40_500, playing = false), 40_500, 40_500)
+        val zero = PlaybackClock(0, 41_600, playing = false)
+        history.heard(ad, zero, 41_600, 41_600)
+        history.heard(song, zero, 41_610, 41_610)
+        assertTrue(history.waitsFor(song))
+        assertEquals(ad, history.heard(song, PlaybackClock(0, 41_900), 41_900, 41_900))
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)

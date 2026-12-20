@@ -31,6 +31,7 @@ internal class YouTubeMusicAdEnd {
         val metadataAt: Long?,
         val pauseClock: PlaybackClock?,
         val start: PlaybackClock?,
+        val stalledAtEnd: Boolean = false,
     )
     private data class Pause(val saved: Item, val length: Long, val clock: PlaybackClock, val bufferedPosition: Long = 0)
     private data class Reset(
@@ -114,7 +115,10 @@ internal class YouTubeMusicAdEnd {
         }
         if (identified && skipped != null && skipped.confirmed(previous, current, clock, elapsed)) return skipped.saved
 
-        val candidate = reset?.takeIf { at - it.at < AD_END_MS } ?: nearReset(previous, clock, at, elapsed)
+        val pending = reset
+        val candidate = if (pending != null && at - pending.at < AD_END_MS) {
+            pending.withEpisodeTarget(previous.item, clock)
+        } else nearReset(previous, clock, at, elapsed)
         if (previous.saved.length != current.saved.length) {
             reset = null
             end = beginEnd(previous, current.item, clock, candidate, at, elapsed)
@@ -153,7 +157,9 @@ internal class YouTubeMusicAdEnd {
             // Earlier stalls can still prove a rewind. Only the latest one
             // can corroborate a pause read together with a new duration.
             val latest = if (same?.pauseClock == null) null else clock
-            Report(known, saved, matching.beforeStall(clock), inherited, metadataAt, latest, null)
+            val before = matching.beforeStall(clock)
+            // Only a verified end retains a playing clock through a stall.
+            Report(known, saved, before, inherited, metadataAt, latest, null, stalledAtEnd = before.playing)
         } else {
             Report(known, saved, clock, inherited, metadataAt, playing, start)
         }
@@ -176,7 +182,7 @@ internal class YouTubeMusicAdEnd {
         // The queue ID can arrive at any of those stalls or at the start itself.
         if (!before.playing) return maxOf(before, stall, compareBy { it.positionMs })
         // A completed ad must have reached its end on the playing clock as well.
-        if (abs(stall.positionMs - item.length) <= SteadyLengths.SAME_MS && before.reachesEnd(item, stall.atMs)) return before
+        if (stalledAtEnd || abs(stall.positionMs - item.length) <= SteadyLengths.SAME_MS && before.reachesEnd(item, stall.atMs)) return before
         return stall
     }
 
@@ -244,10 +250,10 @@ internal class YouTubeMusicAdEnd {
         val oldClock = previous.clock ?: return null
         // After a seek across a mid-roll, the episode position arrives while the session
         // still carries the ad's duration. The first position can be minutes past that end.
-        clock.midrollTarget(previous.item, oldClock)?.let { return Reset(at, clock, earliestTarget = it) }
+        clock.midrollTarget(previous.item, oldClock, stalled = previous.stalledAtEnd)?.let { return Reset(at, clock, earliestTarget = it) }
         if (!clock.nearStart(elapsed)) return null
         return when {
-            oldClock.reachesEnd(item = previous.item, at = clock.start()) -> Reset(at, clock)
+            previous.stalledAtEnd || oldClock.reachesEnd(item = previous.item, at = clock.start()) -> Reset(at, clock)
             oldClock.skippedAd(item = previous.item, reset = clock) -> Reset(at, clock, skip = true)
             else -> null
         }
@@ -268,6 +274,14 @@ internal class YouTubeMusicAdEnd {
 
     private fun PlaybackClock.inEpisode(item: Item): Boolean = item.length >= LONGEST_AD_MS && positionMs < item.length
 
+    // Buffering at zero can precede either a song or the actual seek target.
+    // Only a completed ad can introduce a mid-roll, never a partial skip.
+    private fun Reset.withEpisodeTarget(old: Item, now: PlaybackClock): Reset {
+        if (clock.playing || earliestTarget != null || skip) return this
+        val target = now.midrollTarget(old, clock, clock.atMs, stalled = true) ?: return this
+        return Reset(at, now, earliestTarget = target)
+    }
+
     // An initially rounded episode length may be corrected while buffering. Keep
     // the provisional target, but never expose or confirm it outside the episode.
     private fun Reset.fits(item: Item): Boolean = earliestTarget == null || clock.inEpisode(item)
@@ -286,7 +300,10 @@ internal class YouTubeMusicAdEnd {
     private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long, identified: Boolean): Item? {
         val pending = end ?: return null
         val first = pending.first
-        val current = if (first == null) pending.withFirst(clock, elapsed) else pending
+        val current = if (first == null) pending.withFirst(clock, elapsed) else {
+            val target = first.withEpisodeTarget(pending.old, clock)
+            if (target === first) pending else pending.copy(first = target, bufferedPosition = null)
+        }
         // A refresh can read the clock after the deadline. Count only playback since
         // the target when reconstructing the restart time.
         val origin = clock.start(current.resumePosition)
@@ -301,7 +318,7 @@ internal class YouTubeMusicAdEnd {
             end = current.buffering(clock.positionMs)
             return null
         }
-        if (first == null) {
+        if (first == null || current.first !== first) {
             end = current
             return null
         }
@@ -336,7 +353,9 @@ internal class YouTubeMusicAdEnd {
         // The episode duration may arrive while still stalled at the ad end.
         val continuing = if (clock.playing) abs(clock.positionAt(time) - playing.positionAt(time)) <= SAME_CLOCK_MS
         else abs(clock.positionMs - old.length) <= SteadyLengths.SAME_MS
-        return if (continuing && playing.reachesEnd(old, time)) End(at, old, previous.saved, item, playing, null, deadline) else null
+        return if (continuing && (previous.stalledAtEnd || playing.reachesEnd(old, time))) {
+            End(at, old, previous.saved, item, playing, null, deadline)
+        } else null
     }
 
     // Project the last playing clock, not the time since we first heard this item. Time paused does not count.
