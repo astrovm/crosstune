@@ -4571,17 +4571,27 @@ class PlaybackTest {
 
     @Test
     @Config(shadows = [AnsweredByNow::class])
-    fun aBufferedEpisodeTargetWaitsForTheSecondPlayingOrigin() = afterCompletedAd(bufferAtTarget = true)
+    fun aBufferedEpisodeTargetWaitsForTheSecondPlayingOrigin() = afterCompletedAd(LeadIn.BUFFERING)
 
     @Test
     @Config(shadows = [AnsweredByNow::class])
-    fun aSecondStallAtTheEpisodeTargetKeepsTheActualResume() = afterCompletedAd(bufferAtTarget = true, stallAgain = true)
+    fun aSecondStallAtTheEpisodeTargetKeepsTheActualResume() = afterCompletedAd(LeadIn.BUFFERING, stallAgain = true)
 
     @Test
     @Config(shadows = [AnsweredByNow::class])
-    fun aProvisionalZeroBeforeTheEpisodeTargetDoesNotKeepTheClockAhead() = afterCompletedAd(bufferAtTarget = false)
+    fun aProvisionalZeroBeforeTheEpisodeTargetDoesNotKeepTheClockAhead() = afterCompletedAd(LeadIn.ZERO)
 
-    private fun afterCompletedAd(bufferAtTarget: Boolean, stallAgain: Boolean = false) {
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aBufferedEpisodeTargetCanPrecedeAProvisionalZero() = afterCompletedAd(LeadIn.BUFFERING_THEN_ZERO)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterPlayingPastTheBufferedTargetKeepsBothLengths() = afterCompletedAd(LeadIn.BUFFERING, rewind = true)
+
+    private enum class LeadIn { BUFFERING, ZERO, BUFFERING_THEN_ZERO }
+
+    private fun afterCompletedAd(leadIn: LeadIn, stallAgain: Boolean = false, rewind: Boolean = false) {
         allow()
         val title = "Episode after loading"
         val artist = "Series"
@@ -4592,22 +4602,26 @@ class PlaybackTest {
         music.isAt(PlaybackState.STATE_BUFFERING, 40_500, 101, position = 30_000, afterMs = 30_500)
         AnsweredByNow.phone = 40_510
         music.says(title, artist, 240_000, afterMs = 10)
-        AnsweredByNow.phone = 41_500
-        if (bufferAtTarget) {
-            music.isAt(PlaybackState.STATE_BUFFERING, 41_500, 101, position = 40_000, afterMs = 990)
-        } else {
-            music.isAt(PlaybackState.STATE_PLAYING, 41_500, 101, afterMs = 990)
+        if (leadIn != LeadIn.ZERO) {
+            val at = if (leadIn == LeadIn.BUFFERING) 41_500L else 41_400L
+            AnsweredByNow.phone = at
+            music.isAt(PlaybackState.STATE_BUFFERING, at, 101, position = 40_000, afterMs = at - 40_510)
+        }
+        if (leadIn != LeadIn.BUFFERING) {
+            AnsweredByNow.phone = 41_500
+            music.isAt(PlaybackState.STATE_PLAYING, 41_500, 101, afterMs = if (leadIn == LeadIn.ZERO) 990 else 100)
         }
         AnsweredByNow.phone = 41_600
-        music.isAt(PlaybackState.STATE_PLAYING, 41_600, 101, position = 40_000, afterMs = 100)
+        music.isAt(PlaybackState.STATE_PLAYING, 41_600, 101, position = if (rewind) 50_000 else 40_000, afterMs = 100)
         if (stallAgain) {
             AnsweredByNow.phone = 41_899
             music.isAt(PlaybackState.STATE_BUFFERING, 41_899, 101, position = 40_000, afterMs = 299)
         }
         AnsweredByNow.phone = 41_900
-        music.isAt(PlaybackState.STATE_PLAYING, 41_900, 101, position = 40_000, afterMs = if (stallAgain) 1 else 300)
-        assertEquals(40_000L, seen.now().clock.positionAt(41_900))
-        assertEquals(listOf(240_000L), keptLengths(title, artist))
+        val position = if (rewind) 45_000L else 40_000L
+        music.isAt(PlaybackState.STATE_PLAYING, 41_900, 101, position = position, afterMs = if (stallAgain) 1 else 300)
+        assertEquals(position, seen.now().clock.positionAt(41_900))
+        assertEquals(if (rewind) listOf(30_000L, 240_000L) else listOf(240_000L), keptLengths(title, artist))
     }
 
     @Test

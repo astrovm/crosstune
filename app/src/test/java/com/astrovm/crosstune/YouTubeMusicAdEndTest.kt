@@ -1633,6 +1633,31 @@ class YouTubeMusicAdEndTest {
         assertNull(history.heard(episode, PlaybackClock(40_000, 20_400), 20_400, 20_400))
     }
 
+    @Test
+    fun theFirstPlayingTargetReplacesTheBufferedPositionInEitherMetadataOrder() {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        for (metadataFirst in listOf(false, true)) {
+            for (rewind in listOf(false, true)) {
+                val history = YouTubeMusicAdEnd()
+                history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+                val stall = PlaybackClock(30_000, 40_500, playing = false)
+                history.heard(ad, stall, 40_500, 40_500)
+                val before = if (metadataFirst) episode else ad
+                if (metadataFirst) history.heard(episode, stall, 40_510, 40_510)
+                val target = PlaybackClock(40_000, 41_400, playing = false)
+                assertNull(history.heard(before, target, 41_400, 41_400))
+                assertNull(history.heard(before, target.copy(atMs = 41_450), 41_450, 41_450))
+                assertNull(history.heard(before, PlaybackClock(0, 41_500), 41_500, 41_500))
+                val start = PlaybackClock(50_000, 41_600)
+                assertNull(history.heard(before, start, 41_600, 41_600))
+                if (!metadataFirst) assertNull(history.heard(episode, start, 41_610, 41_610))
+                val resume = PlaybackClock(if (rewind) 45_000 else 50_000, 41_900)
+                assertEquals(if (rewind) null else ad, history.heard(episode, resume, 41_900, 41_900))
+            }
+        }
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)

@@ -134,9 +134,9 @@ internal class YouTubeMusicAdEnd {
     // arrives. Retain the observation that separated the two playback origins.
     private fun Reset.observe(now: PlaybackClock): Reset = when {
         !now.playing || restart != null -> this
-        // A buffered seek gives the episode position, but only playing
-        // reports tell us whether the episode clock has started twice.
-        earliestTarget != null && !projection.playing -> copy(projection = now)
+        // Until a playing episode target arrives, a provisional zero
+        // cannot provide the origin for a restart.
+        earliestTarget != null && !clock.playing -> this
         now.startsAfter(projection) -> copy(restart = now)
         now.speed != projection.speed -> copy(projection = now)
         else -> this
@@ -286,7 +286,10 @@ internal class YouTubeMusicAdEnd {
     // A provisional zero can precede the seek even when marked playing.
     // The seek alone cannot confirm a restart or replace one already seen.
     private fun Reset.withEpisodeTarget(old: Item, now: PlaybackClock): Reset {
-        if (earliestTarget != null || skip || restart != null) return this
+        if (skip || restart != null) return this
+        // The first playing target establishes both the clock and the
+        // rewind limit. A stall may have shown an earlier seek position.
+        if (earliestTarget != null && (clock.playing || !now.playing)) return this
         val target = now.midrollTarget(old, clock, clock.atMs, stalled = true) ?: return this
         return Reset(at, now, earliestTarget = target)
     }
