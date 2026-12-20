@@ -69,10 +69,9 @@ try {
       row.landed = page.url();
       if (site.consent !== undefined) await clickFirst(page, site.consent, 5_000);
       row.started = site.play.length === 0 ? "autoplay requested" : ((await clickFirst(page, site.play)) ?? "no play button");
-      // A background panel skips position checks. Start with a fresh lyrics cache each time.
+      // Follow the music with the same panel open throughout, as a listener would.
       await panel.bringToFront();
       let recording;
-      let refresh = false;
       for (let second = 0; second < WATCH_S; second++) {
         await page.waitForTimeout(1_000);
         const seen = await panel.evaluate(async ({ tabId, type }) => {
@@ -81,6 +80,7 @@ try {
           const words = document.getElementById("words");
           return {
             kept, position,
+            playback: words.dataset.playback ? JSON.parse(words.dataset.playback) : null,
             title: document.getElementById("title").textContent,
             artist: document.getElementById("artist").textContent,
             message: document.getElementById("message").hidden ? "" : document.getElementById("message").textContent,
@@ -91,28 +91,23 @@ try {
         const song = songOnTab(seen.kept, tabId, seen);
         // The live clock can switch from a preview to the song before session storage catches up.
         const live = seen.position?.durationMs;
-        if (song === null || !fitsLength(song.lengthMs, live)) {
-          refresh = true;
-          continue;
-        }
+        if (song === null || !fitsLength(song.lengthMs, live)) continue;
         const duration = song.lengthMs ?? live;
         const same = recording?.title === song.title && recording.artist === song.artist && recording.videoId === song.videoId &&
           fitsLength(recording.lengthMs, duration);
-        if (!same) Object.assign(row, { lines: 0, lit: [], position: "", following: false, message: "" });
+        if (!same) Object.assign(row, { lines: 0, lit: [], position: "" });
         const length = (same ? recording.lengthMs : undefined) ?? duration;
         recording = { ...song, lengthMs: length };
         row.named = `${song.title} / ${song.artist}${length === undefined ? "" : ` (${Math.round(length / 1000)} s)`}`;
-        // Even with the right title, the highlighted line can still be from a restored
-        // tab or another video. Start with an empty panel and let it poll this recording.
-        if (!same || refresh) {
-          await panel.reload();
-          refresh = false;
-          continue;
-        }
         row.lines = Math.max(row.lines, seen.lines);
         row.message = seen.message;
         const position = seen.position;
-        noteLine(row.lit, seen.lit, position);
+        // A second tab can take over and close between samples. Only the panel's own
+        // position tells us which tab and recording supplied the highlighted line.
+        const played = seen.playback;
+        if (played?.tabId === tabId && played.videoId === song.videoId && fitsLength(length, played.durationMs)) {
+          noteLine(row.lit, seen.lit, played);
+        }
         row.following = row.lit.length >= 2;
         if (position) row.position = `${(position.positionMs / 1000).toFixed(1)}/${position.durationMs === undefined ? "?" : (position.durationMs / 1000).toFixed(0)} s ${position.playing ? "playing" : "paused"}`;
       }

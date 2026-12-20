@@ -341,7 +341,17 @@ try {
     await panel.bringToFront();
     // Only the copy timed for 340 seconds has its first line there; the other's has it at 10.5.
     await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, FIRST_LINE, { timeout: 15_000 });
-    await music.evaluate((seconds) => { window.load(seconds); return window.go(1); }, LENGTH_S);
+  });
+
+  await step("switching recordings without closing the panel replaces the old timings", async () => {
+    await music.evaluate((seconds) => { window.load(seconds); return window.go(15.4); }, LENGTH_S);
+    await panel.bringToFront();
+    try {
+      await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 4_000 });
+    } finally {
+      await shot(panel, "recording-changed");
+    }
+    await music.evaluate(() => window.go(1));
   });
 
   await step("a site with no media element, SoundCloud: the words follow its progress bar, within the second", async () => {

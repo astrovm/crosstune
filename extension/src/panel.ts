@@ -7,7 +7,7 @@
 import { HOST_PERMISSIONS } from "./hosts.ts";
 import { realFetcher } from "./http.ts";
 import { findLyrics, type Lyrics } from "./lyrics.ts";
-import { activeLine, fitsLength, follows, translates, viewOf, type View } from "./panelview.ts";
+import { activeLine, follows, translates, viewOf, withKnownLength, type View } from "./panelview.ts";
 import { isKorean, latinLine, scriptOf, type Script } from "./readings.ts";
 import { POSITION_MESSAGE, currentSong, songsIn, type Position, type TabSong } from "./song.ts";
 import { linesToSend, sungIn, translate, translationTarget, untoldChinese, wordsToDetect, type Detected, type Kept } from "./translation.ts";
@@ -104,7 +104,7 @@ let translations: (string | null)[] | null = null;
 let translating: "idle" | "asking" | "failed" | "offline" = "idle";
 let translatingFor: AbortController | undefined;
 
-const songKey = (of: TabSong) => JSON.stringify([of.title, of.artist]);
+const songKey = (of: TabSong) => JSON.stringify([of.title, of.artist, of.videoId, of.lengthMs]);
 
 function drawWords(): void {
   if (lyrics?.kind !== "found") return;
@@ -290,32 +290,32 @@ function retry(): void {
 }
 
 async function readSong(): Promise<void> {
-  const next = currentSong(songsIn(await chrome.storage.session.get(null)));
+  const selected = currentSong(songsIn(await chrome.storage.session.get(null)));
+  const next = withKnownLength(song, selected);
   const sameSong = next !== null && song !== null && songKey(next) === songKey(song);
-  // A player slow to load said how long the recording is only now, and the words were picked without it.
-  const lengthCameLate = sameSong && song?.lengthMs === undefined && next?.lengthMs !== undefined && lyrics?.kind === "found" && !fitsLength(lyrics.lengthMs, next.lengthMs);
   song = next;
-  if (lengthCameLate) remembered.delete(songKey(next));
   if (next === null) {
     looking?.abort();
     lyrics = null;
     draw();
-  } else if (!sameSong || lengthCameLate) void look(next);
+  } else if (!sameSong) void look(next);
   else draw();
 }
 
-async function askPosition(): Promise<Position | null> {
-  if (song === null) return null;
+async function askPosition(tabId: number): Promise<Position | null> {
   try {
-    return ((await chrome.tabs.sendMessage(song.tabId, { type: POSITION_MESSAGE })) as Position | null | undefined) ?? null;
+    return ((await chrome.tabs.sendMessage(tabId, { type: POSITION_MESSAGE })) as Position | null | undefined) ?? null;
   } catch {
     return null;
   }
 }
 
 async function followMusic(): Promise<void> {
+  const source = song;
+  if (source === null) return;
   if (document.visibilityState !== "visible" || lyrics?.kind !== "found" || lyrics.lines.length === 0) return;
-  const position = await askPosition();
+  const position = await askPosition(source.tabId);
+  if (song !== source) return;
   const nowFollowing = lyrics?.kind === "found" && follows(lyrics, position);
   if (nowFollowing !== following) {
     following = nowFollowing;
@@ -324,6 +324,9 @@ async function followMusic(): Promise<void> {
     if (!following) lit = -1;
   }
   if (!following || position === null || lyrics?.kind !== "found") return;
+  // Keep the clock that actually lit this line with the display. A separate poll of the
+  // same player can already be on a different tab, video or playback position.
+  nodes.words.dataset["playback"] = JSON.stringify({ ...position, tabId: source.tabId, videoId: source.videoId });
   const now = activeLine(lyrics.lines, position.positionMs);
   if (now === lit) return;
   nodes.words.children[lit]?.classList.remove("now");

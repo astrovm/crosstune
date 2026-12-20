@@ -29,9 +29,22 @@ for (const headed of [false, true]) test(`the site report credits only the selec
     if (second === 9 && (site.includes("youtube") || site.includes("amazon") || site.includes("spotify"))) return "One";
     // A brief duration conflict at second 12 also leaves the old line on screen.
     if (site.includes("soundcloud") && (second === 12 || second === 13)) return "One";
+    if (site.includes("spotify") && second === 12) return "Third";
     return second < 9 ? "One" : "Two";
   };
   const words = {
+    get dataset() {
+      if (second <= 2 || site.includes("tidal")) return {};
+      // A different tab can take over at 17 s and close between the 11 and 12 s samples.
+      const other = site.includes("spotify") && (second === 9 || second === 12);
+      const videoId = site.includes("music.youtube") ? second <= 9 ? "first" : "second" : undefined;
+      const preview = ((site.includes("amazon") || site.includes("soundcloud")) && second <= 9) ||
+        (site.includes("soundcloud") && second === 13);
+      return { playback: JSON.stringify({
+        tabId: other ? 8 : tabId, videoId, positionMs: other ? 17000 : 1000 * second - 25,
+        durationMs: preview ? 30000 : 295000, playing: !site.includes("deezer"),
+      }) };
+    },
     get hidden() { return second === 4; },
     classList: { contains: (key: string) => key === "following" && second !== 5 },
     querySelectorAll: (selector: string) => selector === "p:not(.gap)" ? ["One", "Two"] : [],
@@ -120,12 +133,12 @@ for (const headed of [false, true]) test(`the site report credits only the selec
   assert.equal(permissionChecks, headed ? 241 : 5);
   assert.ok(muted);
   const restored = JSON.parse(output[6] ?? "");
-  assert.deepEqual(restored.lit, [{ text: "Two", at: 10000 }]);
+  assert.deepEqual(restored.lit, [{ text: "Two", at: 9975 }]);
   assert.equal(restored.following, false);
   const late = JSON.parse(output[7] ?? "");
-  assert.deepEqual(late.lit, [{ text: "Two", at: 10000 }]);
+  assert.deepEqual(late.lit, [{ text: "Two", at: 9975 }]);
   assert.equal(late.following, false);
-  assert.equal(reloads, headed ? 13 : 11);
+  assert.equal(reloads, 0);
   assert.deepEqual(visited, [
     "chrome-extension://test/panel.html",
     "chrome-extension://test/options.html", "https://music.apple.com/us/song/africa/185717604",
@@ -140,7 +153,7 @@ for (const headed of [false, true]) test(`the site report credits only the selec
   assert.deepEqual(clicked, ['main button[data-testid="click-action"]:has(:text-is("Play"))', 'button:has-text("Play current")']);
   assert.deepEqual(JSON.parse(output[0] ?? ""), {
     site: "applemusic", landed: visited[2], started: clicked[0], named: "Africa / Toto (295 s)",
-    lines: 2, following: true, lit: [{ text: "One", at: 7000 }, { text: "Two", at: 9000 }],
+    lines: 2, following: true, lit: [{ text: "One", at: 6975 }, { text: "Two", at: 8975 }],
     position: headed ? "39.0/295 s playing" : "40.0/295 s playing", message: "",
   });
   assert.deepEqual(JSON.parse(output[1] ?? ""), {
@@ -153,15 +166,15 @@ for (const headed of [false, true]) test(`the site report credits only the selec
   });
   assert.deepEqual(JSON.parse(output[3] ?? ""), {
     site: "tidal", landed: visited[8], started: "no play button", named: "Africa / Cover",
-    lines: 0, following: false, lit: [], position: "", message: "",
+    lines: 2, following: false, lit: [], position: "", message: "",
   });
   const video = JSON.parse(output[4] ?? "");
   assert.equal(video.following, false);
-  assert.deepEqual(video.lit, [{ text: "Two", at: 10000 }]);
+  assert.deepEqual(video.lit, [{ text: "Two", at: 9975 }]);
   const amazon = JSON.parse(output[5] ?? "");
   if (headed) {
     assert.equal(amazon.following, false);
-    assert.deepEqual(amazon.lit, [{ text: "Two", at: 10000 }]);
+    assert.deepEqual(amazon.lit, [{ text: "Two", at: 9975 }]);
   } else assert.equal(amazon.error, "Error: Allow Amazon Music in extension settings with HEADED=1");
   assert.match(output[8] ?? "", /Playback action/);
 });

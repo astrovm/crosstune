@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeLine, fitsLength, follows, translates, viewOf, type ViewInput } from "../src/panelview.ts";
+import { activeLine, fitsLength, follows, translates, viewOf, withKnownLength, type ViewInput } from "../src/panelview.ts";
 import type { Lyrics } from "../src/lyrics.ts";
 
 const words: Lyrics = { kind: "found", words: "One\nTwo", lines: [], source: "letras" };
@@ -60,4 +60,18 @@ test("words are translated unless they're in the language they'd go into, once t
   // Chinese by how it's written: simplified words are translated for someone reading traditional.
   assert.equal(translates("zh-CN", "zh-TW"), true);
   assert.equal(translates("zh-TW", "zh-TW"), false);
+});
+
+test("keep duration only across small corrections on the same tab and recording", () => {
+  const old = { ...song, lengthMs: 295_000 };
+  const paused = { ...song, playing: false, at: 10 };
+  assert.equal(withKnownLength(null, old), old);
+  assert.equal(withKnownLength(song, old), old);
+  assert.equal(withKnownLength(old, null), null);
+  assert.deepEqual(withKnownLength(old, paused), { ...paused, lengthMs: old.lengthMs });
+  assert.deepEqual(withKnownLength(old, { ...old, lengthMs: 295_001 }), old);
+  for (const changed of [{ tabId: 2 }, { title: "Other" }, { artist: "New" }, { videoId: "b" }, { lengthMs: 340_000 }]) {
+    const next = { ...paused, ...changed };
+    assert.equal(withKnownLength(old, next), next);
+  }
 });
