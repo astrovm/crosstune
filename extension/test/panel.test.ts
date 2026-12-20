@@ -1653,6 +1653,24 @@ test("the open panel tracks the player, including late recording details and off
     reportDuration = true;
   });
 
+  await t.test("an idle tab without a duration cannot invalidate the original player's timing", async () => {
+    network.onLine = true;
+    reportDuration = false;
+    position.videoId = "idle-player";
+    position.positionMs = 11000;
+    position.durationMs = 295000;
+    await selectWithoutDuration(position.videoId);
+    const before = requests;
+    await clearPlayer();
+    await selectWithoutDuration(position.videoId, 2);
+    await clearPlayer();
+    await selectWithoutDuration(position.videoId);
+    await tick();
+    reportDuration = true;
+    assert.equal(requests, before);
+    assert.equal(words.children[0]?.classes.has("now"), true);
+  });
+
   await t.test("another video's preview cannot invalidate the first full clock", async () => {
     network.onLine = true;
     reportDuration = false;
@@ -2388,12 +2406,15 @@ test("the open panel tracks the player, including late recording details and off
         assert.equal(words.children[0]?.textContent, single || matchingFirst ? "Take 295" : "Take 340");
         network.onLine = !offline;
         const before = requests.length;
+        const writes = stateWrites.mock.callCount();
         if (storageFirst) {
           session["tab:1"] = { ...player, lengthMs: current.durationMs };
           changed();
           await settle();
+          assert.deepEqual(JSON.parse(words.dataset["recording"] ?? "{}"), session["tab:1"]);
         }
         await tick();
+        if (single && !storageFirst) assert.equal(stateWrites.mock.callCount(), writes, "the matching clock needs no redraw");
         assert.equal(words.children[0]?.classes.has("now"), false, "the live clock must not confirm the first take");
         if (single || matchingFirst) assert.equal(requests.length, before, "the preferred recording needs no second search");
         if (offline && !matchingFirst) {
@@ -2427,6 +2448,15 @@ test("the open panel tracks the player, including late recording details and off
       assert.equal(words.children[0]?.classes.has("now"), true);
       assert.equal(requests.length, count);
       if (scenario === "video") assert.equal(cancelled, true, "the replacement completed while the old video request was pending");
+      if (stage.startsWith("completed")) {
+        await clearPlayer();
+        network.onLine = false;
+        session["tab:1"] = player;
+        changed();
+        await settle();
+        assert.equal(words.children.length, 0, "an offline reopen must not retrieve the discarded 340-second copy");
+        assert.equal(requests.length, count);
+      }
       if (completed) return;
       assert.equal(requests.filter((url) => url.hostname === "lrclib.net").length, stage === "bare title" ? 2 : 1);
       assert.equal(requests.filter((url) => url.pathname === "/youtubei/v1/search").length, 1);
