@@ -331,7 +331,7 @@ function keepTiming(answer: Lyrics, player: TabSong): void {
   // can borrow the words but cannot confirm that they match its recording.
   // A live duration cannot confirm which of several matching recordings
   // the site picked by name. Let the full lookup choose with that duration.
-  entry.borrowed = answer.selectedByName || entry.song.tabId !== player.tabId || !fitsLength(entry.song.lengthMs ?? shortest, lengthMs);
+  entry.borrowed = answer.hasOtherTiming || entry.song.tabId !== player.tabId || !fitsLength(entry.song.lengthMs ?? shortest, lengthMs);
 }
 
 // The first duration can come from storage or a position reply. Even a
@@ -526,7 +526,7 @@ async function followMusic(): Promise<void> {
   // A search without a duration may have picked a different recording.
   // Even offline, keep its words readable without claiming a timed match.
   // A preview that already had a duration can still lend its timing offline.
-  const unranked = lyrics.selectedByName && remembered.some((entry) =>
+  const unranked = lyrics.hasOtherTiming && remembered.some((entry) =>
     entry.answer === lyrics && entry.song.lengthMs === undefined);
   if ((navigator.onLine || unranked) && cached(live).provisional.includes(lyrics)) {
     stopFollowing();

@@ -124,7 +124,7 @@ test("a YouTube Music lyrics page without a matching video cannot supply a previ
   assert.equal(answer.source, "youtube_music");
   assert.equal(answer.lines[0]?.text, FIRST_LINE);
   assert.equal("lengthMs" in answer, false);
-  assert.equal(answer.selectedByName, false, "the player supplied the video ID");
+  assert.equal(answer.hasOtherTiming, false, "the player supplied the video ID");
 });
 
 test("with no video to go by, YouTube Music's search finds it", async () => {
@@ -158,7 +158,11 @@ test("NetEase's words come without its credits, timed", async () => {
   assert.equal(lyrics.lengthMs, 295000);
   assert.deepEqual(lyrics.lines[0], { timeMs: 10_500, text: FIRST_LINE });
   assert.ok(!lyrics.words.includes("作词"));
-  assert.ok(net.asked.some((url) => url.includes("id=2016009")));
+  const request = net.asked.find((url) => url.startsWith(NETEASE_LYRIC));
+  assert.ok(request);
+  const params = new URL(request).searchParams;
+  assert.equal(params.get("id"), "2016009");
+  assert.equal(params.get("lv"), "1");
 });
 
 test("one NetEase match without a duration has no other recording to choose", async () => {
@@ -170,7 +174,7 @@ test("one NetEase match without a duration has no other recording to choose", as
   ]);
   const lyrics = found(await find(AFRICA, net));
   assert.equal(lyrics.lengthMs, undefined);
-  assert.equal(lyrics.selectedByName, false);
+  assert.equal(lyrics.hasOtherTiming, false);
 });
 
 test("a missing NetEase lyric object leaves the earlier plain words available", async () => {

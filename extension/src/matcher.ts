@@ -833,6 +833,18 @@ async function findOnYouTubeMusic(metadata: Metadata, apis: Apis, watchUrl: stri
     apis.youtubeMusicSearch(searchQuery(metadata), params),
     metadata.spotifyTrackUrl === undefined ? metadata : apis.withSpotifyAlbum(metadata, metadata.spotifyTrackUrl, abortAfter(timeoutMs / 2, done)),
   ]);
+  return youtubeMusicMatches(items, metadata, track, watchUrl)[0]?.url;
+}
+
+/** Lyrics need to know whether another playable recording could win when the player gives its length. */
+export async function youtubeMusicVideos(metadata: Metadata, apis: Apis): Promise<string[]> {
+  const items = await apis.youtubeMusicSearch(searchQuery(metadata), YOUTUBE_MUSIC_SONGS);
+  return youtubeMusicMatches(items, metadata, metadata, YOUTUBE_MUSIC_WATCH_URL)
+    .map((row) => row.url.slice(YOUTUBE_MUSIC_WATCH_URL.length));
+}
+
+function youtubeMusicMatches(items: Obj[], metadata: Metadata, track: Metadata, watchUrl: string) {
+  const isSong = metadata.type === "track";
   const found: { url: string; artist: string; lengthMs: number | undefined }[] = [];
   for (const item of items) {
     const columns = objects(item["flexColumns"]).map(columnText);
@@ -856,5 +868,5 @@ async function findOnYouTubeMusic(metadata: Metadata, apis: Apis, watchUrl: stri
   // A radio edit may find only the album track. A row over twice as long needs more than a matching name.
   const wanted = metadata.lengthMs;
   const eligible = isSong && wanted ? found.filter(({ lengthMs }) => (lengthMs ?? wanted) - wanted <= Math.max(wanted, SAME_LENGTH_MS)) : found;
-  return byLengthAndCredit(metadata, eligible, (row) => row.lengthMs, (row) => row.artist)[0]?.url;
+  return byLengthAndCredit(metadata, eligible, (row) => row.lengthMs, (row) => row.artist);
 }

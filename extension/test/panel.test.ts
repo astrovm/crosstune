@@ -2245,13 +2245,15 @@ test("the open panel tracks the player, including late recording details and off
 
   const completedSearches = ["completed video", "completed LRCLIB", "completed NetEase"];
   for (const scenario of ["search", "video", "words", "NetEase", "bare title", ...completedSearches,
+      "single video", "single LRCLIB", "duplicate video", "unrelated video", "duplicate NetEase", "unlabelled NetEase",
       ...completedSearches.map((name) => "offline " + name)]) {
     const offline = scenario.startsWith("offline ");
     const stage = scenario.replace(/^offline /, "");
     await t.test("a late duration reselects the recording during " + scenario, async (trial) => {
       await clearPlayer();
       network.onLine = true;
-      const completed = stage.startsWith("completed");
+      const single = /^(single|duplicate|unrelated|unlabelled) /.test(stage);
+      const completed = single || stage.startsWith("completed");
       const title = "Africa " + scenario;
       const tagged = stage === "bare title" ? title + " (Remastered)" : title;
       const player = { title: tagged, artist: "Toto", tabId: 1, at: 1, playing: true };
@@ -2270,6 +2272,10 @@ test("the open panel tracks the player, including late recording details and off
         const target = new URL(url);
         requests.push(target);
         if (target.hostname === "lrclib.net") {
+          if (stage === "single LRCLIB") return Response.json([
+            { trackName: title, artistName: "Toto", syncedLyrics: "[00:15.00]Take 295" },
+            { trackName: title, artistName: "Toto", duration: 295, plainLyrics: "Only plain words" },
+          ]);
           if (stage === "completed LRCLIB") return Response.json(recordings.map((duration, i) => ({
             trackName: title, artistName: "Toto", duration: i === 0 ? undefined : duration,
             syncedLyrics: (i === 0 ? "[00:10.00]" : "[00:15.00]") + "Take " + duration,
@@ -2286,16 +2292,20 @@ test("the open panel tracks the player, including late recording details and off
           const body = JSON.parse(String(init.body));
           if (target.pathname.endsWith("/search")) {
             if (stage === "search") await hold();
-            return Response.json({ contents: ids.map((videoId, i) => ({
+            const results = ids.map((videoId, i) => ({
               musicResponsiveListItemRenderer: {
                 playlistItemData: { videoId },
-                flexColumns: [title, "Toto • Toto IV • " + lengths[i]].map((text) => ({
+                flexColumns: [title, (stage === "unrelated video" && i === 0 ? "Other" : "Toto") + " • Toto IV • " + lengths[i]].map((text) => ({
                   musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text }] } },
                 })),
               },
-            })) });
+            }));
+            if (stage === "single video") return Response.json({ contents: results.slice(1) });
+            if (stage === "duplicate video") return Response.json({ contents: [results[1], results[1]] });
+            return Response.json({ contents: results });
           }
           if (target.pathname.endsWith("/next")) {
+            if (single && requests.filter((r) => r.pathname.endsWith("/next")).length > 1) return new Response(null, { status: 503 });
             const index = ids.indexOf(body.videoId);
             if (stage === "video" && index === 0) {
               assert.ok(init.signal);
@@ -2311,6 +2321,11 @@ test("the open panel tracks the player, including late recording details and off
           ] });
         }
         if (target.pathname.endsWith("/api/search/get")) {
+          if (stage.endsWith("NetEase") && single) {
+            const only = { name: title, artists: [{ name: "Toto" }], id: "295", duration: 0 };
+            const second = stage === "duplicate NetEase" ? { ...only, duration: 295000 } : { ...only, id: "other" };
+            return Response.json({ result: { songs: [only, second] } });
+          }
           return Response.json({ result: { songs: stage.endsWith("NetEase") ? recordings.map((duration) => ({
             id: String(duration), name: title, artists: [{ name: "Toto" }], duration: completed && duration === 340 ? 0 : duration * 1000,
           })) : [] } });
@@ -2327,11 +2342,12 @@ test("the open panel tracks the player, including late recording details and off
       changed();
       await settle();
       if (completed) {
-        assert.equal(words.children[0]?.textContent, "Take 340");
+        assert.equal(words.children[0]?.textContent, single ? "Take 295" : "Take 340");
         network.onLine = !offline;
         const before = requests.length;
         await tick();
         assert.equal(words.children[0]?.classes.has("now"), false, "the live clock must not confirm the first take");
+        if (single) assert.equal(requests.length, before, "one timed recording needs no second search");
         if (offline) {
           assert.equal(words.children[0]?.textContent, "Take 340", "the words are still readable");
           assert.equal(words.dataset["playback"], undefined);
