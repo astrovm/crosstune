@@ -6,7 +6,7 @@
 // TIDAL), which Playwright's Chromium can't; the extension is loaded through DevTools, as Chrome ignores
 // --load-extension. The sound is muted. SHOTS names a folder for a screenshot of each site as it was left.
 
-import { SITES, clickAvailable, noteLine, songOnTab } from "./site-check.ts";
+import { SITES, clickAvailable, noteLine, sitesToTry, songOnTab } from "./site-check.ts";
 import { POSITION_MESSAGE } from "../src/song.ts";
 import { chromium } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -35,13 +35,12 @@ async function clickFirst(page, selectors, timeout = 15_000) {
   return null;
 }
 
-const names = process.argv.slice(2);
-const chosen = names.length === 0 ? Object.keys(SITES) : names;
-for (const name of chosen) if (!Object.hasOwn(SITES, name)) throw new Error(`No site "${name}": ${Object.keys(SITES).join(", ")}`);
+const chosen = sitesToTry(process.argv.slice(2));
 
 const profile = process.env.PROFILE ?? (await mkdtemp(join(tmpdir(), "crosstune-sites-")));
 const context = await chromium.launchPersistentContext(profile, {
   ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chromium" }),
+  headless: process.env.HEADED !== "1",
   viewport: { width: 1280, height: 900 },
   ignoreDefaultArgs: ["--disable-extensions", "--disable-component-update"],
   args: ["--mute-audio", "--autoplay-policy=no-user-gesture-required", "--enable-unsafe-extension-debugging"],

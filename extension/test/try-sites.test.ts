@@ -5,7 +5,7 @@ import { POSITION_MESSAGE, tabKey } from "../src/song.ts";
 
 // Exercise the real command and its page callbacks with a restored player and a new tab.
 // No browser or account is needed. The browser test covers the content script itself.
-test("the site report credits only the selected tab, with two lines at different playback positions", async (t) => {
+for (const headed of [false, true]) test(`the site report credits only the selected tab as two lines advance (headed: ${headed})`, async (t) => {
   const output: string[] = [];
   const visited: string[] = [];
   const clicked: string[] = [];
@@ -64,16 +64,26 @@ test("the site report credits only the selected tab, with two lines at different
     }),
     close: async () => {},
   };
-  t.mock.method(chromium, "launchPersistentContext", async () => ({
-    browser: () => ({ newBrowserCDPSession: async () => ({ send: async () => ({ id: "test" }) }) }),
-    newPage: async () => page, close: async () => {},
-  }));
+  let headless;
+  let muted = false;
+  t.mock.method(chromium, "launchPersistentContext", async (_profile: string, options: { headless: boolean; args: string[] }) => {
+    headless = options.headless;
+    muted = options.args.includes("--mute-audio");
+    return {
+      browser: () => ({ newBrowserCDPSession: async () => ({ send: async () => ({ id: "test" }) }) }),
+      newPage: async () => page, close: async () => {},
+    };
+  });
   t.mock.method(Date, "now", () => now);
   t.mock.method(console, "log", (line: string) => output.push(line));
   const args = process.argv;
+  const env = process.env;
+  process.env = { ...env, HEADED: headed ? "1" : "0" };
   process.argv = ["node", "try-sites.mjs", "applemusic", "youtube", "deezer", "tidal"];
-  t.after(() => { process.argv = args; });
-  await import(new URL("../scripts/try-sites.mjs", import.meta.url).href);
+  t.after(() => { process.argv = args; process.env = env; });
+  await import(new URL(`../scripts/try-sites.mjs?headed=${headed}`, import.meta.url).href);
+  assert.equal(headless, !headed);
+  assert.ok(muted);
   assert.equal(reloads, 4);
   assert.deepEqual(visited, [
     "chrome-extension://test/panel.html",
@@ -101,6 +111,4 @@ test("the site report credits only the selected tab, with two lines at different
     lines: 2, following: false, lit: [], position: "", message: "",
   });
   assert.match(output[4] ?? "", /Playback action/);
-  process.argv = ["node", "try-sites.mjs", "constructor"];
-  await assert.rejects(import(new URL("../scripts/try-sites.mjs?invalid", import.meta.url).href), /No site "constructor": spotify, applemusic/);
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SITES, clickAvailable, noteLine, songOnTab, type Highlight } from "../scripts/site-check.ts";
+import { SITES, clickAvailable, noteLine, sitesToTry, songOnTab, type Highlight } from "../scripts/site-check.ts";
 import { serviceFor, SERVICES } from "../src/services.ts";
 import { tabKey } from "../src/song.ts";
 
@@ -68,4 +68,10 @@ test("every site has its own song link and only the two YouTube players use auto
     assert.equal(site.play.length === 0, name === "youtube" || name === "youtubemusic");
     for (const selector of site.play) assert.match(selector, /play|preview|Africa/i);
   }
+});
+
+test("the command defaults to every player, preserves the requested order and rejects inherited keys", () => {
+  assert.deepEqual(sitesToTry([]).sort(), [...SERVICES].sort());
+  assert.deepEqual(sitesToTry(["deezer", "spotify"]), ["deezer", "spotify"]);
+  assert.throws(() => sitesToTry(["spotify", "constructor"]), /No site "constructor": spotify, applemusic/);
 });

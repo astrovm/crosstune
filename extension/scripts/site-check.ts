@@ -13,6 +13,14 @@ export const SITES: Record<string, { url: string; consent?: string[]; play: stri
   youtube: { url: "https://www.youtube.com/watch?v=FTQbiNvZqaY", consent: ['button:has-text("Reject all")'], play: [] },
 };
 
+export function sitesToTry(names: string[]): string[] {
+  const chosen = names.length === 0 ? Object.keys(SITES) : names;
+  for (const name of chosen) {
+    if (!Object.hasOwn(SITES, name)) throw new Error(`No site "${name}": ${Object.keys(SITES).join(", ")}`);
+  }
+  return chosen;
+}
+
 export async function clickAvailable(selectors: string[], click: (selector: string) => Promise<boolean>): Promise<string | null> {
   for (const selector of selectors) {
     if (await click(selector).catch(() => false)) return selector;

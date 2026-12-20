@@ -20,7 +20,7 @@ npm run screenshots # the stores' 1280×800 screenshots in each language, in dis
 npm run icons       # the icons again from the app's store icon, when it changes
 ```
 
-For a signed-in check, close Chrome and set `PROFILE` to a dedicated Chrome user data directory where you already signed in. Keep your normal profile separate. The check mutes sound, disables link redirection in that profile and rejects tracking where it recognizes the prompt. It prefers the song's **Play** button on Apple Music and can still use **Preview**. Check the duration in the report. A click alone does not prove playback. The report counts lines in time only when the tested tab supplies the panel's song and two different lines light up as playback advances.
+For a signed-in check, close Chrome and set `PROFILE` to a dedicated Chrome user data directory where you already signed in. Keep your normal profile separate. Set `HEADED=1` to open a Chrome window for sites that do not support headless Chrome. The check mutes sound, disables link redirection in that profile and rejects tracking where it recognizes the prompt. It prefers the song's **Play** button on Apple Music and can still use **Preview**. Check the duration in the report. A click alone does not prove playback. The report counts lines in time only when the tested tab supplies the panel's song and two different lines light up as playback advances.
 
 ```bash
 PROFILE=/path/to/test-user-data CHROME=/opt/google/chrome/chrome npm run try:sites -- applemusic amazonmusic
