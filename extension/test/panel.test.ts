@@ -1506,15 +1506,19 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(requests, before + 1);
   });
 
-  for (const initial of ["known", "late"]) {
+  for (const initial of ["known", "late", "repeated"]) {
     for (const first of ["clock", "storage"]) {
       await t.test("an interrupted lookup keeps preview timing off until confirmed, " + initial + " preview and " + first + " first", async () => {
         network.onLine = true;
         position.videoId = "preview-different-timing-" + initial + "-" + first;
         position.positionMs = 11828;
         position.durationMs = 30000;
-        if (initial === "late") await selectWithoutDuration(position.videoId);
+        if (initial !== "known") await selectWithoutDuration(position.videoId);
         await select(1, position.videoId, position.durationMs);
+        if (initial === "repeated") {
+          await clearPlayer();
+          await select(1, position.videoId, position.durationMs);
+        }
         pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
         position.durationMs = 295200;
         await select(1, position.videoId, position.durationMs);

@@ -273,9 +273,11 @@ function draw(): void {
 
 // Keep lookup keys immutable. An exact query can have returned a different
 // take, and learning the live duration cannot make that sheet an exact match.
-function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyrics | null } {
+function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyrics[] } {
   const length = forSong.lengthMs;
-  let provisional: Lyrics | null = null;
+  // Reopening a preview can cache several copies. The visible one may
+  // differ from the newest fallback while the full recording loads.
+  const provisional: Lyrics[] = [];
   let exact: Lyrics | undefined;
   let closest: Lyrics | undefined;
   let bestGap = Infinity;
@@ -298,7 +300,7 @@ function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyr
     // Borrowing words from a preview can limit later offline replays. It
     // cannot establish which timing the full recording would return.
     if (timedFor === undefined || (!labelled && (afterPreview || !fitsLength(heardMs, length)))) {
-      provisional ??= answer;
+      provisional.push(answer);
       continue;
     }
     // Prefer the closest sheet, as in lookup. Break a tie with the original query.
@@ -338,7 +340,7 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   }
   // A replay can start online and lose the connection during lookup. Show
   // the same fitting sheet that would be available on an offline replay.
-  visible ??= provisional;
+  visible ??= provisional[0] ?? null;
   // A replay in another tab can outlive this request. Bind the timing now.
   if (visible !== null) keepTiming(visible, forSong.lengthMs);
   lyrics = visible;
@@ -384,7 +386,7 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
 function retry(): void {
   if (song === null) return;
   if (lyrics?.kind !== "found") void look(song);
-  else if (lyrics.lines.length > 0 && (!hasTiming(lyrics, song.lengthMs) || cached(song).provisional === lyrics)) void look(song, lyrics);
+  else if (lyrics.lines.length > 0 && (!hasTiming(lyrics, song.lengthMs) || cached(song).provisional.includes(lyrics))) void look(song, lyrics);
 }
 
 function recordingFor(previous: TabSong | null, selected: TabSong | null): TabSong | null {
@@ -456,10 +458,10 @@ async function followMusic(): Promise<void> {
     keepTiming(lyrics, position.durationMs);
     // Storage will now report the same length. Retry borrowed preview
     // timing here because that update will no longer trigger a lookup.
-    if (cached(live).provisional === lyrics) void look(live, lyrics);
+    if (cached(live).provisional.includes(lyrics)) void look(live, lyrics);
   }
   // Borrowed words stay readable while the site checks their timing.
-  if (navigator.onLine && cached(live).provisional === lyrics) {
+  if (navigator.onLine && cached(live).provisional.includes(lyrics)) {
     stopFollowing();
     return;
   }
