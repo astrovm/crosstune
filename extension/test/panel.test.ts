@@ -133,6 +133,12 @@ test("the open panel tracks the player, including late recording details and off
         : { plainLyrics: "Plain" };
       return Response.json(url.startsWith("https://lrclib.net/") ? [{ trackName: "Song", artistName: "Band", ...words }] : {});
     }
+    if (position.videoId === "preview-different-timing") {
+      return Response.json(url.startsWith("https://lrclib.net/") ? [
+        { trackName: "Song", artistName: "Band", syncedLyrics: "[00:10.00]Preview\n[04:20.00]End" },
+        { trackName: "Song", artistName: "Band", duration: 295, syncedLyrics: "[00:14.00]Recording\n[04:21.00]End" },
+      ] : {});
+    }
     if (position.videoId === "preview-unknown-length") {
       return Response.json([{ trackName: "Song", artistName: "Band", syncedLyrics: "[00:10.00]Full\n[04:20.00]End" }]);
     }
@@ -1363,6 +1369,42 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(words.children.length, 0);
     assert.equal(message.textContent, "lyricsOffline");
     network.onLine = true;
+  });
+
+  await t.test("timing inferred from a preview cannot displace a successful full recording lookup", async () => {
+    network.onLine = true;
+    position.videoId = "preview-different-timing";
+    position.durationMs = 30000;
+    position.positionMs = 11828;
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Preview");
+    assert.equal(words.classes.has("following"), false);
+    for (const online of [true, false]) {
+      network.onLine = online;
+      position.durationMs = 295200;
+      position.positionMs = 11828;
+      await select(1, position.videoId, position.durationMs);
+      assert.equal(words.children[0]?.textContent, "Recording");
+      await tick();
+      assert.equal(words.children[0]?.textContent, "Recording", "a clock poll must keep the chosen sheet");
+      assert.equal(words.children[0]?.classes.has("now"), false);
+      position.positionMs = 14200;
+      await tick();
+      assert.equal(words.children[0]?.classes.has("now"), true);
+      await clearPlayer();
+      network.onLine = false;
+      position.durationMs = 30001;
+      await select(2, position.videoId, position.durationMs);
+      await tick();
+      assert.equal(words.children[0]?.textContent, "Preview");
+      assert.equal(words.children[1]?.textContent, "End");
+      assert.equal(words.classes.has("following"), false);
+      await clearPlayer();
+    }
+    network.onLine = true;
+    position.durationMs = 295000;
+    position.positionMs = 11000;
   });
 
   await t.test("a successful full lookup keeps the preview's words readable offline", async () => {

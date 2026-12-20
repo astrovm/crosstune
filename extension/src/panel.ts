@@ -341,9 +341,13 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
     // A timing refresh must never replace a timed sheet with plain words.
     if (!hasTiming(answer, forSong.lengthMs)) return;
     if (hasTiming(visible, forSong.lengthMs)) {
-      // Retire a provisional copy for this take. Another query, such as a
-      // short preview, can still need its original words offline.
-      remembered = remembered.filter((entry) => entry.answer !== visible || !fitsLength(entry.song.lengthMs, forSong.lengthMs));
+      // A preview can still show its words offline. Its inferred duration
+      // must never outrank the timing returned for the full recording.
+      remembered = remembered.flatMap((entry) => {
+        if (entry.answer !== visible) return [entry];
+        if (fitsLength(entry.song.lengthMs, forSong.lengthMs)) return [];
+        return [{ song: entry.song, answer: { ...entry.answer, lines: [], lengthMs: entry.song.lengthMs } }];
+      });
     }
   }
   // A site that wouldn't answer may yet: that isn't kept.

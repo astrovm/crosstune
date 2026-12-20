@@ -394,6 +394,47 @@ try {
     await music.evaluate(() => window.go(1));
   });
 
+  await step("a preview keeps its words offline without taking over full recording timing", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: JSON.stringify([
+      { trackName: "Two Copies", artistName: "Toto", syncedLyrics: "[00:10.00]Preview\n[04:20.00]End" },
+      { trackName: "Two Copies", artistName: "Toto", duration: 295, syncedLyrics: "[00:14.00]Recording\n[04:21.00]End" },
+    ]) });
+    const play = async (seconds) => music.evaluate(async (length) => {
+      window.load(length);
+      window.say("Two Copies", "Toto");
+      await window.go(1);
+      document.querySelector("audio").pause();
+    }, seconds);
+    const preview = async () => {
+      await play(30);
+      await waitForWords(panel, "Preview");
+      assert.equal(await panel.locator("#words p.now").count(), 0);
+    };
+    const recording = async () => {
+      await play(295.2);
+      await waitForWords(panel, "Recording");
+      // Wait for a fresh clock poll after the lookup. This used to select the preview again.
+      await music.evaluate(() => { document.querySelector("audio").currentTime = 11.828; });
+      await panel.waitForFunction(() => JSON.parse(document.getElementById("words").dataset.playback ?? "null")?.positionMs === 11828);
+      assert.equal(await panel.locator("#words p.now").count(), 0);
+      await music.evaluate(() => { document.querySelector("audio").currentTime = 14.2; });
+      await panel.waitForFunction(() => document.querySelector("#words p.now")?.textContent === "Recording");
+    };
+    await panel.bringToFront();
+    await preview();
+    await recording();
+    await context.setOffline(true);
+    try {
+      await panel.waitForFunction(() => !navigator.onLine);
+      await preview();
+      await recording();
+    } finally {
+      await context.setOffline(false);
+      await music.evaluate((seconds) => { window.load(seconds); return window.go(1); }, LENGTH_S);
+    }
+  });
+
   await step("a site with no media element, SoundCloud: the words follow its progress bar, within the second", async () => {
     lyricsSites = nothing();
     lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Barely Audible"') });
