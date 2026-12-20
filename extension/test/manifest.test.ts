@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LYRICS_HOSTS, PLAYER_HOSTS, WATCHED_HOSTS } from "../src/hosts.ts";
 import { manifestFor } from "../src/manifest.ts";
+import { isOn } from "../src/services.ts";
 
 const chrome = manifestFor("chrome", "1.2.3");
 const firefox = manifestFor("firefox", "1.2.3");
@@ -39,7 +40,7 @@ test("Amazon Music plays songs but its links are not redirected", () => {
     assert.ok(script?.matches.includes("https://music.amazon.com/*"));
     assert.ok((manifest["host_permissions"] as string[]).includes("https://music.amazon.com/*"));
   }
-  assert.ok(!WATCHED_HOSTS.some((host) => host.endsWith("amazon.com")));
+  assert.ok(!WATCHED_HOSTS.some((host) => isOn(host, "amazon.com")));
 });
 
 test("the content script runs only on the music sites, each with host permission", () => {
