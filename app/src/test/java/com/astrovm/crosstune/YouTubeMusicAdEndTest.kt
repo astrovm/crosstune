@@ -2085,6 +2085,64 @@ class YouTubeMusicAdEndTest {
         }
     }
 
+    @Test
+    fun theFirstMetadataCanPrecedeTheFirstPlayingQueueItem() {
+        val ad = item(30_000, 101)
+        val song = item(240_000, 101)
+        for (lead in listOf(10L, AD_END_MS - 1, AD_END_MS)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad.copy(queueId = null), null, 10_000 - lead, 10_000 - lead)
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(ad, PlaybackClock(29_000, 39_000), 39_000, 39_000)
+            assertNull(history.heard(song, PlaybackClock(0, 40_000), 40_000, 40_000))
+            val result = history.heard(song, PlaybackClock(0, 40_500), 40_500, 40_500)
+            assertEquals("lead=$lead", if (lead < AD_END_MS) ad else null, result)
+        }
+    }
+
+    @Test
+    fun aSlowerRateCannotExplainPlaybackAcrossAStall() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (target in listOf(0L, 50_000L)) {
+            for (metadataFirst in listOf(true, false)) {
+                for (stalled in listOf(true, false)) {
+                    val history = YouTubeMusicAdEnd()
+                    history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+                    val current = if (metadataFirst) episode else ad
+                    history.heard(current, PlaybackClock(target, 40_000, speed = 2f), 40_000, 40_000)
+                    if (stalled) {
+                        for (at in listOf(40_250L, 40_390L)) {
+                            history.heard(current, PlaybackClock(target + 500, at, playing = false), at, at)
+                        }
+                    }
+                    val resume = PlaybackClock(target + 500, 40_400)
+                    val result = history.heard(episode, resume, 40_400, 40_400)
+                    val trace = "target=$target metadataFirst=$metadataFirst stalled=$stalled"
+                    assertEquals(trace, if (stalled) ad else null, result)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aDelayedSlowdownCannotProveANewClockOnTheNextQueueItem() {
+        val original = item(120_000, 101)
+        val inherited = original.copy(queueId = 102)
+        val song = item(240_000, 102)
+        for (immediate in listOf(false, true)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(original, PlaybackClock(0, 10_000, speed = 2f), 10_000, 10_000)
+            if (immediate) history.heard(original, PlaybackClock(200, 10_100), 10_100, 10_100)
+            history.heard(inherited, PlaybackClock(500, 10_400), 10_400, 10_400)
+            history.heard(inherited, PlaybackClock(2_000, 11_900), 11_900, 11_900)
+            val pause = PlaybackClock(2_000, 11_900, playing = false)
+            history.heard(inherited, null, 11_900, 11_900, pause)
+            history.heard(song, null, 11_910, 11_910, pause)
+            assertNull(history.heard(song, PlaybackClock(0, 12_000), 12_000, 12_000))
+        }
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
