@@ -52,6 +52,10 @@ internal class YouTubeMusicAdEnd {
     ) {
         val resumePosition: Long get() = bufferedPosition ?: first?.originPosition ?: 0
 
+        // The player can report the episode length while its clock still
+        // shows the last position in the ad. This is a wait, not a reset.
+        val stalledAtEnd: Boolean get() = bufferedPosition != null && abs(bufferedPosition - old.length) <= SteadyLengths.SAME_MS
+
         // Android can omit an established queue ID during a stall. A missing
         // number on its own is not enough to associate another playing item.
         fun matches(item: Item): Boolean =
@@ -65,12 +69,11 @@ internal class YouTubeMusicAdEnd {
 
     val waitingSince: Long? get() = end?.at
 
-    val sawReset: Boolean get() = last?.let { waitsFor(it.item) } == true
+    val sawReset: Boolean get() = last?.let { end?.first?.fits(it.item) } == true
 
     fun waitsFor(item: Item): Boolean {
         val pending = end ?: return false
-        val first = pending.first ?: return false
-        return pending.matches(item) && first.fits(item)
+        return pending.matches(item) && (pending.first?.fits(item) ?: pending.stalledAtEnd)
     }
 
     /**
@@ -123,7 +126,7 @@ internal class YouTubeMusicAdEnd {
         val matching = prior?.takeIf { it.saved.sameMetadata(known) }
         val saved = if (matching == null) known else known.copy(length = matching.saved.length)
         val inherited = matching != null && (same == null || same.inherited) && !matching.freshStart(clock, elapsed)
-        val metadataAt = if (prior != null && matching == null) elapsed else matching?.metadataAt
+        val metadataAt = if (prior != null && matching == null) prior.firstSeen(clock, elapsed) else matching?.metadataAt
         // Buffering can interrupt playback just before a pause. A stall alone
         // is no evidence that this recording or queue item has played.
         val report = if (clock != null && !clock.playing && matching != null) {
@@ -147,13 +150,19 @@ internal class YouTubeMusicAdEnd {
         return stall
     }
 
+    // The first read of new metadata can already include playback projected
+    // from a distinct start. A continuing old clock cannot date the new item.
+    private fun Report.firstSeen(now: PlaybackClock?, elapsed: Long): Long =
+        if (now?.playing == true && rewoundTo(now)) minOf(elapsed, now.start()) else elapsed
+
+    private fun Report.rewoundTo(now: PlaybackClock): Boolean {
+        val before = clock ?: return false
+        return if (before.playing) now.startsAfter(before) else before.positionMs - now.positionMs >= AD_END_MS
+    }
+
     private fun Report.freshStart(now: PlaybackClock?, elapsed: Long): Boolean {
         if (now?.playing != true || !now.nearStart(elapsed)) return false
-        if (clock != null) {
-            if (clock.playing && now.startsAfter(clock)) return true
-            // The queue may have changed while the previous position was stalled.
-            if (!clock.playing && clock.positionMs - now.positionMs >= AD_END_MS) return true
-        }
+        if (rewoundTo(now)) return true
         // A newly named item may already have started on the preceding queue ID.
         return metadataAt != null && elapsed - metadataAt in 0 until AD_END_MS && now.start() >= metadataAt
     }
@@ -162,7 +171,16 @@ internal class YouTubeMusicAdEnd {
     // Require playback of this item before remembering its first pause.
     private fun rememberPause(previous: Report?, current: Report, pause: PlaybackClock?): Pause? = when {
         previous == null || pause == null -> null
-        previous.played && previous.saved == current.saved -> Pause(current.saved, current.item.length, pause)
+        previous.clock != null && previous.played && previous.saved.queueId == current.saved.queueId -> {
+            // Both callbacks can read one snapshot with the new duration.
+            // Only attribute that pause to the old item if its clock agrees.
+            when {
+                previous.saved == current.saved -> Pause(previous.saved, current.item.length, pause)
+                abs(previous.clock.positionAt(pause.atMs) - pause.positionMs) <= SteadyLengths.SAME_MS ->
+                    Pause(previous.saved, previous.item.length, pause)
+                else -> null
+            }
+        }
         // A repeated pause can have a new timestamp. Keep the original deadline.
         else -> paused?.takeIf { it.clock.positionMs == pause.positionMs }?.onItem(current)
     }

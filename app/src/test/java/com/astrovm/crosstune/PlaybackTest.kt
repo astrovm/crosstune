@@ -4534,7 +4534,11 @@ class PlaybackTest {
         if (order == Midroll.AD_STALL || order == Midroll.STALLED_LENGTH) {
             music.isAt(PlaybackState.STATE_BUFFERING, 3_668_215_866, 101, position = 41_258, afterMs = 41_226)
         }
-        if (order == Midroll.STALLED_LENGTH) music.says(title, artist, 13_201_380, afterMs = 18)
+        if (order == Midroll.STALLED_LENGTH) {
+            music.says(title, artist, 13_201_380, afterMs = 18)
+            assertEquals(0L, seen.now().clock.positionMs)
+            assertTrue(seen.now().ad)
+        }
         val delay = when (order) {
             Midroll.AD_STALL, Midroll.LENGTH_FIRST -> 81L
             Midroll.STALLED_LENGTH -> 63L
@@ -4588,15 +4592,29 @@ class PlaybackTest {
     }
 
     @Test
-    fun aSkippedAdCanGiveTheSongLengthWhilePaused() {
+    fun aSkippedAdCanGiveTheSongLengthWhilePaused() = skippedAd(batched = false)
+
+    @Test
+    fun aSkippedAdsPauseAndSongLengthCanBeReadTogether() = skippedAd(batched = true)
+
+    private fun skippedAd(batched: Boolean) {
         allow()
         // Samsung, Issue #1289. Skip ad paused the ad, changed the length while paused,
         // then played the song from zero. Both starts have the very same timestamp.
         val song = MusicMetadata("Single song", "Performer")
         val music = youTubeMusic("Single song", "Performer", 42_730, updated = 3_668_476_985, item = 202)
         val seen = followed(song)
-        music.isAt(PlaybackState.STATE_PAUSED, 3_668_488_653, 202, 11_728, afterMs = 11_668)
-        music.says("Single song", "Performer", 265_311, afterMs = 25)
+        if (batched) {
+            // Both callbacks read the same current pair when the main thread catches up.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(11_693))
+            shadowOf(music).executeOnPlaybackStateChanged(recorded(PlaybackState.STATE_PAUSED, 3_668_488_653, 202, 11_728))
+            shadowOf(music).executeOnMetadataChanged(MediaMetadata.Builder(music.metadata)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, 265_311).build())
+            shadowOf(Looper.getMainLooper()).idle()
+        } else {
+            music.isAt(PlaybackState.STATE_PAUSED, 3_668_488_653, 202, 11_728, afterMs = 11_668)
+            music.says("Single song", "Performer", 265_311, afterMs = 25)
+        }
         assertFalse(seen.now().clock.playing)
         assertEquals(listOf(42_730L, 265_311L), keptLengths("Single song", "Performer"))
         music.isAt(PlaybackState.STATE_PLAYING, 3_668_488_755, 202, afterMs = 77)

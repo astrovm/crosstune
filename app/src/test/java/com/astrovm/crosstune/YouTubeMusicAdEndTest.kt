@@ -1210,6 +1210,69 @@ class YouTubeMusicAdEndTest {
         }
     }
 
+    @Test
+    fun aProjectedNewClockAndMetadataCanArriveTogetherBeforeTheQueueId() {
+        val history = YouTubeMusicAdEnd()
+        val ad = item(30_000, 27)
+        val next = item(240_000, 27)
+        history.heard(item(120_000, 26).copy(title = "Previous"), PlaybackClock(8_900, 9_900), 9_900, 9_900)
+        history.heard(ad.copy(queueId = 26), PlaybackClock(20, 10_020), 10_020, 10_020)
+        history.heard(ad, PlaybackClock(100, 10_100), 10_100, 10_100)
+        val first = PlaybackClock(0, 40_000)
+        history.heard(ad, first, 40_000, 40_000)
+        history.heard(next, first, 40_010, 40_010)
+        assertEquals(ad, history.heard(next, PlaybackClock(0, 40_500), 40_500, 40_500))
+    }
+
+    @Test
+    fun aStallAtTheCompletedAdWaitsWithoutClaimingAnEpisodeStart() {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        for (gap in listOf(0L, SteadyLengths.SAME_MS, SteadyLengths.SAME_MS + 1)) {
+            val history = YouTubeMusicAdEnd()
+            val playing = PlaybackClock(0, 10_000)
+            history.heard(ad, playing, 10_000, 10_000)
+            history.heard(episode, playing, 40_000, 40_000)
+            assertFalse(history.waitsFor(episode))
+            val stall = PlaybackClock(ad.length - gap, 40_010, playing = false)
+            history.heard(episode, stall, 40_010, 40_010)
+            assertEquals(gap <= SteadyLengths.SAME_MS, history.waitsFor(episode))
+            assertFalse(history.waitsFor(episode.copy(queueId = 99)))
+            assertFalse(history.sawReset)
+            history.heard(episode, PlaybackClock(90_000, 40_030), 40_030, 40_030)
+            assertTrue(history.sawReset)
+        }
+    }
+
+    @Test
+    fun aBatchedPauseCannotMoveAnUnidentifiedAdToANewQueueItem() {
+        val history = YouTubeMusicAdEnd()
+        val ad = item(30_000).copy(queueId = null)
+        val song = item(240_000, 27)
+        history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+        val pause = PlaybackClock(5_000, 15_000, playing = false)
+        history.heard(song, null, 15_010, 15_010, pause)
+        assertNull(history.heard(song, PlaybackClock(0, 15_100), 15_100, 15_100))
+    }
+
+    @Test
+    fun aBatchedPauseMustAgreeWithTheObservedPlaybackBeforeRemovingALength() {
+        val ad = item(120_000)
+        val next = item(240_000)
+        for (stall in listOf(false, true)) {
+            for (gap in listOf(-1_501L, -1_500L, 60L, 1_500L, 1_501L, 25_000L)) {
+                val history = YouTubeMusicAdEnd()
+                history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+                if (stall) history.heard(ad, PlaybackClock(5_000, 15_000, playing = false), 15_000, 15_000)
+                val pause = PlaybackClock(5_000 + gap, 15_000, playing = false)
+                history.heard(next, null, 15_010, 15_010, pause)
+                history.heard(next, null, 15_020, 15_020, pause)
+                val expected = if (gap in -1_500..1_500) ad else null
+                assertEquals("gap $gap, stall $stall", expected, history.heard(next, PlaybackClock(0, 15_100), 15_100, 15_100))
+            }
+        }
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
