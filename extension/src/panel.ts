@@ -269,25 +269,28 @@ function draw(): void {
 // Keep lookup keys immutable. An exact query can have returned a different
 // take, and learning the live duration cannot make that sheet an exact match.
 function cached(forSong: TabSong): Lyrics | undefined {
+  const length = forSong.lengthMs;
   let exact: Lyrics | undefined;
-  let compatible: Lyrics | undefined;
+  let closest: Lyrics | undefined;
+  let bestGap = Infinity;
   let offline: Lyrics | undefined;
   for (const { song: recording, answer } of remembered) {
     if (!sameRecording(recording, forSong)) continue;
-    const length = forSong.lengthMs;
-    if (recording.lengthMs === length) {
-      if (hasTiming(answer, length)) return answer;
-      exact ??= answer;
-    } else if (length !== undefined && answer.kind === "found" &&
-      fitsLength(recording.lengthMs, length) && fitsLength(answer.lengthMs, length)) {
-      if ((recording.lengthMs !== undefined || answer.lengthMs !== undefined) && hasTiming(answer, length)) {
-        compatible ??= answer;
-      }
-      // Plain words or unconfirmed timing are still readable without a network.
-      if (!navigator.onLine) offline ??= answer;
+    if (recording.lengthMs === length) exact ??= answer;
+    if (length === undefined || answer.kind !== "found" ||
+      !fitsLength(recording.lengthMs, length) || !fitsLength(answer.lengthMs, length)) continue;
+    // Plain words or unconfirmed timing are still readable without a network.
+    if (!navigator.onLine) offline ??= answer;
+    const timedFor = answer.lengthMs ?? recording.lengthMs;
+    if (timedFor === undefined || !hasTiming(answer, length)) continue;
+    // Prefer the closest sheet, as in lookup. Break a tie with the original query.
+    const gap = Math.abs(timedFor - length);
+    if (gap < bestGap || (gap === bestGap && recording.lengthMs === length)) {
+      closest = answer;
+      bestGap = gap;
     }
   }
-  return compatible ?? offline ?? exact;
+  return closest ?? offline ?? exact;
 }
 
 async function look(forSong: TabSong): Promise<void> {
@@ -324,7 +327,7 @@ function retry(): void {
 async function readSong(): Promise<void> {
   const selected = currentSong(songsIn(await chrome.storage.session.get(null)));
   const previous = song;
-  const next = withKnownLength(previous, selected, lyrics?.kind === "found" ? lyrics.lengthMs : undefined);
+  const next = withKnownLength(previous, selected, lyrics);
   const sameSong = next !== null && previous !== null && sameRecording(next, previous) && next.lengthMs === previous.lengthMs;
   // Even identical words in another tab or recording have their own playback clock.
   if (!sameSong || next.tabId !== previous.tabId) stopFollowing();
@@ -410,7 +413,7 @@ nodes.translateFailed.addEventListener("click", () => {
 });
 for (const event of ["wheel", "touchmove", "keydown"]) nodes.scroller.addEventListener(event, () => { scrolledAt = Date.now(); }, { passive: true });
 window.addEventListener("online", () => {
-  retry();
+  if (lyrics?.kind !== "found") retry();
   if (translating === "failed" || translating === "offline") translating = "idle";
   void translateWords();
 });

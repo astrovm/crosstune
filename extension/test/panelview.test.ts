@@ -71,8 +71,10 @@ test("keep duration only across small corrections on the same tab and recording"
   assert.deepEqual(withKnownLength(old, paused), { ...paused, lengthMs: old.lengthMs });
   assert.deepEqual(withKnownLength(old, { ...old, lengthMs: 295_001 }), old);
   const adjusted = { ...old, lengthMs: 297_000 };
-  assert.equal(withKnownLength(old, adjusted, 293_000), adjusted);
-  assert.deepEqual(withKnownLength(old, adjusted, 295_000), old);
+  assert.equal(withKnownLength(old, adjusted, { ...timed, lengthMs: 293_000 }), adjusted);
+  assert.deepEqual(withKnownLength(old, adjusted, { ...timed, lengthMs: 295_000 }), old);
+  assert.deepEqual(withKnownLength(old, adjusted, words), old);
+  assert.deepEqual(withKnownLength(old, adjusted, { kind: "none" }), old);
   for (const changed of [{ tabId: 2 }, { title: "Other" }, { artist: "New" }, { videoId: "b" }, { lengthMs: 340_000 }]) {
     const next = { ...paused, ...changed };
     assert.equal(withKnownLength(old, next), next);

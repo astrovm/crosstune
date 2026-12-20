@@ -7,10 +7,11 @@ import { untranslatedTag } from "./translation.ts";
 export { fitsLength } from "./lyrics.ts";
 
 /** Keep a known duration through rounding or unloading, only while this tab has the same recording. */
-export function withKnownLength(previous: TabSong | null, next: TabSong | null, timedFor?: number): TabSong | null {
+export function withKnownLength(previous: TabSong | null, next: TabSong | null, sheet: Lyrics | null = null): TabSong | null {
   if (previous === null || previous.lengthMs === undefined || next === null) return next;
   if (previous.tabId !== next.tabId || !sameRecording(previous, next) ||
-    !fitsLength(previous.lengthMs, next.lengthMs) || !fitsLength(timedFor, next.lengthMs)) return next;
+    !fitsLength(previous.lengthMs, next.lengthMs)) return next;
+  if (sheet?.kind === "found" && sheet.lines.length > 0 && !hasTiming(sheet, next.lengthMs)) return next;
   return { ...next, lengthMs: previous.lengthMs };
 }
 
