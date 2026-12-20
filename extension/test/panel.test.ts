@@ -1506,7 +1506,7 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(requests, before + 1);
   });
 
-  for (const initial of ["known", "late", "repeated"]) {
+  for (const initial of ["known", "late", "repeated", "closed early"]) {
     for (const first of ["clock", "storage"]) {
       await t.test("an interrupted lookup keeps preview timing off until confirmed, " + initial + " preview and " + first + " first", async () => {
         network.onLine = true;
@@ -1514,8 +1514,9 @@ test("the open panel tracks the player, including late recording details and off
         position.positionMs = 11828;
         position.durationMs = 30000;
         if (initial !== "known") await selectWithoutDuration(position.videoId);
+        if (initial === "closed early") await clearPlayer();
         await select(1, position.videoId, position.durationMs);
-        if (initial === "repeated") {
+        if (initial === "repeated" || initial === "closed early") {
           await clearPlayer();
           await select(1, position.videoId, position.durationMs);
         }
@@ -1583,6 +1584,22 @@ test("the open panel tracks the player, including late recording details and off
     window.dispatchEvent(new Event("online"));
     await settle();
     assert.equal(requests, before, "the full lookup already checked the timing");
+  });
+
+  await t.test("reopening before either player reports a length does not imply a preview", async () => {
+    network.onLine = true;
+    reportDuration = false;
+    position.videoId = "reopened-without-length";
+    position.positionMs = 11000;
+    position.durationMs = 295000;
+    await selectWithoutDuration(position.videoId);
+    await clearPlayer();
+    const before = requests;
+    await selectWithoutDuration(position.videoId);
+    await tick();
+    assert.equal(requests, before, "the first clock fits all lines");
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    reportDuration = true;
   });
 
   await t.test("a longer recording is not evidence of an earlier preview", async () => {
