@@ -8,11 +8,16 @@ gradle.projectsEvaluated {
                 t.doFirst { System.gc() }
                 t.maxHeapSize = "1408m"
                 t.maxParallelForks = 1
-                t.forkEvery = 10L
+                // Several Robolectric SDKs and Compose runtimes can stay resident
+                // together until the worker exits. Bound that lifetime on Rosetta.
+                t.forkEvery = 3L
                 t.jvmArgs(
                     "-XX:+UseSerialGC",
                     "-XX:MaxHeapFreeRatio=20",
                     "-XX:MinHeapFreeRatio=10",
+                    "-XX:-ShrinkHeapInSteps",
+                    "-XX:TrimNativeHeapInterval=5000",
+                    "-XX:TieredStopAtLevel=1",
                     "-XX:ReservedCodeCacheSize=64m",
                 )
             }

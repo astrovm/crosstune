@@ -1444,15 +1444,16 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         # A Test task's doFirst runs in the Gradle daemon before it forks a worker.
         self.assertIn('if (t.name != "growthTests") { t.doFirst { System.gc() }', " ".join(script.split()))
         self.assertEqual(script.count("System.gc()"), 1)
-        self.assertNotIn("ShrinkHeapInSteps", script)
-        self.assertNotIn("TrimNativeHeapInterval", script)
         for expected in (
             't.maxHeapSize = "1408m"',
             't.maxParallelForks = 1',
-            't.forkEvery = 10L',
+            't.forkEvery = 3L',
             '"-XX:+UseSerialGC"',
             '"-XX:MaxHeapFreeRatio=20"',
             '"-XX:MinHeapFreeRatio=10"',
+            '"-XX:-ShrinkHeapInSteps"',
+            '"-XX:TrimNativeHeapInterval=5000"',
+            '"-XX:TieredStopAtLevel=1"',
             '"-XX:ReservedCodeCacheSize=64m"',
         ):
             self.assertIn(expected, script)
