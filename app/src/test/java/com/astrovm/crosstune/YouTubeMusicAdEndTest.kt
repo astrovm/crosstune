@@ -1729,6 +1729,64 @@ class YouTubeMusicAdEndTest {
         }
     }
 
+    @Test
+    fun anOlderZeroCannotReopenTheWindowForARewind() {
+        for (metadataAt in listOf(40_510L, 41_595L, 41_610L)) {
+            checkLastStall(metadataAt, 41_590, 30_000, stale = 0)
+        }
+    }
+
+    @Test
+    fun aCompletedAdStaysCompleteWhenTheLastStallMovesAwayFromItsEnd() {
+        for (at in listOf(41_490L, 41_590L)) {
+            for (metadataAt in listOf(40_510L, at, 41_610L)) {
+                for (position in listOf(28_000L, 28_499L, 28_500L)) {
+                    checkLastStall(metadataAt, at, position)
+                    checkLastStall(metadataAt, at, position, stale = 50_000)
+                }
+            }
+        }
+    }
+
+    private fun checkLastStall(metadataAt: Long, at: Long, position: Long, stale: Long? = null) {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        for (rewind in listOf(0L, 60L, 61L, 1_000L)) {
+            val history = YouTubeMusicAdEnd()
+            fun read(clock: PlaybackClock, time: Long = clock.atMs) {
+                assertNull(history.heard(if (time < metadataAt) ad else episode, clock, time, time))
+            }
+            read(PlaybackClock(0, 10_000))
+            val complete = PlaybackClock(30_000, 40_500, playing = false)
+            read(complete)
+            if (metadataAt < at) read(complete, metadataAt)
+            read(PlaybackClock(position, at, playing = false))
+            if (stale != null) read(PlaybackClock(stale, 40_550, playing = false), at + 5)
+            val start = PlaybackClock(50_000, at + 10)
+            read(start)
+            if (metadataAt > start.atMs) read(start, metadataAt)
+            val resume = PlaybackClock(50_000 - rewind, 41_900)
+            val trace = "metadata=$metadataAt stall=$position@$at stale=$stale rewind=$rewind"
+            assertEquals(trace, if (rewind <= 60) ad else null, history.heard(episode, resume, 41_900, 41_900))
+        }
+    }
+
+    @Test
+    fun aRepeatedEarlierEpisodeStallCannotBackdateTheRestart() {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        for (resume in listOf(41_499L, 41_500L, 41_501L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(episode, PlaybackClock(50_000, 40_000), 40_000, 40_000)
+            val first = PlaybackClock(50_100, 40_100, playing = false)
+            history.heard(episode, first, 40_100, 40_100)
+            history.heard(episode, PlaybackClock(50_400, 40_400, playing = false), 40_400, 40_400)
+            history.heard(episode, first, 41_495, 41_495)
+            assertEquals(if (resume < 41_500) ad else null, history.heard(episode, PlaybackClock(50_400, resume), resume, resume))
+        }
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)

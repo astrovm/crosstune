@@ -4610,7 +4610,16 @@ class PlaybackTest {
     fun aRewindAfterTheTargetAndAStaleAdPositionKeepsBothLengths() =
         rewindAfterBuffering(50_000, 30_000, metadataFirst = false)
 
-    private fun rewindAfterBuffering(first: Long, last: Long, metadataFirst: Boolean = true) {
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterAnOldZeroArrivesLateKeepsBothLengths() = rewindAfterBuffering(30_000, 30_000, lateZero = true)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aLateZeroBeforeTheEpisodeDurationCannotEraseARecording() =
+        rewindAfterBuffering(30_000, 30_000, metadataFirst = false, lateZero = true)
+
+    private fun rewindAfterBuffering(first: Long, last: Long, metadataFirst: Boolean = true, lateZero: Boolean = false) {
         allow()
         val title = "Episode after two stalls"
         val artist = "Series"
@@ -4629,8 +4638,12 @@ class PlaybackTest {
         music.isAt(PlaybackState.STATE_BUFFERING, 40_550, 101, position = first, afterMs = if (metadataFirst) 40 else 50)
         AnsweredByNow.phone = 41_590
         music.isAt(PlaybackState.STATE_BUFFERING, 41_590, 101, position = last, afterMs = 1_040)
+        if (lateZero) {
+            AnsweredByNow.phone = 41_595
+            music.isAt(PlaybackState.STATE_BUFFERING, 40_550, 101, position = 0, afterMs = 5)
+        }
         AnsweredByNow.phone = 41_600
-        music.isAt(PlaybackState.STATE_PLAYING, 41_600, 101, position = 50_000, afterMs = 10)
+        music.isAt(PlaybackState.STATE_PLAYING, 41_600, 101, position = 50_000, afterMs = if (lateZero) 5 else 10)
         if (!metadataFirst) {
             AnsweredByNow.phone = 41_610
             music.says(title, artist, 240_000, afterMs = 10)
