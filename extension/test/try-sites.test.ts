@@ -17,18 +17,26 @@ for (const headed of [false, true]) test(`the site report credits only the selec
   let now = 0;
   const tabId = 9;
   const song = { tabId, at: 1, title: "Africa", artist: "Toto", playing: true };
+  const shown = () => {
+    if (site.includes("tidal") && second === 40) return { ...song, artist: "Cover" };
+    if (site.includes("deezer") && second === 40) return { ...song, title: "Rosanna" };
+    return song;
+  };
   const stale = { ...song, tabId: 8 };
   const words = {
     get hidden() { return second === 4; },
     classList: { contains: (key: string) => key === "following" && second !== 5 },
     querySelectorAll: (selector: string) => selector === "p:not(.gap)" ? ["One", "Two"] : [],
-    querySelector: (selector: string) => selector !== "p.now" || second === 6 ? null : { textContent: second < 9 ? "One" : "Two" },
+    querySelector: (selector: string) => selector !== "p.now" || second === 6 ? null : second === 3 ? { firstChild: null, textContent: "" } : {
+      firstChild: { textContent: second < 9 ? "One" : "Two" },
+      textContent: second === 8 ? "OneUno" : second < 9 ? "One" : "Two",
+    },
   };
   Object.assign(globalThis, {
     document: { getElementById: (key: string) => {
       if (key === "words") return words;
       if (key === "message") return { hidden: true, textContent: "old" };
-      return { textContent: key === "title" ? song.title : key === "artist" ? song.artist : "" };
+      return { textContent: key === "title" ? shown().title : key === "artist" ? shown().artist : "" };
     } },
     chrome: {
       tabs: {
@@ -37,14 +45,14 @@ for (const headed of [false, true]) test(`the site report credits only the selec
           assert.equal(id, tabId);
           assert.equal(message.type, POSITION_MESSAGE);
           if (site.includes("deezer")) return { positionMs: 3000, playing: false };
-          if (second === 1 || site.includes("tidal")) throw new Error("no listener yet");
+          if (second === 1 || site.includes("tidal") || (headed && second === 40)) throw new Error("no listener yet");
           return { positionMs: 1000 * second, durationMs: 295000, playing: true };
         },
       },
       storage: {
         local: { set: async () => {} },
         session: { get: async () => site.includes("youtube") ? { [tabKey(8)]: stale } : {
-          [tabKey(tabId)]: second < 4 || site.includes("deezer") ? song : { ...song, lengthMs: 295000 },
+          [tabKey(tabId)]: second < 4 || (headed && second === 40) || (second === 40 && !site.includes("apple")) ? shown() : { ...song, lengthMs: 295000 },
         } },
       },
     },
@@ -96,18 +104,18 @@ for (const headed of [false, true]) test(`the site report credits only the selec
   assert.deepEqual(JSON.parse(output[0] ?? ""), {
     site: "applemusic", landed: visited[2], started: clicked[0], named: "Africa / Toto (295 s)",
     lines: 2, following: true, lit: [{ text: "One", at: 7000 }, { text: "Two", at: 9000 }],
-    position: "40.0/295 s playing", message: "",
+    position: headed ? "39.0/295 s playing" : "40.0/295 s playing", message: "",
   });
   assert.deepEqual(JSON.parse(output[1] ?? ""), {
     site: "youtube", landed: visited[4], started: "autoplay requested",
     named: "", lines: 0, following: false, lit: [], position: "",
   });
   assert.deepEqual(JSON.parse(output[2] ?? ""), {
-    site: "deezer", landed: visited[6], started: "no play button", named: "Africa / Toto",
+    site: "deezer", landed: visited[6], started: "no play button", named: "Rosanna / Toto",
     lines: 2, following: false, lit: [], position: "3.0/? s paused", message: "",
   });
   assert.deepEqual(JSON.parse(output[3] ?? ""), {
-    site: "tidal", landed: visited[8], started: "no play button", named: "Africa / Toto (295 s)",
+    site: "tidal", landed: visited[8], started: "no play button", named: "Africa / Cover",
     lines: 2, following: false, lit: [], position: "", message: "",
   });
   assert.match(output[4] ?? "", /Playback action/);

@@ -31,7 +31,8 @@ test("the panel retries offline translations and restores repeated, skipped and 
       getElementById: (id: string) => id === "words" ? words : id === "translate-problem" ? problem : new ElementStub(),
     },
     chrome: {
-      permissions: { contains: async () => true },
+      // This installation has the original permissions but no Amazon Music access.
+      permissions: { contains: async ({ origins }: { origins: string[] }) => !origins.includes("https://music.amazon.com/*") },
       storage: {
         local: { get: async () => ({ translate: true }) },
         session: { get: async () => ({ "tab:1": { title: "Song", artist: "Band" } }) },

@@ -70,6 +70,7 @@ try {
       // A background panel skips position checks. Start with a fresh lyrics cache each time.
       await panel.bringToFront();
       await panel.reload();
+      let recording;
       for (let second = 0; second < WATCH_S; second++) {
         await page.waitForTimeout(1_000);
         const seen = await panel.evaluate(async ({ tabId, type }) => {
@@ -82,12 +83,16 @@ try {
             artist: document.getElementById("artist").textContent,
             message: document.getElementById("message").hidden ? "" : document.getElementById("message").textContent,
             lines: words.hidden ? 0 : words.querySelectorAll("p:not(.gap)").length,
-            lit: !words.hidden && words.classList.contains("following") ? words.querySelector("p.now")?.textContent ?? "" : "",
+            lit: !words.hidden && words.classList.contains("following") ? words.querySelector("p.now")?.firstChild?.textContent ?? "" : "",
           };
         }, { tabId, type: POSITION_MESSAGE });
         const song = songOnTab(seen.kept, tabId, seen);
         if (song === null) continue;
-        const named = `${song.title} / ${song.artist}${song.lengthMs === undefined ? "" : ` (${Math.round(song.lengthMs / 1000)} s)`}`;
+        // The player can unload while the tab still names the recording. Keep its last known duration.
+        const same = recording?.title === song.title && recording.artist === song.artist;
+        const length = song.lengthMs ?? (same ? recording.lengthMs : undefined);
+        recording = { ...song, lengthMs: length };
+        const named = `${song.title} / ${song.artist}${length === undefined ? "" : ` (${Math.round(length / 1000)} s)`}`;
         if (row.named !== named) Object.assign(row, { named, lines: 0, lit: [], position: "" });
         row.lines = Math.max(row.lines, seen.lines);
         row.message = seen.message;

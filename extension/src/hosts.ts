@@ -28,7 +28,9 @@ export const WILDCARD_HOSTS = ["*.spotify.link"] as const;
 // Amazon Music can play a song in the panel, but its links are never redirected.
 const AMAZON_PLAYER = "music.amazon.com";
 
-export const HOST_PERMISSIONS: string[] = [...WATCHED_HOSTS, AMAZON_PLAYER, ...API_HOSTS, ...LYRICS_HOSTS, ...WILDCARD_HOSTS].map((host) => `https://${host}/*`);
+// A user can keep the earlier grants without giving the extension access to Amazon Music.
+export const PANEL_PERMISSIONS = [...WATCHED_HOSTS, ...API_HOSTS, ...LYRICS_HOSTS, ...WILDCARD_HOSTS].map((host) => `https://${host}/*`);
+export const HOST_PERMISSIONS = [...PANEL_PERMISSIONS, `https://${AMAZON_PLAYER}/*`];
 
 /** Sites where the content script reads what is playing. */
 export const PLAYER_HOSTS = [
