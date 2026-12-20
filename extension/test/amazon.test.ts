@@ -15,6 +15,7 @@ test("install and update register a single player scoped to Amazon Music", async
   let revoked = async (_access: chrome.permissions.Permissions) => {};
   const stored: Record<string, { title: string }> = {};
   const stopped: unknown[] = [];
+  const openTabs: { id?: number }[] = [{ id: 3 }];
   let allowed = true;
   let closed = false;
   const scripts: chrome.scripting.RegisteredContentScript[] = [];
@@ -39,7 +40,7 @@ test("install and update register a single player scoped to Amazon Music", async
       },
       webNavigation: { onBeforeNavigate: event, onCommitted: { addListener: (fn: typeof navigate) => { navigate = fn; } } },
       tabs: {
-        onRemoved: { addListener: (fn: typeof removeTab) => { removeTab = fn; } }, query: async () => [],
+        onRemoved: { addListener: (fn: typeof removeTab) => { removeTab = fn; } }, query: async (filter: chrome.tabs.QueryInfo) => filter.url ? [] : openTabs,
         sendMessage: async (id: number, message: object) => {
           if (closed) throw new Error("Already closed");
           stopped.push([id, message]);
@@ -92,6 +93,15 @@ test("install and update register a single player scoped to Amazon Music", async
     await revoked({ origins: [amazon] });
     assert.deepEqual(stored, {});
   });
+  await t.test("revocation reaches idle players without a stored song or readable URL", async () => {
+    closed = false;
+    stopped.length = 0;
+    openTabs.push({ id: 8 }, {});
+    assert.deepEqual(stored, {});
+    await revoked({ origins: [amazon] });
+    assert.deepEqual(stopped, [3, 8].map((id) => [id, { type: "crosstune-stop-amazon" }]));
+  });
+
   await t.test("an unidentified page cannot publish a song and a missing song clears its tab", () => {
     receive(report, { id: "extension", tab: { id: 3 } });
     assert.deepEqual(stored, {});

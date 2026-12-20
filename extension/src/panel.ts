@@ -294,11 +294,18 @@ function cached(forSong: TabSong): Lyrics | undefined {
   return closest ?? readable ?? exact;
 }
 
+// Bind a sheet without a stated duration to the first player it fits.
+// A later replay or a rounded clock must not move that reference.
+function keepTiming(answer: Lyrics, lengthMs: number | undefined): void {
+  if (answer.kind === "found" && hasTiming(answer, lengthMs)) answer.lengthMs ??= lengthMs;
+}
+
 async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<void> {
   looking?.abort();
   // A reconnect can retry the same query whose cached timing failed.
-  const known = visible === null ? cached(forSong) : undefined;
-  if (known !== undefined) {
+  const known = cached(forSong);
+  if (known !== undefined && (visible === null || hasTiming(known, forSong.lengthMs))) {
+    keepTiming(known, forSong.lengthMs);
     lyrics = known;
     draw();
     return;
@@ -314,6 +321,7 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   if (visible !== null && answer.kind !== "found") return;
   // A site that wouldn't answer may yet: that isn't kept.
   if (answer.kind !== "unavailable") {
+    keepTiming(answer, forSong.lengthMs);
     remembered.unshift({ song: forSong, answer });
     if (remembered.length > REMEMBERED_SONGS) remembered.pop();
   }
@@ -352,8 +360,11 @@ async function readSong(): Promise<void> {
     looking?.abort();
     lyrics = null;
     draw();
-  } else if (!sameSong) void look(next);
-  else draw();
+  } else if (!sameSong) {
+    // A small correction can invalidate timing without changing the words.
+    const correction = previous?.tabId === next.tabId && sameRecording(previous, next) && fitsLength(previous.lengthMs, next.lengthMs);
+    void look(next, correction && lyrics?.kind === "found" && lyrics.lines.length > 0 ? lyrics : null);
+  } else draw();
 }
 
 async function askPosition(tabId: number): Promise<PlayerPosition | null> {
@@ -383,10 +394,13 @@ async function followMusic(): Promise<void> {
     lyrics = known;
     draw();
   }
-  if (source.lengthMs === undefined && follows(lyrics, position)) song = live;
   if (!follows(lyrics, position)) {
     stopFollowing();
     return;
+  }
+  if (source.lengthMs === undefined) {
+    song = live;
+    keepTiming(lyrics, position.durationMs);
   }
   nodes.words.classList.add("following");
   // Keep the clock that actually lit this line with the display. A separate poll of the

@@ -94,10 +94,13 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.permissions.onRemoved.addListener(async ({ origins }) => {
   if (!origins?.includes(AMAZON_MATCH)) return;
   checking.clear();
+  // Idle players have no stored song, and after revocation the browser
+  // can hide their URLs. Only our Amazon script acts on this message.
+  for (const tab of await chrome.tabs.query({})) {
+    if (tab.id !== undefined) void chrome.tabs.sendMessage(tab.id, { type: STOP_AMAZON }).catch(() => {});
+  }
   for (const song of songsIn(await chrome.storage.session.get(null))) {
-    if (!song.amazon) continue;
-    forgetTab(song.tabId);
-    void chrome.tabs.sendMessage(song.tabId, { type: STOP_AMAZON }).catch(() => {});
+    if (song.amazon) forgetTab(song.tabId);
   }
 });
 

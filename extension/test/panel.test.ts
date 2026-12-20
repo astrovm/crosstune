@@ -805,6 +805,86 @@ test("the open panel tracks the player, including late recording details and off
     reportDuration = true;
   });
 
+  await t.test("a duration correction after reconnect keeps readable words when timing cannot be refreshed", async () => {
+    network.onLine = true;
+    position.videoId = "shortened-after-reconnect";
+    position.durationMs = 295000;
+    await select(1, position.videoId);
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Long");
+    network.onLine = false;
+    window.dispatchEvent(new Event("offline"));
+    network.onLine = true;
+    unavailable = true;
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    const before = requests;
+    position.durationMs = 293000;
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    unavailable = false;
+    assert.ok(requests > before);
+    assert.deepEqual(words.children.map((line) => line.textContent), ["Long", "End"]);
+    assert.equal(words.classes.has("following"), false);
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Short");
+    assert.equal(words.classes.has("following"), true);
+  });
+
+  for (const liveFirst of [true, false]) {
+    await t.test("a learned duration constrains offline replay in a new tab, live position first: " + liveFirst, async () => {
+      network.onLine = true;
+      reportDuration = false;
+      position.videoId = "learned-" + liveFirst;
+      position.durationMs = 295000;
+      await selectWithoutDuration(position.videoId);
+      const original = words.children[0]?.textContent;
+      assert.ok(original);
+      if (liveFirst) await tick();
+      network.onLine = false;
+      await select(1, position.videoId, position.durationMs);
+      await tick();
+      assert.equal(words.children[0]?.classes.has("now"), true);
+      await select(2, position.videoId, 295001);
+      assert.equal(words.children[0]?.textContent, original);
+      const before = requests;
+      position.durationMs = 340000;
+      await select(3, position.videoId, position.durationMs);
+      await tick();
+      assert.equal(words.classes.has("following"), false, "the other recording needs its own timing");
+      assert.equal(words.children.length, 0);
+      network.onLine = true;
+      window.dispatchEvent(new Event("online"));
+      await settle();
+      await tick();
+      assert.ok(requests > before);
+      assert.notEqual(words.children[0]?.textContent, original);
+      assert.equal(words.children[0]?.classes.has("now"), true);
+      reportDuration = true;
+      position.durationMs = 295000;
+    });
+  }
+
+  await t.test("rounding an offline replay never changes the timing established at lookup", async () => {
+    network.onLine = true;
+    reportDuration = false;
+    position.videoId = "rounded-replay";
+    position.durationMs = 295000;
+    await select(1, position.videoId);
+    const line = words.children[0]?.textContent;
+    assert.ok(line);
+    network.onLine = false;
+    await clearPlayer();
+    await select(2, position.videoId, 297000);
+    assert.equal(words.children[0]?.textContent, line);
+    await clearPlayer();
+    await select(3, position.videoId, 299000);
+    reportDuration = true;
+    assert.equal(words.children.length, 0, "the second replay is four seconds from the original duration");
+  });
+
   await t.test("the cache keeps the last 30 recordings and drops older answers", async () => {
     network.onLine = true;
     position.videoId = "cache";
