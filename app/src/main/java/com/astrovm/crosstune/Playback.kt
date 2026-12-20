@@ -771,12 +771,12 @@ internal class MediaSessionPlayback(
         return !was.sawStart(state, next.clock) && !was.sawMark(next, until)
     }
 
-    /** Read what's current. A callback can arrive after the getter has gone on to a newer start. */
     private fun MediaController.playbackHeard(metadata: MediaMetadata?, state: PlaybackState?) {
         heardClock(metadata, state)
         val history = adEnds[sessionToken] ?: return
         val clock = state?.adClock()
-        val old = history.heard(adItem(metadata, state), clock, SystemClock.uptimeMillis(), now()) ?: return
+        val pause = state?.takeIf { it.state == PlaybackState.STATE_PAUSED }?.saidClock()
+        val old = history.heard(adItem(metadata, state), clock, SystemClock.uptimeMillis(), now(), pause) ?: return
         lengths.forget(old.title.orEmpty(), old.artist.orEmpty(), old.length, packageName)
         // Another screen may have seen the provisional origin before the length, and learnt its lead.
         val learnt = late[sessionToken]

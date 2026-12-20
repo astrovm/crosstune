@@ -346,6 +346,88 @@ class YouTubeMusicAdEndTest {
         assertEquals(item(30_000), shorterAfterEnd.heard(item(15_000), PlaybackClock(0, 40_250), 40_250, 40_250))
     }
 
+    @Test
+    fun aPausedSkipRequiresAQuickRewindAndAChangedLengthOnTheSameItem() {
+        val at = 100_000L
+        fun skip(old: Long = 30_000, next: Long = 240_000, jump: Long = 5_000, delay: Long = 300,
+                 position: Long = 0, changedId: Boolean = false, buffered: Boolean = false): YouTubeMusicAdEnd.Item? {
+            val history = YouTubeMusicAdEnd()
+            val before = item(old)
+            val after = item(next, if (changedId) 452 else 451)
+            val pause = PlaybackClock(jump, at, playing = false)
+            history.heard(before, PlaybackClock(0, at - jump), at - jump, at - jump)
+            assertNull(history.heard(before, null, at, at, pause))
+            assertNull(history.heard(after, null, at, at, pause))
+            val start = PlaybackClock(position, at + delay)
+            if (buffered) assertNull(history.heard(after, start.copy(playing = false), at + delay, at + delay))
+            return history.heard(after, start, at + delay, at + delay)
+        }
+
+        assertEquals(item(30_000), skip(buffered = true))
+        assertNull(skip(changedId = true))
+        assertNull(skip(old = 0))
+        assertNull(skip(old = 4_999))
+        assertEquals(item(5_000), skip(old = 5_000))
+        assertNull(skip(old = LONGEST_AD_MS))
+        assertEquals(item(LONGEST_AD_MS - 1), skip(old = LONGEST_AD_MS - 1))
+        assertNull(skip(next = LONGEST_AD_MS - 1))
+        assertEquals(item(30_000), skip(next = LONGEST_AD_MS))
+        assertNull(skip(old = LONGEST_AD_MS - SteadyLengths.SAME_MS, next = LONGEST_AD_MS))
+        assertEquals(item(30_000), skip(delay = AD_END_MS - 1))
+        assertNull(skip(delay = AD_END_MS))
+        assertNull(skip(delay = -1))
+        assertEquals(item(30_000), skip(delay = 0))
+        assertNull(skip(position = AD_END_MS))
+        assertNull(skip(position = 1, jump = AD_END_MS))
+        assertEquals(item(30_000), skip(position = 1, jump = AD_END_MS + 1))
+    }
+
+    @Test
+    fun neitherAnOrdinaryResumeNorAStopCanCarryAPauseToANewSongLength() {
+        val history = YouTubeMusicAdEnd()
+        val pause = PlaybackClock(5_000, 15_000, playing = false)
+        val old = item(30_000)
+        val next = item(240_000)
+        history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(old, null, 15_000, 15_000, pause)
+        assertNull(history.heard(next, PlaybackClock(0, 15_020), 15_020, 15_020))
+        assertNull(history.heard(next, PlaybackClock(0, 15_030), 15_030, 15_030))
+
+        history.heard(old, null, 15_040, 15_040, pause)
+        history.heard(next, null, 15_050, 15_050, pause)
+        history.heard(next, null, 15_060, 15_060)
+        assertNull(history.heard(next, PlaybackClock(0, 15_070), 15_070, 15_070))
+    }
+
+    @Test
+    fun aMidrollSeekMustLeaveAShortAdAtItsEndAndRestartBeforeTheDeadline() {
+        fun resume(duration: Long = 30_000, extra: Long = 10_000, before: Long = 0, delay: Long = 500,
+                   length: Long = 500_000, moved: Long = 0): YouTubeMusicAdEnd.Item? {
+            val old = item(duration)
+            val episode = item(length)
+            val history = YouTubeMusicAdEnd()
+            val at = 10_000 + duration - before
+            history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000)
+            val first = PlaybackClock(duration + extra, at)
+            assertNull(history.heard(old, first, at, at))
+            assertNull(history.heard(episode, first, at, at))
+            return history.heard(episode, first.copy(positionMs = first.positionMs + moved, atMs = at + delay), at + delay, at + delay)
+        }
+        assertNull(resume(length = 60_000))
+        assertEquals(item(30_000), resume(length = LONGEST_AD_MS))
+        assertNull(resume(extra = 470_000))
+        assertEquals(item(30_000), resume(extra = 469_999))
+        assertNull(resume(moved = -SAME_CLOCK_MS - 1))
+        assertEquals(item(30_000), resume(moved = SAME_CLOCK_MS))
+        assertNull(resume(duration = LONGEST_AD_MS))
+        assertEquals(item(LONGEST_AD_MS - 1), resume(duration = LONGEST_AD_MS - 1))
+        assertNull(resume(extra = SteadyLengths.SAME_MS))
+        assertEquals(item(30_000), resume(extra = SteadyLengths.SAME_MS + 1))
+        assertNull(resume(before = SteadyLengths.SAME_MS + 1))
+        assertNull(resume(delay = AD_END_MS))
+        assertEquals(item(30_000), resume(delay = AD_END_MS - 1))
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)

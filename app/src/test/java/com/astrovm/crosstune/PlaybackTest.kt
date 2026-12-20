@@ -4486,6 +4486,50 @@ class PlaybackTest {
     }
 
     @Test
+    fun aSeekAcrossAPodcastAdWaitsForTheActualResume() {
+        allow()
+        // Samsung, YouTube Music 9.50.51. The player gives the target while it still says the
+        // ad's length. It then buffers there and repeats the target 527 ms after the first report.
+        val title = "Long episode"
+        val artist = "Episode series"
+        val music = youTubeMusic(title, artist, 13_201_380, updated = 3_668_017_753, item = 101)
+        val seen = followed(MusicMetadata(title, artist))
+        assertEquals(13_201_380L, seen.now().durationMs)
+        music.says(title, artist, 13_201_000, afterMs = 156_631)
+        music.says(title, artist, 41_258, afterMs = 70)
+        music.isAt(PlaybackState.STATE_PLAYING, 3_668_174_608, 101, afterMs = 154)
+        music.says(title, artist, 41_258, afterMs = 32)
+        assertTrue(seen.now().ad)
+        music.isAt(PlaybackState.STATE_PLAYING, 3_668_215_947, 101, position = 1_761_991, afterMs = 41_307)
+        music.says(title, artist, 13_201_380, afterMs = 18)
+        music.isAt(PlaybackState.STATE_BUFFERING, 3_668_216_473, 101, position = 1_761_991, afterMs = 508)
+        music.isAt(PlaybackState.STATE_PLAYING, 3_668_216_474, 101, position = 1_761_991, afterMs = 1)
+        music.says(title, artist, 13_201_380, afterMs = 25)
+        assertFalse(seen.now().ad)
+        assertEquals(PlaybackClock(1_761_991, 3_668_216_474), seen.now().clock)
+        assertEquals(listOf(13_201_380L), keptLengths(title, artist))
+    }
+
+    @Test
+    fun aSkippedAdCanGiveTheSongLengthWhilePaused() {
+        allow()
+        // Samsung, Issue #1289. Skip ad paused the ad, changed the length while paused,
+        // then played the song from zero. Both starts have the very same timestamp.
+        val song = MusicMetadata("Single song", "Performer")
+        val music = youTubeMusic("Single song", "Performer", 42_730, updated = 3_668_476_985, item = 202)
+        val seen = followed(song)
+        music.isAt(PlaybackState.STATE_PAUSED, 3_668_488_653, 202, 11_728, afterMs = 11_668)
+        music.says("Single song", "Performer", 265_311, afterMs = 25)
+        assertFalse(seen.now().clock.playing)
+        assertEquals(listOf(42_730L, 265_311L), keptLengths("Single song", "Performer"))
+        music.isAt(PlaybackState.STATE_PLAYING, 3_668_488_755, 202, afterMs = 77)
+        music.isAt(PlaybackState.STATE_PLAYING, 3_668_488_755, 202, afterMs = 1)
+        assertFalse(seen.now().ad)
+        assertEquals(PlaybackClock(0, 3_668_488_755), seen.now().clock)
+        assertEquals(listOf(265_311L), keptLengths("Single song", "Performer"))
+    }
+
+    @Test
     fun anEpisodeGoesOnFromWhereItWasAfterAnAdInItsMiddle() {
         allow()
         // Recorded on the Samsung (Issue #1289): free YouTube Music names a podcast's episode with no artist, and plays an ad
