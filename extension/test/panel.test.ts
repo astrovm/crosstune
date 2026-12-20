@@ -1852,9 +1852,18 @@ test("the open panel tracks the player, including late recording details and off
     position.durationMs = 295000;
     await select(1, position.videoId);
     await tick();
-    network.onLine = true;
     assert.equal(words.children[0]?.textContent, "Full");
     assert.equal(words.children[0]?.classes.has("now"), true);
+    await clearPlayer();
+    // Borrowing timing offline must leave the original preview readable,
+    // including when its clock is rounded differently on the next visit.
+    position.durationMs = 30001;
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    position.durationMs = 295000;
+    network.onLine = true;
+    assert.equal(words.children[0]?.textContent, "Full");
+    assert.equal(words.classes.has("following"), false);
   });
 
   await t.test("a stored correction between identical sheets leaves the line in place", async () => {
@@ -2348,7 +2357,12 @@ test("the open panel tracks the player, including late recording details and off
   });
 
   for (const first of ["clock", "storage"]) {
-    await t.test("a confirmed replay keeps its duration after closing before the first clock, " + first + " first", async () => {
+    await t.test("a confirmed replay keeps its duration after closing before the first clock, " + first + " first", async (trial) => {
+      trial.after(() => {
+        network.onLine = true;
+        reportDuration = true;
+        position.durationMs = 295000;
+      });
       network.onLine = true;
       position.videoId = "closed-before-first-clock-" + first;
       position.durationMs = 295000;
@@ -2380,8 +2394,6 @@ test("the open panel tracks the player, including late recording details and off
       assert.equal(words.children[0]?.textContent, original);
       assert.equal(words.classes.has("following"), true);
       assert.equal(requests, before);
-      network.onLine = true;
-      reportDuration = true;
     });
   }
 
