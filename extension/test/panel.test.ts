@@ -86,7 +86,7 @@ test("the open panel tracks the player, including late recording details and off
   const sent: string[][] = [];
   const network = { onLine: true };
   Object.defineProperty(globalThis, "navigator", { value: network, configurable: true });
-  t.mock.timers.enable({ apis: ["setInterval"] });
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     if (translated) {
       if (url.startsWith("https://lrclib.net/")) {
@@ -107,8 +107,9 @@ test("the open panel tracks the player, including late recording details and off
     }
     if (unavailable) return new Response(null, { status: 503 });
     if (position.videoId.startsWith("shortened")) {
+      const end = position.videoId === "shortened-at-end" ? "54.90" : "54.00";
       return Response.json([
-        { trackName: "Song", artistName: "Band", duration: 295, syncedLyrics: "[00:10.00]Long\n[04:54.00]End" },
+        { trackName: "Song", artistName: "Band", duration: 295, syncedLyrics: `[00:10.00]Long\n[04:${end}]End` },
         { trackName: "Song", artistName: "Band", duration: 293, syncedLyrics: "[00:10.00]Short\n[04:50.00]End" },
       ]);
     }
@@ -139,6 +140,12 @@ test("the open panel tracks the player, including late recording details and off
   });
   const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
   const tick = async () => { t.mock.timers.tick(300); await settle(); };
+  const finishRetries = async () => {
+    for (let retry = 0; retry < 2; retry++) {
+      t.mock.timers.tick(1000);
+      await settle();
+    }
+  };
   await import("../src/panel.ts");
   await settle();
   await tick();
@@ -821,9 +828,10 @@ test("the open panel tracks the player, including late recording details and off
     const before = requests;
     position.durationMs = 293000;
     await select(1, position.videoId, position.durationMs);
+    await finishRetries();
     await tick();
     unavailable = false;
-    assert.ok(requests > before);
+    assert.ok(requests >= before + 3);
     assert.deepEqual(words.children.map((line) => line.textContent), ["Long", "End"]);
     assert.equal(words.classes.has("following"), false);
     window.dispatchEvent(new Event("online"));
@@ -883,6 +891,105 @@ test("the open panel tracks the player, including late recording details and off
     await select(3, position.videoId, 299000);
     reportDuration = true;
     assert.equal(words.children.length, 0, "the second replay is four seconds from the original duration");
+  });
+
+  await t.test("an offline preview cannot claim an unlabelled sheet whose last line comes after the preview", async () => {
+    network.onLine = true;
+    reportDuration = false;
+    position.videoId = "unlabelled-then-preview";
+    position.durationMs = 295000;
+    await selectWithoutDuration(position.videoId);
+    const line = words.children[0]?.textContent;
+    assert.ok(line);
+    network.onLine = false;
+    await clearPlayer();
+    position.durationMs = 15000;
+    await select(2, position.videoId, 15000);
+    await tick();
+    assert.equal(words.classes.has("following"), false);
+    await clearPlayer();
+    position.durationMs = 295000;
+    await select(1, position.videoId, 295000);
+    await tick();
+    reportDuration = true;
+    assert.equal(words.children[0]?.textContent, line);
+    assert.equal(words.classes.has("following"), true);
+  });
+
+  await t.test("an unavailable replacement in another tab cannot keep this tab's words", async () => {
+    network.onLine = true;
+    position.videoId = "shortened-other-tab";
+    position.durationMs = 295000;
+    await select(1, position.videoId);
+    assert.equal(words.children[0]?.textContent, "Long");
+    unavailable = true;
+    await select(2, position.videoId, 293000);
+    try {
+      await finishRetries();
+      assert.equal(message.textContent, "lyricsUnavailable");
+      assert.equal(words.children.length, 0);
+    } finally {
+      unavailable = false;
+    }
+  });
+
+  await t.test("a live clock alone can establish the recording before the tab closes", async () => {
+    network.onLine = true;
+    reportDuration = false;
+    position.videoId = "live-only";
+    position.durationMs = 295000;
+    await selectWithoutDuration(position.videoId);
+    await tick();
+    assert.equal(words.classes.has("following"), true);
+    await clearPlayer();
+    network.onLine = false;
+    await select(2, position.videoId, 340000);
+    reportDuration = true;
+    assert.equal(message.textContent, "lyricsOffline");
+    assert.equal(words.children.length, 0);
+  });
+
+  await t.test("successive live corrections cannot move the stored duration", async () => {
+    network.onLine = true;
+    position.videoId = "successive-clocks";
+    position.durationMs = 297000;
+    await select(1, position.videoId, 295000);
+    await tick();
+    assert.equal(words.classes.has("following"), true);
+    position.durationMs = 299000;
+    await tick();
+    assert.equal(words.classes.has("following"), false);
+    position.durationMs = 295000;
+  });
+
+  await t.test("a duration can arrive before the first words have loaded", async () => {
+    network.onLine = true;
+    position.videoId = "stored-while-loading";
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    await selectWithoutDuration(position.videoId);
+    await select(1, position.videoId);
+    replyWithLyrics();
+    await settle();
+    await tick();
+    assert.equal(words.classes.has("following"), true);
+  });
+
+  await t.test("the closest cached duration must still fit the last sung line", async () => {
+    network.onLine = true;
+    position.videoId = "shortened-at-end";
+    await select(1, position.videoId, 295000);
+    assert.equal(words.children[0]?.textContent, "Long");
+    await select(1, position.videoId, 293000);
+    assert.equal(words.children[0]?.textContent, "Short");
+    await clearPlayer();
+    network.onLine = false;
+    position.durationMs = 294500;
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Short");
+    assert.equal(words.classes.has("following"), true);
+    network.onLine = true;
+    position.durationMs = 295000;
   });
 
   await t.test("the cache keeps the last 30 recordings and drops older answers", async () => {

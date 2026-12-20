@@ -102,6 +102,17 @@ test("install and update register a single player scoped to Amazon Music", async
     assert.deepEqual(stopped, [3, 8].map((id) => [id, { type: "crosstune-stop-amazon" }]));
   });
 
+  await t.test("a pending grant cannot publish a first song after revocation", async (check) => {
+    let finish = (_granted: boolean) => {};
+    const delayed = new Promise<boolean>((resolve) => { finish = resolve; });
+    check.mock.method(chrome.permissions, "contains", () => delayed);
+    receive(report, amazonTab);
+    await revoked({ origins: [amazon] });
+    finish(true);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(stored, {});
+  });
+
   await t.test("an unidentified page cannot publish a song and a missing song clears its tab", () => {
     receive(report, { id: "extension", tab: { id: 3 } });
     assert.deepEqual(stored, {});
