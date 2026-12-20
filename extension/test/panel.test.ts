@@ -134,10 +134,11 @@ test("the open panel tracks the player, including late recording details and off
       return Response.json(url.startsWith("https://lrclib.net/") ? [{ trackName: "Song", artistName: "Band", ...words }] : {});
     }
     if (position.videoId.startsWith("preview-different-timing")) {
+      const end = position.videoId.includes("short sheet") ? "00:25.00" : "04:20.00";
       return Response.json(url.startsWith("https://lrclib.net/") ? [
         { trackName: "Song", artistName: "Band", duration: position.videoId.endsWith("declared") ? 340 : undefined,
           syncedLyrics: position.videoId.endsWith("edited") && position.durationMs > 30000
-            ? "[00:10.00]Edited\n[04:20.00]End" : "[00:10.00]Preview\n[04:20.00]End" },
+            ? "[00:10.00]Edited\n[04:20.00]End" : `[00:10.00]Preview\n[${end}]End` },
         { trackName: "Song", artistName: "Band", duration: 295, syncedLyrics: "[00:14.00]Recording\n[04:21.00]End" },
       ] : {});
     }
@@ -436,8 +437,8 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(words.children[0]?.textContent, "Take " + requests);
   });
 
-  const selectWithoutDuration = async (videoId: string) => {
-    session["tab:1"] = { title: "Song", artist: "Band", tabId: 1, videoId, at: 1, playing: true };
+  const selectWithoutDuration = async (videoId: string, tabId = 1) => {
+    session["tab:1"] = { title: "Song", artist: "Band", tabId, videoId, at: 1, playing: true };
     changed();
     await settle();
   };
@@ -940,6 +941,10 @@ test("the open panel tracks the player, including late recording details and off
     await clearPlayer();
     await select(2, position.videoId, 297000);
     assert.equal(words.children[0]?.textContent, line);
+    position.durationMs = 299000;
+    await tick();
+    assert.equal(words.classes.has("following"), false);
+    assert.equal(words.children[0]?.textContent, line, "a rounded clock cannot discard the stored player's words");
     await clearPlayer();
     await select(3, position.videoId, 299000);
     reportDuration = true;
@@ -1506,7 +1511,7 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(requests, before + 1);
   });
 
-  for (const initial of ["known", "late", "repeated", "closed early"]) {
+  for (const initial of ["known", "late", "repeated", "closed early", "closed early short sheet"]) {
     for (const first of ["clock", "storage"]) {
       await t.test("an interrupted lookup keeps preview timing off until confirmed, " + initial + " preview and " + first + " first", async () => {
         network.onLine = true;
@@ -1514,9 +1519,9 @@ test("the open panel tracks the player, including late recording details and off
         position.positionMs = 11828;
         position.durationMs = 30000;
         if (initial !== "known") await selectWithoutDuration(position.videoId);
-        if (initial === "closed early") await clearPlayer();
+        if (initial.startsWith("closed early")) await clearPlayer();
         await select(1, position.videoId, position.durationMs);
-        if (initial === "repeated" || initial === "closed early") {
+        if (initial === "repeated" || initial.startsWith("closed early")) {
           await clearPlayer();
           await select(1, position.videoId, position.durationMs);
         }
@@ -1816,6 +1821,43 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(words.children[0]?.classes.has("now"), false);
     assert.equal(words.children[0]?.textContent, "Long");
   });
+
+  for (const first of ["clock", "storage"]) {
+    await t.test("a late duration rules out another tab's offline recording, " + first + " first", async () => {
+      network.onLine = true;
+      reportDuration = false;
+      position.videoId = "late-remaster-" + first;
+      position.positionMs = 11000;
+      position.durationMs = 295000;
+      await selectWithoutDuration(position.videoId);
+      await tick();
+      assert.equal(words.classes.has("following"), true);
+      await clearPlayer();
+      // A more recent entry has the new duration, but belongs to another song.
+      await select(3, "unrelated-" + first, 340000);
+      await clearPlayer();
+
+      network.onLine = false;
+      position.durationMs = 340000;
+      await selectWithoutDuration(position.videoId, 2);
+      assert.ok(words.children.length);
+      if (first === "clock") await tick();
+      else await select(2, position.videoId, position.durationMs);
+      assert.equal(words.children.length, 0);
+      assert.equal(message.textContent, "lyricsOffline");
+      await select(2, position.videoId, position.durationMs);
+      await tick();
+      assert.equal(words.dataset["playback"], undefined);
+      assert.equal(words.children.length, 0);
+      network.onLine = true;
+      window.dispatchEvent(new Event("online"));
+      await settle();
+      await tick();
+      assert.equal(words.classes.has("following"), true);
+      reportDuration = true;
+      position.durationMs = 295000;
+    });
+  }
 
   await t.test("the cache keeps the last 30 recordings and drops older answers", async () => {
     network.onLine = true;
