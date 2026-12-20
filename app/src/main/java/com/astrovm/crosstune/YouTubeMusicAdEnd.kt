@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /**
  * Free YouTube Music gives an ad the next item's name and queue ID. At the end it can give the
@@ -26,7 +27,7 @@ internal class YouTubeMusicAdEnd {
         val clock: PlaybackClock?,
         val inherited: Boolean,
         val metadataAt: Long?,
-        val played: Boolean,
+        val pauseClock: PlaybackClock?,
     )
     private data class Pause(val saved: Item, val length: Long, val clock: PlaybackClock, val bufferedPosition: Long = 0)
     private data class Reset(
@@ -92,9 +93,16 @@ internal class YouTubeMusicAdEnd {
             return null
         }
 
+        // A missing queue number can bridge callbacks, but it cannot prove that
+        // a restart still belongs to the last numbered item. Wait for its ID.
+        val identified = item.queueId == current.item.queueId
         val skipped = paused?.onItem(current)
-        paused = if (clock.playing) null else skipped?.buffering(clock)
-        if (skipped != null && skipped.confirmed(previous, current, clock, elapsed)) return skipped.saved
+        paused = when {
+            !clock.playing -> skipped?.buffering(clock)
+            identified -> null
+            else -> skipped
+        }
+        if (identified && skipped != null && skipped.confirmed(previous, current, clock, elapsed)) return skipped.saved
 
         val candidate = reset?.takeIf { at - it.at < AD_END_MS } ?: nearReset(previous, clock, at, elapsed)
         if (previous.saved.length != current.saved.length) {
@@ -105,7 +113,7 @@ internal class YouTubeMusicAdEnd {
             // genuine second start distinguishable even if its speed also changes.
             reset = candidate?.observe(clock)
         }
-        return advanceEnd(current.item, clock, elapsed)
+        return advanceEnd(current.item, clock, elapsed, identified)
     }
 
     // A faster restart can catch up with the provisional clock before metadata
@@ -130,9 +138,12 @@ internal class YouTubeMusicAdEnd {
         // Buffering can interrupt playback just before a pause. A stall alone
         // is no evidence that this recording or queue item has played.
         val report = if (clock != null && !clock.playing && matching != null) {
-            Report(known, saved, matching.beforeStall(clock), inherited, metadataAt, same?.played == true)
+            // Earlier stalls can still prove a rewind. Only the latest one
+            // can corroborate a pause read together with a new duration.
+            val latest = if (same?.pauseClock == null) null else clock
+            Report(known, saved, matching.beforeStall(clock), inherited, metadataAt, latest)
         } else {
-            Report(known, saved, clock, inherited, metadataAt, clock?.playing == true)
+            Report(known, saved, clock, inherited, metadataAt, clock?.takeIf { it.playing })
         }
         last = report
         return report
@@ -152,8 +163,13 @@ internal class YouTubeMusicAdEnd {
 
     // The first read of new metadata can already include playback projected
     // from a distinct start. A continuing old clock cannot date the new item.
-    private fun Report.firstSeen(now: PlaybackClock?, elapsed: Long): Long =
-        if (now?.playing == true && rewoundTo(now)) minOf(elapsed, now.start()) else elapsed
+    private fun Report.firstSeen(now: PlaybackClock?, elapsed: Long): Long {
+        if (now?.playing != true || !rewoundTo(now)) return elapsed
+        // Projected positions drop the fraction of a millisecond. Use the
+        // earliest origin that could have yielded this integer position.
+        val longestPlay = ceil((now.positionMs + 1.0) / now.speed).toLong() - 1
+        return minOf(elapsed, now.atMs - longestPlay)
+    }
 
     private fun Report.rewoundTo(now: PlaybackClock): Boolean {
         val before = clock ?: return false
@@ -171,12 +187,12 @@ internal class YouTubeMusicAdEnd {
     // Require playback of this item before remembering its first pause.
     private fun rememberPause(previous: Report?, current: Report, pause: PlaybackClock?): Pause? = when {
         previous == null || pause == null -> null
-        previous.clock != null && previous.played && previous.saved.queueId == current.saved.queueId -> {
+        previous.pauseClock != null && previous.saved.queueId == current.saved.queueId -> {
             // Both callbacks can read one snapshot with the new duration.
             // Only attribute that pause to the old item if its clock agrees.
             when {
                 previous.saved == current.saved -> Pause(previous.saved, current.item.length, pause)
-                abs(previous.clock.positionAt(pause.atMs) - pause.positionMs) <= SteadyLengths.SAME_MS ->
+                abs(previous.pauseClock.positionAt(pause.atMs) - pause.positionMs) <= SteadyLengths.SAME_MS ->
                     Pause(previous.saved, previous.item.length, pause)
                 else -> null
             }
@@ -244,7 +260,7 @@ internal class YouTubeMusicAdEnd {
         return copy(first = reset, bufferedPosition = null)
     }
 
-    private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long): Item? {
+    private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long, identified: Boolean): Item? {
         val pending = end ?: return null
         val first = pending.first
         val current = if (first == null) pending.withFirst(clock, elapsed) else pending
@@ -266,7 +282,7 @@ internal class YouTubeMusicAdEnd {
         }
         val observed = first.observe(clock)
         val restart = observed.restart
-        if (restart != null) {
+        if (restart != null && identified) {
             end = null
             if (!first.fits(item)) return null
             if (first.earliestTarget != null && (!restart.inEpisode(item) || restart.positionMs < first.earliestTarget - SAME_CLOCK_MS)) return null
