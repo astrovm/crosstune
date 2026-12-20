@@ -972,6 +972,22 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(words.children.length, 0);
   });
 
+  await t.test("rounding in storage keeps the clock within range of the same cached sheet", async () => {
+    network.onLine = true;
+    position.videoId = "stored-rounding";
+    position.durationMs = 295000;
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    const line = words.children[0];
+    assert.ok(line);
+    assert.equal(line.classes.has("now"), true);
+    await select(1, position.videoId, 295001);
+    position.durationMs = 292000;
+    await tick();
+    assert.equal(line.classes.has("now"), true, "both readings fit the original 295-second recording");
+    position.durationMs = 295000;
+  });
+
   await t.test("successive live corrections cannot move the stored duration", async () => {
     network.onLine = true;
     position.videoId = "successive-clocks";
