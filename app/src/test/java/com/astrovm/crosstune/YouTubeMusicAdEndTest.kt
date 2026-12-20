@@ -1126,6 +1126,54 @@ class YouTubeMusicAdEndTest {
         assertNull(history.heard(song, PlaybackClock(1_000, 14_000), 14_000, 14_000))
     }
 
+    @Test
+    fun repeatedStallsKeepTheRewindUntilTheNewQueueStarts() {
+        val history = YouTubeMusicAdEnd()
+        val ad = item(30_000, 27)
+        val song = item(240_000, 27)
+        val old = PlaybackClock(0, 10_000)
+        history.heard(item(120_000, 26).copy(title = "Previous"), old, 10_000, 10_000)
+        history.heard(ad.copy(queueId = 26), old, 18_990, 18_990)
+        history.heard(ad, PlaybackClock(9_000, 19_000, playing = false), 19_000, 19_000)
+        history.heard(ad, PlaybackClock(0, 19_100, playing = false), 19_100, 19_100)
+        history.heard(ad, PlaybackClock(0, 20_490), 20_490, 20_490)
+        val reset = PlaybackClock(0, 50_490)
+        history.heard(ad, reset, 50_490, 50_490)
+        history.heard(song, reset, 50_500, 50_500)
+        assertEquals(ad, history.heard(song, PlaybackClock(0, 50_990), 50_990, 50_990))
+    }
+
+    @Test
+    fun aStalledAdAndItsPlayingClockMustBothReachTheEnd() {
+        for (gap in listOf(SteadyLengths.SAME_MS, SteadyLengths.SAME_MS + 1)) {
+            val history = YouTubeMusicAdEnd()
+            val ad = item(30_000)
+            val episode = item(240_000)
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(ad, PlaybackClock(ad.length - gap, 40_000, playing = false), 40_000, 40_000)
+            history.heard(ad, PlaybackClock(40_000, 40_081), 40_081, 40_081)
+            history.heard(episode, PlaybackClock(40_000, 40_081), 40_100, 40_100)
+            assertEquals(if (gap == SteadyLengths.SAME_MS) ad else null, history.heard(episode, PlaybackClock(40_000, 40_581), 40_581, 40_581))
+        }
+    }
+
+    @Test
+    fun theFirstStallAfterAPauseCanEstablishThePositionBeforeAQueueRewind() {
+        val history = YouTubeMusicAdEnd()
+        val old = item(30_000, 26)
+        val ad = item(30_000, 27)
+        val next = item(240_000, 27)
+        history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000)
+        val pause = PlaybackClock(9_000, 19_000, playing = false)
+        history.heard(old, null, 19_000, 19_000, pause)
+        history.heard(old, pause, 19_100, 19_100)
+        history.heard(ad, PlaybackClock(0, 20_000), 20_000, 20_000)
+        val first = PlaybackClock(0, 50_000)
+        history.heard(ad, first, 50_000, 50_000)
+        history.heard(next, first, 50_010, 50_010)
+        assertEquals(ad, history.heard(next, PlaybackClock(0, 50_500), 50_500, 50_500))
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)

@@ -4500,7 +4500,13 @@ class PlaybackTest {
     @Test
     fun roundingTheEpisodeLengthDoesNotCancelTheRestart() = seekAcrossMidroll(Midroll.ROUNDED)
 
-    private enum class Midroll { CAPTURE, PROJECTED, LENGTH_FIRST, LATE_READ, ROUNDED }
+    @Test
+    fun aMidrollStallCanOmitTheEpisodeQueueId() = seekAcrossMidroll(Midroll.UNKNOWN_STALL)
+
+    @Test
+    fun aStallAtTheEndOfTheAdKeepsTheCompletedClock() = seekAcrossMidroll(Midroll.AD_STALL)
+
+    private enum class Midroll { CAPTURE, PROJECTED, LENGTH_FIRST, LATE_READ, ROUNDED, UNKNOWN_STALL, AD_STALL }
 
     private fun seekAcrossMidroll(order: Midroll) {
         val lengthFirst = order == Midroll.LENGTH_FIRST
@@ -4522,7 +4528,11 @@ class PlaybackTest {
         music.says(title, artist, 41_258, afterMs = 32)
         assertTrue(seen.now().ad)
         if (lengthFirst) music.says(title, artist, 13_201_380, afterMs = 41_226)
-        music.isAt(PlaybackState.STATE_PLAYING, 3_668_215_947, 101, position = 1_761_991, afterMs = if (lengthFirst) 81 else 41_307)
+        if (order == Midroll.AD_STALL) {
+            music.isAt(PlaybackState.STATE_BUFFERING, 3_668_215_866, 101, position = 41_258, afterMs = 41_226)
+        }
+        val delay = if (lengthFirst || order == Midroll.AD_STALL) 81L else 41_307L
+        music.isAt(PlaybackState.STATE_PLAYING, 3_668_215_947, 101, position = 1_761_991, afterMs = delay)
         if (!lengthFirst) music.says(title, artist, 13_201_380, afterMs = 18)
         if (order == Midroll.PROJECTED) music.isAt(PlaybackState.STATE_PLAYING, 3_668_215_998, 101, position = 1_762_042, afterMs = 33)
         if (order == Midroll.ROUNDED) music.says(title, artist, 13_201_000, afterMs = 33)
@@ -4535,7 +4545,8 @@ class PlaybackTest {
                 Midroll.LENGTH_FIRST -> 526L
                 else -> 508L
             }
-            music.isAt(PlaybackState.STATE_BUFFERING, 3_668_216_473, 101, position = 1_761_991, afterMs = wait)
+            val queue = if (order == Midroll.UNKNOWN_STALL) MediaSession.QueueItem.UNKNOWN_ID.toLong() else 101L
+            music.isAt(PlaybackState.STATE_BUFFERING, 3_668_216_473, queue, position = 1_761_991, afterMs = wait)
             music.isAt(PlaybackState.STATE_PLAYING, 3_668_216_474, 101, position = 1_761_991, afterMs = 1)
         }
         music.says(title, artist, 13_201_380, afterMs = 25)

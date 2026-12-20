@@ -94,13 +94,13 @@ internal class YouTubeMusicAdEnd {
         val candidate = reset?.takeIf { at - it.at < AD_END_MS } ?: nearReset(previous, clock, at, elapsed)
         if (previous.saved.length != current.saved.length) {
             reset = null
-            end = beginEnd(previous, item, clock, candidate, at, elapsed)
+            end = beginEnd(previous, current.item, clock, candidate, at, elapsed)
         } else {
             // A continuous rate change can precede the duration report. Keep a
             // genuine second start distinguishable even if its speed also changes.
             reset = candidate?.observe(clock)
         }
-        return advanceEnd(item, clock, elapsed)
+        return advanceEnd(current.item, clock, elapsed)
     }
 
     // A faster restart can catch up with the provisional clock before metadata
@@ -124,8 +124,24 @@ internal class YouTubeMusicAdEnd {
         val metadataAt = if (prior != null && matching == null) elapsed else matching?.metadataAt
         // Buffering can interrupt playback just before a pause. A stall alone
         // is no evidence that this recording or queue item has played.
-        val played = clock != null && (clock.playing || same?.saved == saved && same.played)
-        return Report(known, saved, clock, inherited, metadataAt, played).also { last = it }
+        val report = if (clock != null && !clock.playing && same?.saved == saved) {
+            Report(known, saved, same.beforeStall(clock), inherited, metadataAt, same.played)
+        } else {
+            Report(known, saved, clock, inherited, metadataAt, clock?.playing == true)
+        }
+        last = report
+        return report
+    }
+
+    // A stall is still passed to the transition detector. Keep the evidence
+    // needed for the next comparison without treating the stall as playback.
+    private fun Report.beforeStall(stall: PlaybackClock): PlaybackClock {
+        val before = clock ?: return stall
+        // Several stalls can describe the same rewind before a new queue item plays.
+        if (inherited && !before.playing) return maxOf(before, stall, compareBy { it.positionMs })
+        // A completed ad must have reached its end on the playing clock as well.
+        if (abs(stall.positionMs - item.length) <= SteadyLengths.SAME_MS && before.reachesEnd(item, stall.atMs)) return before
+        return stall
     }
 
     private fun Report.freshStart(now: PlaybackClock?, elapsed: Long): Boolean {
