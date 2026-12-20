@@ -293,8 +293,9 @@ async function fromYouTubeMusic(song: Song, fetcher: Fetcher): Promise<Lyrics> {
     // Only YouTube Music's app is given them timed.
     const answer = youTubeMusicWords(JSON.parse(await ytmPost(YOUTUBE_MUSIC_BROWSE_URL, { context: { client: ANDROID_MUSIC }, browseId: page }, fetcher)));
     if (answer.kind !== "found") return answer;
-    // Timed for that very release, which, found by its name, may be another edit of the song.
-    const lengthMs = youtubeMusicVideo(JSON.parse(watching), videoId)?.lengthMs ?? (song.videoId === undefined ? undefined : song.lengthMs);
+    // A video ID can also play a preview. Only the service can supply a
+    // recording length here. The panel learns a player length if the lines fit.
+    const lengthMs = youtubeMusicVideo(JSON.parse(watching), videoId)?.lengthMs;
     return lengthMs === undefined ? answer : { ...answer, lengthMs };
   } catch (error) {
     if (error instanceof Unreachable || error instanceof SyntaxError) return { kind: "unavailable" };

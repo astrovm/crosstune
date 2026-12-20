@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fixture } from "./support.ts";
 import { GOOGLE_URL } from "../src/translation.ts";
 
 class ElementStub extends EventTarget {
@@ -114,9 +115,21 @@ test("the open panel tracks the player, including late recording details and off
         [{ trackName: "Song", artistName: "Band", instrumental: true }] : {});
     }
     if (unavailable) return new Response(null, { status: 503 });
-    if (position.videoId === "corrected-last-line") {
+    if (position.videoId === "FTQbiNvZqaY") {
+      if (url.startsWith("https://music.youtube.com/youtubei/v1/next")) {
+        return new Response(fixture("ytm-next-lyrics.json").replace("MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"));
+      }
+      if (url.startsWith("https://music.youtube.com/youtubei/v1/browse")) {
+        return Response.json({ timedLyricsData: [
+          { lyricLine: "Full", cueRange: { startTimeMilliseconds: "10000" } },
+          { lyricLine: "End", cueRange: { startTimeMilliseconds: "260000" } },
+        ] });
+      }
+      return Response.json([]);
+    }
+    if (position.videoId.startsWith("corrected-last-line")) {
       const words = reportDuration
-        ? { duration: 295, syncedLyrics: "[00:10.00]Long\n[04:54.90]End" }
+        ? { duration: position.videoId.endsWith("unknown") ? undefined : 295, syncedLyrics: "[00:10.00]Long\n[04:54.90]End" }
         : { plainLyrics: "Plain" };
       return Response.json(url.startsWith("https://lrclib.net/") ? [{ trackName: "Song", artistName: "Band", ...words }] : {});
     }
@@ -1187,6 +1200,88 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(words.children[0]?.textContent, "Long");
     assert.equal(words.children[0]?.classes.has("now"), true);
     assert.equal(requests, before);
+  });
+
+  for (const labelled of [true, false]) {
+    await t.test("a corrected clock can precede reconnect and storage, labelled sheet: " + labelled, async () => {
+      network.onLine = true;
+      position.videoId = "corrected-last-line-" + (labelled ? "labelled" : "unknown");
+      position.durationMs = 294800;
+      position.positionMs = 11000;
+      reportDuration = true;
+      await select(1, position.videoId, position.durationMs);
+      await tick();
+      const line = words.children[0];
+      assert.ok(line);
+      assert.equal(line.textContent, "Long");
+      assert.equal(line.classes.has("now"), false);
+      network.onLine = false;
+      window.dispatchEvent(new Event("offline"));
+      position.durationMs = 295000;
+      await tick();
+      assert.equal(line.classes.has("now"), true);
+      const before = requests;
+      network.onLine = true;
+      reportDuration = false;
+      window.dispatchEvent(new Event("online"));
+      await settle();
+      await select(1, position.videoId, position.durationMs);
+      await tick();
+      reportDuration = true;
+      assert.equal(words.children[0], line);
+      assert.equal(line.classes.has("now"), true);
+      assert.equal(line.scrolls, 1);
+      assert.equal(requests, before);
+    });
+  }
+
+  await t.test("YouTube Music without a recording length can supply a full sheet during a preview", async () => {
+    network.onLine = true;
+    position.videoId = "FTQbiNvZqaY";
+    position.durationMs = 30000;
+    position.positionMs = 11000;
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Full");
+    assert.equal(words.classes.has("following"), false);
+    network.onLine = false;
+    await clearPlayer();
+    position.durationMs = 295000;
+    await select(2, position.videoId, position.durationMs);
+    await tick();
+    network.onLine = true;
+    assert.equal(words.children[0]?.textContent, "Full");
+    assert.equal(words.children[0]?.classes.has("now"), true);
+  });
+
+  await t.test("a corrected clock also wins while a retry for the old duration is in flight", async () => {
+    network.onLine = true;
+    reportDuration = true;
+    position.videoId = "corrected-last-line-pending";
+    position.durationMs = 294800;
+    await select(1, position.videoId, position.durationMs);
+    const line = words.children[0];
+    assert.ok(line);
+    assert.equal(line.textContent, "Long");
+    network.onLine = false;
+    window.dispatchEvent(new Event("offline"));
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    const before = requests;
+    network.onLine = true;
+    reportDuration = false;
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    assert.ok(requests > before);
+    position.durationMs = 295000;
+    await tick();
+    assert.equal(line.classes.has("now"), true);
+    replyWithLyrics();
+    await settle();
+    await tick();
+    reportDuration = true;
+    assert.equal(words.children[0], line);
+    assert.equal(line.scrolls, 1);
+    assert.equal(line.classes.has("now"), true);
   });
 
   await t.test("a preview cannot supply the duration of a longer sheet", async () => {

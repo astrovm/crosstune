@@ -414,7 +414,10 @@ async function followMusic(): Promise<void> {
     stopFollowing();
     return;
   }
-  if (source.lengthMs === undefined) {
+  // A clock correction can put the last line back inside the recording
+  // before storage catches up. A retry for the old length is then obsolete.
+  if (source.lengthMs === undefined || !hasTiming(lyrics, source.lengthMs)) {
+    looking?.abort();
     song = live;
     keepTiming(lyrics, position.durationMs);
   }
