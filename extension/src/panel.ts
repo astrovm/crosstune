@@ -87,7 +87,7 @@ let lit = -1;
 let scrolledAt = 0;
 // The player can report its length after lookup. Keep that duration separate
 // from the lookup key and from the timing supplied by the lyrics site.
-let remembered: { song: TabSong; answer: Lyrics; heardMs: number | undefined; labelled: boolean }[] = [];
+let remembered: { song: TabSong; answer: Lyrics; heardMs: number | undefined; shortestMs: number; labelled: boolean }[] = [];
 let view: View = "noSong";
 
 /** What's added under each line, off until someone turns it on, as in the app; kept on this device. */
@@ -285,7 +285,7 @@ function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyr
   const matches = remembered.filter((entry) => sameRecording(entry.song, forSong));
   // A preview can contain every line on a short sheet. Use the durations
   // the player reported, regardless of when each copy was cached.
-  const shortest = Math.min(...matches.map((entry) => entry.heardMs ?? Infinity));
+  const shortest = Math.min(...matches.map((entry) => entry.shortestMs));
   for (const { song: recording, answer, heardMs, labelled } of matches) {
     if (recording.lengthMs === length) exact ??= answer;
     if (length === undefined || answer.kind !== "found") continue;
@@ -293,7 +293,7 @@ function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyr
     // that recording even if the request was made during a different take.
     // keepTiming assigns a player duration only when the lines fit. A
     // preview shorter than the final lyric cannot identify the full take.
-    const timedFor = answer.lengthMs ?? (answer.lines.length === 0 ? recording.lengthMs : undefined);
+    const timedFor = answer.lengthMs ?? (answer.lines.length === 0 ? heardMs : undefined);
     // A preview can still show the words it fetched, even after a full
     // replay established that their timing belongs to the longer take.
     if (!navigator.onLine && heardMs !== undefined && fitsLength(heardMs, length)) readable ??= answer;
@@ -325,7 +325,15 @@ function keepTiming(answer: Lyrics, lengthMs: number | undefined): void {
 
 // The first duration can come from storage or a position reply. Even a
 // preview too short for the timestamps can show the same words offline.
-function samePlayerLength(visible: Lyrics | null, lengthMs: number | undefined): boolean {
+function noteDuration(player: TabSong, visible: Lyrics | null): boolean {
+  const lengthMs = player.lengthMs;
+  // A shorter player can disappear before its lookup returns. Remember
+  // that evidence without assigning its duration to another player's sheet.
+  if (lengthMs !== undefined) {
+    for (const entry of remembered) {
+      if (sameRecording(entry.song, player)) entry.shortestMs = Math.min(entry.shortestMs, lengthMs);
+    }
+  }
   const entry = remembered.find((entry) => entry.answer === visible);
   if (entry !== undefined) entry.heardMs ??= lengthMs;
   return fitsLength(entry?.heardMs, lengthMs);
@@ -335,8 +343,9 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   looking?.abort();
   // A durationless replay can briefly show words from a different take.
   // When its first length rules that take out, select as on a fresh open.
-  if (!samePlayerLength(visible, forSong.lengthMs)) visible = null;
+  if (!noteDuration(forSong, visible)) visible = null;
   // A reconnect can retry the same query whose cached timing failed.
+  if (visible?.kind !== "found" || visible.lines.length === 0) visible = null;
   const { known, provisional } = cached(forSong);
   if (known !== undefined && (visible === null || hasTiming(known, forSong.lengthMs))) {
     keepTiming(known, forSong.lengthMs);
@@ -375,7 +384,7 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   if (answer.kind !== "unavailable") {
     const labelled = answer.kind === "found" && answer.lengthMs !== undefined;
     keepTiming(answer, forSong.lengthMs);
-    remembered.unshift({ song: forSong, answer, heardMs: forSong.lengthMs, labelled });
+    remembered.unshift({ song: forSong, answer, heardMs: forSong.lengthMs, shortestMs: forSong.lengthMs ?? Infinity, labelled });
     if (remembered.length > REMEMBERED_SONGS) remembered.pop();
   }
   lyrics = answer;
@@ -417,7 +426,7 @@ async function readSong(): Promise<void> {
     draw();
   } else if (!sameSong || next.lengthMs !== previous.lengthMs) {
     // A small correction can invalidate timing without changing the words.
-    void look(next, samePlayer && lyrics?.kind === "found" && lyrics.lines.length > 0 ? lyrics : null);
+    void look(next, samePlayer ? lyrics : null);
   } else draw();
 }
 
@@ -442,7 +451,7 @@ async function followMusic(): Promise<void> {
   // Clock and metadata corrections can arrive in either order. Choose the
   // closest timing without moving the reference duration on each clock tick.
   const live = { ...source, lengthMs: position.durationMs };
-  const matchesPlayer = samePlayerLength(lyrics, position.durationMs);
+  const matchesPlayer = noteDuration(live, lyrics);
   const { known } = cached(live);
   if (known?.kind === "found" && known !== lyrics && hasTiming(known, position.durationMs)) {
     lyrics = known;
