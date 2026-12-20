@@ -163,7 +163,7 @@ test("the open panel tracks the player, including late recording details and off
         syncedLyrics: "[00:02.00]Preview\n[00:14.00]End" }]);
     }
     const plain = position.videoId.startsWith("plain-late-recording") ? position.durationMs === 295000 : position.videoId.startsWith("plain");
-    if (plain || (position.videoId === "refresh-to-plain" && reportDuration)) {
+    if (plain || (position.videoId.startsWith("refresh-to-plain") && reportDuration)) {
       return Response.json(url.startsWith("https://lrclib.net/") ?
         [{ trackName: "Song", artistName: "Band", plainLyrics: "Still here" }] : {});
     }
@@ -1932,6 +1932,66 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(count, 0);
     assert.equal(requests, before + 1);
     assert.equal(words.classes.has("following"), true);
+  });
+
+  for (const first of ["clock", "storage", "known"]) {
+    await t.test("a later preview cannot revoke established timing on reconnect, " + first + " first", async () => {
+      network.onLine = true;
+      reportDuration = false;
+      position.videoId = "refresh-to-plain-" + first;
+      position.positionMs = 11000;
+      position.durationMs = 295000;
+      if (first !== "known") await selectWithoutDuration(position.videoId);
+      if (first === "clock") await tick();
+      await select(1, position.videoId);
+      await tick();
+      assert.equal(words.children[0]?.classes.has("now"), true);
+      const line = words.children[0]?.textContent;
+      network.onLine = false;
+      position.durationMs = 30000;
+      await select(2, position.videoId, 30000);
+      await tick();
+      position.durationMs = 295000;
+      await select(1, position.videoId);
+      await tick();
+      assert.equal(words.children[0]?.classes.has("now"), true);
+      const before = requests;
+      reportDuration = true;
+      network.onLine = true;
+      window.dispatchEvent(new Event("online"));
+      await settle();
+      await tick();
+      assert.equal(words.children[0]?.textContent, line);
+      assert.equal(words.children[0]?.classes.has("now"), true);
+      assert.equal(requests, before);
+    });
+  }
+
+  await t.test("a cancelled preview still precedes a new lookup after an unrelated instrumental result", async () => {
+    network.onLine = true;
+    position.videoId = "preview-different-timing-after-instrumental";
+    position.positionMs = 11828;
+    position.durationMs = 340000;
+    instrumental = true;
+    await select(1, position.videoId, 340000);
+    instrumental = false;
+    await clearPlayer();
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    position.durationMs = 30000;
+    await select(2, position.videoId, 30000);
+    await clearPlayer();
+    replyWithLyrics();
+    await settle();
+    position.durationMs = 295200;
+    await selectWithoutDuration(position.videoId);
+    assert.equal(words.children[0]?.textContent, "Preview");
+    const before = requests;
+    await tick();
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(requests, before + 1);
+    assert.equal(words.children[0]?.textContent, "Recording");
+    assert.equal(words.children[0]?.classes.has("now"), false);
   });
 
   await t.test("the cache keeps the last 30 recordings and drops older answers", async () => {
