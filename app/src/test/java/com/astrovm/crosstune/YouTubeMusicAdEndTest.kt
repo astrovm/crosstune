@@ -496,6 +496,110 @@ class YouTubeMusicAdEndTest {
         assertEquals(item(20_000), history.heard(rounded, PlaybackClock(0, 30_200), 30_200, 30_200))
     }
 
+    @Test
+    fun aFullAdCanStartAfterItsMetadataButBeforeTheQueueIdChanges() {
+        val history = YouTubeMusicAdEnd()
+        val ad = item(30_000, 27)
+        val episode = item(240_000, 27)
+        val old = PlaybackClock(0, 1_000)
+        history.heard(item(120_000, 26).copy(title = "Previous"), old, 1_000, 1_000)
+        history.heard(ad.copy(queueId = 26), old, 9_990, 9_990)
+        history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(ad, PlaybackClock(0, 40_000), 40_000, 40_000)
+        history.heard(episode, PlaybackClock(0, 40_000), 40_010, 40_010)
+        assertEquals(ad, history.heard(episode, PlaybackClock(0, 40_500), 40_500, 40_500))
+    }
+
+    @Test
+    fun aLostMidrollCallbackCanBeReadAtTheDeadlineWhenTheRestartWasOnTime() {
+        val ad = item(30_000)
+        val episode = item(500_000)
+        for (lag in listOf(1_000L, 1L, 0L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(episode, PlaybackClock(40_000, 40_000), 40_000, 40_000)
+            val read = PlaybackClock(40_000 + lag, 41_500)
+            assertEquals("projected by $lag", if (lag > 0) ad else null, history.heard(episode, read, 41_500, 41_500))
+        }
+    }
+
+    @Test
+    fun aProjectedFirstMidrollPositionIsNotARewindAtTheActualTarget() {
+        val ad = item(30_000)
+        val episode = item(500_000)
+        for (metadataFirst in listOf(true, false)) {
+            val history = YouTubeMusicAdEnd()
+            val playing = PlaybackClock(0, 10_000)
+            history.heard(ad, playing, 10_000, 10_000)
+            val projected = PlaybackClock(40_051, 40_051)
+            if (metadataFirst) history.heard(episode, playing, 39_990, 39_990)
+            else history.heard(ad, projected, 40_051, 40_051)
+            history.heard(episode, projected, 40_061, 40_061)
+            assertEquals("metadata first: $metadataFirst", ad, history.heard(episode, PlaybackClock(40_000, 40_500), 40_500, 40_500))
+        }
+    }
+
+    @Test
+    fun theSongLengthCanBeRoundedWhileTheAdIsPaused() {
+        val history = YouTubeMusicAdEnd()
+        val ad = item(42_730)
+        val pause = PlaybackClock(11_728, 21_728, playing = false)
+        history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(ad, null, 21_728, 21_728, pause)
+        history.heard(item(265_000), null, 21_753, 21_753, pause)
+        assertEquals(ad, history.heard(item(265_311), PlaybackClock(0, 21_830), 21_830, 21_830))
+    }
+
+    @Test
+    fun roundingTheAdLengthDuringAMidrollResetKeepsTheOriginalAd() {
+        val history = YouTubeMusicAdEnd()
+        val ad = item(30_258)
+        val episode = item(500_000)
+        val target = PlaybackClock(40_000, 40_258)
+        history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(ad, target, 40_258, 40_258)
+        history.heard(item(30_000), target, 40_268, 40_268)
+        history.heard(episode, target, 40_276, 40_276)
+        assertEquals(ad, history.heard(episode, PlaybackClock(40_000, 40_758), 40_758, 40_758))
+    }
+
+    @Test
+    fun aQueueChangePartwayThroughATrackCannotBorrowTheClockEvenAfterTheTransitionWindow() {
+        val history = YouTubeMusicAdEnd()
+        val old = item(120_000, 26)
+        val stale = old.copy(queueId = 27)
+        val pause = PlaybackClock(7_000, 17_000, playing = false)
+        history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(stale, PlaybackClock(5_000, 15_000), 15_000, 15_000)
+        history.heard(stale, null, 17_000, 17_000, pause)
+        history.heard(item(240_000, 27), null, 17_010, 17_010, pause)
+        assertNull(history.heard(item(240_000, 27), PlaybackClock(0, 17_100), 17_100, 17_100))
+    }
+
+    @Test
+    fun correctingAPausedLengthBackToTheOriginalIsNotASkip() {
+        val history = YouTubeMusicAdEnd()
+        val old = item(LONGEST_AD_MS - SteadyLengths.SAME_MS)
+        val pause = PlaybackClock(10_000, 20_000, playing = false)
+        history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(old, null, 20_000, 20_000, pause)
+        history.heard(item(300_000), null, 20_010, 20_010, pause)
+        history.heard(item(LONGEST_AD_MS), null, 20_020, 20_020, pause)
+        assertNull(history.heard(item(LONGEST_AD_MS), PlaybackClock(0, 20_100), 20_100, 20_100))
+    }
+
+    @Test
+    fun aProjectedTargetUsesTheRemainingAdTimeAtTheReportedRate() {
+        // 20 seconds remain in the ad. At twice speed it ends in ten real seconds.
+        val history = YouTubeMusicAdEnd()
+        val ad = item(30_000)
+        val episode = item(500_000)
+        history.heard(ad, PlaybackClock(10_000, 30_000, speed = 2f), 30_000, 30_000)
+        history.heard(episode, PlaybackClock(40_200, 40_100, speed = 2f), 40_100, 40_100)
+        val resume = PlaybackClock(40_000, 40_500, speed = 2f)
+        assertEquals(ad, history.heard(episode, resume, 40_500, 40_500))
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
