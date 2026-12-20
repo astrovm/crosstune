@@ -2243,10 +2243,11 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(attempts, 3);
   });
 
-  for (const stage of ["search", "video", "words", "NetEase", "bare title"]) {
+  for (const stage of ["search", "video", "words", "NetEase", "bare title", "completed video", "completed LRCLIB", "completed NetEase"]) {
     await t.test("a late duration reselects the recording during " + stage, async (trial) => {
       await clearPlayer();
       network.onLine = true;
+      const completed = stage.startsWith("completed");
       const title = "Africa " + stage;
       const tagged = stage === "bare title" ? title + " (Remastered)" : title;
       const player = { title: tagged, artist: "Toto", tabId: 1, at: 1, playing: true };
@@ -2256,6 +2257,7 @@ test("the open panel tracks the player, including late recording details and off
       const ids = ["LongerTake0", "WantedTake0"];
       const lengths = ["5:40", "4:55"];
       const requests: URL[] = [];
+      const superseded: AbortSignal[] = [];
       let release = () => {};
       const held = new Promise<void>((resolve) => { release = resolve; });
       let waiting = false;
@@ -2264,6 +2266,10 @@ test("the open panel tracks the player, including late recording details and off
         const target = new URL(url);
         requests.push(target);
         if (target.hostname === "lrclib.net") {
+          if (stage === "completed LRCLIB") return Response.json(recordings.map((duration, i) => ({
+            trackName: title, artistName: "Toto", duration: i === 0 ? undefined : duration,
+            syncedLyrics: (i === 0 ? "[00:10.00]" : "[00:15.00]") + "Take " + duration,
+          })));
           if (stage !== "bare title") return Response.json([{ trackName: title, artistName: "Toto", plainLyrics: "Fallback" }]);
           if (target.searchParams.get("track_name") !== title) return Response.json([]);
           await hold();
@@ -2272,7 +2278,7 @@ test("the open panel tracks the player, including late recording details and off
           })));
         }
         if (target.hostname === "music.youtube.com") {
-          if (stage === "NetEase" || stage === "bare title") return Response.json({});
+          if (stage.endsWith("NetEase") || stage === "bare title") return Response.json({});
           const body = JSON.parse(String(init.body));
           if (target.pathname.endsWith("/search")) {
             if (stage === "search") await hold();
@@ -2287,24 +2293,28 @@ test("the open panel tracks the player, including late recording details and off
           }
           if (target.pathname.endsWith("/next")) {
             const index = ids.indexOf(body.videoId);
-            if (stage === "video" && index === 0) await hold();
+            if (stage === "video" && index === 0) {
+              assert.ok(init.signal);
+              superseded.push(init.signal);
+              await hold();
+            }
             return new Response(fixture("ytm-next-lyrics.json").replaceAll("FTQbiNvZqaY", body.videoId)
-              .replaceAll("4:32", String(lengths[index])).replaceAll("MPLYt_OmZ6OuUbt2B", "MPLY" + recordings[index]));
+              .replaceAll("4:32", completed ? "" : String(lengths[index])).replaceAll("MPLYt_OmZ6OuUbt2B", "MPLY" + recordings[index]));
           }
           if (stage === "words" && body.browseId === "MPLY340") await hold();
           return Response.json({ timedLyricsData: [
-            { lyricLine: "Take " + body.browseId.slice(4), cueRange: { startTimeMilliseconds: "10000" } },
+            { lyricLine: "Take " + body.browseId.slice(4), cueRange: { startTimeMilliseconds: completed && body.browseId === "MPLY295" ? "15000" : "10000" } },
           ] });
         }
         if (target.pathname.endsWith("/api/search/get")) {
-          return Response.json({ result: { songs: stage === "NetEase" ? recordings.map((duration) => ({
-            id: String(duration), name: title, artists: [{ name: "Toto" }], duration: duration * 1000,
+          return Response.json({ result: { songs: stage.endsWith("NetEase") ? recordings.map((duration) => ({
+            id: String(duration), name: title, artists: [{ name: "Toto" }], duration: completed && duration === 340 ? 0 : duration * 1000,
           })) : [] } });
         }
         if (target.pathname.endsWith("/song/lyric")) {
           const id = target.searchParams.get("id");
-          if (id === "340") await hold();
-          return Response.json({ lrc: { lyric: "[00:10.00]Take " + id } });
+          if (!completed && id === "340") await hold();
+          return Response.json({ lrc: { lyric: (completed && id === "295" ? "[00:15.00]Take " : "[00:10.00]Take ") + id } });
         }
         if (target.hostname === "solr.sscdn.co") return new Response('letras({"response":{"docs":[]}})');
         return Response.json({ response: { sections: [] } });
@@ -2312,10 +2322,16 @@ test("the open panel tracks the player, including late recording details and off
       session["tab:1"] = player;
       changed();
       await settle();
-      assert.equal(waiting, true);
+      if (completed) {
+        assert.equal(words.children[0]?.textContent, "Take 340");
+        await tick();
+        assert.equal(words.children[0]?.classes.has("now"), false, "the live clock must not confirm the first take");
+        current.positionMs = 16000;
+      } else assert.equal(waiting, true);
       session["tab:1"] = { ...player, lengthMs: current.durationMs };
       changed();
       await settle();
+      const cancelled = superseded[0]?.aborted;
       release();
       await settle();
       await tick();
@@ -2332,10 +2348,39 @@ test("the open panel tracks the player, including late recording details and off
       assert.equal(words.children[0]?.textContent, "Take 295");
       assert.equal(words.children[0]?.classes.has("now"), true);
       assert.equal(requests.length, count);
+      if (stage === "video") assert.equal(cancelled, true, "the replacement completed while the old video request was pending");
+      if (completed) return;
       assert.equal(requests.filter((url) => url.hostname === "lrclib.net").length, stage === "bare title" ? 2 : 1);
       assert.equal(requests.filter((url) => url.pathname === "/youtubei/v1/search").length, 1);
       if (stage === "search") assert.equal(requests.filter((url) => url.pathname === "/youtubei/v1/next").length, 1);
       if (stage === "video") assert.equal(requests.filter((url) => url.pathname === "/youtubei/v1/browse").length, 1);
+    });
+  }
+
+  for (const from of ["another tab", "a shorter preview"]) {
+    await t.test("one unlabelled result still needs checking when borrowed from " + from, async () => {
+      await clearPlayer();
+      network.onLine = true;
+      reportDuration = false;
+      position.videoId = "borrowed-single-" + from;
+      position.positionMs = 12000;
+      position.durationMs = 295000;
+      await selectWithoutDuration(position.videoId);
+      await clearPlayer();
+      if (from === "a shorter preview") {
+        pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+        await select(2, position.videoId, 30000);
+        await clearPlayer();
+        replyWithLyrics();
+        await settle();
+      }
+      const before = requests;
+      await selectWithoutDuration(position.videoId, from === "another tab" ? 2 : 1);
+      await tick();
+      await tick();
+      reportDuration = true;
+      assert.equal(requests, before + 1);
+      assert.equal(words.children[0]?.classes.has("now"), true);
     });
   }
 

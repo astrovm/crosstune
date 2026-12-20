@@ -329,7 +329,9 @@ function keepTiming(answer: Lyrics, player: TabSong): void {
     .map((other) => other.shortestMs));
   // If the original player has not reported a duration, a different tab
   // can borrow the words but cannot confirm that they match its recording.
-  entry.borrowed = entry.song.tabId !== player.tabId || !fitsLength(entry.song.lengthMs ?? shortest, lengthMs);
+  // A live duration cannot confirm which of several matching recordings
+  // the site picked by name. Let the full lookup choose with that duration.
+  entry.borrowed = answer.selectedByName || entry.song.tabId !== player.tabId || !fitsLength(entry.song.lengthMs ?? shortest, lengthMs);
 }
 
 // The first duration can come from storage or a position reply. Even a
@@ -404,7 +406,8 @@ async function selectLyrics(forSong: TabSong, visible: Lyrics | null, selection:
   };
   const answer = await findLyrics(forSong, ask);
   if (looking !== selection) return;
-  looking = undefined;
+  // Reselection can finish while the earlier video is still loading.
+  cancelLookup();
   // A failed timing refresh must not erase words that the listener can still read.
   if (visible !== null) {
     // The next clock can correct the length even after the reply arrives.

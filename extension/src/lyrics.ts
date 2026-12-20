@@ -19,7 +19,7 @@ export type Source = "lrclib" | "youtube_music" | "netease" | "letras" | "genius
 
 export type Lyrics =
   /** The words, and [lines] with when each is sung, when they're timed for a recording [lengthMs] long. */
-  | { kind: "found"; words: string; lines: Line[]; lengthMs?: number; source: Source }
+  | { kind: "found"; words: string; lines: Line[]; lengthMs?: number; source: Source; selectedByName?: boolean }
   /** Everyone answered, and no one has them. */
   | { kind: "none" }
   /** The song has no words. */
@@ -204,7 +204,8 @@ function lrclibAnswer(rows: Obj[], song: Song): Lyrics {
     const lines = timedLines(str(row["syncedLyrics"]));
     if (!isTimed(lines)) continue;
     const length = rowLength(row);
-    const answer: Lyrics = { kind: "found", words: wordsFrom(lines), lines, ...(length === undefined ? {} : { lengthMs: length }), source: "lrclib" };
+    const answer: Lyrics = { kind: "found", words: wordsFrom(lines), lines, source: "lrclib",
+      ...(length === undefined ? { selectedByName: ordered.length > 1 } : { lengthMs: length }) };
     if (isFollowing(answer, song)) return answer;
     fallback ??= answer;
   }
@@ -296,7 +297,7 @@ async function fromYouTubeMusic(song: Song, fetcher: Fetcher): Promise<Lyrics> {
     // A video ID can also play a preview. Only the service can supply a
     // recording length here. The panel learns a player length if the lines fit.
     const lengthMs = youtubeMusicVideo(JSON.parse(watching), videoId)?.lengthMs;
-    return lengthMs === undefined ? answer : { ...answer, lengthMs };
+    return lengthMs === undefined ? { ...answer, selectedByName: song.videoId === undefined } : { ...answer, lengthMs };
   } catch (error) {
     if (error instanceof Unreachable || error instanceof SyntaxError) return { kind: "unavailable" };
     throw error;
@@ -364,10 +365,10 @@ function withoutCreditShape<T>(lines: T[], text: (line: T) => string): T[] {
   return dropClosing(dropOpening(kept, text), text);
 }
 
-function netEaseAnswer(lrc: string, lengthMs: number | undefined): Lyrics {
+function netEaseAnswer(lrc: string, lengthMs: number | undefined, selectedByName: boolean): Lyrics {
   // Its note for an instrumental takes the words' place.
   if (lrc.includes(NETEASE_INSTRUMENTAL)) return { kind: "instrumental" };
-  const length = lengthMs === undefined ? {} : { lengthMs };
+  const length = lengthMs === undefined ? { selectedByName } : { lengthMs };
   const timed = timedLines(lrc);
   if (timed.length > 0) {
     const lines = withoutCreditShape(timed, (line) => line.text);
@@ -399,7 +400,7 @@ async function fromNetEase(song: Song, fetcher: Fetcher): Promise<Lyrics> {
     const lyric = await fetcher(`${NETEASE_LYRIC_URL}?${new URLSearchParams({ id: str(chosen["id"]), lv: "1" })}`);
     if (!lyric.ok) return { kind: "unavailable" };
     const duration = num(chosen["duration"]);
-    return netEaseAnswer(str(obj(obj(JSON.parse(lyric.text))?.["lrc"])?.["lyric"]), duration > 0 ? duration : undefined);
+    return netEaseAnswer(str(obj(obj(JSON.parse(lyric.text))?.["lrc"])?.["lyric"]), duration > 0 ? duration : undefined, matching.length > 1);
   } catch (error) {
     if (error instanceof Unreachable || error instanceof SyntaxError) return { kind: "unavailable" };
     throw error;

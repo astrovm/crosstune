@@ -124,6 +124,7 @@ test("a YouTube Music lyrics page without a matching video cannot supply a previ
   assert.equal(answer.source, "youtube_music");
   assert.equal(answer.lines[0]?.text, FIRST_LINE);
   assert.equal("lengthMs" in answer, false);
+  assert.equal(answer.selectedByName, false, "the player supplied the video ID");
 });
 
 test("with no video to go by, YouTube Music's search finds it", async () => {
@@ -154,9 +155,34 @@ test("NetEase's words come without its credits, timed", async () => {
   ]);
   const lyrics = found(await find(AFRICA, net));
   assert.equal(lyrics.source, "netease");
+  assert.equal(lyrics.lengthMs, 295000);
   assert.deepEqual(lyrics.lines[0], { timeMs: 10_500, text: FIRST_LINE });
   assert.ok(!lyrics.words.includes("作词"));
   assert.ok(net.asked.some((url) => url.includes("id=2016009")));
+});
+
+test("one NetEase match without a duration has no other recording to choose", async () => {
+  const net = internet([
+    [LRCLIB, "[]"],
+    [YTM_SEARCH, "{}"],
+    [NETEASE_SEARCH, fixture("netease-search.json").replace("295000", "0")],
+    [NETEASE_LYRIC, fixture("netease-lyric.json")],
+  ]);
+  const lyrics = found(await find(AFRICA, net));
+  assert.equal(lyrics.lengthMs, undefined);
+  assert.equal(lyrics.selectedByName, false);
+});
+
+test("a missing NetEase lyric object leaves the earlier plain words available", async () => {
+  for (const reply of ["null", "{}"]) {
+    const net = internet([
+      [LRCLIB, JSON.stringify([{ trackName: "Africa", artistName: "Toto", plainLyrics: "Fallback" }])],
+      [YTM_SEARCH, "{}"],
+      [NETEASE_SEARCH, fixture("netease-search.json")],
+      [NETEASE_LYRIC, reply],
+    ]);
+    assert.equal(found(await find(AFRICA, net)).words, "Fallback");
+  }
 });
 
 test("NetEase's own note for an instrumental says it has no words", async () => {
