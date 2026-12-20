@@ -8,7 +8,8 @@ test("a position reply identifies the current video between song reports", async
   const media = { duration: 295, currentTime: 16, ended: false, paused: false };
   let ask = (_type?: string | null) => {};
   let response: unknown;
-  const navigator = { mediaSession: { metadata: null } };
+  const metadata = { title: "Song", artist: "Band", album: "Album" };
+  const navigator: { mediaSession: { metadata: typeof metadata | null } } = { mediaSession: { metadata } };
   Object.defineProperty(globalThis, "navigator", { value: navigator, configurable: true });
   Object.assign(globalThis, {
     location,
@@ -23,12 +24,20 @@ test("a position reply identifies the current video between song reports", async
   ask(null);
   ask("unrelated");
   assert.equal(response, undefined);
-  const position = { positionMs: 16000, durationMs: 295000, playing: true };
+  const position = { title: "Song", artist: "Band", positionMs: 16000, durationMs: 295000, playing: true };
   ask();
   assert.deepEqual(response, { ...position, videoId: "original" });
   location.search = "?v=another";
   ask();
   assert.deepEqual(response, { ...position, videoId: "another" });
+  metadata.title = "Another song";
+  metadata.artist = "Another band";
+  ask();
+  assert.deepEqual(response, { ...position, title: metadata.title, artist: metadata.artist, videoId: "another" });
+  navigator.mediaSession.metadata = null;
+  ask();
+  assert.equal(response, null);
+  navigator.mediaSession.metadata = metadata;
   loaded = false;
   ask();
   assert.equal(response, null);

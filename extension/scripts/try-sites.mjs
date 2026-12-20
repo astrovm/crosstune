@@ -8,7 +8,7 @@
 
 import { SITES, waitForAmazon, clickAvailable, noteLine, sitesToTry, songOnTab } from "./site-check.ts";
 import { fitsLength } from "../src/lyrics.ts";
-import { POSITION_MESSAGE } from "../src/song.ts";
+import { POSITION_MESSAGE, sameRecording } from "../src/song.ts";
 import { chromium } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -92,14 +92,13 @@ try {
         const song = songOnTab(seen.kept, tabId, seen);
         // The live clock can switch from a preview to the song before session storage catches up.
         const live = seen.position?.durationMs;
-        if (song === null || (seen.position && seen.position.videoId !== song.videoId) || !fitsLength(song.lengthMs, live)) continue;
+        if (song === null || (seen.position && !sameRecording(song, seen.position)) || !fitsLength(song.lengthMs, live)) continue;
         const shown = seen.displayed;
-        if (shown?.tabId !== tabId || shown.videoId !== song.videoId || !fitsLength(shown.lengthMs, song.lengthMs ?? live)) continue;
+        if (shown?.tabId !== tabId || !sameRecording(song, shown) || !fitsLength(shown.lengthMs, song.lengthMs ?? live)) continue;
         const played = seen.playback;
-        const fromPlayer = played?.tabId === tabId && played.videoId === song.videoId;
+        const fromPlayer = played?.tabId === tabId && sameRecording(song, played);
         const duration = song.lengthMs ?? live ?? shown.lengthMs ?? (fromPlayer ? played.durationMs : undefined);
-        const same = recording?.title === song.title && recording.artist === song.artist && recording.videoId === song.videoId &&
-          fitsLength(recording.lengthMs, duration);
+        const same = recording && sameRecording(recording, song) && fitsLength(recording.lengthMs, duration);
         if (!same) Object.assign(row, { lines: 0, lit: [], position: "" });
         const length = (same ? recording.lengthMs : undefined) ?? duration;
         recording = { ...song, lengthMs: length };

@@ -36,6 +36,15 @@ export interface Position {
   playing: boolean;
 }
 
+/** The player may have changed before the next settled song report. */
+export type PlayerPosition = Position & SongName;
+
+type NamedRecording = SongName & { videoId?: string };
+
+export function sameRecording(a: NamedRecording, b: NamedRecording): boolean {
+  return a.title === b.title && a.artist === b.artist && a.videoId === b.videoId;
+}
+
 /** The song a site's [metadata] names, or null for anything that isn't one, whose name then goes nowhere. */
 export function songFrom(host: string, metadata: SiteMetadata): SongName | null {
   const { title, artist, album } = metadata;

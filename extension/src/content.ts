@@ -39,10 +39,13 @@ function isPlaying(media: HTMLMediaElement | null): boolean {
   return state === "playing" || (state === "none" && clock.moving(performance.now()));
 }
 
-function report(): SongMessage["song"] {
+function liveSong() {
   const metadata = navigator.mediaSession.metadata;
-  if (metadata === null) return null;
-  const named = songFrom(location.hostname, { title: metadata.title, artist: metadata.artist, album: metadata.album });
+  return metadata === null ? null : songFrom(location.hostname, metadata);
+}
+
+function report(): SongMessage["song"] {
+  const named = liveSong();
   if (named === null) return null;
   const media = mediaElement();
   const lengthMs = media === null ? progressBar()?.lengthSeconds : media.duration;
@@ -97,7 +100,8 @@ new MutationObserver((changes) => {
 chrome.runtime.onMessage.addListener((message: { type?: string } | undefined, _sender, respond) => {
   if (message?.type !== POSITION_MESSAGE) return;
   const current = position();
-  respond(current === null ? null : { ...current, videoId: videoIdOf(location.hostname, location.search) });
+  const named = liveSong();
+  respond(current === null || named === null ? null : { ...named, ...current, videoId: videoIdOf(location.hostname, location.search) });
 });
 
 timer = setInterval(check, CHECK_MS);

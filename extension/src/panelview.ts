@@ -1,7 +1,7 @@
 // What the lyrics panel shows, apart from how it draws it: which one state, and which line is lit.
 
 import { fitsLength, type Line, type Lyrics } from "./lyrics.ts";
-import type { Position, TabSong } from "./song.ts";
+import { sameRecording, type Position, type TabSong } from "./song.ts";
 import { untranslatedTag } from "./translation.ts";
 
 export { fitsLength } from "./lyrics.ts";
@@ -9,8 +9,8 @@ export { fitsLength } from "./lyrics.ts";
 /** Keep a known duration through rounding or unloading, only while this tab has the same recording. */
 export function withKnownLength(previous: TabSong | null, next: TabSong | null, timedFor?: number): TabSong | null {
   if (previous === null || previous.lengthMs === undefined || next === null) return next;
-  if (previous.tabId !== next.tabId || previous.title !== next.title || previous.artist !== next.artist ||
-    previous.videoId !== next.videoId || !fitsLength(previous.lengthMs, next.lengthMs) || !fitsLength(timedFor, next.lengthMs)) return next;
+  if (previous.tabId !== next.tabId || !sameRecording(previous, next) ||
+    !fitsLength(previous.lengthMs, next.lengthMs) || !fitsLength(timedFor, next.lengthMs)) return next;
   return { ...next, lengthMs: previous.lengthMs };
 }
 

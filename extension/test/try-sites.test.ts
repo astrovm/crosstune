@@ -29,7 +29,7 @@ for (const headed of [false, true]) test(`the site report credits only the selec
     if (second === 9 && (site.includes("youtube") || site.includes("amazon") || site.includes("spotify"))) return "One";
     // A brief duration conflict at second 12 also leaves the old line on screen.
     if (site.includes("soundcloud") && (second === 12 || second === 13)) return "One";
-    if (site.includes("spotify") && [12, 15, 16, 17].includes(second)) return "Third";
+    if (site.includes("spotify") && [12, 15, 16, 17, 18, 19, 20, 21].includes(second)) return "Third";
     if (site.includes("music.youtube") && second === 15) return "Previous recording";
     if (site.includes("music.youtube") && second === 14) return "Next video";
     return second < 9 ? "One" : "Two";
@@ -44,18 +44,20 @@ for (const headed of [false, true]) test(`the site report credits only the selec
         ...shown(), videoId: displayedId, tabId: switching && second === 15 ? 8 : tabId,
         lengthMs: switching && second === 17 ? 30000 : undefined,
       });
-      if (second <= 2 || site.includes("tidal")) return { recording };
+      if (second <= 2 || (site.includes("tidal") && second < 40)) return { recording };
       // A different tab can take over at 17 s and close between the 11 and 12 s samples.
       const other = site.includes("spotify") && (second === 9 || second === 12);
       const videoId = site.includes("music.youtube") && second === 15 ? "first" : displayedId;
       const preview = ((site.includes("amazon") || site.includes("soundcloud")) && second <= 9) ||
         (site.includes("soundcloud") && second === 13);
       return { recording, playback: JSON.stringify({
+        title: switching && second === 18 ? "Other" : shown().title,
+        artist: switching && second === 19 ? "Other" : site.includes("tidal") ? song.artist : shown().artist,
         tabId: other ? 8 : tabId, videoId, positionMs: other ? 17000 : 1000 * second - 25,
         durationMs: site.includes("deezer") || (site.includes("soundcloud") && headed && second < 9) ? undefined : preview ? 30000 : 295000, playing: !site.includes("deezer"),
       }) };
     },
-    get hidden() { return second === 4 || (site.includes("music.youtube") && !headed && second >= 10); },
+    get hidden() { return second === 4 || (site.includes("tidal") && second === 40) || (site.includes("music.youtube") && !headed && second >= 10); },
     classList: { contains: (key: string) => key === "following" && second !== 5 },
     querySelectorAll: (selector: string) => selector === "p:not(.gap)" ? ["One", "Two"] : [],
     querySelector: (selector: string) => selector !== "p.now" || second === 6 ? null : second === 3 ? { firstChild: null, textContent: "" } : {
@@ -84,12 +86,15 @@ for (const headed of [false, true]) test(`the site report credits only the selec
         sendMessage: async (id: number, message: { type: string }) => {
           assert.equal(id, tabId);
           assert.equal(message.type, POSITION_MESSAGE);
-          if (site.includes("deezer")) return { positionMs: 3000, playing: false };
+          if (site.includes("deezer")) return { ...shown(), positionMs: 3000, playing: false };
           if (!headed && site.includes("soundcloud") && second < 9) return null;
           if (second <= 2 || site.includes("tidal") || (headed && second === 40)) throw new Error("no listener yet");
           const preview = (site.includes("amazon") && second < 9) || (site.includes("soundcloud") && (second < 9 || second === 12));
           const videoId = site.includes("music.youtube") ? second < 9 ? "first" : second === 14 ? "next" : "second" : undefined;
-          return { videoId, positionMs: 1000 * second, durationMs: preview ? 30000 : 295000, playing: true };
+          return { videoId,
+            title: site.includes("spotify") && second === 20 ? "Another" : shown().title,
+            artist: site.includes("spotify") && second === 21 ? "Different" : shown().artist,
+            positionMs: 1000 * second, durationMs: preview ? 30000 : 295000, playing: true };
         },
       },
       storage: {
@@ -194,7 +199,7 @@ for (const headed of [false, true]) test(`the site report credits only the selec
   });
   assert.deepEqual(JSON.parse(output[3] ?? ""), {
     site: "tidal", landed: visited[8], started: "no play button", named: "Africa / Cover",
-    lines: 2, following: false, lit: [], position: "", message: "",
+    lines: 0, following: false, lit: [], position: "", message: "",
   });
   const amazon = JSON.parse(output[5] ?? "");
   if (headed) {

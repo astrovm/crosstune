@@ -9,7 +9,7 @@ import { realFetcher } from "./http.ts";
 import { findLyrics, type Lyrics } from "./lyrics.ts";
 import { activeLine, fitsLength, follows, translates, viewOf, withKnownLength, type View } from "./panelview.ts";
 import { isKorean, latinLine, scriptOf, type Script } from "./readings.ts";
-import { POSITION_MESSAGE, currentSong, songsIn, type Position, type TabSong } from "./song.ts";
+import { POSITION_MESSAGE, currentSong, sameRecording, songsIn, type PlayerPosition, type TabSong } from "./song.ts";
 import { linesToSend, sungIn, translate, translationTarget, untoldChinese, wordsToDetect, type Detected, type Kept } from "./translation.ts";
 
 const REQUEST_TIMEOUT_MS = 5_000;
@@ -82,9 +82,8 @@ let song: TabSong | null = null;
 let lyrics: Lyrics | null = null;
 /** The look-up under way: a new song replaces it, and its late answer is dropped. */
 let looking: AbortController | undefined;
-let drawn: Lyrics | null = null;
+let drawn = "";
 let lit = -1;
-let following = false;
 let scrolledAt = 0;
 const remembered: { song: TabSong; answer: Lyrics }[] = [];
 let view: View = "noSong";
@@ -104,16 +103,20 @@ let translations: (string | null)[] | null = null;
 let translating: "idle" | "asking" | "failed" | "offline" = "idle";
 let translatingFor: AbortController | undefined;
 
-const songKey = (of: TabSong) => JSON.stringify([of.title, of.artist, of.videoId]);
+function stopFollowing(): void {
+  delete nodes.words.dataset["playback"];
+  nodes.words.classList.remove("following");
+  nodes.words.children[lit]?.classList.remove("now");
+  lit = -1;
+}
 
 function drawWords(): void {
   if (lyrics?.kind !== "found") return;
   // A duration arriving late need not replace the words or their translations.
-  const key = lyrics;
+  const key = JSON.stringify([lyrics.words, lyrics.lines]);
   if (drawn === key) return;
   drawn = key;
-  delete nodes.words.dataset["playback"];
-  lit = -1;
+  stopFollowing();
   texts = lyrics.lines.length > 0 ? lyrics.lines.map((line) => line.text) : lyrics.words.split("\n");
   script = scriptOf(texts);
   language = undefined;
@@ -169,7 +172,7 @@ function drawTools(): void {
 }
 
 /** Which language the words are in, worked out by the browser itself, so a song in the reader's own isn't sent. */
-async function readLanguage(key: Lyrics): Promise<void> {
+async function readLanguage(key: string): Promise<void> {
   const detected = await tell(wordsToDetect(texts));
   const found = detected === null ? null : sungIn(detected, texts, untoldChinese(target));
   if (drawn !== key) return;
@@ -249,10 +252,11 @@ function draw(): void {
   if (action !== undefined) nodes.action.textContent = say(action);
   nodes.action.dataset["view"] = view;
   if (view === "words") drawWords();
-  else if (drawn !== null) {
+  else if (drawn !== "") {
     // A retry on reconnect belongs only to the lyrics still on screen.
     translatingFor?.abort();
-    drawn = null;
+    stopFollowing();
+    drawn = "";
     texts = [];
     language = undefined;
     script = null;
@@ -268,10 +272,11 @@ function draw(): void {
 function cached(forSong: TabSong): Lyrics | undefined {
   let compatible: Lyrics | undefined;
   for (const entry of remembered) {
-    if (songKey(entry.song) !== songKey(forSong)) continue;
+    if (!sameRecording(entry.song, forSong)) continue;
     if (entry.song.lengthMs === forSong.lengthMs) return entry.answer;
     const answer = entry.answer;
-    if (forSong.lengthMs !== undefined && answer.kind === "found" && answer.lengthMs !== undefined &&
+    if (forSong.lengthMs !== undefined && answer.kind === "found" &&
+      (entry.song.lengthMs !== undefined || answer.lengthMs !== undefined) &&
       fitsLength(entry.song.lengthMs, forSong.lengthMs) && fitsLength(answer.lengthMs, forSong.lengthMs)) {
       compatible ??= answer;
     }
@@ -313,7 +318,7 @@ function retry(): void {
 async function readSong(): Promise<void> {
   const selected = currentSong(songsIn(await chrome.storage.session.get(null)));
   const next = withKnownLength(song, selected, lyrics?.kind === "found" ? lyrics.lengthMs : undefined);
-  const sameSong = next !== null && song !== null && songKey(next) === songKey(song) && next.lengthMs === song.lengthMs;
+  const sameSong = next !== null && song !== null && sameRecording(next, song) && next.lengthMs === song.lengthMs;
   song = next;
   if (next === null) {
     looking?.abort();
@@ -323,9 +328,9 @@ async function readSong(): Promise<void> {
   else draw();
 }
 
-async function askPosition(tabId: number): Promise<Position | null> {
+async function askPosition(tabId: number): Promise<PlayerPosition | null> {
   try {
-    return ((await chrome.tabs.sendMessage(tabId, { type: POSITION_MESSAGE })) as Position | null | undefined) ?? null;
+    return ((await chrome.tabs.sendMessage(tabId, { type: POSITION_MESSAGE })) as PlayerPosition | null | undefined) ?? null;
   } catch {
     return null;
   }
@@ -337,14 +342,12 @@ async function followMusic(): Promise<void> {
   if (document.visibilityState !== "visible" || lyrics?.kind !== "found" || lyrics.lines.length === 0) return;
   const position = await askPosition(source.tabId);
   if (song !== source) return;
-  const nowFollowing = position?.videoId === source.videoId && follows(lyrics, position);
-  if (nowFollowing !== following) {
-    following = nowFollowing;
-    nodes.words.classList.toggle("following", following);
-    if (!following) nodes.words.children[lit]?.classList.remove("now");
-    if (!following) lit = -1;
+  if (position === null || !sameRecording(source, position) ||
+    !fitsLength(source.lengthMs, position.durationMs) || !follows(lyrics, position)) {
+    stopFollowing();
+    return;
   }
-  if (!following || position === null || lyrics?.kind !== "found") return;
+  nodes.words.classList.add("following");
   // Keep the clock that actually lit this line with the display. A separate poll of the
   // same player can already be on a different tab, video or playback position.
   nodes.words.dataset["playback"] = JSON.stringify({ ...position, tabId: source.tabId });
