@@ -32,7 +32,7 @@ build() {
         # Cap the daemon heap, JIT code cache (and thus Rosetta's 128 MiB translation maps), and GC
         # overhead so each stage fits inside a 3 GiB container in a 4 GiB VM on an 8 GiB Mac (Issue #936).
         local build_jvm="-Xmx2048m -XX:+UseSerialGC -XX:MaxHeapFreeRatio=20 -XX:MinHeapFreeRatio=10 -XX:ReservedCodeCacheSize=64m -Dfile.encoding=UTF-8"
-        local test_jvm="-Xmx768m -XX:+UseSerialGC -XX:MaxHeapFreeRatio=20 -XX:MinHeapFreeRatio=10 -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Dfile.encoding=UTF-8"
+        local test_jvm="-Xmx768m -XX:+UseSerialGC -XX:MaxHeapFreeRatio=20 -XX:MinHeapFreeRatio=10 -XX:-ShrinkHeapInSteps -XX:TrimNativeHeapInterval=5000 -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Dfile.encoding=UTF-8"
         # Free the compiler, lint and R8 heaps before the next task starts, and separate lint's
         # analyzers so two UAST graphs never share one daemon. Gradle checks what's up to date
         # in the final :app:ci, so new checks join the build automatically.
