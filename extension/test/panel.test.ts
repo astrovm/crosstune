@@ -148,7 +148,7 @@ test("the open panel tracks the player, including late recording details and off
         { trackName: "Song", artistName: "Band", duration: 295, syncedLyrics: "[00:14.00]Recording\n[04:21.00]End" },
       ] : {});
     }
-    if (position.videoId === "preview-unknown-length") {
+    if (position.videoId.startsWith("preview-unknown-length")) {
       return Response.json([{ trackName: "Song", artistName: "Band", syncedLyrics: "[00:10.00]Full\n[04:20.00]End" }]);
     }
     if (position.videoId.startsWith("shortened")) {
@@ -2251,6 +2251,80 @@ test("the open panel tracks the player, including late recording details and off
     await settle();
     position.durationMs = 295000;
     assert.equal(whileWaiting, 0);
+  });
+
+  await t.test("a late full length offline rules out a shorter take even if the search listed both", async () => {
+    network.onLine = true;
+    position.videoId = "preview-different-timing-offline-short sheet";
+    await selectWithoutDuration(position.videoId);
+    await select(1, position.videoId, 30000);
+    await clearPlayer();
+    network.onLine = false;
+    await selectWithoutDuration(position.videoId);
+    assert.equal(words.children[0]?.textContent, "Preview");
+    await select(1, position.videoId, 295000);
+    assert.equal(words.children.length, 0);
+    assert.equal(message.textContent, "lyricsOffline");
+    network.onLine = true;
+  });
+
+  await t.test("a replay with a different duration replaces the site's stated timing", async () => {
+    network.onLine = true;
+    reportDuration = true;
+    position.videoId = "labelled-replay";
+    position.durationMs = 295000;
+    await selectWithoutDuration(position.videoId);
+    const first = words.children[0]?.textContent;
+    await select(1, position.videoId);
+    await clearPlayer();
+    await selectWithoutDuration(position.videoId);
+    assert.equal(words.children[0]?.textContent, first);
+    position.durationMs = 340000;
+    await select(1, position.videoId, position.durationMs);
+    assert.notEqual(words.children[0]?.textContent, first);
+    assert.ok(words.children[0]?.textContent);
+    position.durationMs = 295000;
+  });
+
+  await t.test("the original player's late length constrains its words even if reselection stops", async () => {
+    network.onLine = true;
+    position.videoId = "preview-different-timing-late-first";
+    await selectWithoutDuration(position.videoId);
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    await select(1, position.videoId, 295000);
+    assert.equal(words.children[0]?.textContent, "Preview");
+    await clearPlayer();
+    replyWithLyrics();
+    await settle();
+    network.onLine = false;
+    await select(2, position.videoId, 340000);
+    assert.equal(words.children.length, 0);
+    network.onLine = true;
+  });
+
+  await t.test("a clock during a pending online lookup cannot claim a preview's timing", async () => {
+    network.onLine = true;
+    position.videoId = "preview-unknown-length-pending";
+    position.durationMs = 30000;
+    await select(1, position.videoId, position.durationMs);
+    assert.equal(words.children[0]?.textContent, "Full");
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    position.durationMs = 295000;
+    await select(2, position.videoId);
+    await tick();
+    const during = words.classes.has("following");
+    await clearPlayer();
+    replyWithLyrics();
+    await settle();
+    network.onLine = false;
+    position.durationMs = 340000;
+    await select(3, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(during, false);
+    assert.equal(words.children[0]?.textContent, "Full");
+    assert.equal(words.classes.has("following"), true);
+    position.durationMs = 295000;
+    network.onLine = true;
   });
 
   await t.test("a matching online replay fixes the recording before the clock arrives", async () => {
