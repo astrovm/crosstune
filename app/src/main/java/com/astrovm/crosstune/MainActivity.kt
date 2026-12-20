@@ -590,7 +590,7 @@ class MainActivity : ComponentActivity() {
         internal var milkdropFactory: (Context) -> Milkdrop = ::NativeMilkdrop
 
         /** The phone's sound, one tap shared by whatever hears it: the visuals, Shazam and the singing. */
-        internal val phoneSound = SharedSoundTap { OutputMixTap.open() }
+        private val phoneSound = SharedSoundTap { OutputMixTap.open() }
 
         @VisibleForTesting
         /** What the visuals, Shazam and the singing hear the phone play through. */

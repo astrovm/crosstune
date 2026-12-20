@@ -61,6 +61,7 @@ class LyricsToolsTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val fake = FakeSpotify()
     private var controller: ActivityController<MainActivity>? = null
+    private val realSoundTap = MainActivity.soundTapFactory
     private var phone = Phone.TV
     private val playback = FakePlayback().apply {
         access = true
@@ -113,7 +114,7 @@ class LyricsToolsTest {
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
         MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.milkdropFactory = ::NativeMilkdrop
-        MainActivity.soundTapFactory = MainActivity.phoneSound::open
+        MainActivity.soundTapFactory = realSoundTap
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.lookAheadLyrics = true
     }

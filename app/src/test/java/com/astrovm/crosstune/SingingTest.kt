@@ -87,6 +87,7 @@ class SingingTest {
     private var controller: ActivityController<MainActivity>? = null
     private val playback = FakePlayback().apply { access = true }
     private val singing = FakeSinging()
+    private val realSoundTap = MainActivity.soundTapFactory
     private val link = "https://music.youtube.com/watch?v=sPmul8b17AU"
 
     /** Put back after, so other tests hear as the app does. */
@@ -144,7 +145,7 @@ class SingingTest {
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.milkdropFactory = ::NativeMilkdrop
-        MainActivity.soundTapFactory = MainActivity.phoneSound::open
+        MainActivity.soundTapFactory = realSoundTap
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.lookAheadLyrics = true
         MainActivity.listenAlongPauseMs = MainViewModel.LISTEN_ALONG_PAUSE_MS

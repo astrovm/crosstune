@@ -28,13 +28,16 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -617,6 +620,65 @@ class MainScreenTest {
         val icon = compose.onNodeWithTag("destination-icon:YOUTUBE", useUnmergedTree = true).captureToImage().asAndroidBitmap()
         // Green to its edge, where the service's logo would sit on a white tile with a margin.
         listOf(icon.width / 2, 3).forEach { x -> assertEquals(android.graphics.Color.GREEN, icon.getPixel(x, icon.height / 2)) }
+    }
+
+    @Test
+    fun anErrorMessageStaysVisibleWhileFadingOut() {
+        show(UiState(error = AppError.NETWORK))
+        val message = string(AppError.NETWORK.messageRes)
+        assertEquals(1, count(message))
+        compose.mainClock.autoAdvance = false
+        state = state.copy(error = null)
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeBy(40)
+        assertEquals(1, count(message))
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(0, count(message))
+    }
+
+    @Test
+    fun resultArtworkShowsTheSourceServiceIconOnItsCorner() {
+        show(song())
+        val fromSpotify = string(R.string.from_service, string(MusicService.SPOTIFY.labelRes))
+        compose.onNode(
+            hasTestTag("destination-icon:SPOTIFY") and hasAnyAncestor(hasContentDescription(fromSpotify)),
+            useUnmergedTree = true
+        ).assertExists()
+    }
+
+    @Test
+    fun mainButtonCrossfadesWhenItsActionChanges() {
+        show(song().copy(playRightAway = true, defaultDestination = Destination.Service(MusicService.YOUTUBE_MUSIC)))
+        val openYt = string(R.string.open_in_youtube_music)
+        val openApple = string(R.string.open_in_apple_music)
+        compose.onNode(hasContentDescription(openYt), useUnmergedTree = true).assertExists()
+        compose.mainClock.autoAdvance = false
+        state = state.copy(selectedDestination = Destination.Service(MusicService.APPLE_MUSIC))
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeBy(40)
+        assertTrue(compose.onAllNodes(hasContentDescription(openYt), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodes(hasContentDescription(openApple), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun moreToolsMenuDrawsALeadingIconBesideEachAction() {
+        show(song())
+        compose.onNode(hasContentDescription(string(R.string.more_button)) and hasClickAction()).performClick()
+        compose.waitForIdle()
+        val popupNode = compose.onNode(isPopup()).fetchSemanticsNode()
+        val popup = compose.onNode(isPopup()).captureToImage().asAndroidBitmap()
+        val copyItem = compose.onNodeWithText(string(R.string.copy_link_button), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val top = (copyItem.top - popupNode.boundsInRoot.top).roundToInt().coerceIn(0, popup.height - 1)
+        val bottom = (copyItem.bottom - popupNode.boundsInRoot.top).roundToInt().coerceIn(top + 1, popup.height)
+        val right = (copyItem.left - popupNode.boundsInRoot.left).roundToInt().coerceIn(1, popup.width)
+        val bg = popup.getPixel(2, top)
+        val drawn = (top until bottom).sumOf { y -> (0 until right).count { x -> popup.getPixel(x, y) != bg } }
+        assertTrue("Expected leading icon pixels left of '${string(R.string.copy_link_button)}', got $drawn", drawn > 20)
     }
 
     @Test

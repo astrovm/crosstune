@@ -63,6 +63,7 @@ class MilkdropVisualsTest {
     }
 
     private val milkdrop = FakeMilkdrop()
+    private val realSoundTap = MainActivity.soundTapFactory
     private var play by mutableStateOf(VisualsPlay())
     private var shown by mutableStateOf(true)
     /** Where the screen puts them. */
@@ -82,7 +83,7 @@ class MilkdropVisualsTest {
     @After
     fun putTheVisualsBack() {
         MainActivity.milkdropFactory = ::NativeMilkdrop
-        MainActivity.soundTapFactory = MainActivity.phoneSound::open
+        MainActivity.soundTapFactory = realSoundTap
         ShadowSystemProperties.reset()
     }
 

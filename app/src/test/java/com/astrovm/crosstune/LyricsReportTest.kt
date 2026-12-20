@@ -60,6 +60,7 @@ class LyricsReportTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val fake = FakeSpotify()
     private var controller: ActivityController<MainActivity>? = null
+    private val realSoundTap = MainActivity.soundTapFactory
 
     /** The app the test opened: a test that reaches for it before opening it is wrong. */
     private val opened get() = checkNotNull(controller) { "The test hasn't opened the app yet" }
@@ -119,7 +120,7 @@ class LyricsReportTest {
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.milkdropFactory = ::NativeMilkdrop
-        MainActivity.soundTapFactory = MainActivity.phoneSound::open
+        MainActivity.soundTapFactory = realSoundTap
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.reportPaceMs = MainViewModel.REPORT_PACE_MS
         MainActivity.lookAheadLyrics = true

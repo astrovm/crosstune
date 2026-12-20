@@ -40,6 +40,7 @@ class ReadingsInLyricsTest {
     private var controller: ActivityController<MainActivity>? = null
     private var lyricsText = "まってよぉ\nまってよぉぉ"
     private val realUniDic = MainActivity.uniDicFactory
+    private val realSoundTap = MainActivity.soundTapFactory
 
     @Before
     fun setUp() {
@@ -83,7 +84,7 @@ class ReadingsInLyricsTest {
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.milkdropFactory = ::NativeMilkdrop
-        MainActivity.soundTapFactory = MainActivity.phoneSound::open
+        MainActivity.soundTapFactory = realSoundTap
         MainActivity.uniDicFactory = realUniDic
         MainActivity.lookAheadLyrics = true
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS

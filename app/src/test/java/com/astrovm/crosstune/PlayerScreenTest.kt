@@ -1,9 +1,13 @@
 package com.astrovm.crosstune
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import android.os.SystemClock
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
@@ -38,6 +42,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
@@ -154,6 +159,7 @@ class PlayerScreenTest {
         // Over the icon, and under it, where the dot goes.
         val above = 0 to 10
         val under = 37 to 46
+        assertTrue("Shuffle icon is not drawn", inked(12, 36) > 0)
         assertEquals(0, inked(under.first, under.second))
         shuffles = true
         compose.waitForIdle()
@@ -796,5 +802,145 @@ class PlayerScreenTest {
         }
         compose.waitForIdle()
         fromLabel.assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w600dp-h600dp-xxhdpi")
+    fun squareScreenUsesVerticalLayoutRatherThanSideBySide() {
+        val following = Following(PlaybackClock(25_000, 0, playing = false), "YouTube Music", canSeek = true, durationMs = 200_000)
+        val state = UiState(canFollowApps = true, player = PlayerState(MusicMetadata("Song", "Band"), null, following = following))
+        compose.setContent {
+            CrosstuneTheme {
+                Box(Modifier.size(600.dp)) { PlayerScreen(state, ScreenActions()) }
+            }
+        }
+        compose.waitForIdle()
+        val cover = compose.onNodeWithTag(PLAYER_COVER_TAG).fetchSemanticsNode().boundsInRoot
+        val title = compose.onNodeWithText("Song").fetchSemanticsNode().boundsInRoot
+        assertTrue("Expected cover ($cover) above title ($title) on a square screen", cover.bottom <= title.top)
+    }
+
+    @Test
+    fun portraitTitleRowFadesInPlaceInsteadOfCrossingTheCoverDuringUpNextMorph() {
+        player { it.copy(from = "Road trip", upNext = listOf(Queued("Next Song", "Band", 7))) }
+        val closedTop = compose.onNodeWithText("Song").fetchSemanticsNode().boundsInRoot.top
+        compose.onNodeWithContentDescription(context.getString(R.string.player_up_next) + ", Road trip").performClick()
+        compose.waitForIdle()
+        val openedTop = compose.onAllNodesWithText("Song").fetchSemanticsNodes().map { it.boundsInRoot.top }.min()
+        assertTrue("Expected opened title ($openedTop) well above closed title ($closedTop)", closedTop - openedTop > 100f)
+
+        // Close back and check halfway through the morph: fading keeps the titles at their start/end positions instead of interpolating across the cover.
+        compose.mainClock.autoAdvance = false
+        compose.onAllNodesWithContentDescription(context.getString(R.string.dismiss_button))[1].performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeBy(150)
+        val midTops = compose.onAllNodes(hasText("Song") and hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot.top }
+        assertTrue(
+            "Expected portrait title to stay at opened ($openedTop) or closed ($closedTop), not cross in between: $midTops",
+            midTops.isNotEmpty() && midTops.all { top -> kotlin.math.abs(top - openedTop) < 30f || kotlin.math.abs(top - closedTop) < 30f }
+        )
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun choosingOpenWithFromPlayerMenuDismissesTheMenu() {
+        var openedWith = 0
+        val song = MusicMetadata("Song", "Band")
+        val following = Following(PlaybackClock(25_000, 0, playing = false), "YouTube Music", canSeek = true, durationMs = 200_000)
+        shown = UiState(
+            canFollowApps = true,
+            result = song,
+            player = PlayerState(song, null, following = following)
+        )
+        compose.setContent {
+            CrosstuneTheme { PlayerScreen(shown, ScreenActions(onPlayerOpenWith = { openedWith++ })) }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(context.getString(R.string.more_button)).performClick()
+        compose.waitForIdle()
+        assertEquals(1, compose.onAllNodes(isPopup()).fetchSemanticsNodes().size)
+        compose.onNodeWithText(context.getString(R.string.picker_title)).performClick()
+        compose.waitForIdle()
+        assertEquals(1, openedWith)
+        assertEquals(0, compose.onAllNodes(isPopup()).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun moveDownAccessibilityActionReturnsTrueWhenMovingWithinItsGroup() {
+        val moved = mutableListOf<Pair<Int, Int>>()
+        val queued = listOf(Queued("Next Song", "Band", 7), Queued("Third Song", "Band", 8), Queued("Later Song", ""))
+        player(ScreenActions(onPlayerMoveQueued = { from, to -> moved += from to to })) { it.copy(upNext = queued) }
+        compose.onNodeWithContentDescription(context.getString(R.string.player_up_next)).performClick()
+        compose.waitForIdle()
+        val down = context.getString(R.string.player_move_down)
+        val downAction = compose.onNodeWithText("Next Song").fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].single { it.label == down }
+        assertTrue(compose.runOnIdle { downAction.action() })
+        compose.waitForIdle()
+        assertEquals(listOf(0 to 1), moved)
+    }
+
+    @Test
+    fun playingRowKeepsEmptySubtitleSlotWhileQueuedRowOmitsIt() {
+        val following = Following(
+            PlaybackClock(25_000, 0, playing = false), "YouTube Music", canSeek = true, durationMs = 200_000,
+            upNext = listOf(Queued("Later Song", "", 7))
+        )
+        shown = UiState(canFollowApps = true, player = PlayerState(MusicMetadata("Solo Song", ""), null, following = following))
+        compose.setContent { CrosstuneTheme { PlayerScreen(shown, ScreenActions()) } }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(context.getString(R.string.player_up_next)).performClick()
+        compose.waitForIdle()
+        val playingTitle = compose.onAllNodesWithText("Solo Song", useUnmergedTree = true).fetchSemanticsNodes().maxBy { it.boundsInRoot.top }
+        val queuedTitle = compose.onNodeWithText("Later Song", useUnmergedTree = true).fetchSemanticsNode()
+        val playingRow = checkNotNull(playingTitle.parent)
+        val queuedRow = checkNotNull(queuedTitle.parent)
+        val playingTexts = playingRow.children.filter { SemanticsProperties.Text in it.config }
+        val queuedTexts = queuedRow.children.filter { SemanticsProperties.Text in it.config }
+        assertEquals("PlayingRow should keep its empty subtitle Text", 2, playingTexts.size)
+        assertEquals("QueuedRow should omit its empty subtitle Text", 1, queuedTexts.size)
+    }
+
+    @Test
+    fun droppingADraggedQueuedRowPerformsGestureEndHaptic() {
+        val felt = mutableListOf<HapticFeedbackType>()
+        val haptics = object : HapticFeedback {
+            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                felt += hapticFeedbackType
+            }
+        }
+        val following = Following(
+            PlaybackClock(25_000, 0, playing = false), "YouTube Music", canSeek = true, durationMs = 200_000,
+            upNext = listOf(Queued("Next Song", "Band", 7), Queued("Third Song", "Band", 8))
+        )
+        shown = UiState(canFollowApps = true, player = PlayerState(MusicMetadata("Song", "Band"), null, following = following))
+        compose.setContent {
+            CrosstuneTheme {
+                CompositionLocalProvider(LocalHapticFeedback provides haptics) { PlayerScreen(shown, ScreenActions()) }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(context.getString(R.string.player_up_next)).performClick()
+        compose.waitForIdle()
+        val handle = compose.onAllNodesWithContentDescription(context.getString(R.string.player_move), useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot.center
+        compose.onRoot().performTouchInput { down(handle); moveBy(Offset(0f, 40f)); up() }
+        compose.waitForIdle()
+        assertTrue("Expected GestureEnd haptic on drop, got $felt", HapticFeedbackType.GestureEnd in felt)
+    }
+
+    @Test
+    @Config(shadows = [HeldSystemClock::class])
+    fun sleepButtonShowsExactWholeMinutesWithoutRoundingUp() {
+        HeldSystemClock.hold()
+        val following = Following(PlaybackClock(25_000, 0, playing = false), "YouTube Music", canSeek = true, durationMs = 200_000)
+        shown = UiState(
+            canFollowApps = true,
+            sleep = Sleep(atMs = SystemClock.elapsedRealtime() + 5 * SleepTimer.MINUTE_MS),
+            player = PlayerState(MusicMetadata("Song", "Band"), null, following = following)
+        )
+        compose.setContent { CrosstuneTheme { PlayerScreen(shown, ScreenActions()) } }
+        compose.waitForIdle()
+        compose.onNodeWithText(context.getString(R.string.player_sleep_minutes, 5), useUnmergedTree = true).assertIsDisplayed()
     }
 }

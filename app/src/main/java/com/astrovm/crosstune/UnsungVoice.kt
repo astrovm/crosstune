@@ -127,7 +127,6 @@ internal class UnsungVoice(
         val listening = waiting.copy(heldUntilMs = SystemClock.elapsedRealtime() + MainViewModel.HELD_MS)
         unsung = listening
         holdUntil(listening)
-        hearVoice()
     }
 
     private fun holdUntil(waiting: Unsung) {

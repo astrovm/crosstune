@@ -1128,4 +1128,14 @@ class LyricsFocusOnTvTest {
         assertFalse("The card stayed", cardOpen())
         assertOnlyFocused(tool(R.string.visuals_options))
     }
+
+    @Test
+    fun focusingTheSongHeaderWhileWordsLoadKeepsTheRemoteThereWhenWordsArrive() {
+        show(loading = true, following = null)
+        val songHeader = rule.onNode(hasTestTag(LYRICS_SONG_TAG))
+        songHeader.requestFocus()
+        rule.waitForIdle()
+        change { words(it, loading = false) }
+        assertOnlyFocused(songHeader)
+    }
 }

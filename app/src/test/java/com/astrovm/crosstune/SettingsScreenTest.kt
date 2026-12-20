@@ -19,7 +19,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import kotlin.math.roundToInt
@@ -1281,5 +1287,88 @@ class SettingsScreenTest {
         composeRule.onNode(hasSetTextAction()).assertDoesNotExist()
         composeRule.onNode(hasText(add) and hasClickAction()).assertExists()
         assertEquals(3, added.size)
+    }
+
+    @Test
+    fun translationSourceRowDrawsEachServicesIconAtRowAndMenuSizes() {
+        var useChatGpt by mutableStateOf(true)
+        composeRule.setContent {
+            CrosstuneTheme {
+                Column {
+                    TranslationSourceRow(chatGpt = useChatGpt, onSelect = { useChatGpt = it })
+                    Box(Modifier.testTag("ref-chatgpt")) {
+                        AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Box(Modifier.testTag("ref-google")) {
+                        AppIcon(R.drawable.ic_translator_google, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        fun iconBox(bitmap: android.graphics.Bitmap, left: Int, top: Int, right: Int, bottom: Int): IntRect {
+            val bg = bitmap.getPixel(left, top)
+            var minX = Int.MAX_VALUE
+            var minY = Int.MAX_VALUE
+            var maxX = Int.MIN_VALUE
+            var maxY = Int.MIN_VALUE
+            for (y in top until bottom) {
+                for (x in left until right) {
+                    if (bitmap.getPixel(x, y) != bg) {
+                        if (x < minX) minX = x
+                        if (y < minY) minY = y
+                        if (x > maxX) maxX = x
+                        if (y > maxY) maxY = y
+                    }
+                }
+            }
+            return IntRect(minX, minY, maxX, maxY)
+        }
+        fun inkedMask(bitmap: android.graphics.Bitmap, box: IntRect, bg: Int): List<Boolean> = buildList {
+            for (y in box.top..box.bottom) for (x in box.left..box.right) add(bitmap.getPixel(x, y) != bg)
+        }
+        fun refMask(tag: String): List<Boolean> {
+            val bmp = composeRule.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+            val bg = bmp.getPixel(0, 0)
+            val box = iconBox(bmp, 0, 0, bmp.width, bmp.height)
+            return inkedMask(bmp, box, bg)
+        }
+        fun rowIcon(label: String): Pair<IntRect, List<Boolean>> {
+            val bmp = composeRule.onRoot().captureToImage().asAndroidBitmap()
+            val valueBounds = composeRule.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val right = valueBounds.left.roundToInt().coerceAtLeast(1)
+            val left = (right - 90).coerceAtLeast(0)
+            val top = (valueBounds.top - 10).roundToInt().coerceAtLeast(0)
+            val bottom = (valueBounds.bottom + 10).roundToInt().coerceAtMost(bmp.height)
+            val bg = bmp.getPixel(left, top)
+            val box = iconBox(bmp, left, top, right, bottom)
+            assertTrue("Expected drawn row icon for $label, got $box", box.width > 10 && box.height > 10)
+            return box to inkedMask(bmp, box, bg)
+        }
+        val refChatGpt = refMask("ref-chatgpt")
+        val refGoogle = refMask("ref-google")
+        assertNotEquals("Reference icons should differ", refChatGpt, refGoogle)
+
+        val (chatGptBox, chatGptMask) = rowIcon("ChatGPT")
+        assertEquals("ChatGPT row should draw ChatGPT icon", refChatGpt, chatGptMask)
+        useChatGpt = false
+        composeRule.waitForIdle()
+        val (_, googleMask) = rowIcon("Google Translate")
+        assertEquals("Google Translate row should draw Google icon", refGoogle, googleMask)
+
+        // Open the dropdown menu: menu icons are drawn larger (20 dp) than the row's shown icon (18 dp).
+        composeRule.onNodeWithText("Google Translate").performClick()
+        composeRule.waitForIdle()
+        val popupNode = composeRule.onNode(isPopup()).fetchSemanticsNode()
+        val popup = composeRule.onNode(isPopup()).captureToImage().asAndroidBitmap()
+        val chatGptItem = composeRule.onNodeWithText("ChatGPT", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val itemTop = (chatGptItem.top - popupNode.boundsInRoot.top - 10).roundToInt().coerceAtLeast(0)
+        val itemBottom = (chatGptItem.bottom - popupNode.boundsInRoot.top + 10).roundToInt().coerceAtMost(popup.height)
+        val itemRight = (chatGptItem.left - popupNode.boundsInRoot.left).roundToInt().coerceIn(1, popup.width)
+        val menuChatGptBox = iconBox(popup, 0, itemTop, itemRight, itemBottom)
+        assertTrue(
+            "Expected menu ChatGPT icon (${menuChatGptBox.height}px) larger than row icon (${chatGptBox.height}px)",
+            menuChatGptBox.height > chatGptBox.height
+        )
     }
 }
