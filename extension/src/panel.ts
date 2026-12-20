@@ -6,7 +6,7 @@
 
 import { HOST_PERMISSIONS } from "./hosts.ts";
 import { realFetcher } from "./http.ts";
-import { findLyrics, type Lyrics } from "./lyrics.ts";
+import { findLyrics, hasTiming, type Lyrics } from "./lyrics.ts";
 import { activeLine, fitsLength, follows, translates, viewOf, withKnownLength, type View } from "./panelview.ts";
 import { isKorean, latinLine, scriptOf, type Script } from "./readings.ts";
 import { POSITION_MESSAGE, currentSong, sameRecording, songsIn, type PlayerPosition, type TabSong } from "./song.ts";
@@ -266,24 +266,28 @@ function draw(): void {
   drawTools();
 }
 
-// Prefer an exact recording. A late or rounded duration may also use a timed
-// answer if the player and the sheet both agree with the corrected duration.
+// Keep lookup keys immutable. An exact query can have returned a different
+// take, and learning the live duration cannot make that sheet an exact match.
 function cached(forSong: TabSong): Lyrics | undefined {
+  let exact: Lyrics | undefined;
   let compatible: Lyrics | undefined;
-  for (const entry of remembered) {
-    if (!sameRecording(entry.song, forSong)) continue;
-    const answer = entry.answer;
-    if (entry.song.lengthMs === forSong.lengthMs) {
-      // An earlier unsuccessful lookup must not replace words that now fit.
-      return answer.kind === "found" ? answer : compatible ?? answer;
-    }
-    if (forSong.lengthMs !== undefined && answer.kind === "found" &&
-      (entry.song.lengthMs !== undefined || answer.lengthMs !== undefined) &&
-      fitsLength(entry.song.lengthMs, forSong.lengthMs) && fitsLength(answer.lengthMs, forSong.lengthMs)) {
-      compatible ??= answer;
+  let offline: Lyrics | undefined;
+  for (const { song: recording, answer } of remembered) {
+    if (!sameRecording(recording, forSong)) continue;
+    const length = forSong.lengthMs;
+    if (recording.lengthMs === length) {
+      if (hasTiming(answer, length)) return answer;
+      exact ??= answer;
+    } else if (length !== undefined && answer.kind === "found" &&
+      fitsLength(recording.lengthMs, length) && fitsLength(answer.lengthMs, length)) {
+      if ((recording.lengthMs !== undefined || answer.lengthMs !== undefined) && hasTiming(answer, length)) {
+        compatible ??= answer;
+      }
+      // Plain words or unconfirmed timing are still readable without a network.
+      if (!navigator.onLine) offline ??= answer;
     }
   }
-  return compatible;
+  return compatible ?? offline ?? exact;
 }
 
 async function look(forSong: TabSong): Promise<void> {
@@ -347,15 +351,23 @@ async function followMusic(): Promise<void> {
   if (document.visibilityState !== "visible" || lyrics?.kind !== "found" || lyrics.lines.length === 0) return;
   const position = await askPosition(source.tabId);
   if (song !== source || nodes.words.hidden) return;
-  if (position === null || !sameRecording(source, position) ||
-    !fitsLength(source.lengthMs, position.durationMs) || !follows(lyrics, position)) {
+  if (position === null || !sameRecording(source, position) || !fitsLength(source.lengthMs, position.durationMs)) {
     stopFollowing();
     return;
   }
   // The live clock can confirm a recording before the settled song report.
   if (source.lengthMs === undefined) {
-    song = { ...source, lengthMs: position.durationMs };
-    for (const entry of remembered) if (entry.answer === lyrics) entry.song = song;
+    const live = { ...source, lengthMs: position.durationMs };
+    const known = cached(live);
+    if (known?.kind === "found" && hasTiming(known, position.durationMs)) {
+      lyrics = known;
+      draw();
+    }
+    if (follows(lyrics, position)) song = live;
+  }
+  if (!follows(lyrics, position)) {
+    stopFollowing();
+    return;
   }
   nodes.words.classList.add("following");
   // Keep the clock that actually lit this line with the display. A separate poll of the

@@ -199,12 +199,16 @@ function lrclibAnswer(rows: Obj[], song: Song): Lyrics {
     return length === undefined || song.lengthMs === undefined || !fitsLength(length, song.lengthMs) ? Number.MAX_SAFE_INTEGER : Math.abs(length - song.lengthMs);
   };
   const ordered = [...named].sort((a, b) => gap(a) - gap(b));
+  let fallback: Lyrics | undefined;
   for (const row of ordered) {
     const lines = timedLines(str(row["syncedLyrics"]));
     if (!isTimed(lines)) continue;
     const length = rowLength(row);
-    return { kind: "found", words: wordsFrom(lines), lines, ...(length === undefined ? {} : { lengthMs: length }), source: "lrclib" };
+    const answer: Lyrics = { kind: "found", words: wordsFrom(lines), lines, ...(length === undefined ? {} : { lengthMs: length }), source: "lrclib" };
+    if (isFollowing(answer, song)) return answer;
+    fallback ??= answer;
   }
+  if (fallback !== undefined) return fallback;
   const plain = ordered.find((row) => str(row["plainLyrics"]).trim() !== "");
   if (plain !== undefined) {
     const words = withoutAds(withoutNamesHeader(str(plain["plainLyrics"]))).join("\n").trim();
@@ -527,8 +531,15 @@ async function fromGenius(song: Song, fetcher: Fetcher): Promise<Lyrics> {
 
 // All together
 
+/** The last sung line can rule out a preview even when the sheet gives no duration. */
+export function hasTiming(answer: Lyrics, playing: number | undefined): boolean {
+  if (answer.kind !== "found") return false;
+  const last = answer.lines.findLast((line) => line.text !== "");
+  return last !== undefined && fitsLength(answer.lengthMs, playing) && (playing === undefined || last.timeMs <= playing);
+}
+
 function isFollowing(answer: Lyrics, song: Song): boolean {
-  return answer.kind === "found" && answer.lines.length > 0 && fitsLength(answer.lengthMs, song.lengthMs);
+  return hasTiming(answer, song.lengthMs);
 }
 
 /** Words found anywhere win, and of those, the best timed, the first among equals; then what the others said. */

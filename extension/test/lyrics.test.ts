@@ -73,6 +73,26 @@ test("a contributor's mark for the music is a pause, not words", async () => {
   assert.equal(lyrics.words, `${FIRST_LINE}\nMusic`);
 });
 
+test("a sheet ending after playback cannot block another source with usable timing", async () => {
+  const beyond = { trackName: "Africa", artistName: "Toto", syncedLyrics: "[00:10.00]One\n[04:50.00]Last" };
+  const player = { ...AFRICA, lengthMs: 272_000, videoId: "FTQbiNvZqaY" };
+  const net = internet([
+    [LRCLIB, JSON.stringify([beyond])],
+    [YTM_NEXT, fixture("ytm-next-lyrics.json")],
+    [YTM_BROWSE, fixture("ytm-browse-lyrics-timed.json")],
+  ]);
+  assert.equal(found(await find(player, net)).source, "youtube_music");
+});
+
+test("a second LRCLIB copy can fit when the first runs past the recording", async () => {
+  const bad = { trackName: "Africa", artistName: "Toto", syncedLyrics: "[00:10.00]One\n[04:56.00]Last" };
+  const good = { ...bad, syncedLyrics: "[00:10.00]Right\n[04:55.00]Last" };
+  const net = internet([[LRCLIB, JSON.stringify([bad, good])]]);
+  const answer = found(await find(AFRICA, net));
+  assert.equal(answer.lines[0]?.text, "Right");
+  assert.equal("lengthMs" in answer, false);
+});
+
 test("YouTube Music's words are asked next, for the video playing, and its timing is kept", async () => {
   const net = internet([
     [LRCLIB, "[]"],
