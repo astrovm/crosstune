@@ -2201,6 +2201,27 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(whileWaiting, 0);
   });
 
+  await t.test("an offline replay binds cached timing before the first position reply", async () => {
+    position.videoId = "offline-storage-without-clock";
+    position.durationMs = 295000;
+    reportDuration = false;
+    await selectWithoutDuration(position.videoId);
+    const original = words.children[0]?.textContent;
+    assert.ok(original);
+    await clearPlayer();
+    network.onLine = false;
+    await select(1, position.videoId);
+    assert.equal(words.children[0]?.textContent, original);
+    await clearPlayer();
+    position.durationMs = 340000;
+    await select(2, position.videoId, position.durationMs);
+    assert.equal(words.children.length, 0);
+    assert.equal(message.textContent, "lyricsOffline");
+    network.onLine = true;
+    reportDuration = true;
+    position.durationMs = 295000;
+  });
+
   await t.test("the cache keeps the last 30 recordings and drops older answers", async () => {
     network.onLine = true;
     position.videoId = "cache";
