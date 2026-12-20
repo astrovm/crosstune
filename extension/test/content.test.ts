@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { POSITION_MESSAGE } from "../src/song.ts";
+
+test("a position reply identifies the current video between song reports", async (t) => {
+  const location = { hostname: "music.youtube.com", search: "?v=original" };
+  let loaded = true;
+  const media = { duration: 295, currentTime: 16, ended: false, paused: false };
+  let ask = (_type?: string | null) => {};
+  let response: unknown;
+  const navigator = { mediaSession: { metadata: null } };
+  Object.defineProperty(globalThis, "navigator", { value: navigator, configurable: true });
+  Object.assign(globalThis, {
+    location,
+    document: { querySelector: () => null, querySelectorAll: () => loaded ? [media] : [] },
+    MutationObserver: class { observe() {} },
+    chrome: { runtime: { onMessage: { addListener: (fn: (message: object | undefined, sender: object, reply: (value: unknown) => void) => void) => {
+      ask = (type = POSITION_MESSAGE) => fn(type === null ? undefined : { type }, {}, (value) => { response = value; });
+    } } } },
+  });
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await import("../src/content.ts");
+  ask(null);
+  ask("unrelated");
+  assert.equal(response, undefined);
+  const position = { positionMs: 16000, durationMs: 295000, playing: true };
+  ask();
+  assert.deepEqual(response, { ...position, videoId: "original" });
+  location.search = "?v=another";
+  ask();
+  assert.deepEqual(response, { ...position, videoId: "another" });
+  loaded = false;
+  ask();
+  assert.equal(response, null);
+});

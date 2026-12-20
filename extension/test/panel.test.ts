@@ -28,6 +28,7 @@ test("the panel retries offline translations and restores repeated, skipped and 
   const window = new EventTarget();
   const connection = { onLine: true };
   let sessionChanged = () => {};
+  const current: { title: string; artist: string; lengthMs?: number } = { title: "Song", artist: "Band" };
   const english = "Dance with me tonight under the stars, my love";
   const lines = ["Baila conmigo", english, "Madrid", "Otra vez", "Baila conmigo"];
   const sent: string[][] = [];
@@ -43,7 +44,7 @@ test("the panel retries offline translations and restores repeated, skipped and 
       permissions: { contains: async ({ origins }: { origins: string[] }) => !origins.includes("https://music.amazon.com/*") },
       storage: {
         local: { get: async () => ({ translate: true }) },
-        session: { get: async () => ({ "tab:1": { title: "Song", artist: "Band" } }) },
+        session: { get: async () => ({ "tab:1": { ...current } }) },
         onChanged: { addListener: (fn: (c: object, area: string) => void) => { sessionChanged = () => fn({}, "session"); } },
       },
       i18n: {
@@ -56,7 +57,7 @@ test("the panel retries offline translations and restores repeated, skipped and 
   t.mock.timers.enable({ apis: ["setInterval"] });
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     if (url.startsWith("https://lrclib.net/")) {
-      return Response.json([{ trackName: "Song", artistName: "Band", syncedLyrics: lines.map((line, i) => `[00:0${i}.00]${line}`).join("\n") }]);
+      return Response.json([{ trackName: "Song", artistName: "Band", duration: 295, syncedLyrics: lines.map((line, i) => `[00:0${i}.00]${line}`).join("\n") }]);
     }
     if (url.startsWith(GOOGLE_URL)) {
       sent.push(new URLSearchParams(String(init.body)).getAll("q"));
@@ -81,6 +82,11 @@ test("the panel retries offline translations and restores repeated, skipped and 
   assert.deepEqual(words.children.map((line) => line.children.map((layer) => layer.textContent)), [
     ["Dance with me"], [], [], ["Again"], ["Dance with me"],
   ]);
+  connection.onLine = false;
+  current.lengthMs = 295000;
+  sessionChanged();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(words.children.map((line) => line.textContent), lines);
 });
 
 test("the highlighted line belongs to the tab and recording whose clock the panel read", async (t) => {
@@ -89,9 +95,10 @@ test("the highlighted line belongs to the tab and recording whose clock the pane
   let changed = () => {};
   const reads: number[] = [];
   let requests = 0;
+  let reportDuration = true;
   let replyWithLyrics = () => {};
   const pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
-  const position = { positionMs: 11000, durationMs: 295000, playing: true };
+  const position = { positionMs: 11000, durationMs: 295000, playing: true, videoId: "original" };
   let reply: (clock: typeof position) => void = () => {};
   const delayed = new Promise<typeof position>((resolve) => { reply = resolve; });
   Object.assign(globalThis, {
@@ -120,12 +127,13 @@ test("the highlighted line belongs to the tab and recording whose clock the pane
       i18n: { getUILanguage: () => "en", getMessage: (key: string) => key, detectLanguage: async () => ({ languages: [] }) },
     },
   });
-  Object.defineProperty(globalThis, "navigator", { value: { onLine: true }, configurable: true });
+  const network = { onLine: true };
+  Object.defineProperty(globalThis, "navigator", { value: network, configurable: true });
   t.mock.timers.enable({ apis: ["setInterval"] });
   t.mock.method(globalThis, "fetch", async () => {
     requests++;
     await pending;
-    return Response.json([{ trackName: "Song", artistName: "Band", duration: position.durationMs / 1000,
+    return Response.json([{ trackName: "Song", artistName: "Band", duration: reportDuration ? position.durationMs / 1000 : undefined,
       syncedLyrics: `[00:10.50]Take ${requests}\n[00:15.50]Two\n[00:19.50]Three` }]);
   });
   const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -156,6 +164,7 @@ test("the highlighted line belongs to the tab and recording whose clock the pane
   await settle();
   assert.equal(words.children[1]?.classes.has("now"), false);
   assert.deepEqual(played(), { ...position, tabId: 1, videoId: "original" });
+  position.videoId = "new";
   await select(1, "new");
   await tick();
   assert.equal(words.children[0]?.textContent, "Take 2");
@@ -173,4 +182,45 @@ test("the highlighted line belongs to the tab and recording whose clock the pane
   await tick();
   assert.equal(words.classes.has("following"), false);
   assert.deepEqual(reads, [1, 8, 1, 1, 1, 1]);
+  await tick();
+  assert.equal(words.classes.has("following"), true);
+  // One live clock tick arrives before the next metadata poll.
+  position.videoId = "third";
+  position.positionMs = 16000;
+  await tick();
+  assert.equal(words.classes.has("following"), false, "the live video no longer matches");
+  assert.equal(words.children[1]?.classes.has("now"), false);
+  session["tab:1"] = { title: "Song", artist: "Band", tabId: 1, videoId: "third", playing: true, at: 1 };
+  changed();
+  await settle();
+  await tick();
+  assert.equal(words.children[1]?.classes.has("now"), true);
+  network.onLine = false;
+  await select(1, "third", 340000);
+  await tick();
+  assert.equal(words.children[1]?.classes.has("now"), true, "timed lyrics survive a late duration offline");
+  assert.equal(requests, 4);
+  network.onLine = true;
+  position.durationMs = 295000;
+  await select(1, "third", 295000);
+  assert.equal(requests, 5, "a different recording must not reuse the early lyrics");
+  assert.equal(words.children[0]?.textContent, "Take 5");
+
+  // A response with no duration cannot confirm which recording supplied the words.
+  reportDuration = false;
+  session["tab:1"] = { title: "Song", artist: "Band", tabId: 1, videoId: "fourth", playing: true, at: 1 };
+  changed();
+  await settle();
+  assert.equal(words.children[0]?.textContent, "Take 6");
+  reportDuration = true;
+  position.videoId = "fourth";
+  position.durationMs = 293000;
+  await select(1, "fourth", 295000);
+  assert.equal(words.children[0]?.textContent, "Take 7");
+  // A two-second correction can move outside the sheet's three-second tolerance.
+  position.durationMs = 298000;
+  await select(1, "fourth", 297000);
+  assert.equal(words.children[0]?.textContent, "Take 8");
+  await tick();
+  assert.equal(words.children[1]?.classes.has("now"), true);
 });

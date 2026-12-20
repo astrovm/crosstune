@@ -29,6 +29,8 @@ export interface TabSong extends SongName {
 
 /** What a tab's page says it's doing, for the lines to follow; null when it's not saying. */
 export interface Position {
+  /** Read with the position, even if the next metadata report has not arrived yet. */
+  videoId?: string;
   positionMs: number;
   durationMs?: number;
   playing: boolean;

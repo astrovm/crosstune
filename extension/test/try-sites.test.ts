@@ -30,6 +30,7 @@ for (const headed of [false, true]) test(`the site report credits only the selec
     // A brief duration conflict at second 12 also leaves the old line on screen.
     if (site.includes("soundcloud") && (second === 12 || second === 13)) return "One";
     if (site.includes("spotify") && second === 12) return "Third";
+    if (site.includes("music.youtube") && second === 14) return "Next video";
     return second < 9 ? "One" : "Two";
   };
   const words = {
@@ -74,7 +75,8 @@ for (const headed of [false, true]) test(`the site report credits only the selec
           if (site.includes("deezer")) return { positionMs: 3000, playing: false };
           if (second <= 2 || site.includes("tidal") || (headed && second === 40)) throw new Error("no listener yet");
           const preview = (site.includes("amazon") && second < 9) || (site.includes("soundcloud") && (second < 9 || second === 12));
-          return { positionMs: 1000 * second, durationMs: preview ? 30000 : 295000, playing: true };
+          const videoId = site.includes("music.youtube") ? second < 9 ? "first" : second === 14 ? "next" : "second" : undefined;
+          return { videoId, positionMs: 1000 * second, durationMs: preview ? 30000 : 295000, playing: true };
         },
       },
       storage: {

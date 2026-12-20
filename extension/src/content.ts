@@ -95,7 +95,9 @@ new MutationObserver((changes) => {
 }).observe(document, { attributes: true, attributeFilter: ["aria-valuenow"], subtree: true });
 
 chrome.runtime.onMessage.addListener((message: { type?: string } | undefined, _sender, respond) => {
-  if (message?.type === POSITION_MESSAGE) respond(position());
+  if (message?.type !== POSITION_MESSAGE) return;
+  const current = position();
+  respond(current === null ? null : { ...current, videoId: videoIdOf(location.hostname, location.search) });
 });
 
 timer = setInterval(check, CHECK_MS);

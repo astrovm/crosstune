@@ -172,10 +172,24 @@ async function waitForWords(panel, line) {
   await panel.waitForFunction((expected) => !document.getElementById("words").hidden && [...document.querySelectorAll("#words p")].some((p) => p.firstChild?.textContent === expected), line, { timeout: 15_000 });
 }
 
+// The previous page can have identical lyrics. Wait for the new player's own clock.
+async function waitForPlayer(panel, title) {
+  await panel.bringToFront();
+  await panel.waitForFunction((name) => document.getElementById("title").textContent === name, title, { timeout: 15_000 });
+  const song = await panel.evaluate(async (name) =>
+    Object.values(await chrome.storage.session.get(null)).find((kept) => kept?.title === name), title);
+  assert.ok(song, `no player for ${title}`);
+  await waitForWords(panel, FIRST_LINE);
+  await panel.waitForFunction((id) => {
+    const words = document.getElementById("words");
+    return words.classList.contains("following") && JSON.parse(words.dataset.playback ?? "null")?.tabId === id;
+  }, song.tabId, { timeout: 5_000 });
+}
+
 async function shot(panel, name) {
   await mkdir(shots, { recursive: true });
   await panel.bringToFront();
-  await panel.screenshot({ path: join(shots, `${name}.png`) });
+  await panel.screenshot({ path: join(shots, `${name}.png`), animations: "disabled" });
 }
 
 /** The narrowest side panel with the largest text a browser offers: nothing runs off the side, and the tools stay big enough to tap. */
@@ -332,10 +346,36 @@ try {
     await waitForWords(panel, FIRST_LINE);
   });
 
+  await step("a late matching duration keeps the lyrics offline", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Late Duration"') });
+    await music.evaluate(() => { window.unload(); window.say("Late Duration", "Toto"); });
+    await panel.bringToFront();
+    await panel.waitForFunction(() => document.getElementById("title").textContent === "Late Duration");
+    await waitForWords(panel, FIRST_LINE);
+    await context.setOffline(true);
+    try {
+      await panel.waitForFunction(() => !navigator.onLine);
+      await music.evaluate((seconds) => { window.load(seconds); return window.go(1); }, LENGTH_S);
+      const deadline = Date.now() + 5_000;
+      while (!(await panel.evaluate(async () => Object.values(await chrome.storage.session.get(null))
+        .some((song) => song?.title === "Late Duration" && song.lengthMs)))) {
+        assert.ok(Date.now() < deadline, "the offline player did not report its duration");
+        await panel.waitForTimeout(100);
+      }
+      await music.evaluate(() => window.go(15.4));
+      await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 4_000 });
+    } finally {
+      await shot(panel, "late-duration");
+      await context.setOffline(false);
+    }
+  });
+
   await step("a player slow to say how long the recording is: the words as long as it win", async () => {
     lyricsSites = nothing();
     lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Slow Player"') });
     await music.evaluate(() => { window.unload(); window.say("Slow Player", "Toto"); });
+    await panel.waitForFunction(() => document.getElementById("title").textContent === "Slow Player");
     await waitForWords(panel, FIRST_LINE);
     await music.evaluate(() => { window.load(340); return window.go(40.6); });
     await panel.bringToFront();
@@ -363,9 +403,7 @@ try {
     await sound.goto("https://soundcloud.com/some-uploader/barely-audible");
     assert.equal(await sound.locator("audio, video").count(), 0);
     await sound.evaluate(() => { window.say("Barely Audible", "Toto"); window.go(1); });
-    await waitForWords(panel, FIRST_LINE);
-    await panel.bringToFront();
-    await panel.waitForFunction(() => document.getElementById("words")?.classList.contains("following"), null, { timeout: 5_000 });
+    await waitForPlayer(panel, "Barely Audible");
     // The bar says 15 and stays: the line starts at 15.5 less the panel's 0.3 s lead, so it takes the
     // time since the bar moved, which a reading in whole seconds has none of, to light it.
     await sound.evaluate(() => window.go(15));
@@ -383,9 +421,7 @@ try {
     await deezer.goto("https://www.deezer.com/track/123");
     assert.equal(await deezer.locator("audio, video").count(), 0);
     await deezer.evaluate(() => { window.say("Deezer Song", "Toto"); window.go(1); });
-    await waitForWords(panel, FIRST_LINE);
-    await panel.bringToFront();
-    await panel.waitForFunction(() => document.getElementById("words")?.classList.contains("following"), null, { timeout: 5_000 });
+    await waitForPlayer(panel, "Deezer Song");
     await deezer.evaluate(() => window.go(14.5));
     await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });
     // Playing, as its bar moves, though the page told the browser nothing.

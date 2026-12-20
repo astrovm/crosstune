@@ -91,7 +91,7 @@ try {
         const song = songOnTab(seen.kept, tabId, seen);
         // The live clock can switch from a preview to the song before session storage catches up.
         const live = seen.position?.durationMs;
-        if (song === null || !fitsLength(song.lengthMs, live)) continue;
+        if (song === null || (seen.position && seen.position.videoId !== song.videoId) || !fitsLength(song.lengthMs, live)) continue;
         const duration = song.lengthMs ?? live;
         const same = recording?.title === song.title && recording.artist === song.artist && recording.videoId === song.videoId &&
           fitsLength(recording.lengthMs, duration);
