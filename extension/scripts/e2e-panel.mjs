@@ -7,6 +7,7 @@
 // CHROME points at another Chromium, Brave or Edge, to try it there.
 
 import { chromium } from "playwright";
+import { waitForAmazon } from "./site-check.ts";
 import assert from "node:assert/strict";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -154,6 +155,14 @@ async function openPanel(from) {
 const shown = (panel) => panel.locator("#message").innerText();
 
 /** A state: its words, and an icon that's really drawn. */
+async function waitForRegistration(page) {
+  const deadline = Date.now() + 5_000;
+  while (!(await page.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).some((item) => item.id === "amazon-music")))) {
+    assert.ok(Date.now() < deadline, "Amazon Music content script was not registered");
+    await page.waitForTimeout(100);
+  }
+}
+
 async function waitForMessage(panel, words) {
   await panel.waitForFunction((expected) => document.getElementById("message")?.textContent === expected && !document.getElementById("state").hidden, words, { timeout: 15_000 });
   assert.equal(await panel.locator("#state > svg:visible").count(), 1, `one icon with "${words}"`);
@@ -382,6 +391,7 @@ try {
     await settings.locator("#allow-amazon").waitFor();
     assert.equal(await settings.locator("#access").isVisible(), false);
     assert.equal(await settings.evaluate(() => chrome.permissions.contains({ origins: ["https://music.amazon.com/*"] })), false);
+    await assert.rejects(waitForAmazon(settings, false), /Allow Amazon Music/);
     await shot(settings, "optional-amazon");
     await settings.close();
     const amazon = await context.newPage();
@@ -390,7 +400,7 @@ try {
     await amazon.goto("https://music.amazon.com/albums/B00138F0MQ?trackAsin=B00137O9J2");
     await amazon.evaluate(() => { window.say("Amazon Song", "Toto"); return window.go(1); });
     await panel.bringToFront();
-    await panel.waitForFunction(async () => (await chrome.scripting.getRegisteredContentScripts()).some((item) => item.id === "amazon-music"));
+    await waitForRegistration(panel);
     await assert.rejects(panel.evaluate((id) => chrome.tabs.sendMessage(id, { type: "crosstune-position" }), amazonId),
       /Receiving end does not exist/);
     await amazon.close();
@@ -419,7 +429,8 @@ try {
         lyricsSites = nothing();
         lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Amazon Song"') });
         const lyrics = await openPanel(browser);
-        await lyrics.waitForFunction(async () => (await chrome.scripting.getRegisteredContentScripts()).some((item) => item.id === "amazon-music"));
+        await waitForAmazon(lyrics, false);
+        await waitForRegistration(lyrics);
         const amazon = await browser.newPage();
         await amazon.goto("https://music.amazon.com/albums/B00138F0MQ?trackAsin=B00137O9J2");
         await amazon.evaluate(() => { window.say("Amazon Song", "Toto"); return window.go(1); });

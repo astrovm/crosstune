@@ -7,6 +7,7 @@
 // --load-extension. The sound is muted. SHOTS names a folder for a screenshot of each site as it was left.
 
 import { SITES, waitForAmazon, clickAvailable, noteLine, sitesToTry, songOnTab } from "./site-check.ts";
+import { fitsLength } from "../src/lyrics.ts";
 import { POSITION_MESSAGE } from "../src/song.ts";
 import { chromium } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -70,8 +71,8 @@ try {
       row.started = site.play.length === 0 ? "autoplay requested" : ((await clickFirst(page, site.play)) ?? "no play button");
       // A background panel skips position checks. Start with a fresh lyrics cache each time.
       await panel.bringToFront();
-      await panel.reload();
       let recording;
+      let refresh = false;
       for (let second = 0; second < WATCH_S; second++) {
         await page.waitForTimeout(1_000);
         const seen = await panel.evaluate(async ({ tabId, type }) => {
@@ -88,15 +89,26 @@ try {
           };
         }, { tabId, type: POSITION_MESSAGE });
         const song = songOnTab(seen.kept, tabId, seen);
-        if (song === null) continue;
-        // A duration can appear late or disappear on unload. Two different known
-        // durations, or a change of video ID, identify different recordings.
+        // The live clock can switch from a preview to the song before session storage catches up.
+        const live = seen.position?.durationMs;
+        if (song === null || !fitsLength(song.lengthMs, live)) {
+          refresh = true;
+          continue;
+        }
+        const duration = song.lengthMs ?? live;
         const same = recording?.title === song.title && recording.artist === song.artist && recording.videoId === song.videoId &&
-          (recording.lengthMs === undefined || song.lengthMs === undefined || recording.lengthMs === song.lengthMs);
-        if (!same) Object.assign(row, { lines: 0, lit: [], position: "" });
-        const length = song.lengthMs ?? (same ? recording.lengthMs : undefined);
+          fitsLength(recording.lengthMs, duration);
+        if (!same) Object.assign(row, { lines: 0, lit: [], position: "", following: false, message: "" });
+        const length = (same ? recording.lengthMs : undefined) ?? duration;
         recording = { ...song, lengthMs: length };
         row.named = `${song.title} / ${song.artist}${length === undefined ? "" : ` (${Math.round(length / 1000)} s)`}`;
+        // Even with the right title, the highlighted line can still be from a restored
+        // tab or another video. Start with an empty panel and let it poll this recording.
+        if (!same || refresh) {
+          await panel.reload();
+          refresh = false;
+          continue;
+        }
         row.lines = Math.max(row.lines, seen.lines);
         row.message = seen.message;
         const position = seen.position;

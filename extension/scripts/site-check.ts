@@ -25,9 +25,13 @@ export function sitesToTry(names: string[]): string[] {
 
 /** Headed runs give the tester time to allow just this player in Settings. */
 export async function waitForAmazon(page: Page, headed: boolean): Promise<void> {
-  await page.waitForFunction((origin) => chrome.permissions.contains({ origins: [origin] }), AMAZON_MATCH,
-    { timeout: headed ? 60_000 : 1_000 })
-    .catch(() => { throw new Error("Allow Amazon Music in extension settings with HEADED=1"); });
+  // Playwright 1.66 accepts a pending promise as a truthy waitForFunction predicate.
+  // Await the browser's answer before deciding whether the settings page can close.
+  const deadline = Date.now() + (headed ? 60_000 : 1_000);
+  while (!(await page.evaluate((origin) => chrome.permissions.contains({ origins: [origin] }), AMAZON_MATCH))) {
+    if (Date.now() >= deadline) throw new Error("Allow Amazon Music in extension settings with HEADED=1");
+    await page.waitForTimeout(250);
+  }
 }
 
 export async function clickAvailable(selectors: string[], click: (selector: string) => Promise<boolean>): Promise<string | null> {
