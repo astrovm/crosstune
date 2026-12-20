@@ -4512,6 +4512,32 @@ class ListeningTest {
     }
 
     @Test
+    fun aVersionHeardAtTheExactEndBoundaryTakesOver() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 41.0, lengthMs = 200_000)
+        followTo(200_000)
+        val at = SystemClock.elapsedRealtime()
+        assertEquals(200_000L, followedAt())
+        // Started at 150 s (well inside 200 s - 5 s), yet now is at the exact 200 s end boundary (not < 200 s).
+        hearing.next.trySend(Heard.Song(MusicMetadata("$LANTERNS (Night Remix)", "Band", lengthMs = 336_000), null, 50_000L, at))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        waitForHeardVersion("$LANTERNS (Night Remix)")
+    }
+
+    @Test
+    fun aVersionStartingAtTheExactEndSlackBoundaryTakesOverWhileStillPlaying() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 41.0, lengthMs = 200_000)
+        followTo(199_000)
+        val at = SystemClock.elapsedRealtime()
+        assertEquals(199_000L, followedAt())
+        // Now is 199 s (< 200 s), and the version started at 195 s (exact 200 s - 5 s end-slack boundary).
+        hearing.next.trySend(Heard.Song(MusicMetadata("$LANTERNS (Night Remix)", "Band", lengthMs = 336_000), null, 4_000L, at))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        waitForHeardVersion("$LANTERNS (Night Remix)")
+    }
+
+    @Test
     fun aHearingPastOneMatchsLengthDoesNotDropAnotherMatchsLength() {
         val hearing = FakeHearing()
         versionsWords(hearing, 41.0, lengthMs = 200_000, matchId = "short")
