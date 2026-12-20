@@ -85,7 +85,9 @@ let looking: AbortController | undefined;
 let drawn = "";
 let lit = -1;
 let scrolledAt = 0;
-let remembered: { song: TabSong; answer: Lyrics }[] = [];
+// The player can report its length after lookup. Keep that duration separate
+// from the lookup key and from the timing supplied by the lyrics site.
+let remembered: { song: TabSong; answer: Lyrics; heardMs: number | undefined; labelled: boolean }[] = [];
 let view: View = "noSong";
 
 /** What's added under each line, off until someone turns it on, as in the app; kept on this device. */
@@ -278,7 +280,7 @@ function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyr
   let closest: Lyrics | undefined;
   let bestGap = Infinity;
   let readable: Lyrics | undefined;
-  for (const { song: recording, answer } of remembered) {
+  for (const { song: recording, answer, heardMs, labelled } of remembered) {
     if (!sameRecording(recording, forSong)) continue;
     if (recording.lengthMs === length) exact ??= answer;
     if (length === undefined || answer.kind !== "found") continue;
@@ -289,11 +291,13 @@ function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyr
     const timedFor = answer.lengthMs ?? (answer.lines.length === 0 ? recording.lengthMs : undefined);
     // A preview can still show the words it fetched, even after a full
     // replay established that their timing belongs to the longer take.
-    if (!navigator.onLine && recording.lengthMs !== undefined && fitsLength(recording.lengthMs, length)) readable ??= answer;
+    if (!navigator.onLine && heardMs !== undefined && fitsLength(heardMs, length)) readable ??= answer;
     if (!fitsLength(timedFor, length)) continue;
     if (answer.lines.length === 0 || !navigator.onLine) readable ??= answer;
     if (!hasTiming(answer, length)) continue;
-    if (timedFor === undefined) {
+    // Borrowing words from a preview can limit later offline replays. It
+    // cannot establish which timing the full recording would return.
+    if (timedFor === undefined || (!labelled && !fitsLength(heardMs, length))) {
       provisional ??= answer;
       continue;
     }
@@ -315,6 +319,9 @@ function keepTiming(answer: Lyrics, lengthMs: number | undefined): void {
 
 async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<void> {
   looking?.abort();
+  for (const entry of remembered) {
+    if (entry.answer === visible) entry.heardMs ??= forSong.lengthMs;
+  }
   // A reconnect can retry the same query whose cached timing failed.
   const { known, provisional } = cached(forSong);
   if (known !== undefined && (visible === null || hasTiming(known, forSong.lengthMs))) {
@@ -345,15 +352,16 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
       // must never outrank the timing returned for the full recording.
       remembered = remembered.flatMap((entry) => {
         if (entry.answer !== visible) return [entry];
-        if (fitsLength(entry.song.lengthMs, forSong.lengthMs)) return [];
-        return [{ song: entry.song, answer: { ...entry.answer, lines: [], lengthMs: entry.song.lengthMs } }];
+        if (fitsLength(entry.heardMs, forSong.lengthMs)) return [];
+        return [{ ...entry, answer: { ...entry.answer, lines: [], lengthMs: entry.heardMs } }];
       });
     }
   }
   // A site that wouldn't answer may yet: that isn't kept.
   if (answer.kind !== "unavailable") {
+    const labelled = answer.kind === "found" && answer.lengthMs !== undefined;
     keepTiming(answer, forSong.lengthMs);
-    remembered.unshift({ song: forSong, answer });
+    remembered.unshift({ song: forSong, answer, heardMs: forSong.lengthMs, labelled });
     if (remembered.length > REMEMBERED_SONGS) remembered.pop();
   }
   lyrics = answer;
@@ -366,7 +374,7 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
 function retry(): void {
   if (song === null) return;
   if (lyrics?.kind !== "found") void look(song);
-  else if (lyrics.lines.length > 0 && !hasTiming(lyrics, song.lengthMs)) void look(song, lyrics);
+  else if (lyrics.lines.length > 0 && (!hasTiming(lyrics, song.lengthMs) || cached(song).provisional === lyrics)) void look(song, lyrics);
 }
 
 function recordingFor(previous: TabSong | null, selected: TabSong | null): TabSong | null {
