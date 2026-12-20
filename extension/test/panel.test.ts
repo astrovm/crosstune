@@ -40,6 +40,7 @@ test("the open panel tracks the player, including late recording details and off
   let permissionsChanged = () => {};
   const reads: number[] = [];
   let requests = 0;
+  const signals: RequestInit["signal"][] = [];
   let sessionReads = 0;
   let reportDuration = true;
   let instrumental = false;
@@ -109,7 +110,9 @@ test("the open panel tracks the player, including late recording details and off
       throw new Error("Offline");
     }
     requests++;
-    if (position.videoId === "plain-before-disconnect" && url.startsWith("https://lrclib.net/")) {
+    signals.push(init.signal);
+    const firstSite = position.videoId === "plain-before-disconnect" || (position.videoId === "plain-duration-first" && !unavailable);
+    if (firstSite && url.startsWith("https://lrclib.net/")) {
       return Response.json([{ trackName: "Song", artistName: "Band", plainLyrics: "Still here" }]);
     }
     await pending;
@@ -155,7 +158,7 @@ test("the open panel tracks the player, including late recording details and off
         { trackName: "Song", artistName: "Band", duration: 293, syncedLyrics: "[00:10.00]Short\n[04:50.00]End" },
       ]);
     }
-    if (position.videoId === "nearby") {
+    if (position.videoId.startsWith("nearby")) {
       return Response.json([
         { trackName: "Song", artistName: "Band", duration: 292, syncedLyrics: "[00:13.00]Sheet 292\n[00:19.00]End" },
         { trackName: "Song", artistName: "Band", duration: 295, syncedLyrics: "[00:10.00]Sheet 295\n[00:19.00]End" },
@@ -1300,9 +1303,11 @@ test("the open panel tracks the player, including late recording details and off
     window.dispatchEvent(new Event("online"));
     await settle();
     assert.ok(requests > before);
+    const retry = signals.at(-1);
     position.durationMs = 295000;
     await tick();
     assert.equal(line.classes.has("now"), true);
+    assert.equal(retry?.aborted, true, "the corrected clock cancels the obsolete timing request");
     replyWithLyrics();
     await settle();
     await tick();
@@ -2072,6 +2077,128 @@ test("the open panel tracks the player, including late recording details and off
     await settle();
     assert.equal(words.children.length, 0);
     network.onLine = true;
+  });
+
+  for (const offlineFirst of [false, true]) {
+    await t.test("borrowed words follow only the first full recording heard offline, offline first " + offlineFirst, async () => {
+      network.onLine = true;
+      position.videoId = "preview-different-timing-borrowed-" + offlineFirst;
+      position.durationMs = 30000;
+      position.positionMs = 11828;
+      await select(1, position.videoId, position.durationMs);
+      assert.equal(words.children[0]?.textContent, "Preview");
+      pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+      if (offlineFirst) network.onLine = false;
+      position.durationMs = 295000;
+      await select(1, position.videoId);
+      network.onLine = false;
+      window.dispatchEvent(new Event("offline"));
+      await tick();
+      assert.equal(words.children[0]?.classes.has("now"), true);
+      position.durationMs = 340000;
+      await select(1, position.videoId, position.durationMs);
+      replyWithLyrics();
+      await settle();
+      await tick();
+      const other = words.children.length;
+      const clock = words.dataset["playback"];
+      position.durationMs = 295000;
+      await select(1, position.videoId);
+      await tick();
+      network.onLine = true;
+      assert.equal(other, 0);
+      assert.equal(clock, undefined);
+      assert.equal(words.children[0]?.classes.has("now"), true);
+      window.dispatchEvent(new Event("online"));
+      await settle();
+      assert.equal(words.children[0]?.textContent, "Recording");
+    });
+  }
+
+  await t.test("a late duration before going offline keeps plain words from the first site", async () => {
+    network.onLine = true;
+    position.videoId = "plain-duration-first";
+    position.durationMs = 295000;
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    const before = requests;
+    await selectWithoutDuration(position.videoId);
+    assert.equal(requests, before + 2);
+    unavailable = true;
+    await select(1, position.videoId);
+    network.onLine = false;
+    window.dispatchEvent(new Event("offline"));
+    replyWithLyrics();
+    await settle();
+    await finishRetries();
+    const plain = words.children[0]?.textContent;
+    unavailable = false;
+    await select(2, position.videoId, 340000);
+    network.onLine = true;
+    assert.equal(plain, "Still here");
+    assert.equal(words.children.length, 0);
+  });
+
+  await t.test("a first duration arriving during a request ranks the returned copies without a second search", async () => {
+    network.onLine = true;
+    await clearPlayer();
+    position.videoId = "nearby-in-flight";
+    position.durationMs = 295000;
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    const before = requests;
+    await selectWithoutDuration(position.videoId);
+    await select(1, position.videoId);
+    replyWithLyrics();
+    await settle();
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Sheet 295");
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    assert.equal(requests, before + 1);
+  });
+
+  await t.test("a player opened offline can report its length without a pending request", async () => {
+    network.onLine = false;
+    position.videoId = "offline-no-request";
+    await selectWithoutDuration(position.videoId);
+    await select(1, position.videoId);
+    const displayed = JSON.parse(words.dataset["recording"] ?? "{}").lengthMs;
+    network.onLine = true;
+    assert.equal(displayed, 295000);
+    assert.equal(message.textContent, "lyricsOffline");
+  });
+
+  await t.test("a first duration can select an exact cached sheet during a new lookup", async () => {
+    network.onLine = true;
+    position.videoId = "identified-before-reply";
+    await select(1, position.videoId);
+    const original = words.children[0]?.textContent;
+    assert.ok(original);
+    await clearPlayer();
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    await selectWithoutDuration(position.videoId);
+    await select(1, position.videoId);
+    const whileWaiting = words.children[0]?.textContent;
+    replyWithLyrics();
+    await settle();
+    assert.equal(whileWaiting, original);
+    assert.equal(words.children[0]?.textContent, original);
+  });
+
+  await t.test("a shorter recording rules out borrowed timing while its lookup is pending", async () => {
+    network.onLine = true;
+    position.videoId = "preview-different-timing-shortened";
+    position.durationMs = 30000;
+    await select(1, position.videoId, 30000);
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    position.durationMs = 261000;
+    await select(1, position.videoId, position.durationMs);
+    assert.equal(words.children[0]?.textContent, "Preview");
+    position.durationMs = 259000;
+    await select(1, position.videoId, position.durationMs);
+    const whileWaiting = words.children.length;
+    replyWithLyrics();
+    await settle();
+    position.durationMs = 295000;
+    assert.equal(whileWaiting, 0);
   });
 
   await t.test("the cache keeps the last 30 recordings and drops older answers", async () => {

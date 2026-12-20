@@ -81,7 +81,7 @@ let access = true;
 let song: TabSong | null = null;
 let lyrics: Lyrics | null = null;
 /** The look-up under way: a new song replaces it, and its late answer is dropped. */
-let looking: AbortController | undefined;
+let looking: { controller: AbortController; query: TabSong } | undefined;
 let drawn = "";
 let lit = -1;
 let scrolledAt = 0;
@@ -315,7 +315,8 @@ function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyr
 
 // Bind a sheet without a stated duration to the first player it fits.
 // A later replay or a rounded clock must not move that reference.
-function keepTiming(answer: Lyrics, player: TabSong, lengthMs = player.lengthMs): void {
+function keepTiming(answer: Lyrics, player: TabSong): void {
+  const { lengthMs } = player;
   if (answer.kind !== "found" || answer.lengthMs !== undefined || lengthMs === undefined || !hasTiming(answer, lengthMs)) return;
   answer.lengthMs = lengthMs;
   // Decide once, when the timing is first bound. A later preview must not
@@ -352,8 +353,13 @@ function bindPlayerDuration(visible: Lyrics | null, lengthMs: number | undefined
   return fitsLength(entry?.heardMs, lengthMs);
 }
 
+function cancelLookup(): void {
+  looking?.controller.abort();
+  looking = undefined;
+}
+
 async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<void> {
-  looking?.abort();
+  cancelLookup();
   // A durationless replay can briefly show words from a different take.
   // When its first length rules that take out, select as on a fresh open.
   if (!noteDuration(forSong, visible)) visible = null;
@@ -375,9 +381,13 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   draw();
   if (!navigator.onLine) return;
   const mine = new AbortController();
-  looking = mine;
-  const answer = await findLyrics(forSong, realFetcher(REQUEST_TIMEOUT_MS, mine.signal));
+  // Only the pending query can gain a duration. Keep the session and
+  // completed cache entries independent of any later player updates.
+  const query = { ...forSong };
+  looking = { controller: mine, query };
+  const answer = await findLyrics(query, realFetcher(REQUEST_TIMEOUT_MS, mine.signal));
   if (mine.signal.aborted) return;
+  looking = undefined;
   // A failed timing refresh must not erase words that the listener can still read.
   if (visible !== null) {
     // The next clock can correct the length even after the reply arrives.
@@ -395,9 +405,9 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   }
   // A site that wouldn't answer may yet: that isn't kept.
   if (answer.kind !== "unavailable") {
-    const heardMs = forSong.lengthMs ?? song?.lengthMs;
-    keepTiming(answer, forSong, heardMs);
-    remembered.unshift({ song: forSong, answer, heardMs, shortestMs: heardMs ?? Infinity, borrowed: false });
+    const heardMs = query.lengthMs;
+    keepTiming(answer, query);
+    remembered.unshift({ song: query, answer, heardMs, shortestMs: heardMs ?? Infinity, borrowed: false });
     if (remembered.length > REMEMBERED_SONGS) remembered.pop();
   }
   lyrics = answer;
@@ -434,14 +444,17 @@ async function readSong(): Promise<void> {
   if (!samePlayer || (lyrics !== null && !hasTiming(lyrics, next.lengthMs))) stopFollowing();
   song = next;
   if (next === null) {
-    looking?.abort();
+    cancelLookup();
     lyrics = null;
     draw();
   } else if (!sameSong || next.lengthMs !== previous.lengthMs) {
-    // A site may already have returned words while the others are still
-    // loading. Offline, a late duration cannot replace that request.
-    if (samePlayer && !navigator.onLine && lyrics === null && cached(next).known === undefined) draw();
-    else void look(next, samePlayer ? lyrics : null);
+    // A site can already have returned words while the others are still
+    // loading. Rank the replies with the new duration without losing those
+    // words if the network fails before the last site answers.
+    if (samePlayer && looking !== undefined && lyrics === null && cached(next).known === undefined) {
+      looking.query.lengthMs = next.lengthMs;
+      draw();
+    } else void look(next, samePlayer ? lyrics : null);
   } else draw();
 }
 
@@ -483,7 +496,7 @@ async function followMusic(): Promise<void> {
   // A clock correction can put the last line back inside the recording
   // before storage catches up. A retry for the old length is then obsolete.
   if (source.lengthMs === undefined || !hasTiming(lyrics, source.lengthMs)) {
-    looking?.abort();
+    cancelLookup();
     song = live;
     keepTiming(lyrics, live);
     // Storage will now report the same length. Retry borrowed preview
@@ -495,6 +508,9 @@ async function followMusic(): Promise<void> {
     stopFollowing();
     return;
   }
+  // The network can drop during a full lookup. Bind borrowed timing
+  // to the first recording it actually follows, even with a known length.
+  keepTiming(lyrics, live);
   nodes.words.classList.add("following");
   // Keep the clock that actually lit this line with the display. A separate poll of the
   // same player can already be on a different tab, video or playback position.
