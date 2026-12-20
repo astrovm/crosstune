@@ -938,6 +938,77 @@ class YouTubeMusicAdEndTest {
         }
     }
 
+    @Test
+    fun aRateChangeBeforeTheDurationCannotUseUpTheRestart() {
+        val history = YouTubeMusicAdEnd()
+        val ad = item(30_000)
+        val song = item(240_000)
+        history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(ad, PlaybackClock(0, 40_000, speed = 2f), 40_000, 40_000)
+        history.heard(ad, PlaybackClock(400, 40_200), 40_200, 40_200)
+        assertNull(history.heard(song, PlaybackClock(600, 40_400), 40_400, 40_400))
+        assertEquals(ad, history.heard(song, PlaybackClock(0, 40_500), 40_500, 40_500))
+    }
+
+    @Test
+    fun theNewQueueCanBufferBetweenTheMetadataAndTheFirstClock() {
+        val history = YouTubeMusicAdEnd()
+        val ad = item(30_000, 27)
+        val song = item(240_000, 27)
+        val old = PlaybackClock(0, 1_000)
+        history.heard(item(120_000, 26).copy(title = "Previous"), old, 1_000, 1_000)
+        history.heard(ad.copy(queueId = 26), old, 9_990, 9_990)
+        history.heard(ad, PlaybackClock(9_000, 10_000, playing = false), 10_000, 10_000)
+        history.heard(ad, PlaybackClock(0, 10_020), 10_020, 10_020)
+        val first = PlaybackClock(0, 40_020)
+        history.heard(ad, first, 40_020, 40_020)
+        history.heard(song, first, 40_030, 40_030)
+        assertEquals(ad, history.heard(song, PlaybackClock(0, 40_520), 40_520, 40_520))
+    }
+
+    @Test
+    fun timeSpentBufferingAfterAPauseCannotCountAsSongPlayback() {
+        for (at in listOf(16_499L, 16_500L, 16_900L)) {
+            val history = YouTubeMusicAdEnd()
+            val ad = item(30_000)
+            val song = item(240_000)
+            val pause = PlaybackClock(5_000, 15_000, playing = false)
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(ad, null, 15_000, 15_000, pause)
+            history.heard(song, null, 15_020, 15_020, pause)
+            history.heard(song, PlaybackClock(1_000, 15_100, playing = false), 15_100, 15_100)
+            history.heard(song, PlaybackClock(1_000, at - 1, playing = false), at - 1, at - 1)
+            assertEquals(if (at < 16_500) ad else null, history.heard(song, PlaybackClock(1_000, at), at, at))
+        }
+    }
+
+    @Test
+    fun bufferingCanPrecedeThePauseOfAnAdThatWasPlaying() {
+        for (played in listOf(true, false)) {
+            val history = YouTubeMusicAdEnd()
+            val ad = item(42_730)
+            val song = item(265_311)
+            if (played) history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            val pause = PlaybackClock(11_728, 21_728, playing = false)
+            history.heard(ad, pause, 21_728, 21_728)
+            history.heard(ad, pause, 21_730, 21_730)
+            history.heard(ad, null, 21_738, 21_738, pause.copy(atMs = 21_738))
+            history.heard(song, null, 21_763, 21_763, pause.copy(atMs = 21_738))
+            assertEquals(if (played) ad else null, history.heard(song, PlaybackClock(0, 21_830), 21_830, 21_830))
+        }
+    }
+
+    @Test
+    fun aRestartCanChangeSpeedBeforeTheLengthReportsTheNewSong() {
+        val history = YouTubeMusicAdEnd()
+        val ad = item(30_000)
+        val song = item(240_000)
+        history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(ad, PlaybackClock(0, 40_000, speed = 2f), 40_000, 40_000)
+        history.heard(ad, PlaybackClock(0, 40_500), 40_500, 40_500)
+        assertEquals(ad, history.heard(song, PlaybackClock(10, 40_510), 40_510, 40_510))
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)

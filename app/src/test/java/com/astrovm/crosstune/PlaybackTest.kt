@@ -4545,6 +4545,28 @@ class PlaybackTest {
     }
 
     @Test
+    fun aRepeatedAdCanReportARoundedLengthBeforeItsSavedLength() {
+        allow()
+        val title = "Repeat"
+        val artist = "Performer"
+        val music = youTubeMusic(title, artist, 30_258, updated = NOW, item = 26)
+        val seen = followed(MusicMetadata(title, artist))
+        for (queue in listOf(26L, 27L)) {
+            val start = if (queue == 26L) NOW else NOW + 40_000
+            if (queue == 27L) {
+                music.isAt(PlaybackState.STATE_PLAYING, start, queue, afterMs = 9_242)
+                music.says(title, artist, 30_000)
+                music.says(title, artist, 30_258, afterMs = 10)
+            }
+            music.isAt(PlaybackState.STATE_PLAYING, start + 30_258, queue, afterMs = if (queue == 26L) 30_258 else 30_248)
+            music.says(title, artist, 120_000, afterMs = 10)
+            music.isAt(PlaybackState.STATE_PLAYING, start + 30_758, queue, afterMs = 490)
+            assertEquals(PlaybackClock(0, start + 30_758), seen.now().clock)
+            assertEquals("queue $queue", listOf(120_000L), keptLengths(title, artist))
+        }
+    }
+
+    @Test
     fun aSkippedAdCanGiveTheSongLengthWhilePaused() {
         allow()
         // Samsung, Issue #1289. Skip ad paused the ad, changed the length while paused,
@@ -5532,6 +5554,22 @@ class PlaybackTest {
         assertEquals(10_500L, again.of("Ad 0", "Band", 10_500))
         assertEquals(10_000L, again.of("Ad 1", "Band", 10_500))
         assertEquals(10_000L, again.of("Ad 500", "Band", 10_500))
+    }
+
+    @Test
+    fun adCleanupUsesTheSameIdentityAndOwnershipAsTheOriginalLookup() {
+        val lengths = SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+        lengths.forgetAd(null, null, 30_000, "music")
+        assertEquals(emptyList<Long>(), lengths.known("", ""))
+        lengths.of("", "", 30_000, "music")
+        lengths.forgetAd(null, null, 31_501, "music")
+        assertEquals(listOf(30_000L), lengths.known("", ""))
+        lengths.forgetAd(null, null, 31_500, "music")
+        assertEquals(emptyList<Long>(), lengths.known("", ""))
+        assertEquals(30_000L, lengths.of("", "", 30_258, "music"))
+        lengths.of("", "", 30_300, "other")
+        lengths.forgetAd(null, null, 30_258, "music")
+        assertEquals(listOf(30_000L), lengths.known("", ""))
     }
 
     @Test

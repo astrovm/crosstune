@@ -175,7 +175,7 @@ internal class SteadyLengths(private val preferences: SharedPreferences) {
         val key = keyOf(title, artist)
         val known = seen.optJSONArray(key) ?: JSONArray()
         val identity = identities.optJSONArray(key) ?: known
-        val matching = (0 until identity.length()).map(identity::getLong).firstOrNull { abs(it - lengthMs) <= SAME_MS }
+        val matching = identity.matching(lengthMs)
         val chosen = matching ?: lengthMs
         if ((0 until known.length()).any { known.getLong(it) == chosen }) {
             fresh[key to chosen]?.add(app)
@@ -194,6 +194,21 @@ internal class SteadyLengths(private val preferences: SharedPreferences) {
         }
         preferences.edit { putString(KEY, seen.toString()); putString(IDENTITIES_KEY, identities.toString()) }
         return chosen
+    }
+
+    private fun JSONArray.matching(lengthMs: Long): Long? =
+        (0 until length()).map(::getLong).firstOrNull { abs(it - lengthMs) <= SAME_MS }
+
+    /** A replay can give a rounded duration for a length already keyed on an earlier play.
+     * Resolve it just as [of] would, without inserting a length or claiming another app's. */
+    @Synchronized
+    fun forgetAd(title: String?, artist: String?, reported: Long, app: String) {
+        val name = title.orEmpty()
+        val credit = artist.orEmpty()
+        val key = keyOf(name, credit)
+        val identity = identities.optJSONArray(key) ?: seen.optJSONArray(key) ?: return
+        val saved = identity.matching(reported) ?: return
+        forget(name, credit, saved, app)
     }
 
     /** The lengths said before for the song, by any app. */

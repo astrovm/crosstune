@@ -777,7 +777,7 @@ internal class MediaSessionPlayback(
         val clock = state?.adClock()
         val pause = state?.takeIf { it.state == PlaybackState.STATE_PAUSED }?.saidClock()
         val old = history.heard(adItem(metadata, state), clock, SystemClock.uptimeMillis(), now(), pause) ?: return
-        lengths.forget(old.title.orEmpty(), old.artist.orEmpty(), old.length, packageName)
+        lengths.forgetAd(old.title, old.artist, old.length, packageName)
         // Another screen may have seen the provisional origin before the length, and learnt its lead.
         val learnt = late[sessionToken]
         if (learnt != null && clock != null && learnt.ahead(clock) != null) late.remove(sessionToken, learnt)
