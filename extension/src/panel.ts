@@ -315,7 +315,7 @@ function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyr
 
 // Bind a sheet without a stated duration to the first player it fits.
 // A later replay or a rounded clock must not move that reference.
-function keepTiming(answer: Lyrics, lengthMs: number | undefined): void {
+function keepTiming(answer: Lyrics, player: TabSong, lengthMs = player.lengthMs): void {
   if (answer.kind !== "found" || answer.lengthMs !== undefined || lengthMs === undefined || !hasTiming(answer, lengthMs)) return;
   answer.lengthMs = lengthMs;
   // Decide once, when the timing is first bound. A later preview must not
@@ -325,7 +325,9 @@ function keepTiming(answer: Lyrics, lengthMs: number | undefined): void {
   const shortest = Math.min(lengthMs, ...remembered
     .filter((other) => sameRecording(other.song, entry.song))
     .map((other) => other.shortestMs));
-  entry.borrowed = !fitsLength(entry.song.lengthMs ?? shortest, lengthMs);
+  // If the original player has not reported a duration, a different tab
+  // can borrow the words but cannot confirm that they match its recording.
+  entry.borrowed = entry.song.tabId !== player.tabId || !fitsLength(entry.song.lengthMs ?? shortest, lengthMs);
 }
 
 // The first duration can come from storage or a position reply. Even a
@@ -360,16 +362,15 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   const { known, provisional } = cached(forSong);
   if (known !== undefined && (visible === null || hasTiming(known, forSong.lengthMs))) {
     bindPlayerDuration(known, forSong.lengthMs);
-    keepTiming(known, forSong.lengthMs);
+    keepTiming(known, forSong);
     lyrics = known;
     draw();
     return;
   }
-  // A replay can start online and lose the connection during lookup. Show
-  // the same fitting sheet that would be available on an offline replay.
+  // Only bind the timing of words this player was already showing. Another
+  // tab can still report a preview duration while this request is pending.
+  if (visible !== null) keepTiming(visible, forSong);
   visible ??= provisional[0] ?? null;
-  // A replay in another tab can outlive this request. Bind the timing now.
-  if (visible !== null) keepTiming(visible, forSong.lengthMs);
   lyrics = visible;
   draw();
   if (!navigator.onLine) return;
@@ -394,8 +395,9 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   }
   // A site that wouldn't answer may yet: that isn't kept.
   if (answer.kind !== "unavailable") {
-    keepTiming(answer, forSong.lengthMs);
-    remembered.unshift({ song: forSong, answer, heardMs: forSong.lengthMs, shortestMs: forSong.lengthMs ?? Infinity, borrowed: false });
+    const heardMs = forSong.lengthMs ?? song?.lengthMs;
+    keepTiming(answer, forSong, heardMs);
+    remembered.unshift({ song: forSong, answer, heardMs, shortestMs: heardMs ?? Infinity, borrowed: false });
     if (remembered.length > REMEMBERED_SONGS) remembered.pop();
   }
   lyrics = answer;
@@ -436,8 +438,10 @@ async function readSong(): Promise<void> {
     lyrics = null;
     draw();
   } else if (!sameSong || next.lengthMs !== previous.lengthMs) {
-    // A small correction can invalidate timing without changing the words.
-    void look(next, samePlayer ? lyrics : null);
+    // A site may already have returned words while the others are still
+    // loading. Offline, a late duration cannot replace that request.
+    if (samePlayer && !navigator.onLine && lyrics === null && cached(next).known === undefined) draw();
+    else void look(next, samePlayer ? lyrics : null);
   } else draw();
 }
 
@@ -481,7 +485,7 @@ async function followMusic(): Promise<void> {
   if (source.lengthMs === undefined || !hasTiming(lyrics, source.lengthMs)) {
     looking?.abort();
     song = live;
-    keepTiming(lyrics, position.durationMs);
+    keepTiming(lyrics, live);
     // Storage will now report the same length. Retry borrowed preview
     // timing here because that update will no longer trigger a lookup.
     if (cached(live).provisional.includes(lyrics)) void look(live, lyrics);

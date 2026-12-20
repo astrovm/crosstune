@@ -109,6 +109,9 @@ test("the open panel tracks the player, including late recording details and off
       throw new Error("Offline");
     }
     requests++;
+    if (position.videoId === "plain-before-disconnect" && url.startsWith("https://lrclib.net/")) {
+      return Response.json([{ trackName: "Song", artistName: "Band", plainLyrics: "Still here" }]);
+    }
     await pending;
     if (instrumental) {
       return Response.json(url.startsWith("https://lrclib.net/") ?
@@ -1992,6 +1995,83 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(requests, before + 1);
     assert.equal(words.children[0]?.textContent, "Recording");
     assert.equal(words.children[0]?.classes.has("now"), false);
+  });
+
+  for (const first of ["known", "clock", "storage"]) {
+    await t.test("the original preview can report its duration during another tab's full lookup, " + first, async () => {
+      network.onLine = true;
+      position.videoId = "preview-different-timing-late-other-tab-" + first;
+      position.positionMs = 11828;
+      position.durationMs = 30000;
+      await selectWithoutDuration(position.videoId);
+      assert.equal(words.children[0]?.textContent, "Preview");
+      pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+      position.durationMs = 295000;
+      if (first !== "known") await selectWithoutDuration(position.videoId, 2);
+      if (first === "clock") await tick();
+      await select(2, position.videoId);
+      position.durationMs = 30000;
+      await select(1, position.videoId, 30000);
+      network.onLine = false;
+      position.durationMs = 295000;
+      await select(2, position.videoId);
+      replyWithLyrics();
+      await settle();
+      const before = requests;
+      network.onLine = true;
+      window.dispatchEvent(new Event("online"));
+      await settle();
+      await tick();
+      assert.equal(requests, before + 1);
+      assert.equal(words.children[0]?.textContent, "Recording");
+      assert.equal(words.children[0]?.classes.has("now"), false);
+    });
+  }
+
+  await t.test("a late duration offline keeps plain lyrics received before the next site finishes", async () => {
+    network.onLine = true;
+    position.videoId = "plain-before-disconnect";
+    position.durationMs = 295000;
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    const before = requests;
+    await selectWithoutDuration(position.videoId);
+    assert.equal(requests, before + 2);
+    network.onLine = false;
+    window.dispatchEvent(new Event("offline"));
+    await select(1, position.videoId);
+    assert.equal(JSON.parse(words.dataset["recording"] ?? "{}").lengthMs, 295000);
+    replyWithLyrics();
+    await settle();
+    assert.equal(words.children[0]?.textContent, "Still here");
+    await select(2, position.videoId, 340000);
+    assert.equal(words.children.length, 0, "the recovered words belong to the first recording");
+    network.onLine = true;
+  });
+
+  await t.test("a late duration offline can select a cached recording without any lookup", async () => {
+    position.videoId = "offline-empty-before-duration";
+    await select(1, position.videoId);
+    const original = words.children[0]?.textContent;
+    assert.ok(original);
+    await clearPlayer();
+    network.onLine = false;
+    await selectWithoutDuration(position.videoId);
+    assert.equal(words.children.length, 0);
+    await select(1, position.videoId);
+    assert.equal(words.children[0]?.textContent, original);
+    network.onLine = true;
+  });
+
+  await t.test("a new offline song cannot inherit an unfinished lookup", async () => {
+    position.videoId = "plain-before-disconnect";
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    await select(1, position.videoId, 450000);
+    network.onLine = false;
+    await select(2, "unrelated-offline-song");
+    replyWithLyrics();
+    await settle();
+    assert.equal(words.children.length, 0);
+    network.onLine = true;
   });
 
   await t.test("the cache keeps the last 30 recordings and drops older answers", async () => {
