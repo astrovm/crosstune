@@ -5,7 +5,7 @@
 // turns that on, and never when they're in the language they'd go into.
 
 import { HOST_PERMISSIONS } from "./hosts.ts";
-import { realFetcher } from "./http.ts";
+import { realFetcher, Unreachable, type Fetcher, type Reply } from "./http.ts";
 import { findLyrics, hasTiming, type Lyrics } from "./lyrics.ts";
 import { activeLine, fitsLength, follows, translates, viewOf, withKnownLength, type View } from "./panelview.ts";
 import { isKorean, latinLine, scriptOf, type Script } from "./readings.ts";
@@ -81,7 +81,8 @@ let access = true;
 let song: TabSong | null = null;
 let lyrics: Lyrics | null = null;
 /** The look-up under way: a new song replaces it, and its late answer is dropped. */
-let looking: { controller: AbortController; query: TabSong } | undefined;
+type Lookup = { controller: AbortController; replies: Map<string, Promise<Reply>> };
+let looking: Lookup | undefined;
 let drawn = "";
 let lit = -1;
 let scrolledAt = 0;
@@ -380,13 +381,29 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   lyrics = visible;
   draw();
   if (!navigator.onLine) return;
-  const mine = new AbortController();
-  // Only the pending query can gain a duration. Keep the session and
-  // completed cache entries independent of any later player updates.
-  const query = { ...forSong };
-  looking = { controller: mine, query };
-  const answer = await findLyrics(query, realFetcher(REQUEST_TIMEOUT_MS, mine.signal));
-  if (mine.signal.aborted) return;
+  await selectLyrics(forSong, visible, { controller: new AbortController(), replies: new Map() });
+}
+
+// A duration can arrive after a site has already selected a recording. Start
+// selection again with a stable song, sharing only this lookup's requests.
+// Different videos use the same POST URL. Retries of the same request must
+// still reach the site, so match each attempt separately.
+async function selectLyrics(forSong: TabSong, visible: Lyrics | null, selection: Lookup): Promise<void> {
+  looking = selection;
+  const fetch = realFetcher(REQUEST_TIMEOUT_MS, selection.controller.signal);
+  const attempts = new Map<string, number>();
+  const ask: Fetcher = async (url, init) => {
+    if (looking !== selection) throw new Unreachable("The player changed");
+    const request = JSON.stringify([url, init?.body]);
+    const attempt = attempts.get(request) ?? 0;
+    attempts.set(request, attempt + 1);
+    const key = attempt + request;
+    const reply = selection.replies.get(key) ?? fetch(url, init);
+    selection.replies.set(key, reply);
+    return reply;
+  };
+  const answer = await findLyrics(forSong, ask);
+  if (looking !== selection) return;
   looking = undefined;
   // A failed timing refresh must not erase words that the listener can still read.
   if (visible !== null) {
@@ -405,9 +422,9 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   }
   // A site that wouldn't answer may yet: that isn't kept.
   if (answer.kind !== "unavailable") {
-    const heardMs = query.lengthMs;
-    keepTiming(answer, query);
-    remembered.unshift({ song: query, answer, heardMs, shortestMs: heardMs ?? Infinity, borrowed: false });
+    const heardMs = forSong.lengthMs;
+    keepTiming(answer, forSong);
+    remembered.unshift({ song: forSong, answer, heardMs, shortestMs: heardMs ?? Infinity, borrowed: false });
     if (remembered.length > REMEMBERED_SONGS) remembered.pop();
   }
   lyrics = answer;
@@ -452,8 +469,8 @@ async function readSong(): Promise<void> {
     // loading. Rank the replies with the new duration without losing those
     // words if the network fails before the last site answers.
     if (samePlayer && looking !== undefined && lyrics === null && cached(next).known === undefined) {
-      looking.query.lengthMs = next.lengthMs;
       draw();
+      void selectLyrics(next, null, { ...looking });
     } else void look(next, samePlayer ? lyrics : null);
   } else draw();
 }

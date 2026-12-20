@@ -2222,6 +2222,123 @@ test("the open panel tracks the player, including late recording details and off
     position.durationMs = 295000;
   });
 
+  await t.test("a duration update shares each LRCLIB attempt without blocking a real retry", async (trial) => {
+    await clearPlayer();
+    network.onLine = true;
+    position.videoId = "retry-after-duration";
+    position.durationMs = 295000;
+    let attempts = 0;
+    trial.mock.method(globalThis, "fetch", async () => {
+      attempts++;
+      if (attempts <= 2) return new Response(null, { status: 503 });
+      return Response.json([340, 295].map((duration) => ({
+        trackName: "Song", artistName: "Band", duration, syncedLyrics: `[00:10.00]Take ${duration}`,
+      })));
+    });
+    await selectWithoutDuration(position.videoId);
+    await select(1, position.videoId);
+    assert.equal(attempts, 1);
+    await finishRetries();
+    assert.equal(words.children[0]?.textContent, "Take 295");
+    assert.equal(attempts, 3);
+  });
+
+  for (const stage of ["search", "video", "words", "NetEase", "bare title"]) {
+    await t.test("a late duration reselects the recording during " + stage, async (trial) => {
+      await clearPlayer();
+      network.onLine = true;
+      const title = "Africa " + stage;
+      const tagged = stage === "bare title" ? title + " (Remastered)" : title;
+      const player = { title: tagged, artist: "Toto", tabId: 1, at: 1, playing: true };
+      const current = { ...player, durationMs: 295000, positionMs: 12000 };
+      trial.mock.method(chrome.tabs, "sendMessage", async () => current);
+      const recordings = [340, 295];
+      const ids = ["LongerTake0", "WantedTake0"];
+      const lengths = ["5:40", "4:55"];
+      const requests: string[] = [];
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      let waiting = false;
+      const hold = async () => { waiting = true; await held; };
+      trial.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+        requests.push(url);
+        const target = new URL(url);
+        if (target.hostname === "lrclib.net") {
+          if (stage !== "bare title") return Response.json([{ trackName: title, artistName: "Toto", plainLyrics: "Fallback" }]);
+          if (target.searchParams.get("track_name") !== title) return Response.json([]);
+          await hold();
+          return Response.json(recordings.map((duration) => ({
+            trackName: title, artistName: "Toto", duration, syncedLyrics: `[00:10.00]Take ${duration}`,
+          })));
+        }
+        if (target.hostname === "music.youtube.com") {
+          if (stage === "NetEase" || stage === "bare title") return Response.json({});
+          const body = JSON.parse(String(init.body));
+          if (target.pathname.endsWith("/search")) {
+            if (stage === "search") await hold();
+            return Response.json({ contents: ids.map((videoId, i) => ({
+              musicResponsiveListItemRenderer: {
+                playlistItemData: { videoId },
+                flexColumns: [title, "Toto • Toto IV • " + lengths[i]].map((text) => ({
+                  musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text }] } },
+                })),
+              },
+            })) });
+          }
+          if (target.pathname.endsWith("/next")) {
+            const index = ids.indexOf(body.videoId);
+            if (stage === "video" && index === 0) await hold();
+            return new Response(fixture("ytm-next-lyrics.json").replaceAll("FTQbiNvZqaY", body.videoId)
+              .replaceAll("4:32", String(lengths[index])).replaceAll("MPLYt_OmZ6OuUbt2B", "MPLY" + recordings[index]));
+          }
+          if (stage === "words" && body.browseId === "MPLY340") await hold();
+          return Response.json({ timedLyricsData: [
+            { lyricLine: "Take " + body.browseId.slice(4), cueRange: { startTimeMilliseconds: "10000" } },
+          ] });
+        }
+        if (target.pathname.endsWith("/api/search/get")) {
+          return Response.json({ result: { songs: stage === "NetEase" ? recordings.map((duration) => ({
+            id: String(duration), name: title, artists: [{ name: "Toto" }], duration: duration * 1000,
+          })) : [] } });
+        }
+        if (target.pathname.endsWith("/song/lyric")) {
+          const id = target.searchParams.get("id");
+          if (id === "340") await hold();
+          return Response.json({ lrc: { lyric: "[00:10.00]Take " + id } });
+        }
+        if (target.hostname === "solr.sscdn.co") return new Response('letras({"response":{"docs":[]}})');
+        return Response.json({ response: { sections: [] } });
+      });
+      session["tab:1"] = player;
+      changed();
+      await settle();
+      assert.equal(waiting, true);
+      session["tab:1"] = { ...player, lengthMs: current.durationMs };
+      changed();
+      await settle();
+      release();
+      await settle();
+      await tick();
+      const first = words.children[0]?.textContent;
+      const lit = words.children[0]?.classes.has("now");
+      const count = requests.length;
+      await clearPlayer();
+      session["tab:1"] = { ...player, lengthMs: current.durationMs };
+      changed();
+      await settle();
+      await tick();
+      assert.equal(first, "Take 295");
+      assert.equal(lit, true);
+      assert.equal(words.children[0]?.textContent, "Take 295");
+      assert.equal(words.children[0]?.classes.has("now"), true);
+      assert.equal(requests.length, count);
+      assert.equal(requests.filter((url) => url.includes("lrclib.net")).length, stage === "bare title" ? 2 : 1);
+      assert.equal(requests.filter((url) => url.includes("/v1/search")).length, 1);
+      if (stage === "search") assert.equal(requests.filter((url) => url.includes("/v1/next")).length, 1);
+      if (stage === "video") assert.equal(requests.filter((url) => url.includes("/v1/browse")).length, 1);
+    });
+  }
+
   await t.test("the cache keeps the last 30 recordings and drops older answers", async () => {
     network.onLine = true;
     position.videoId = "cache";
