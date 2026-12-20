@@ -120,7 +120,7 @@ internal class YouTubeMusicAdEnd {
             identified -> null
             else -> skipped
         }
-        if (identified && skipped != null && skipped.confirmed(previous, current, clock, elapsed)) return skipped.saved
+        if (identified && skipped != null && skipped.confirmed(previous, current)) return skipped.saved
 
         val projectFrom = previous.sample?.atMs ?: clock.atMs
         val pending = reset
@@ -155,7 +155,9 @@ internal class YouTubeMusicAdEnd {
         unidentified != null && unidentified.latest.continuesTo(now) ->
             if (identified) copy(restart = unidentified.origin) else copy(unidentified = unidentified.copy(latest = now))
         now.startsAfter(projection) -> if (identified) copy(restart = now) else copy(unidentified = Unidentified(now))
-        now.speed != projection.speed -> copy(projection = now)
+        // A rate change changes the slope, not the origin. A forward seek
+        // must not make a later rewind look like the episode restarting.
+        now.speed != projection.speed -> copy(projection = now.copy(positionMs = projection.positionAt(now.atMs)))
         else -> this
     }
 
@@ -270,12 +272,14 @@ internal class YouTubeMusicAdEnd {
 
     // Skip ad can pause a short item, replace its duration while still paused, then start
     // the song only once. A pause or a length correction on its own never removes a length.
-    private fun Pause.confirmed(previous: Report, next: Report, now: PlaybackClock, elapsed: Long): Boolean {
+    private fun Pause.confirmed(previous: Report, next: Report): Boolean {
+        // A missing queue number can return after playback has accelerated.
+        // Check the first position on this continuous clock, not the last.
         val start = next.start ?: return false
         return previous.saved == next.saved && saved.length != next.saved.length &&
             length < LONGEST_AD_MS && clock.positionMs <= length &&
             next.item.length >= LONGEST_AD_MS && next.item.length - length > SteadyLengths.SAME_MS &&
-            start.start(bufferedPosition) - clock.atMs in 0 until AD_END_MS && now.nearStart(elapsed) &&
+            start.start(bufferedPosition) - clock.atMs in 0 until AD_END_MS && start.positionMs in 0 until AD_END_MS &&
             clock.positionMs - start.positionMs >= AD_END_MS
     }
 
@@ -346,6 +350,14 @@ internal class YouTubeMusicAdEnd {
         return copy(first = reset, bufferedPosition = null)
     }
 
+    // A queue ID at the deadline can identify a restart that was already
+    // observed. Its clock must have continued from that same start.
+    private fun End.restartTime(clock: PlaybackClock): Long {
+        val gap = first?.unidentified
+        val start = if (gap != null && clock.playing && gap.latest.continuesTo(clock)) gap.origin else clock
+        return start.start(resumePosition)
+    }
+
     private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long, identified: Boolean, projectFrom: Long): Item? {
         val pending = end ?: return null
         val first = pending.first
@@ -355,7 +367,7 @@ internal class YouTubeMusicAdEnd {
         }
         // A refresh can read the clock after the deadline. Count only playback since
         // the target when reconstructing the restart time.
-        val origin = clock.start(current.resumePosition)
+        val origin = current.restartTime(clock)
         // heard already discarded the wait on a queue change, and replaced
         // it on a change of recording. Only the time limit remains here.
         if (origin >= pending.deadlineElapsed) {
