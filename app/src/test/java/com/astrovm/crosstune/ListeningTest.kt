@@ -6812,7 +6812,7 @@ class ListeningTest {
 
     @Test
     fun playerLagClearsEarlierUnconfirmedWhilesFromCorroboration() {
-        // Kills removing `earlier.clear()` in both `recordSung` (and `HeardWindowResult.lagApplied`) and `earlyCheck` (`heardFirst`).
+        // Both the early and full decode must forget unconfirmed words when the player clock changes.
         val realSinging = MainActivity.singingFactory
         val corrLines = listOf(
             0L to "Demo one",
@@ -6826,32 +6826,44 @@ class ListeningTest {
             45_000L to "Until the morning breaks",
             50_000L to "Waves roll past the harbor",
             53_000L to "Stars fade in the east",
-            60_000L to "Lanterns line the shore",
-            63_000L to "Shadows leave the sand",
-            66_000L to "Daylight meets the bay",
+            56_000L to "Lanterns line the shore",
+            59_000L to "Shadows leave the sand",
+            62_000L to "Daylight meets the bay",
         )
         val corrSynced = corrLines.joinToString("\\n") { (ms, text) ->
             val secs = ms / 1000
             val hundredths = (ms % 1000) / 10
             "[%02d:%02d.%02d] %s".format(java.util.Locale.US, secs / 60, secs % 60, hundredths, text)
         }
-        fun partialWords(indices: List<Int>, wordSlice: IntRange, shiftMs: Long, startedAt: Long, fromMs: Long): Sung =
+        fun partialWords(firstLine: Int, startedAt: Long, fromMs: Long): Sung =
             Sung(
                 startedAt,
-                indices.flatMap { idx ->
+                (firstLine..(firstLine + 1)).flatMap { idx ->
                     val (lineMs, text) = corrLines[idx]
-                    text.split(' ').slice(wordSlice).mapIndexed { i, word ->
-                        HeardWord(word, lineMs + shiftMs + SungAlignment.HEARD_LATE_MS + (wordSlice.first + i) * 200L - fromMs)
+                    text.split(' ').take(3).mapIndexed { i, word ->
+                        HeardWord(word, lineMs + 12_000L + SungAlignment.HEARD_LATE_MS + i * 200L - fromMs)
                     }
                 }.filter { it.atMs in 0 until SingingListener.SECONDS * 1_000L },
             )
+
+        // The third capture can start as soon as the second ends (53.225 s on CI) or near the next line.
+        // Each fragment must need the other to establish the 12 s shift.
+        val lines = corrLines.map { (ms, text) -> LyricLine(ms, text) }
+        val firstWindow = partialWords(1, 12_000L, 12_000L)
+        assertNull(SungAlignment.shiftMs(firstWindow, { it }, lines))
+        for (start in listOf(53_225L, 58_500L)) {
+            val thirdWindow = partialWords(11, start, start)
+            assertEquals("Third capture at $start ms", 6, thirdWindow.words.size)
+            assertNull(SungAlignment.shiftMs(thirdWindow, { it }, lines))
+            assertEquals(12_000L, SungAlignment.corroboratedMs(firstWindow, { it }, thirdWindow, { it }, lines))
+        }
 
         for (inEarly in listOf(false, true)) {
             controller?.destroyAndSettle()
             val w1 = kotlinx.coroutines.CompletableDeferred<Unit>()
             val w2 = kotlinx.coroutines.CompletableDeferred<Unit>()
             val w3 = kotlinx.coroutines.CompletableDeferred<Unit>()
-            val w3Done = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val fragments = CopyOnWriteArrayList<Sung>()
             var calls = 0
             try {
                 MainActivity.singingFactory = { _, _ ->
@@ -6862,10 +6874,8 @@ class ListeningTest {
                         when (call) {
                             0 -> {
                                 w1.await()
-                                // Window 1 (from ~12 s): partial far-shifted words (+12 s off -> 25.5 s, 28.5 s) -> shift == null, saved in `earlier`.
-                                val res = partialWords(listOf(1, 2), 0..2, shiftMs = 12_000L, startedAt = at, fromMs = from)
-                                assertTrue("Window 1 words must be non-empty", res.words.size == 6)
-                                res
+                                // The first fragment alone leaves the 12 s shift unconfirmed.
+                                partialWords(1, at, from).also { fragments += it }
                             }
                             1 -> {
                                 w2.await()
@@ -6884,22 +6894,15 @@ class ListeningTest {
                                     // Immediately return partial far-shifted words matching Window 1 (+12 s on shifted clock):
                                     // kills removing `earlier.clear()` inside `earlyCheck` before Window 2's full decode runs.
                                     val shiftedFrom = checkNotNull(controllerModel().uiState.following).clock.positionAt(at)
-                                    val res = partialWords(listOf(5, 6), 0..2, shiftMs = 12_000L, startedAt = at, fromMs = shiftedFrom)
-                                    assertTrue("Window 2 early-corroboration words must be non-empty", res.words.size == 6)
-                                    w3Done.complete(Unit)
-                                    res
+                                    partialWords(5, at, shiftedFrom).also { fragments += it }
                                 } else {
                                     sung
                                 }
                             }
                             2 -> {
                                 w3.await()
-                                // Window 3 (from ~58.5 s): partial far-shifted words on lines 11..12 (+12 s -> 72 s, 75 s) matching Window 1.
-                                // Because `earlier` was cleared when player lag applied, this MUST NOT corroborate with Window 1!
-                                val res = partialWords(listOf(11, 12), 0..2, shiftMs = 12_000L, startedAt = at, fromMs = from)
-                                assertTrue("Window 3 words must be non-empty: from=$from words=${res.words}", res.words.size == 6)
-                                w3Done.complete(Unit)
-                                res
+                                // At 68.4–71.8 s all six words fit even when this capture starts at 53.225 s.
+                                partialWords(11, at, from).also { fragments += it }
                             }
                             else -> kotlinx.coroutines.awaitCancellation()
                         }
@@ -6929,9 +6932,13 @@ class ListeningTest {
                     waitUntil(TIMEOUT_MS) { calls >= 3 }
                     w3.complete(Unit)
                 }
-                waitUntil(TIMEOUT_MS) { w3Done.isCompleted }
+                waitUntil(TIMEOUT_MS) { fragments.size >= 2 }
+                assertEquals("inEarly=$inEarly fragments=$fragments", listOf(6, 6), fragments.map { it.words.size })
                 composeRule.waitForIdle()
-                assertEquals("inEarly=$inEarly must not corroborate against stale pre-lag earlier while", 13_500L, controllerModel().uiState.lyricLines[1].timeMs)
+                // Outlier filtering can leave a line in place even when stale timing was saved.
+                val state = controllerModel().uiState
+                assertFalse("inEarly=$inEarly saved timing from before the clock correction", state.lyricsSynced)
+                assertEquals("inEarly=$inEarly moved the lyrics after the clock correction", 13_500L, state.lyricLines[1].timeMs)
             } finally {
                 MainActivity.singingFactory = realSinging
             }

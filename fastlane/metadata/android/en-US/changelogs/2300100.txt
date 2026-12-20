@@ -1,0 +1,2 @@
+When Spotify thanks a sponsor in Spanish or Japanese, the player and Recent now show the song’s artists.
+On YouTube Music, lyrics follow the episode when you seek past an ad. Skipping an ad no longer saves its length as the song’s when the player pauses during the skip.

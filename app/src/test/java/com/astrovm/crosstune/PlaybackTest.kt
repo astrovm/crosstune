@@ -274,6 +274,43 @@ class PlaybackTest {
     }
 
     @Test
+    fun spanishSponsoredPlaybackShowsTheArtistsInTheBarAndRecent() {
+        sponsoredPlayback(artist = "Anuncios limitados gracias a Marca")
+        withPlayingModel { model, _ ->
+            val playing = checkNotNull(model.uiState.playingNow).song
+            assertEquals("Song" to "Ana, Bea", playing.title to playing.artist)
+            model.openPlayingNow()
+            shadowOf(Looper.getMainLooper()).idle()
+            val kept = HistoryStore(app.appPreferences()).load().single().metadata
+            assertEquals("Song" to "Ana, Bea", kept.title to kept.artist)
+        }
+    }
+
+    @Test
+    fun japaneseSponsoredPlaybackNamesTheSponsorFirst() {
+        sponsoredPlayback(title = "曲 • Live • 歌手", artist = "提供者の提供で、広告を限定して配信しています")
+        val named = checkNotNull(playback.songForRecognition()).metadata
+        assertEquals("曲 • Live" to "歌手", named.title to named.artist)
+        assertNotNull(followed(MusicMetadata("曲 • Live", "歌手")).last())
+    }
+
+    @Test
+    fun spanishSponsorWordsInsideAnArtistNameLeaveTheTitleAlone() {
+        val artist = "Ana, Anuncios limitados gracias a Marca"
+        sponsoredPlayback(artist = artist)
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song • Ana, Bea" to artist, named.title to named.artist)
+    }
+
+    @Test
+    fun japaneseSponsorWordsInsideAnArtistNameLeaveTheTitleAlone() {
+        val artist = "提供者の提供で、広告を限定して配信しています feat. Ana"
+        sponsoredPlayback(artist = artist)
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song • Ana, Bea" to artist, named.title to named.artist)
+    }
+
+    @Test
     fun aSponsoredSongKeepsTheSeparatorInItsTitle() {
         sponsoredPlayback(title = "Song • Reprise • Ana")
         val named = checkNotNull(playback.songForRecognition()).metadata
@@ -4449,6 +4486,363 @@ class PlaybackTest {
     }
 
     @Test
+    fun aSeekAcrossAPodcastAdWaitsForTheActualResume() = seekAcrossMidroll(Midroll.CAPTURE)
+
+    @Test
+    fun aSeekAcrossAPodcastAdStillResumesAfterAProjectedClockUpdate() = seekAcrossMidroll(Midroll.PROJECTED)
+
+    @Test
+    fun aSeekAcrossAPodcastAdStillResumesWhenTheLengthArrivesFirst() = seekAcrossMidroll(Midroll.LENGTH_FIRST)
+
+    @Test
+    fun aProjectedResumeWithoutBufferingUsesTheSecondClock() = seekAcrossMidroll(Midroll.LATE_READ)
+
+    @Test
+    fun roundingTheEpisodeLengthDoesNotCancelTheRestart() = seekAcrossMidroll(Midroll.ROUNDED)
+
+    @Test
+    fun aMidrollStallCanOmitTheEpisodeQueueId() = seekAcrossMidroll(Midroll.UNKNOWN_STALL)
+
+    @Test
+    fun aStallAtTheEndOfTheAdKeepsTheCompletedClock() = seekAcrossMidroll(Midroll.AD_STALL)
+
+    @Test
+    fun theEpisodeLengthCanArriveWhileStalledAtTheCompletedAd() = seekAcrossMidroll(Midroll.STALLED_LENGTH)
+
+    private enum class Midroll { CAPTURE, PROJECTED, LENGTH_FIRST, LATE_READ, ROUNDED, UNKNOWN_STALL, AD_STALL, STALLED_LENGTH }
+
+    private fun seekAcrossMidroll(order: Midroll) {
+        val lengthFirst = order == Midroll.LENGTH_FIRST || order == Midroll.STALLED_LENGTH
+        allow()
+        // Samsung, YouTube Music 9.50.51. The player gives the target while it still says the
+        // ad's length. It then buffers there and repeats the target 527 ms after the first report.
+        val title = "Long episode"
+        val artist = "Episode series"
+        val music = youTubeMusic(title, artist, 13_201_380, updated = 3_668_017_753, item = 101)
+        // Metadata can report the episode while the getter still holds the original
+        // ad clock. Advance elapsed time with the test looper just as on the phone.
+        val base = 3_668_017_753L - android.os.SystemClock.elapsedRealtime()
+        val source = MediaSessionPlayback(app, now = { base + android.os.SystemClock.elapsedRealtime() }, modes = modes)
+        val seen = followed(MusicMetadata(title, artist), source)
+        assertEquals(13_201_380L, seen.now().durationMs)
+        music.says(title, artist, 13_201_000, afterMs = 156_631)
+        music.says(title, artist, 41_258, afterMs = 70)
+        music.isAt(PlaybackState.STATE_PLAYING, 3_668_174_608, 101, afterMs = 154)
+        music.says(title, artist, 41_258, afterMs = 32)
+        assertTrue(seen.now().ad)
+        if (order == Midroll.LENGTH_FIRST) music.says(title, artist, 13_201_380, afterMs = 41_226)
+        if (order == Midroll.AD_STALL || order == Midroll.STALLED_LENGTH) {
+            music.isAt(PlaybackState.STATE_BUFFERING, 3_668_215_866, 101, position = 41_258, afterMs = 41_226)
+        }
+        if (order == Midroll.STALLED_LENGTH) {
+            music.says(title, artist, 13_201_380, afterMs = 18)
+            assertEquals(0L, seen.now().clock.positionMs)
+            assertTrue(seen.now().ad)
+        }
+        val delay = when (order) {
+            Midroll.AD_STALL, Midroll.LENGTH_FIRST -> 81L
+            Midroll.STALLED_LENGTH -> 63L
+            else -> 41_307L
+        }
+        music.isAt(PlaybackState.STATE_PLAYING, 3_668_215_947, 101, position = 1_761_991, afterMs = delay)
+        if (!lengthFirst) music.says(title, artist, 13_201_380, afterMs = 18)
+        if (order == Midroll.PROJECTED) music.isAt(PlaybackState.STATE_PLAYING, 3_668_215_998, 101, position = 1_762_042, afterMs = 33)
+        if (order == Midroll.ROUNDED) music.says(title, artist, 13_201_000, afterMs = 33)
+        val projectedMs = if (order == Midroll.LATE_READ) 51L else 0L
+        if (order == Midroll.LATE_READ) {
+            music.isAt(PlaybackState.STATE_PLAYING, 3_668_216_525, 101, position = 1_762_042, afterMs = 560)
+        } else {
+            val wait = when (order) {
+                Midroll.PROJECTED, Midroll.ROUNDED -> 475L
+                Midroll.LENGTH_FIRST, Midroll.STALLED_LENGTH -> 526L
+                else -> 508L
+            }
+            val queue = if (order == Midroll.UNKNOWN_STALL) MediaSession.QueueItem.UNKNOWN_ID.toLong() else 101L
+            music.isAt(PlaybackState.STATE_BUFFERING, 3_668_216_473, queue, position = 1_761_991, afterMs = wait)
+            assertTrue(seen.now().ad)
+            assertEquals(0L, seen.now().clock.positionMs)
+            music.isAt(PlaybackState.STATE_PLAYING, 3_668_216_474, 101, position = 1_761_991, afterMs = 1)
+        }
+        music.says(title, artist, 13_201_380, afterMs = 25)
+        assertFalse(seen.now().ad)
+        assertEquals(PlaybackClock(1_761_991 + projectedMs, 3_668_216_474 + projectedMs), seen.now().clock)
+        assertEquals(listOf(13_201_380L), keptLengths(title, artist))
+    }
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aBufferedEpisodeTargetWaitsForTheSecondPlayingOrigin() = afterCompletedAd(LeadIn.BUFFERING)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aSecondStallAtTheEpisodeTargetKeepsTheActualResume() = afterCompletedAd(LeadIn.BUFFERING, stallAgain = true)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aProvisionalZeroBeforeTheEpisodeTargetDoesNotKeepTheClockAhead() = afterCompletedAd(LeadIn.ZERO)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aBufferedEpisodeTargetCanPrecedeAProvisionalZero() = afterCompletedAd(LeadIn.BUFFERING_THEN_ZERO)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterPlayingPastTheBufferedTargetKeepsBothLengths() = afterCompletedAd(LeadIn.BUFFERING, rewind = true)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterRepeatedBufferingKeepsBothLengths() = rewindAfterBuffering(50_000, 50_000)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterBufferingAtZeroKeepsBothLengths() = rewindAfterBuffering(0, 0, metadataFirst = false)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterBufferingAtTheOldAdEndKeepsBothLengths() = rewindAfterBuffering(30_000, 30_000)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterThePlayerBuffersAtTheTargetThenZeroKeepsBothLengths() = rewindAfterBuffering(50_000, 0)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterTheTargetAndAStaleAdPositionKeepsBothLengths() =
+        rewindAfterBuffering(50_000, 30_000, metadataFirst = false)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterAnOldZeroArrivesLateKeepsBothLengths() = rewindAfterBuffering(30_000, 30_000, lateZero = true)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aLateZeroBeforeTheEpisodeDurationCannotEraseARecording() =
+        rewindAfterBuffering(30_000, 30_000, metadataFirst = false, lateZero = true)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterAProvisionalPlayingZeroKeepsBothLengths() = rewindAfterBuffering(50_000, 0, playing = true)
+
+    private fun rewindAfterBuffering(
+        first: Long,
+        last: Long,
+        metadataFirst: Boolean = true,
+        lateZero: Boolean = false,
+        playing: Boolean = false,
+    ) {
+        allow()
+        val title = "Episode after two stalls"
+        val artist = "Series"
+        val episode = MusicMetadata(title, artist)
+        AnsweredByNow.phone = 10_000
+        val music = youTubeMusic(title, artist, 30_000, updated = 10_000, item = 101)
+        val source = playbackOn { AnsweredByNow.phone }
+        val seen = followed(episode, source)
+        AnsweredByNow.phone = 40_500
+        music.isAt(PlaybackState.STATE_BUFFERING, 40_500, 101, position = 30_000, afterMs = 30_500)
+        if (metadataFirst) {
+            AnsweredByNow.phone = 40_510
+            music.says(title, artist, 240_000, afterMs = 10)
+        }
+        AnsweredByNow.phone = 40_550
+        music.isAt(PlaybackState.STATE_BUFFERING, 40_550, 101, position = first, afterMs = if (metadataFirst) 40 else 50)
+        AnsweredByNow.phone = 41_590
+        val state = if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_BUFFERING
+        music.isAt(state, 41_590, 101, position = last, afterMs = 1_040)
+        if (lateZero) {
+            AnsweredByNow.phone = 41_595
+            music.isAt(PlaybackState.STATE_BUFFERING, 40_550, 101, position = 0, afterMs = 5)
+        }
+        AnsweredByNow.phone = 41_600
+        music.isAt(PlaybackState.STATE_PLAYING, 41_600, 101, position = 50_000, afterMs = if (lateZero) 5 else 10)
+        if (!metadataFirst) {
+            AnsweredByNow.phone = 41_610
+            music.says(title, artist, 240_000, afterMs = 10)
+        }
+        source.seekTo(episode, 49_000)
+        AnsweredByNow.phone = 41_900
+        music.isAt(PlaybackState.STATE_PLAYING, 41_900, 101, position = 49_000, afterMs = if (metadataFirst) 300 else 290)
+        assertEquals(49_000L, seen.now().clock.positionAt(41_900))
+        assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
+    }
+
+    private inner class EpisodeAfterAd(initialSpeed: Float) {
+        init {
+            allow()
+        }
+
+        val title = "Playback speed after buffering"
+        val artist = "Series"
+        var now = 10_000L
+        val music = youTubeMusic(title, artist, 30_000, updated = now, item = 101)
+        val source = playbackOn { now }
+        val episode = MusicMetadata(title, artist)
+        val seen = followed(episode, source)
+
+        fun report(at: Long, position: Long, speed: Float, state: Int = PlaybackState.STATE_PLAYING) {
+            val elapsed = at - now
+            now = at
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(elapsed))
+            val reading = PlaybackState.Builder(recorded(state, at, 101, position)).setState(state, position, speed, at).build()
+            shadowOf(music).executeOnPlaybackStateChanged(reading)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        init {
+            report(40_000, 50_000, initialSpeed)
+            music.says(title, artist, 240_000)
+        }
+
+        fun doubleSpeedAfterBriefStall() {
+            report(40_100, 50_100, 1f, PlaybackState.STATE_BUFFERING)
+            report(40_110, 50_100, 2f)
+        }
+    }
+
+    @Test
+    fun aShortStallBeforeDoubleSpeedStillFollowsTheActualEpisodeStart() = with(EpisodeAfterAd(1f)) {
+        doubleSpeedAfterBriefStall()
+        report(40_710, 51_300, 2f)
+        report(41_010, 51_300, 2f)
+        assertEquals(51_300L, seen.now().clock.positionAt(now))
+        assertEquals(listOf(240_000L), keptLengths(title, artist))
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aRewindRequestedByCrosstuneCannotConfirmAnAdRestart() = with(EpisodeAfterAd(1f)) {
+        doubleSpeedAfterBriefStall()
+        report(41_310, 52_500, 2f)
+        source.seekTo(episode, 51_500)
+        assertEquals(listOf("seekTo 51500"), asked())
+        report(41_320, 51_500, 2f)
+        assertEquals(51_500L, seen.now().clock.positionAt(now))
+        assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
+
+        // A later ad in this session still needs its own restart check.
+        music.says(title, artist, 20_000)
+        report(42_000, 0, 1f)
+        assertTrue(seen.now().ad)
+        assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
+        report(62_000, 60_000, 1f)
+        music.says(title, artist, 240_000)
+        report(62_300, 60_000, 1f)
+        assertFalse(seen.now().ad)
+        assertEquals(60_000L, seen.now().clock.positionAt(now))
+        assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
+    }
+
+    @Test
+    fun aSlowdownAfterConfirmedBufferingStillDropsTheAdLength() = with(EpisodeAfterAd(2f)) {
+        report(40_100, 50_200, 1f, PlaybackState.STATE_BUFFERING)
+        report(40_200, 50_200, 1f, PlaybackState.STATE_BUFFERING)
+        report(40_300, 50_375, 1f)
+        assertEquals(listOf(240_000L), keptLengths(title, artist))
+        assertEquals(50_375L, seen.now().clock.positionAt(now))
+    }
+
+    @Test
+    fun aRoundedGetterBeforeAShortStallKeepsBothRecordings() = with(EpisodeAfterAd(1.5f)) {
+        report(40_099, 50_148, 1.5f)
+        report(40_200, 50_300, 1f, PlaybackState.STATE_BUFFERING)
+        report(40_560, 50_850, 2f)
+        assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
+        report(40_860, 50_850, 2f)
+        assertEquals(listOf(240_000L), keptLengths(title, artist))
+        assertEquals(50_850L, seen.now().clock.positionAt(now))
+    }
+
+    private enum class LeadIn { BUFFERING, ZERO, BUFFERING_THEN_ZERO }
+
+    private fun afterCompletedAd(leadIn: LeadIn, stallAgain: Boolean = false, rewind: Boolean = false) {
+        allow()
+        val title = "Episode after loading"
+        val artist = "Series"
+        AnsweredByNow.phone = 10_000
+        val music = youTubeMusic(title, artist, 30_000, updated = 10_000, item = 101)
+        val seen = followed(MusicMetadata(title, artist), playbackOn { AnsweredByNow.phone })
+        AnsweredByNow.phone = 40_500
+        music.isAt(PlaybackState.STATE_BUFFERING, 40_500, 101, position = 30_000, afterMs = 30_500)
+        AnsweredByNow.phone = 40_510
+        music.says(title, artist, 240_000, afterMs = 10)
+        if (leadIn != LeadIn.ZERO) {
+            val at = if (leadIn == LeadIn.BUFFERING) 41_500L else 41_400L
+            AnsweredByNow.phone = at
+            music.isAt(PlaybackState.STATE_BUFFERING, at, 101, position = 40_000, afterMs = at - 40_510)
+        }
+        if (leadIn != LeadIn.BUFFERING) {
+            AnsweredByNow.phone = 41_500
+            music.isAt(PlaybackState.STATE_PLAYING, 41_500, 101, afterMs = if (leadIn == LeadIn.ZERO) 990 else 100)
+        }
+        AnsweredByNow.phone = 41_600
+        music.isAt(PlaybackState.STATE_PLAYING, 41_600, 101, position = if (rewind) 50_000 else 40_000, afterMs = 100)
+        if (stallAgain) {
+            AnsweredByNow.phone = 41_899
+            music.isAt(PlaybackState.STATE_BUFFERING, 41_899, 101, position = 40_000, afterMs = 299)
+        }
+        AnsweredByNow.phone = 41_900
+        val position = if (rewind) 45_000L else 40_000L
+        music.isAt(PlaybackState.STATE_PLAYING, 41_900, 101, position = position, afterMs = if (stallAgain) 1 else 300)
+        assertEquals(position, seen.now().clock.positionAt(41_900))
+        assertEquals(if (rewind) listOf(30_000L, 240_000L) else listOf(240_000L), keptLengths(title, artist))
+    }
+
+    @Test
+    fun aRepeatedAdCanReportARoundedLengthBeforeItsSavedLength() {
+        allow()
+        val title = "Repeat"
+        val artist = "Performer"
+        val music = youTubeMusic(title, artist, 30_258, updated = NOW, item = 26)
+        val seen = followed(MusicMetadata(title, artist))
+        for (queue in listOf(26L, 27L)) {
+            val start = if (queue == 26L) NOW else NOW + 40_000
+            if (queue == 27L) {
+                music.isAt(PlaybackState.STATE_PLAYING, start, queue, afterMs = 9_242)
+                music.says(title, artist, 30_000)
+                music.says(title, artist, 30_258, afterMs = 10)
+            }
+            music.isAt(PlaybackState.STATE_PLAYING, start + 30_258, queue, afterMs = if (queue == 26L) 30_258 else 30_248)
+            music.says(title, artist, 120_000, afterMs = 10)
+            music.isAt(PlaybackState.STATE_PLAYING, start + 30_758, queue, afterMs = 490)
+            assertEquals(PlaybackClock(0, start + 30_758), seen.now().clock)
+            assertEquals("queue $queue", listOf(120_000L), keptLengths(title, artist))
+        }
+    }
+
+    @Test
+    fun aSkippedAdCanGiveTheSongLengthWhilePaused() = skippedAd(batched = false)
+
+    @Test
+    fun aSkippedAdsPauseAndSongLengthCanBeReadTogether() = skippedAd(batched = true)
+
+    private fun skippedAd(batched: Boolean) {
+        allow()
+        // Samsung, Issue #1289. Skip ad paused the ad, changed the length while paused,
+        // then played the song from zero. Both starts have the very same timestamp.
+        val song = MusicMetadata("Single song", "Performer")
+        val music = youTubeMusic("Single song", "Performer", 42_730, updated = 3_668_476_985, item = 202)
+        val seen = followed(song)
+        if (batched) {
+            // Both callbacks read the same current pair when the main thread catches up.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(11_693))
+            shadowOf(music).executeOnPlaybackStateChanged(recorded(PlaybackState.STATE_PAUSED, 3_668_488_653, 202, 11_728))
+            shadowOf(music).executeOnMetadataChanged(MediaMetadata.Builder(music.metadata)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, 265_311).build())
+            shadowOf(Looper.getMainLooper()).idle()
+        } else {
+            music.isAt(PlaybackState.STATE_PAUSED, 3_668_488_653, 202, 11_728, afterMs = 11_668)
+            music.says("Single song", "Performer", 265_311, afterMs = 25)
+        }
+        assertFalse(seen.now().clock.playing)
+        assertEquals(listOf(42_730L, 265_311L), keptLengths("Single song", "Performer"))
+        music.isAt(PlaybackState.STATE_PLAYING, 3_668_488_755, 202, afterMs = 77)
+        music.isAt(PlaybackState.STATE_PLAYING, 3_668_488_755, 202, afterMs = 1)
+        assertFalse(seen.now().ad)
+        assertEquals(PlaybackClock(0, 3_668_488_755), seen.now().clock)
+        assertEquals(listOf(265_311L), keptLengths("Single song", "Performer"))
+    }
+
+    @Test
     fun anEpisodeGoesOnFromWhereItWasAfterAnAdInItsMiddle() {
         allow()
         // Recorded on the Samsung (Issue #1289): free YouTube Music names a podcast's episode with no artist, and plays an ad
@@ -5417,6 +5811,22 @@ class PlaybackTest {
         assertEquals(10_500L, again.of("Ad 0", "Band", 10_500))
         assertEquals(10_000L, again.of("Ad 1", "Band", 10_500))
         assertEquals(10_000L, again.of("Ad 500", "Band", 10_500))
+    }
+
+    @Test
+    fun adCleanupUsesTheSameIdentityAndOwnershipAsTheOriginalLookup() {
+        val lengths = SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+        lengths.forgetAd(null, null, 30_000, "music")
+        assertEquals(emptyList<Long>(), lengths.known("", ""))
+        lengths.of("", "", 30_000, "music")
+        lengths.forgetAd(null, null, 31_501, "music")
+        assertEquals(listOf(30_000L), lengths.known("", ""))
+        lengths.forgetAd(null, null, 31_500, "music")
+        assertEquals(emptyList<Long>(), lengths.known("", ""))
+        assertEquals(30_000L, lengths.of("", "", 30_258, "music"))
+        lengths.of("", "", 30_300, "other")
+        lengths.forgetAd(null, null, 30_258, "music")
+        assertEquals(listOf(30_000L), lengths.known("", ""))
     }
 
     @Test

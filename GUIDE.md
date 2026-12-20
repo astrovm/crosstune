@@ -86,7 +86,7 @@ Some apps must open in front to start playback. Crosstune returns when the song 
 
 A pause before Crosstune returns stays paused. A pause in the first three seconds after it returns can look like the app stopped playback, so Crosstune may resume it. If Spotify pauses in the first half-second, Crosstune waits up to 12 seconds from opening the song for playback to resume, or waits for an intervening ad to finish.
 
-Crosstune skips ads the player identifies. YouTube and YouTube Music can show the next title during an ad. With no known song length, lyrics can start early. When Crosstune detects the transition, it resets its own clock and leaves playback alone. Spotify’s sponsored-session credits are recognized in English.
+Crosstune skips ads the player identifies. YouTube and YouTube Music can show the next title during an ad. With no known song length, lyrics can start early. When Crosstune detects the transition, it resets its own clock and leaves playback alone. Crosstune recognizes Spotify’s sponsored-session credits in English, Spanish and Japanese.
 
 If an app reports an error on the same song within three seconds of enabling repeat-one, Crosstune asks it to turn repeat off and resumes a previously playing song. It avoids repeat-one in that app until Crosstune restarts.
 

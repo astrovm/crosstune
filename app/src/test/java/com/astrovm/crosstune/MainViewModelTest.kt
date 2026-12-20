@@ -58,6 +58,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -13670,12 +13671,15 @@ class MainViewModelTest {
                 .put("syncedLyrics", lines.mapIndexed { i, text -> "[00:%02d.00] %s".format((i + 1) * 3, text) }.joinToString("\n"))
         ).toString()
         fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") timed else "") }
-        val heardWords = listOf(HeardWord("あすの予定", 3_000), HeardWord("古い箱", 6_000), HeardWord("机の上", 9_000), HeardWord("乾いた紙", 12_000))
+        val clock = PlaybackClock(2_000, SystemClock.elapsedRealtime(), playing = true)
+        val heardWords = listOf("あすの予定", "古い箱", "机の上", "乾いた紙").mapIndexed { i, text ->
+            HeardWord(text, (i + 1) * 3_000L + SungAlignment.HEARD_LATE_MS - clock.positionMs)
+        }
         val scorer = ReadingScorer { texts, silence, received ->
             for (text in texts) received(text, if (!silence && "あすの予定" in text) -5f else -30f)
             true
         }
-        var heardOnce = false
+        val recordings = Channel<Sung>(capacity = 1)
         val singing = object : SingingHearing {
             override var missesModel = false
             override var heardNoSound = false
@@ -13685,10 +13689,8 @@ class MainViewModelTest {
                 align: (suspend (Sung) -> AlignmentWindow?)?,
                 first: (suspend (Sung) -> Boolean)?
             ): Sung {
-                if (heardOnce) awaitCancellation()
-                heardOnce = true
-                val sung = Sung(0, heardWords)
-                val window = readings?.invoke(sung) ?: return sung
+                val sung = recordings.receive()
+                val window = checkNotNull(readings?.invoke(sung))
                 val delivery = window.delivery ?: return sung.copy(readings = window.decode(scorer))
                 delivery.start({ it.decode(scorer) }, {}, { it.decode(scorer) })
                 return sung
@@ -13699,9 +13701,9 @@ class MainViewModelTest {
         val playback = FakePlayback().apply {
             access = true
             onThePhone = Heard.Song(song, null, app = "com.spotify")
-            playing.value = following(playing = true).copy(clock = PlaybackClock(2_000, SystemClock.elapsedRealtime(), playing = true), durationMs = 40_000)
+            playing.value = following(playing = true).copy(clock = clock, durationMs = 40_000)
         }
-        val finder = LyricsFinder(fake.client(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
         val model = model(
             playback = playback, lyricsFinder = finder, offline = kept, heardReadings = store,
             singing = singing, mayCalibrate = { true }, lookAhead = false
@@ -13712,9 +13714,13 @@ class MainViewModelTest {
             model.peekPlayingNow()
             idle()
             model.playerLyrics()
-            until("heard reading applied") { model.uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あす" }
+            // An instant lookup can start recording before the dictionary and saved readings are ready.
+            until("reading sheet ready") { model.learningField("heardReadingSheet") != null }
+            assertEquals(Ruby("明日", "あした"), model.uiState.learning.lines.first().parts.first())
+            recordings.send(Sung(clock.atMs, heardWords))
+            until("heard reading applied") { model.uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD) }
             val reopened = HeardReadingStore(cache())
-            assertTrue(reopened.load(song, lines).isNotEmpty())
+            assertTrue(HeardReading(0, 0, "明日", "あした", "あす") in reopened.load(song, lines))
             reopened.save(MusicMetadata("Evictor", "Band"), lines, listOf(HeardReading(0, 0, "明日", "あした", "あす")))
             assertEquals(emptyList<HeardReading>(), reopened.load(song, lines))
         } finally {
