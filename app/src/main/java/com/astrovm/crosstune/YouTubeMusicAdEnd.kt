@@ -47,11 +47,19 @@ internal class YouTubeMusicAdEnd {
         val restart: PlaybackClock? = null,
         val unidentified: Unidentified? = null,
         val bufferedPosition: Long? = null,
+        val stall: PlaybackClock? = null,
     ) {
         // Only progress beyond the observed position can justify backdating a resume.
         val originPosition: Long get() = if (earliestTarget == null) 0 else clock.positionMs
 
         fun accepts(position: Long): Boolean = earliestTarget == null || position >= earliestTarget - SAME_CLOCK_MS
+
+        // Repeated reports of the same position cannot move the start of a stall.
+        fun buffering(now: PlaybackClock): Reset = copy(
+            bufferedPosition = if (accepts(now.positionMs)) now.positionMs else bufferedPosition,
+            unidentified = null,
+            stall = if (stall?.positionMs == now.positionMs) stall else now,
+        )
     }
     private data class End(
         val at: Long,
@@ -69,7 +77,7 @@ internal class YouTubeMusicAdEnd {
         // A stale ad position must not erase the last valid episode stall.
         // Use the same rounding tolerance for a stall as for a playing restart.
         fun buffering(stall: PlaybackClock): End = copy(
-            first = first?.copy(unidentified = null),
+            first = first?.buffering(stall),
             bufferedPosition = if (first == null || first.accepts(stall.positionMs)) stall.positionMs else resumePosition,
             // A completed ad stays complete even if the player buffers elsewhere.
             stalledAtEnd = stalledAtEnd || abs(stall.positionMs - old.length) <= SteadyLengths.SAME_MS,
@@ -147,10 +155,7 @@ internal class YouTubeMusicAdEnd {
     private fun Reset.observe(now: PlaybackClock, identified: Boolean, prior: PlaybackClock): Reset = when {
         // Before the episode duration arrives, retain its last valid stall
         // just as we do when the duration arrives first.
-        !now.playing -> copy(
-            bufferedPosition = if (accepts(now.positionMs)) now.positionMs else bufferedPosition,
-            unidentified = null,
-        )
+        !now.playing -> buffering(now)
         restart != null -> this
         // Until a playing episode target arrives, a provisional zero
         // cannot provide the origin for a restart.
@@ -161,28 +166,44 @@ internal class YouTubeMusicAdEnd {
         // original position even if several reads precede the queue number.
         unidentified != null && unidentified.latest.continuesTo(now) ->
             if (identified) copy(restart = unidentified.origin) else copy(unidentified = unidentified.copy(latest = now))
-        projection.playsThrough(now, prior) -> copy(projection = now, unidentified = null)
-        now.startsAfter(projection) -> if (identified) copy(restart = now) else copy(unidentified = Unidentified(now))
-        // A different clock cannot later identify a restart by coincidence.
-        else -> copy(unidentified = null)
+        else -> playing(now, identified, prior)
+    }
+
+    private fun Reset.playing(now: PlaybackClock, identified: Boolean, prior: PlaybackClock): Reset {
+        val stopped = stall ?: prior
+        val before = if (prior.playing) projection else projection.beforeStall(stopped, now.speed)
+        return when {
+            before.playsThrough(now, prior, stopped) -> copy(projection = now, unidentified = null, stall = null)
+            !now.startsAfter(before) -> copy(unidentified = null, stall = null)
+            identified -> copy(restart = now)
+            else -> copy(unidentified = Unidentified(now), stall = null)
+        }
+    }
+
+    // If the old speed cannot explain the position at the first stall, the
+    // change may have happened before buffering. Use that position as the
+    // origin only if the two rates can actually account for it.
+    private fun PlaybackClock.beforeStall(stopped: PlaybackClock, rate: Float): PlaybackClock {
+        if (!playing || positionAt(stopped.atMs) == stopped.positionMs) return this
+        val changed = PlaybackClock(stopped.positionMs, stopped.atMs, rate)
+        return if (continuesTo(changed)) changed else this
     }
 
     // Only the first playing sample after buffering has to account for the
     // stall. Keep the buffered position separately for the restart deadline.
-    private fun PlaybackClock.playsThrough(now: PlaybackClock, prior: PlaybackClock): Boolean {
+    private fun PlaybackClock.playsThrough(now: PlaybackClock, prior: PlaybackClock, stopped: PlaybackClock): Boolean {
         if (!playing) return false
         if (prior.playing) return continuesTo(now)
-        // The player can report the same stall several times, then resume
-        // more slowly before the next read. Date the stall on the old clock.
-        // A stale position must not buy more than the usual clock tolerance.
-        val reached = atMs + longestPlay(prior.positionMs - positionMs)
+        // The first stall starts the tolerance window. Playback could only
+        // have advanced since the last report of that same stopped position.
         val earliest = now.atMs - SAME_CLOCK_MS
-        val from = minOf(earliest, reached.coerceIn(prior.atMs - SAME_CLOCK_MS, prior.atMs))
+        val from = minOf(earliest, stopped.atMs)
         val slowest = PlaybackClock(positionAt(from), from, minOf(speed, now.speed))
-        val fastest = PlaybackClock(positionAt(prior.atMs), prior.atMs, maxOf(speed, now.speed))
+        val fastest = PlaybackClock(positionAt(stopped.atMs), prior.atMs, maxOf(speed, now.speed))
         // If both rates are fractional, the player can truncate twice,
         // once when changing speed and once when projecting the new clock.
-        val rounding = if (speed != now.speed && speed % 1f != 0f && now.speed % 1f != 0f) 1 else 0
+        val fractionalChange = speed != now.speed && speed % 1f != 0f && now.speed % 1f != 0f
+        val rounding = if (fractionalChange && now.positionMs > prior.positionMs) 1 else 0
         return now.positionMs in (slowest.positionAt(earliest) - rounding)..(fastest.positionAt(now.atMs) + 1)
     }
 
