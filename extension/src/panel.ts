@@ -85,7 +85,7 @@ let looking: AbortController | undefined;
 let drawn = "";
 let lit = -1;
 let scrolledAt = 0;
-const remembered: { song: TabSong; answer: Lyrics }[] = [];
+let remembered: { song: TabSong; answer: Lyrics }[] = [];
 let view: View = "noSong";
 
 /** What's added under each line, off until someone turns it on, as in the app; kept on this device. */
@@ -115,6 +115,9 @@ function drawWords(): void {
   // A duration arriving late need not replace the words or their translations.
   const key = JSON.stringify([lyrics.words, lyrics.lines]);
   if (drawn === key) return;
+  // A clock poll can light the old line while a replacement is loading.
+  // The same index in the new DOM still needs its first highlight.
+  stopFollowing();
   drawn = key;
   texts = lyrics.lines.length > 0 ? lyrics.lines.map((line) => line.text) : lyrics.words.split("\n");
   script = scriptOf(texts);
@@ -304,6 +307,9 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   looking?.abort();
   // A reconnect can retry the same query whose cached timing failed.
   const known = cached(forSong);
+  // The current sheet can outlive the request, even if the player changes
+  // tabs or the refresh fails. Bind its timing before starting the lookup.
+  if (visible !== null) keepTiming(visible, forSong.lengthMs);
   if (known !== undefined && (visible === null || hasTiming(known, forSong.lengthMs))) {
     keepTiming(known, forSong.lengthMs);
     lyrics = known;
@@ -318,7 +324,15 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   const answer = await findLyrics(forSong, realFetcher(REQUEST_TIMEOUT_MS, mine.signal));
   if (mine.signal.aborted) return;
   // A failed timing refresh must not erase words that the listener can still read.
-  if (visible !== null && answer.kind !== "found") return;
+  if (visible !== null) {
+    if (answer.kind !== "found") return;
+    if (hasTiming(visible, forSong.lengthMs)) {
+      if (!hasTiming(answer, forSong.lengthMs)) return;
+      // Only a matching timed refresh can replace a provisional sheet.
+      // A preview must leave the full recording available for offline use.
+      remembered = remembered.filter((entry) => entry.answer !== visible);
+    }
+  }
   // A site that wouldn't answer may yet: that isn't kept.
   if (answer.kind !== "unavailable") {
     keepTiming(answer, forSong.lengthMs);
@@ -390,7 +404,6 @@ async function followMusic(): Promise<void> {
   const live = { ...source, lengthMs: position.durationMs };
   const known = cached(live);
   if (known?.kind === "found" && known !== lyrics && hasTiming(known, position.durationMs)) {
-    stopFollowing();
     lyrics = known;
     draw();
   }

@@ -119,7 +119,11 @@ test("the open panel tracks the player, including late recording details and off
         { trackName: "Song", artistName: "Band", duration: 295, syncedLyrics: "[00:10.00]Sheet 295\n[00:19.00]End" },
       ]);
     }
-    if (position.videoId.startsWith("plain")) {
+    if (position.videoId === "refresh-for-preview" && reportDuration) {
+      return Response.json([{ trackName: "Song", artistName: "Band", duration: 15,
+        syncedLyrics: "[00:02.00]Preview\n[00:14.00]End" }]);
+    }
+    if (position.videoId.startsWith("plain") || (position.videoId === "refresh-to-plain" && reportDuration)) {
       return Response.json(url.startsWith("https://lrclib.net/") ?
         [{ trackName: "Song", artistName: "Band", plainLyrics: "Still here" }] : {});
     }
@@ -128,7 +132,7 @@ test("the open panel tracks the player, including late recording details and off
         syncedLyrics: `[00:10.50]Sheet ${duration}\n[00:15.50]Two\n[00:19.50]Three` })));
     }
     if (position.videoId.startsWith("identical")) {
-      return Response.json([{ trackName: "Song", artistName: "Band", duration: 295,
+      return Response.json([{ trackName: "Song", artistName: "Band", duration: position.durationMs / 1000,
         syncedLyrics: "[00:10.50]One\n[00:15.50]Two\n[00:19.50]Three" }]);
     }
     if (position.videoId === "corrected") {
@@ -989,6 +993,140 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(words.children[0]?.textContent, "Short");
     assert.equal(words.classes.has("following"), true);
     network.onLine = true;
+    position.durationMs = 295000;
+  });
+
+  for (const fails of [false, true]) {
+    await t.test("storage confirms a sheet before the first live read, refresh fails: " + fails, async () => {
+      network.onLine = true;
+      reportDuration = false;
+      position.videoId = "stored-first-" + fails;
+      position.durationMs = 295000;
+      await selectWithoutDuration(position.videoId);
+      const original = words.children[0]?.textContent;
+      assert.ok(original);
+      unavailable = fails;
+      await select(1, position.videoId);
+      if (fails) await finishRetries();
+      unavailable = false;
+      await tick();
+      assert.equal(words.classes.has("following"), true);
+      network.onLine = false;
+      position.durationMs = 340000;
+      await select(2, position.videoId, position.durationMs);
+      await tick();
+      assert.equal(words.dataset["playback"], undefined);
+      assert.equal(words.children.length, 0);
+      assert.equal(message.textContent, "lyricsOffline");
+      reportDuration = true;
+      network.onLine = true;
+      position.durationMs = 295000;
+    });
+  }
+
+  await t.test("replacing the words while following lights the current line on the new sheet", async () => {
+    network.onLine = true;
+    reportDuration = false;
+    position.videoId = "delayed-replacement";
+    position.durationMs = 295000;
+    position.positionMs = 11000;
+    await selectWithoutDuration(position.videoId);
+    const first = words.children[0];
+    assert.ok(first);
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    await select(1, position.videoId);
+    await tick();
+    assert.equal(first.classes.has("now"), true);
+    replyWithLyrics();
+    await settle();
+    reportDuration = true;
+    assert.notEqual(words.children[0], first);
+    assert.equal(words.dataset["playback"], undefined, "the former line no longer exists");
+    await tick();
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    assert.equal(words.classes.has("following"), true);
+  });
+
+  await t.test("a refresh with only plain words cannot displace a sheet that follows the player", async () => {
+    network.onLine = true;
+    reportDuration = false;
+    position.videoId = "refresh-to-plain";
+    position.durationMs = 295000;
+    await selectWithoutDuration(position.videoId);
+    const before = words.children[0]?.textContent;
+    assert.match(before ?? "", /^Take /);
+    reportDuration = true;
+    await select(1, position.videoId);
+    await tick();
+    assert.equal(words.children[0]?.textContent, before);
+    assert.equal(words.children[0]?.classes.has("now"), true);
+  });
+
+  await t.test("an online preview refresh preserves the longer provisional sheet for offline use", async () => {
+    network.onLine = true;
+    reportDuration = false;
+    position.videoId = "refresh-for-preview";
+    position.durationMs = 295000;
+    await selectWithoutDuration(position.videoId);
+    const full = words.children[0]?.textContent;
+    assert.ok(full);
+    reportDuration = true;
+    position.durationMs = 15000;
+    await select(1, position.videoId, 15000);
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Preview");
+    assert.equal(words.classes.has("following"), true);
+    await clearPlayer();
+    network.onLine = false;
+    position.durationMs = 295000;
+    await select(1, position.videoId);
+    await tick();
+    assert.equal(words.children[0]?.textContent, full);
+    assert.equal(words.classes.has("following"), true);
+    network.onLine = true;
+  });
+
+  await t.test("a cached sheet first timed on offline replay cannot follow another recording", async () => {
+    position.videoId = "offline-then-longer";
+    position.durationMs = 295000;
+    reportDuration = false;
+    await selectWithoutDuration(position.videoId);
+    const original = words.children[0]?.textContent;
+    assert.ok(original);
+    await clearPlayer();
+    network.onLine = false;
+    await select(1, position.videoId);
+    await tick();
+    assert.equal(words.children[0]?.textContent, original);
+    assert.equal(words.classes.has("following"), true);
+    position.durationMs = 340000;
+    await select(2, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(words.dataset["playback"], undefined);
+    assert.equal(message.textContent, "lyricsOffline");
+    reportDuration = true;
+    network.onLine = true;
+    position.durationMs = 295000;
+  });
+
+  await t.test("live rounding between identical cached sheets leaves the same line in place", async () => {
+    position.videoId = "identical-rounding";
+    position.positionMs = 11000;
+    position.durationMs = 290000;
+    await select(1, position.videoId, position.durationMs);
+    await clearPlayer();
+    position.durationMs = 295000;
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    const line = words.children[0];
+    assert.ok(line);
+    assert.equal(line.classes.has("now"), true);
+    const before = line.scrolls;
+    position.durationMs = 292000;
+    await tick();
+    assert.equal(words.children[0], line);
+    assert.equal(line.classes.has("now"), true);
+    assert.equal(line.scrolls, before);
     position.durationMs = 295000;
   });
 
