@@ -1442,8 +1442,13 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
     def test_small_mac_test_init_script_caps_test_workers_without_changing_growth_tests(self):
         script = (BOX.parent / "small-mac-tests.init.gradle").read_text()
         # A Test task's doFirst runs in the Gradle daemon before it forks a worker.
-        self.assertIn('if (t.name != "growthTests") { t.doFirst { System.gc() }', " ".join(script.split()))
+        guard = 'if (t.name != "growthTests") { t.doFirst { System.gc() }'
+        _, found, remaining = " ".join(script.split()).partition(guard)
+        self.assertEqual(found, guard)
         self.assertEqual(script.count("System.gc()"), 1)
+        # The worker assignments and jvmArgs call must all precede the guard's closing brace.
+        guarded, closing, _ = remaining.partition("}")
+        self.assertEqual(closing, "}")
         for expected in (
             't.maxHeapSize = "1408m"',
             't.maxParallelForks = 1',
@@ -1456,7 +1461,8 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             '"-XX:TieredStopAtLevel=1"',
             '"-XX:ReservedCodeCacheSize=64m"',
         ):
-            self.assertIn(expected, script)
+            self.assertIn(expected, guarded)
+            self.assertEqual(script.count(expected), 1)
 
     def test_the_sdk_override_applies_when_each_checkout_names_a_host_sdk(self):
         roots = (self.checkout("a"), self.checkout("b"))
