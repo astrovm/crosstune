@@ -113,6 +113,19 @@ test("YouTube Music's words are asked next, for the video playing, and its timin
   assert.ok(!lyrics.words.includes("♪"));
 });
 
+test("a YouTube Music lyrics page without a matching video cannot supply a preview length", async () => {
+  const net = internet([
+    [LRCLIB, "[]"],
+    [YTM_NEXT, JSON.stringify({ browseId: "MPLYt_OmZ6OuUbt2B" })],
+    [YTM_BROWSE, fixture("ytm-browse-lyrics-timed.json")],
+    [NETEASE_SEARCH, "{}"],
+  ]);
+  const answer = found(await find({ ...AFRICA, lengthMs: 30_000, videoId: "FTQbiNvZqaY" }, net));
+  assert.equal(answer.source, "youtube_music");
+  assert.equal(answer.lines[0]?.text, FIRST_LINE);
+  assert.equal("lengthMs" in answer, false);
+});
+
 test("with no video to go by, YouTube Music's search finds it", async () => {
   const row = {
     musicResponsiveListItemRenderer: {
