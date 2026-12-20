@@ -4666,22 +4666,19 @@ class PlaybackTest {
         assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
     }
 
-    @Test
-    fun aShortStallBeforeDoubleSpeedStillFollowsTheActualEpisodeStart() = doubleSpeedAfterStall(seek = false)
+    private inner class EpisodeAfterAd(initialSpeed: Float) {
+        init {
+            allow()
+        }
 
-    @Test
-    @Config(shadows = [AppAsked::class])
-    fun aRewindRequestedByCrosstuneCannotConfirmAnAdRestart() = doubleSpeedAfterStall(seek = true)
-
-    private fun doubleSpeedAfterStall(seek: Boolean) {
-        allow()
-        val title = "Playback at double speed"
+        val title = "Playback speed after buffering"
         val artist = "Series"
         var now = 10_000L
         val music = youTubeMusic(title, artist, 30_000, updated = now, item = 101)
         val source = playbackOn { now }
         val episode = MusicMetadata(title, artist)
         val seen = followed(episode, source)
+
         fun report(at: Long, position: Long, speed: Float, state: Int = PlaybackState.STATE_PLAYING) {
             val elapsed = at - now
             now = at
@@ -4690,35 +4687,69 @@ class PlaybackTest {
             shadowOf(music).executeOnPlaybackStateChanged(reading)
             shadowOf(Looper.getMainLooper()).idle()
         }
-        report(40_000, 50_000, 1f)
-        music.says(title, artist, 240_000)
-        report(40_100, 50_100, 1f, PlaybackState.STATE_BUFFERING)
-        report(40_110, 50_100, 2f)
-        if (seek) {
-            report(41_310, 52_500, 2f)
-            source.seekTo(episode, 51_500)
-            assertEquals(listOf("seekTo 51500"), asked())
-            report(41_320, 51_500, 2f)
-            assertEquals(51_500L, seen.now().clock.positionAt(now))
-            assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
 
-            // A later ad in this session still needs its own restart check.
-            music.says(title, artist, 20_000)
-            report(42_000, 0, 1f)
-            assertTrue(seen.now().ad)
-            assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
-            report(62_000, 60_000, 1f)
+        init {
+            report(40_000, 50_000, initialSpeed)
             music.says(title, artist, 240_000)
-            report(62_300, 60_000, 1f)
-            assertFalse(seen.now().ad)
-            assertEquals(60_000L, seen.now().clock.positionAt(now))
-            assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
-            return
         }
+
+        fun doubleSpeedAfterBriefStall() {
+            report(40_100, 50_100, 1f, PlaybackState.STATE_BUFFERING)
+            report(40_110, 50_100, 2f)
+        }
+    }
+
+    @Test
+    fun aShortStallBeforeDoubleSpeedStillFollowsTheActualEpisodeStart() = with(EpisodeAfterAd(1f)) {
+        doubleSpeedAfterBriefStall()
         report(40_710, 51_300, 2f)
         report(41_010, 51_300, 2f)
         assertEquals(51_300L, seen.now().clock.positionAt(now))
         assertEquals(listOf(240_000L), keptLengths(title, artist))
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aRewindRequestedByCrosstuneCannotConfirmAnAdRestart() = with(EpisodeAfterAd(1f)) {
+        doubleSpeedAfterBriefStall()
+        report(41_310, 52_500, 2f)
+        source.seekTo(episode, 51_500)
+        assertEquals(listOf("seekTo 51500"), asked())
+        report(41_320, 51_500, 2f)
+        assertEquals(51_500L, seen.now().clock.positionAt(now))
+        assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
+
+        // A later ad in this session still needs its own restart check.
+        music.says(title, artist, 20_000)
+        report(42_000, 0, 1f)
+        assertTrue(seen.now().ad)
+        assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
+        report(62_000, 60_000, 1f)
+        music.says(title, artist, 240_000)
+        report(62_300, 60_000, 1f)
+        assertFalse(seen.now().ad)
+        assertEquals(60_000L, seen.now().clock.positionAt(now))
+        assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
+    }
+
+    @Test
+    fun aSlowdownAfterConfirmedBufferingStillDropsTheAdLength() = with(EpisodeAfterAd(2f)) {
+        report(40_100, 50_200, 1f, PlaybackState.STATE_BUFFERING)
+        report(40_200, 50_200, 1f, PlaybackState.STATE_BUFFERING)
+        report(40_300, 50_375, 1f)
+        assertEquals(listOf(240_000L), keptLengths(title, artist))
+        assertEquals(50_375L, seen.now().clock.positionAt(now))
+    }
+
+    @Test
+    fun aRoundedGetterBeforeAShortStallKeepsBothRecordings() = with(EpisodeAfterAd(1.5f)) {
+        report(40_099, 50_148, 1.5f)
+        report(40_200, 50_300, 1f, PlaybackState.STATE_BUFFERING)
+        report(40_560, 50_850, 2f)
+        assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
+        report(40_860, 50_850, 2f)
+        assertEquals(listOf(240_000L), keptLengths(title, artist))
+        assertEquals(50_850L, seen.now().clock.positionAt(now))
     }
 
     private enum class LeadIn { BUFFERING, ZERO, BUFFERING_THEN_ZERO }

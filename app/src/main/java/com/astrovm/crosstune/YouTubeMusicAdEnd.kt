@@ -152,7 +152,7 @@ internal class YouTubeMusicAdEnd {
 
     // A faster restart can catch up with the provisional clock before metadata
     // arrives. Retain the observation that separated the two playback origins.
-    private fun Reset.observe(now: PlaybackClock, identified: Boolean, prior: PlaybackClock): Reset = when {
+    private fun Reset.observe(now: PlaybackClock, identified: Boolean, prior: PlaybackClock): Reset? = when {
         // Before the episode duration arrives, retain its last valid stall
         // just as we do when the duration arrives first.
         !now.playing -> buffering(now)
@@ -169,24 +169,37 @@ internal class YouTubeMusicAdEnd {
         else -> playing(now, identified, prior)
     }
 
-    private fun Reset.playing(now: PlaybackClock, identified: Boolean, prior: PlaybackClock): Reset {
+    private fun Reset.playing(now: PlaybackClock, identified: Boolean, prior: PlaybackClock): Reset? {
         val stopped = stall ?: prior
         val before = if (prior.playing) projection else projection.beforeStall(stopped, now.speed)
-        return when {
-            before.playsThrough(now, prior, stopped) -> copy(projection = now, unidentified = null, stall = null)
-            !now.startsAfter(before) -> copy(unidentified = null, stall = null)
-            identified -> copy(restart = now)
-            else -> copy(unidentified = Unidentified(now), stall = null)
+        // Two reports of a reachable, stationary position measure the stop
+        // directly. A speed change after resuming cannot shorten that stop.
+        if (prior.atMs - stopped.atMs > SAME_CLOCK_MS && before.positionAt(stopped.atMs) == stopped.positionMs) {
+            // A seek ends this check. Later reads following that seek cannot
+            // confirm a restart on the previous clock.
+            if (now.positionMs !in stopped.positionMs..before.latestPosition(now, prior, stopped)) return null
+        } else {
+            if (before.playsThrough(now, prior, stopped)) return copy(projection = now, unidentified = null, stall = null)
+            if (!now.startsAfter(before)) return copy(unidentified = null, stall = null)
         }
+        return if (identified) copy(restart = now) else copy(unidentified = Unidentified(now), stall = null)
     }
 
     // If the old speed cannot explain the position at the first stall, the
     // change may have happened before buffering. Use that position as the
     // origin only if the two rates can actually account for it.
     private fun PlaybackClock.beforeStall(stopped: PlaybackClock, rate: Float): PlaybackClock {
-        if (!playing || positionAt(stopped.atMs) == stopped.positionMs) return this
+        if (!playing) return this
+        // A fractional position can be truncated at an intermediate getter.
+        // Use the measured position but retain the old rate if it still fits.
+        if (abs(positionAt(stopped.atMs) - stopped.positionMs) <= 1) return PlaybackClock(stopped.positionMs, stopped.atMs, speed)
         val changed = PlaybackClock(stopped.positionMs, stopped.atMs, rate)
         return if (continuesTo(changed)) changed else this
+    }
+
+    private fun PlaybackClock.latestPosition(now: PlaybackClock, prior: PlaybackClock, stopped: PlaybackClock): Long {
+        val fastest = PlaybackClock(positionAt(stopped.atMs), prior.atMs, maxOf(speed, now.speed))
+        return fastest.positionAt(now.atMs) + 1
     }
 
     // Only the first playing sample after buffering has to account for the
@@ -199,12 +212,11 @@ internal class YouTubeMusicAdEnd {
         val earliest = now.atMs - SAME_CLOCK_MS
         val from = minOf(earliest, stopped.atMs)
         val slowest = PlaybackClock(positionAt(from), from, minOf(speed, now.speed))
-        val fastest = PlaybackClock(positionAt(stopped.atMs), prior.atMs, maxOf(speed, now.speed))
         // If both rates are fractional, the player can truncate twice,
         // once when changing speed and once when projecting the new clock.
         val fractionalChange = speed != now.speed && speed % 1f != 0f && now.speed % 1f != 0f
         val rounding = if (fractionalChange && now.positionMs > prior.positionMs) 1 else 0
-        return now.positionMs in (slowest.positionAt(earliest) - rounding)..(fastest.positionAt(now.atMs) + 1)
+        return now.positionMs in (slowest.positionAt(earliest) - rounding)..latestPosition(now, prior, stopped)
     }
 
     // Fresh metadata can accompany a stale playback state. Its queue
@@ -406,6 +418,14 @@ internal class YouTubeMusicAdEnd {
     // the provisional target, but never expose or confirm it outside the episode.
     private fun Reset.fits(item: Item): Boolean = earliestTarget == null || clock.inEpisode(item)
 
+    // Both reported positions must fit the episode, and the second must
+    // still be consistent with the original seek target.
+    private fun Reset.acceptsRestart(item: Item, restart: PlaybackClock): Boolean {
+        if (!fits(item)) return false
+        if (earliestTarget != null && !restart.inEpisode(item)) return false
+        return accepts(restart.positionMs)
+    }
+
     // Metadata can arrive first, while the old clock still plays.
     private fun End.withFirst(clock: PlaybackClock, elapsed: Long, projectFrom: Long): End {
         // A delayed read dates the metadata, not the end of buffering.
@@ -453,16 +473,13 @@ internal class YouTubeMusicAdEnd {
             return null
         }
         val observed = first.observe(clock, identified, prior)
-        val restart = observed.restart
+        val restart = observed?.restart
         if (restart != null && identified) {
             end = null
-            if (!first.fits(item)) return null
-            if (first.earliestTarget != null && !restart.inEpisode(item)) return null
-            if (!first.accepts(restart.positionMs)) return null
-            return pending.saved
+            return if (first.acceptsRestart(item, restart)) pending.saved else null
         }
         // The target is fixed, but a continuous rate change sets the slope for later reads.
-        end = pending.copy(first = observed)
+        end = observed?.let { pending.copy(first = it) }
         return null
     }
 

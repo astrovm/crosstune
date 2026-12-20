@@ -2420,6 +2420,80 @@ class YouTubeMusicAdEndTest {
         }
     }
 
+    @Test
+    fun aMeasuredStallCannotBeExplainedByASlowerRateAfterTheResume() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (current in listOf(ad, episode)) {
+            for (target in listOf(0L, 50_000L)) {
+                for (delay in listOf(SAME_CLOCK_MS, SAME_CLOCK_MS + 1, 100L)) {
+                    val history = YouTubeMusicAdEnd()
+                    history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+                    history.heard(current, PlaybackClock(target, 40_000, 2f), 40_000, 40_000)
+                    for (at in listOf(40_100L, 40_100 + delay)) {
+                        history.heard(current, PlaybackClock(target + 200, at, playing = false), at, at)
+                    }
+                    // After resuming, 75 ms at double speed and 25 ms at normal speed.
+                    val at = 40_200 + delay
+                    val result = history.heard(episode, PlaybackClock(target + 375, at), at, at)
+                    assertEquals("delay=$delay target=$target", if (delay > SAME_CLOCK_MS) ad else null, result)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aMeasuredStallOnlyConfirmsPositionsReachableSinceTheLastReport() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (metadataAt in listOf(40_000L, 40_300L, 40_310L)) {
+            for (progress in listOf(-100L, 0L, 200L, 201L, 202L)) {
+                val history = YouTubeMusicAdEnd()
+                fun read(clock: PlaybackClock): YouTubeMusicAdEnd.Item? {
+                    val current = if (clock.atMs < metadataAt) ad else episode
+                    return history.heard(current, clock, clock.atMs, clock.atMs)
+                }
+                read(PlaybackClock(0, 10_000))
+                read(PlaybackClock(50_000, 40_000))
+                for (at in listOf(40_100L, 40_200L)) {
+                    read(PlaybackClock(50_100, at, playing = false))
+                }
+                // At double speed the player can catch up with the original clock,
+                // but it cannot rewind or gain more than 200 ms plus rounding.
+                val now = PlaybackClock(50_100 + progress, 40_300, 2f)
+                val expected = if (progress in 0L..201L) ad else null
+                val trace = "metadata=$metadataAt progress=$progress"
+                assertEquals(trace, if (metadataAt <= now.atMs) expected else null, read(now))
+                // An ordinary getter on the same clock cannot turn a seek into a restart.
+                val next = PlaybackClock(now.positionAt(40_310), 40_310, 2f)
+                assertEquals(trace, if (metadataAt > now.atMs) expected else null, read(next))
+            }
+        }
+    }
+
+    @Test
+    fun aRoundedReadBeforeBufferingCannotMoveALaterSpeedChange() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (current in listOf(ad, episode)) {
+            for (target in listOf(0L, 50_000L)) {
+                for (sample in listOf(40_099L, 40_100L)) {
+                    val history = YouTubeMusicAdEnd()
+                    history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+                    val playing = PlaybackClock(target, 40_000, 1.5f)
+                    history.heard(current, playing, 40_000, 40_000)
+                    history.heard(current, PlaybackClock(playing.positionAt(sample), sample, 1.5f), sample, sample)
+                    val stall = PlaybackClock(playing.positionAt(40_200), 40_200, playing = false)
+                    history.heard(current, stall, 40_200, 40_200)
+                    // After a 10 ms stall, 300 ms at 1.5x and 50 ms at 2x.
+                    val read = PlaybackClock(target + 850, 40_560, 2f)
+                    assertNull("sample=$sample target=$target", history.heard(episode, read, read.atMs, read.atMs))
+                    assertEquals(ad, history.heard(episode, read.copy(atMs = 40_860), 40_860, 40_860))
+                }
+            }
+        }
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
