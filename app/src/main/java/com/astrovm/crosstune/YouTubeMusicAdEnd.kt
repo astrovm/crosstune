@@ -28,6 +28,7 @@ internal class YouTubeMusicAdEnd {
         val inherited: Boolean,
         val metadataAt: Long?,
         val pauseClock: PlaybackClock?,
+        val start: PlaybackClock?,
     )
     private data class Pause(val saved: Item, val length: Long, val clock: PlaybackClock, val bufferedPosition: Long = 0)
     private data class Reset(
@@ -51,7 +52,12 @@ internal class YouTubeMusicAdEnd {
         val deadlineElapsed: Long,
         private val bufferedPosition: Long? = null,
     ) {
-        val resumePosition: Long get() = bufferedPosition ?: first?.originPosition ?: 0
+        val resumePosition: Long get() {
+            val target = first?.earliestTarget
+            // A stall on the ad clock does not represent progress to the episode target.
+            if (target != null && bufferedPosition != null && bufferedPosition < target) return first.originPosition
+            return bufferedPosition ?: first?.originPosition ?: 0
+        }
 
         // The player can report the episode length while its clock still
         // shows the last position in the ad. This is a wait, not a reset.
@@ -133,7 +139,9 @@ internal class YouTubeMusicAdEnd {
         // SteadyLengths keys the recording by its credits and duration, independently of the queue.
         val matching = prior?.takeIf { it.saved.sameMetadata(known) }
         val saved = if (matching == null) known else known.copy(length = matching.saved.length)
-        val inherited = matching != null && (same == null || same.inherited) && !matching.freshStart(clock, elapsed)
+        val playing = clock?.takeIf { it.playing }
+        val start = playing?.let { matching.startOf(it) }
+        val inherited = matching != null && (same == null || same.inherited) && !matching.freshStart(playing, elapsed)
         val metadataAt = if (prior != null && matching == null) prior.firstSeen(clock, elapsed) else matching?.metadataAt
         // Buffering can interrupt playback just before a pause. A stall alone
         // is no evidence that this recording or queue item has played.
@@ -141,12 +149,19 @@ internal class YouTubeMusicAdEnd {
             // Earlier stalls can still prove a rewind. Only the latest one
             // can corroborate a pause read together with a new duration.
             val latest = if (same?.pauseClock == null) null else clock
-            Report(known, saved, matching.beforeStall(clock), inherited, metadataAt, latest)
+            Report(known, saved, matching.beforeStall(clock), inherited, metadataAt, latest, null)
         } else {
-            Report(known, saved, clock, inherited, metadataAt, clock?.takeIf { it.playing })
+            Report(known, saved, clock, inherited, metadataAt, playing, start)
         }
         last = report
         return report
+    }
+
+    // A playback rate applies only from the point where it changes. Preserve
+    // the observed start through continuous reads, allowing integer rounding.
+    private fun Report?.startOf(now: PlaybackClock): PlaybackClock {
+        val before = this?.pauseClock ?: return now
+        return start?.takeIf { abs(before.positionAt(now.atMs) - now.positionMs) <= 1 } ?: now
     }
 
     // A stall is still passed to the transition detector. Keep the evidence
@@ -177,10 +192,11 @@ internal class YouTubeMusicAdEnd {
     }
 
     private fun Report.freshStart(now: PlaybackClock?, elapsed: Long): Boolean {
-        if (now?.playing != true || !now.nearStart(elapsed)) return false
+        if (now == null || !now.nearStart(elapsed)) return false
         if (rewoundTo(now)) return true
         // A newly named item may already have started on the preceding queue ID.
-        return metadataAt != null && elapsed - metadataAt in 0 until AD_END_MS && now.start() >= metadataAt
+        val origin = startOf(now)
+        return metadataAt != null && elapsed - metadataAt in 0 until AD_END_MS && origin.start() >= metadataAt
     }
 
     // A new queue item can arrive paused with the previous recording's duration.
@@ -214,12 +230,14 @@ internal class YouTubeMusicAdEnd {
 
     // Skip ad can pause a short item, replace its duration while still paused, then start
     // the song only once. A pause or a length correction on its own never removes a length.
-    private fun Pause.confirmed(previous: Report, next: Report, start: PlaybackClock, elapsed: Long): Boolean =
-        start.playing && previous.saved == next.saved && saved.length != next.saved.length &&
+    private fun Pause.confirmed(previous: Report, next: Report, now: PlaybackClock, elapsed: Long): Boolean {
+        val start = next.start ?: return false
+        return previous.saved == next.saved && saved.length != next.saved.length &&
             length < LONGEST_AD_MS && clock.positionMs <= length &&
             next.item.length >= LONGEST_AD_MS && next.item.length - length > SteadyLengths.SAME_MS &&
-            start.start(bufferedPosition) - clock.atMs in 0 until AD_END_MS && start.nearStart(elapsed) &&
+            start.start(bufferedPosition) - clock.atMs in 0 until AD_END_MS && now.nearStart(elapsed) &&
             clock.positionMs - start.positionMs >= AD_END_MS
+    }
 
     private fun nearReset(previous: Report, clock: PlaybackClock, at: Long, elapsed: Long): Reset? {
         val oldClock = previous.clock ?: return null
