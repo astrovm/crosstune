@@ -418,6 +418,7 @@ class YouTubeMusicAdEndTest {
         assertNull(resume(extra = 470_000))
         assertEquals(item(30_000), resume(extra = 469_999))
         assertNull(resume(moved = -SAME_CLOCK_MS - 1))
+        assertEquals(item(30_000), resume(moved = -SAME_CLOCK_MS))
         assertEquals(item(30_000), resume(moved = SAME_CLOCK_MS))
         assertNull(resume(duration = LONGEST_AD_MS))
         assertEquals(item(LONGEST_AD_MS - 1), resume(duration = LONGEST_AD_MS - 1))
@@ -454,6 +455,45 @@ class YouTubeMusicAdEndTest {
         history.heard(old.copy(queueId = 27), null, 15_010, 15_010, pause)
         history.heard(next, null, 15_020, 15_020, pause)
         assertNull(history.heard(next, PlaybackClock(0, 15_100), 15_100, 15_100))
+    }
+
+    @Test
+    fun aProjectedRestartCannotRunPastTheEpisodeEnd() {
+        val history = YouTubeMusicAdEnd()
+        val old = item(30_000)
+        val episode = item(500_000)
+        val first = PlaybackClock(499_999, 40_000)
+        history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(old, first, 40_000, 40_000)
+        history.heard(episode, first, 40_000, 40_000)
+        assertNull(history.heard(episode, PlaybackClock(500_025, 40_500), 40_500, 40_500))
+    }
+
+    @Test
+    fun playbackOnANewQueueItemBeforeMetadataCannotTurnThePreviousLengthIntoAnAd() {
+        val history = YouTubeMusicAdEnd()
+        val old = item(120_000, 26)
+        val stale = old.copy(queueId = 27)
+        val next = item(240_000, 27)
+        val pause = PlaybackClock(5_000, 15_001, playing = false)
+        history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(stale, PlaybackClock(5_000, 15_000), 15_000, 15_000)
+        history.heard(stale, null, 15_001, 15_001, pause)
+        history.heard(next, null, 15_020, 15_020, pause)
+        assertNull(history.heard(next, PlaybackClock(0, 15_101), 15_101, 15_101))
+    }
+
+    @Test
+    fun aPendingStartCanOnlyFollowCorrectionsToTheSameRecording() {
+        val history = pendingRestart()
+        val next = item(40_000)
+        assertFalse(history.waitsFor(next.copy(title = "Another title")))
+        assertFalse(history.waitsFor(next.copy(artist = "Another artist")))
+        assertFalse(history.waitsFor(next.copy(queueId = null)))
+        assertFalse(history.waitsFor(next.copy(length = next.length + SteadyLengths.SAME_MS + 1)))
+        val rounded = next.copy(length = next.length - SteadyLengths.SAME_MS)
+        assertTrue(history.waitsFor(rounded))
+        assertEquals(item(20_000), history.heard(rounded, PlaybackClock(0, 30_200), 30_200, 30_200))
     }
 
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {

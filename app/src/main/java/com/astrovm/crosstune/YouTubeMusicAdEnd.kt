@@ -13,9 +13,12 @@ internal class YouTubeMusicAdEnd {
         fun sameTrack(other: Item): Boolean =
             title == other.title && artist == other.artist &&
                 (queueId == other.queueId || queueId == null || other.queueId == null)
+
+        fun sameMetadata(other: Item): Boolean =
+            title == other.title && artist == other.artist && abs(length - other.length) <= SteadyLengths.SAME_MS
     }
 
-    private data class Report(val item: Item, val clock: PlaybackClock?)
+    private data class Report(val item: Item, val clock: PlaybackClock?, val inherited: Item?)
     private data class Pause(val item: Item, val clock: PlaybackClock)
     private enum class Kind { START, SKIP, MIDROLL }
     private data class Reset(val at: Long, val clock: PlaybackClock, val kind: Kind = Kind.START)
@@ -30,7 +33,13 @@ internal class YouTubeMusicAdEnd {
 
     val sawReset: Boolean get() = end?.kind != null
 
-    fun waitsFor(item: Item): Boolean = sawReset && end?.next == item
+    fun waitsFor(item: Item): Boolean {
+        val pending = end ?: return false
+        return pending.kind != null && pending.matches(item)
+    }
+
+    // A player can round the episode duration to whole seconds while it buffers.
+    private fun End.matches(item: Item): Boolean = next.queueId == item.queueId && next.sameMetadata(item)
 
     /**
      * Records the current getter, including on a late callback. [clock] is null for a pause or
@@ -38,10 +47,10 @@ internal class YouTubeMusicAdEnd {
      * when the new start is confirmed, so a tentative length change cannot erase a saved length.
      */
     fun heard(item: Item, clock: PlaybackClock?, at: Long, elapsed: Long, pause: PlaybackClock? = null): Item? {
-        val previous = last?.takeIf { it.item.sameTrack(item) }
+        val same = last?.takeIf { it.item.sameTrack(item) }
         // An unknown queue ID does not erase the last known ID for the same title and artist.
-        val identified = if (item.queueId == null) item.copy(queueId = previous?.item?.queueId) else item
-        last = Report(identified, clock)
+        val identified = if (item.queueId == null && same != null) item.copy(queueId = same.item.queueId) else item
+        val previous = record(identified, clock, same)
         if (previous == null || clock == null) {
             paused = rememberPause(previous, identified, pause)
             reset = null
@@ -53,15 +62,22 @@ internal class YouTubeMusicAdEnd {
         if (clock.playing) paused = null
         if (skipped != null && skipped.confirmed(previous, identified, clock, elapsed)) return skipped.item
 
-        val priorReset = reset?.takeIf { at - it.at < AD_END_MS }
-        val nearReset = nearReset(previous, clock, at, elapsed)
-        if (previous.item.length != item.length) {
+        val candidate = reset?.takeIf { at - it.at < AD_END_MS } ?: nearReset(previous, clock, at, elapsed)
+        if (previous.item.length != item.length && end?.matches(item) != true) {
             reset = null
-            end = beginEnd(previous, item, clock, priorReset ?: nearReset, at, elapsed)
+            end = beginEnd(previous, item, clock, candidate, at, elapsed)
         } else {
-            reset = priorReset ?: nearReset
+            reset = candidate
         }
         return advanceEnd(item, clock, elapsed)
+    }
+
+    // A new queue ID can arrive before its metadata, even while playing. Until that metadata
+    // changes, the old length still belongs to the previous queue item and cannot be discarded.
+    private fun record(item: Item, clock: PlaybackClock?, same: Report?): Report? {
+        val inherited = if (same == null) last?.item else same.inherited
+        last = Report(item, clock, inherited?.takeIf { it.sameMetadata(item) })
+        return same?.takeIf { it.inherited == null }
     }
 
     // A new queue item can arrive paused with the previous recording's duration.
@@ -115,7 +131,7 @@ internal class YouTubeMusicAdEnd {
         // Only starts near zero can be backdated. An episode resumes at the seek target.
         val midroll = current.kind == Kind.MIDROLL
         val origin = if (midroll) clock.atMs else clock.start()
-        if (pending.next != item || origin >= pending.deadlineElapsed) {
+        if (!pending.matches(item) || origin >= pending.deadlineElapsed) {
             end = null
             return null
         }
@@ -127,11 +143,16 @@ internal class YouTubeMusicAdEnd {
         // Compare the target only once a second start has actually arrived.
         if (clock.playing && clock.startsAfter(pending.reference)) {
             end = null
-            if (midroll && abs(clock.positionMs - pending.reference.positionMs) > SAME_CLOCK_MS) return null
+            if (midroll && !clock.resumesIn(item, pending.reference)) return null
             return pending.old
         }
         return null
     }
+
+    // The second getter can already have advanced past the target. startsAfter rules out
+    // the first clock's normal progress. A rewind past the target is a different seek.
+    private fun PlaybackClock.resumesIn(item: Item, first: PlaybackClock): Boolean =
+        inEpisode(item) && positionMs >= first.positionMs - SAME_CLOCK_MS
 
     fun expire(at: Long) {
         if (end?.let { at - it.at >= AD_END_MS } == true) end = null
