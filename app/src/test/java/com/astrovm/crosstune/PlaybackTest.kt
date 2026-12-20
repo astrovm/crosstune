@@ -4570,6 +4570,47 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aBufferedEpisodeTargetWaitsForTheSecondPlayingOrigin() = afterCompletedAd(bufferAtTarget = true)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aSecondStallAtTheEpisodeTargetKeepsTheActualResume() = afterCompletedAd(bufferAtTarget = true, stallAgain = true)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aProvisionalZeroBeforeTheEpisodeTargetDoesNotKeepTheClockAhead() = afterCompletedAd(bufferAtTarget = false)
+
+    private fun afterCompletedAd(bufferAtTarget: Boolean, stallAgain: Boolean = false) {
+        allow()
+        val title = "Episode after loading"
+        val artist = "Series"
+        AnsweredByNow.phone = 10_000
+        val music = youTubeMusic(title, artist, 30_000, updated = 10_000, item = 101)
+        val seen = followed(MusicMetadata(title, artist), playbackOn { AnsweredByNow.phone })
+        AnsweredByNow.phone = 40_500
+        music.isAt(PlaybackState.STATE_BUFFERING, 40_500, 101, position = 30_000, afterMs = 30_500)
+        AnsweredByNow.phone = 40_510
+        music.says(title, artist, 240_000, afterMs = 10)
+        AnsweredByNow.phone = 41_500
+        if (bufferAtTarget) {
+            music.isAt(PlaybackState.STATE_BUFFERING, 41_500, 101, position = 40_000, afterMs = 990)
+        } else {
+            music.isAt(PlaybackState.STATE_PLAYING, 41_500, 101, afterMs = 990)
+        }
+        AnsweredByNow.phone = 41_600
+        music.isAt(PlaybackState.STATE_PLAYING, 41_600, 101, position = 40_000, afterMs = 100)
+        if (stallAgain) {
+            AnsweredByNow.phone = 41_899
+            music.isAt(PlaybackState.STATE_BUFFERING, 41_899, 101, position = 40_000, afterMs = 299)
+        }
+        AnsweredByNow.phone = 41_900
+        music.isAt(PlaybackState.STATE_PLAYING, 41_900, 101, position = 40_000, afterMs = if (stallAgain) 1 else 300)
+        assertEquals(40_000L, seen.now().clock.positionAt(41_900))
+        assertEquals(listOf(240_000L), keptLengths(title, artist))
+    }
+
+    @Test
     fun aRepeatedAdCanReportARoundedLengthBeforeItsSavedLength() {
         allow()
         val title = "Repeat"

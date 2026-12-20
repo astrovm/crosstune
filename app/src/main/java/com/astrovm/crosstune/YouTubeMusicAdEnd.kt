@@ -134,6 +134,9 @@ internal class YouTubeMusicAdEnd {
     // arrives. Retain the observation that separated the two playback origins.
     private fun Reset.observe(now: PlaybackClock): Reset = when {
         !now.playing || restart != null -> this
+        // A buffered seek gives the episode position, but only playing
+        // reports tell us whether the episode clock has started twice.
+        earliestTarget != null && !projection.playing -> copy(projection = now)
         now.startsAfter(projection) -> copy(restart = now)
         now.speed != projection.speed -> copy(projection = now)
         else -> this
@@ -280,10 +283,10 @@ internal class YouTubeMusicAdEnd {
 
     private fun PlaybackClock.inEpisode(item: Item): Boolean = item.length >= LONGEST_AD_MS && positionMs < item.length
 
-    // Buffering at zero can precede either a song or the actual seek target.
-    // Only a completed ad can introduce a mid-roll, never a partial skip.
+    // A provisional zero can precede the seek even when marked playing.
+    // The seek alone cannot confirm a restart or replace one already seen.
     private fun Reset.withEpisodeTarget(old: Item, now: PlaybackClock): Reset {
-        if (clock.playing || earliestTarget != null || skip) return this
+        if (earliestTarget != null || skip || restart != null) return this
         val target = now.midrollTarget(old, clock, clock.atMs, stalled = true) ?: return this
         return Reset(at, now, earliestTarget = target)
     }

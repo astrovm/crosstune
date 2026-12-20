@@ -1602,6 +1602,37 @@ class YouTubeMusicAdEndTest {
         }
     }
 
+    @Test
+    fun anEpisodeStallAndAProvisionalZeroBothNeedTwoPlayingOrigins() {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        for (initial in listOf(PlaybackClock(0, 41_500), PlaybackClock(40_000, 41_500, playing = false))) {
+            for (continued in listOf(false, true)) {
+                val history = YouTubeMusicAdEnd()
+                history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+                val stall = PlaybackClock(30_000, 40_500, playing = false)
+                history.heard(ad, stall, 40_500, 40_500)
+                history.heard(episode, stall, 40_510, 40_510)
+                assertNull(history.heard(episode, initial, 41_500, 41_500))
+                val target = PlaybackClock(40_000, 41_600)
+                assertNull(history.heard(episode, target, 41_600, 41_600))
+                assertTrue(history.waitsFor(episode))
+                val next = PlaybackClock(if (continued) 40_300 else 40_000, 41_900)
+                assertEquals(if (continued) null else ad, history.heard(episode, next, 41_900, 41_900))
+            }
+        }
+    }
+
+    @Test
+    fun aSeekDuringAnIncompleteAdCannotBecomeAnEpisodeTarget() {
+        val history = YouTubeMusicAdEnd()
+        val episode = item(240_000)
+        history.heard(item(30_000), PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(episode, PlaybackClock(0, 20_000), 20_000, 20_000)
+        assertNull(history.heard(episode, PlaybackClock(40_000, 20_100), 20_100, 20_100))
+        assertNull(history.heard(episode, PlaybackClock(40_000, 20_400), 20_400, 20_400))
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
