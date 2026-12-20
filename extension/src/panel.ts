@@ -287,6 +287,9 @@ function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyr
     // keepTiming assigns a player duration only when the lines fit. A
     // preview shorter than the final lyric cannot identify the full take.
     const timedFor = answer.lengthMs ?? (answer.lines.length === 0 ? recording.lengthMs : undefined);
+    // A preview can still show the words it fetched, even after a full
+    // replay established that their timing belongs to the longer take.
+    if (!navigator.onLine && recording.lengthMs !== undefined && fitsLength(recording.lengthMs, length)) readable ??= answer;
     if (!fitsLength(timedFor, length)) continue;
     if (answer.lines.length === 0 || !navigator.onLine) readable ??= answer;
     if (!hasTiming(answer, length)) continue;
@@ -338,9 +341,9 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
     // A timing refresh must never replace a timed sheet with plain words.
     if (!hasTiming(answer, forSong.lengthMs)) return;
     if (hasTiming(visible, forSong.lengthMs)) {
-      // Only a matching timed refresh can replace a provisional sheet.
-      // A preview must leave the full recording available for offline use.
-      remembered = remembered.filter((entry) => entry.answer !== visible);
+      // Retire a provisional copy for this take. Another query, such as a
+      // short preview, can still need its original words offline.
+      remembered = remembered.filter((entry) => entry.answer !== visible || !fitsLength(entry.song.lengthMs, forSong.lengthMs));
     }
   }
   // A site that wouldn't answer may yet: that isn't kept.

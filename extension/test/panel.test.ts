@@ -115,7 +115,7 @@ test("the open panel tracks the player, including late recording details and off
         [{ trackName: "Song", artistName: "Band", instrumental: true }] : {});
     }
     if (unavailable) return new Response(null, { status: 503 });
-    if (position.videoId === "FTQbiNvZqaY" || position.videoId === "ytm-replay") {
+    if (position.videoId === "FTQbiNvZqaY" || position.videoId.startsWith("ytm-")) {
       if (url.startsWith("https://music.youtube.com/youtubei/v1/next")) {
         return new Response(fixture("ytm-next-lyrics.json").replace("MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"));
       }
@@ -1363,6 +1363,40 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(words.children.length, 0);
     assert.equal(message.textContent, "lyricsOffline");
     network.onLine = true;
+  });
+
+  await t.test("a successful full lookup keeps the preview's words readable offline", async () => {
+    network.onLine = true;
+    position.videoId = "ytm-preview-replay";
+    position.durationMs = 30000;
+    position.positionMs = 11000;
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Full");
+    assert.equal(words.classes.has("following"), false);
+    const before = requests;
+    position.durationMs = 295000;
+    await select(1, position.videoId);
+    await tick();
+    assert.ok(requests > before);
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    network.onLine = false;
+    await clearPlayer();
+    for (const duration of [30000, 30001]) {
+      position.durationMs = duration;
+      await select(2, position.videoId, duration);
+      await tick();
+      assert.equal(words.children[0]?.textContent, "Full");
+      assert.equal(words.children.length, 2);
+      assert.equal(words.classes.has("following"), false);
+      assert.equal(words.dataset["playback"], undefined);
+      await clearPlayer();
+    }
+    position.durationMs = 295000;
+    await select(1, position.videoId);
+    await tick();
+    network.onLine = true;
+    assert.equal(words.children[0]?.classes.has("now"), true);
   });
 
   await t.test("a preview cannot supply the duration of a longer sheet", async () => {
