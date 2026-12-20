@@ -2243,12 +2243,16 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(attempts, 3);
   });
 
-  for (const stage of ["search", "video", "words", "NetEase", "bare title", "completed video", "completed LRCLIB", "completed NetEase"]) {
-    await t.test("a late duration reselects the recording during " + stage, async (trial) => {
+  const completedSearches = ["completed video", "completed LRCLIB", "completed NetEase"];
+  for (const scenario of ["search", "video", "words", "NetEase", "bare title", ...completedSearches,
+      ...completedSearches.map((name) => "offline " + name)]) {
+    const offline = scenario.startsWith("offline ");
+    const stage = scenario.replace(/^offline /, "");
+    await t.test("a late duration reselects the recording during " + scenario, async (trial) => {
       await clearPlayer();
       network.onLine = true;
       const completed = stage.startsWith("completed");
-      const title = "Africa " + stage;
+      const title = "Africa " + scenario;
       const tagged = stage === "bare title" ? title + " (Remastered)" : title;
       const player = { title: tagged, artist: "Toto", tabId: 1, at: 1, playing: true };
       const current = { ...player, durationMs: 295000, positionMs: 12000 };
@@ -2324,8 +2328,18 @@ test("the open panel tracks the player, including late recording details and off
       await settle();
       if (completed) {
         assert.equal(words.children[0]?.textContent, "Take 340");
+        network.onLine = !offline;
+        const before = requests.length;
         await tick();
         assert.equal(words.children[0]?.classes.has("now"), false, "the live clock must not confirm the first take");
+        if (offline) {
+          assert.equal(words.children[0]?.textContent, "Take 340", "the words are still readable");
+          assert.equal(words.dataset["playback"], undefined);
+          assert.equal(requests.length, before);
+          network.onLine = true;
+          window.dispatchEvent(new Event("online"));
+          await settle();
+        }
         current.positionMs = 16000;
       } else assert.equal(waiting, true);
       session["tab:1"] = { ...player, lengthMs: current.durationMs };

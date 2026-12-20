@@ -523,8 +523,12 @@ async function followMusic(): Promise<void> {
     // timing here because that update will no longer trigger a lookup.
     if (cached(live).provisional.includes(lyrics)) void look(live, lyrics);
   }
-  // Borrowed words stay readable while the site checks their timing.
-  if (navigator.onLine && cached(live).provisional.includes(lyrics)) {
+  // A search without a duration may have picked a different recording.
+  // Even offline, keep its words readable without claiming a timed match.
+  // A preview that already had a duration can still lend its timing offline.
+  const unranked = lyrics.selectedByName && remembered.some((entry) =>
+    entry.answer === lyrics && entry.song.lengthMs === undefined);
+  if ((navigator.onLine || unranked) && cached(live).provisional.includes(lyrics)) {
     stopFollowing();
     return;
   }
