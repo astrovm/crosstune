@@ -31,6 +31,7 @@ internal class YouTubeMusicAdEnd {
         val metadataAt: Long?,
         val pauseClock: PlaybackClock?,
         val start: PlaybackClock?,
+        val identified: Boolean,
         val stalledAt: Long? = null,
         val sample: PlaybackClock? = clock,
     )
@@ -42,7 +43,7 @@ internal class YouTubeMusicAdEnd {
         val earliestTarget: Long? = null,
         val projection: PlaybackClock = clock,
         val restart: PlaybackClock? = null,
-        val projectFrom: Long = clock.atMs,
+        val bufferedPosition: Long? = null,
     ) {
         // Only progress beyond the observed position can justify backdating a resume.
         val originPosition: Long get() = if (earliestTarget == null) 0 else clock.positionMs
@@ -57,7 +58,7 @@ internal class YouTubeMusicAdEnd {
         val ad: PlaybackClock,
         val first: Reset?,
         val deadlineElapsed: Long,
-        private val bufferedPosition: Long? = null,
+        private val bufferedPosition: Long? = first?.bufferedPosition,
         val lastStallAt: Long? = null,
     ) {
         val resumePosition: Long get() = bufferedPosition ?: first?.originPosition ?: 0
@@ -102,10 +103,8 @@ internal class YouTubeMusicAdEnd {
      */
     fun heard(item: Item, reported: PlaybackClock?, at: Long, elapsed: Long, pause: PlaybackClock? = null): Item? {
         val same = last?.takeIf { it.item.continuesWith(item) }
-        // Fresh metadata can arrive with an older clock. Keep the most recent
-        // position and timestamp together. A resume can share a stall's timestamp.
-        val clock = reported?.let { sample -> same?.sample?.takeIf { it.atMs > sample.atMs } ?: sample }
-        val current = record(item, clock, same, elapsed)
+        val current = record(item, reported, same, elapsed)
+        val clock = current.sample
         val previous = same?.takeUnless { it.inherited }
         if (previous == null || clock == null) {
             paused = rememberPause(previous, current, pause)
@@ -116,7 +115,7 @@ internal class YouTubeMusicAdEnd {
 
         // A missing queue number can bridge callbacks, but it cannot prove that
         // a restart still belongs to the last numbered item. Wait for its ID.
-        val identified = item.queueId == current.item.queueId
+        val identified = current.identified
         val skipped = paused?.onItem(current)
         paused = when {
             !clock.playing -> skipped?.buffering(clock)
@@ -125,9 +124,10 @@ internal class YouTubeMusicAdEnd {
         }
         if (identified && skipped != null && skipped.confirmed(previous, current, clock, elapsed)) return skipped.saved
 
+        val projectFrom = previous.sample?.atMs ?: clock.atMs
         val pending = reset
         val candidate = if (pending != null && at - pending.at < AD_END_MS) {
-            pending.withEpisodeTarget(previous.item, clock)
+            pending.withEpisodeTarget(previous.item, clock, projectFrom)
         } else nearReset(previous, clock, at, elapsed)
         if (previous.saved.length != current.saved.length) {
             reset = null
@@ -137,13 +137,16 @@ internal class YouTubeMusicAdEnd {
             // genuine second start distinguishable even if its speed also changes.
             reset = candidate?.observe(clock)
         }
-        return advanceEnd(current.item, clock, elapsed, identified)
+        return advanceEnd(current.item, clock, elapsed, identified, projectFrom)
     }
 
     // A faster restart can catch up with the provisional clock before metadata
     // arrives. Retain the observation that separated the two playback origins.
     private fun Reset.observe(now: PlaybackClock): Reset = when {
-        !now.playing || restart != null -> this
+        // Before the episode duration arrives, retain its last valid stall
+        // just as we do when the duration arrives first.
+        !now.playing -> if (accepts(now.positionMs)) copy(bufferedPosition = now.positionMs) else this
+        restart != null -> this
         // Until a playing episode target arrives, a provisional zero
         // cannot provide the origin for a restart.
         earliestTarget != null && !clock.playing -> this
@@ -152,11 +155,18 @@ internal class YouTubeMusicAdEnd {
         else -> this
     }
 
+    // Fresh metadata can accompany a stale playback state. Its queue
+    // number belongs to that state and cannot identify a newer restart.
+    private fun Report?.latest(reported: PlaybackClock?, identified: Boolean): Pair<PlaybackClock?, Boolean> =
+        if (this?.sample != null && reported != null && sample.atMs > reported.atMs) sample to this.identified
+        else reported to identified
+
     // A queue change can precede both the new metadata and its start, come
     // between them, or follow both. A pause alone cannot establish a new origin.
-    private fun record(item: Item, clock: PlaybackClock?, same: Report?, elapsed: Long): Report {
+    private fun record(item: Item, reported: PlaybackClock?, same: Report?, elapsed: Long): Report {
         val prior = last
         val known = item.copy(queueId = item.queueId ?: same?.let { it.item.queueId })
+        val (clock, identified) = same.latest(reported, item.queueId == known.queueId)
         // SteadyLengths keys the recording by its credits and duration, independently of the queue.
         val matching = prior?.takeIf { it.saved.sameMetadata(known) }
         val saved = if (matching == null) known else known.copy(length = matching.saved.length)
@@ -166,7 +176,7 @@ internal class YouTubeMusicAdEnd {
         val metadataAt = if (prior != null && matching == null) prior.firstSeen(clock, elapsed) else matching?.metadataAt
         // Buffering can interrupt playback just before a pause. A stall alone
         // is no evidence that this recording or queue item has played.
-        val current = Report(known, saved, clock, inherited, metadataAt, playing, start)
+        val current = Report(known, saved, clock, inherited, metadataAt, playing, start, identified)
         val report = if (clock != null && !clock.playing && matching != null) {
             current.buffering(matching, clock, same?.pauseClock)
         } else current
@@ -296,13 +306,12 @@ internal class YouTubeMusicAdEnd {
 
     // A provisional zero can precede the seek even when marked playing.
     // The seek alone cannot confirm a restart or replace one already seen.
-    private fun Reset.withEpisodeTarget(old: Item, now: PlaybackClock): Reset {
+    private fun Reset.withEpisodeTarget(old: Item, now: PlaybackClock, projectFrom: Long): Reset {
         if (skip || restart != null) return this
-        // A stall at zero or at the old ad end still limits how long the
-        // episode could have played. Keep its time separate from the target.
         if (earliestTarget != null && clock.playing) return this
-        val target = now.midrollTarget(old, clock, projectFrom, stalled = true)
-            ?: return if (now.playing) this else copy(projectFrom = now.atMs)
+        // The target can only have played since the latest observation,
+        // even if the player was still playing from a provisional zero.
+        val target = now.midrollTarget(old, clock, projectFrom, stalled = true) ?: return this
         return Reset(at, now, earliestTarget = target)
     }
 
@@ -323,11 +332,11 @@ internal class YouTubeMusicAdEnd {
         return copy(first = reset, bufferedPosition = null)
     }
 
-    private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long, identified: Boolean): Item? {
+    private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long, identified: Boolean, projectFrom: Long): Item? {
         val pending = end ?: return null
         val first = pending.first
         val current = if (first == null) pending.withFirst(clock, elapsed) else {
-            val target = first.withEpisodeTarget(pending.old, clock)
+            val target = first.withEpisodeTarget(pending.old, clock, projectFrom)
             if (target === first) pending else pending.copy(first = target, bufferedPosition = null)
         }
         // A refresh can read the clock after the deadline. Count only playback since

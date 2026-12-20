@@ -1748,7 +1748,7 @@ class YouTubeMusicAdEndTest {
         }
     }
 
-    private fun checkLastStall(metadataAt: Long, at: Long, position: Long, stale: Long? = null) {
+    private fun checkLastStall(metadataAt: Long, at: Long, position: Long, stale: Long? = null, playing: Boolean = false) {
         val ad = item(30_000)
         val episode = item(240_000)
         for (rewind in listOf(0L, 60L, 61L, 1_000L)) {
@@ -1760,7 +1760,10 @@ class YouTubeMusicAdEndTest {
             val complete = PlaybackClock(30_000, 40_500, playing = false)
             read(complete)
             if (metadataAt < at) read(complete, metadataAt)
-            read(PlaybackClock(position, at, playing = false))
+            if (playing) read(PlaybackClock(50_000, 40_550, playing = false))
+            val latest = PlaybackClock(position, at, playing = playing)
+            read(latest)
+            if (metadataAt in (at + 1) until (at + 10)) read(latest, metadataAt)
             if (stale != null) read(PlaybackClock(stale, 40_550, playing = false), at + 5)
             val start = PlaybackClock(50_000, at + 10)
             read(start)
@@ -1784,6 +1787,46 @@ class YouTubeMusicAdEndTest {
             history.heard(episode, PlaybackClock(50_400, 40_400, playing = false), 40_400, 40_400)
             history.heard(episode, first, 41_495, 41_495)
             assertEquals(if (resume < 41_500) ad else null, history.heard(episode, PlaybackClock(50_400, resume), resume, resume))
+        }
+    }
+
+    @Test
+    fun aRepeatedStallCannotIdentifyAPlayingRestartOnAnotherQueueItem() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (id in listOf(102L, 101L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(episode, PlaybackClock(50_000, 40_000), 40_000, 40_000)
+            val stall = PlaybackClock(50_000, 40_200, playing = false)
+            history.heard(episode, stall, 40_200, 40_200)
+            val restart = PlaybackClock(50_000, 40_400)
+            assertNull(history.heard(episode.copy(queueId = null), restart, 40_400, 40_400))
+            assertNull(history.heard(episode, stall, 40_410, 40_410))
+            assertEquals(if (id == 101L) ad else null, history.heard(episode.copy(queueId = id), restart, 40_420, 40_420))
+        }
+    }
+
+    @Test
+    fun progressBeforeTheDurationArrivesCannotBackdateAResume() {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        for (resume in listOf(41_999L, 42_000L, 42_001L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(ad, PlaybackClock(50_000, 40_000), 40_000, 40_000)
+            history.heard(ad, PlaybackClock(50_400, 40_400, playing = false), 40_400, 40_400)
+            val stall = PlaybackClock(30_000, 40_490, playing = false)
+            history.heard(ad, stall, 40_490, 40_490)
+            history.heard(episode, stall, 40_500, 40_500)
+            assertEquals(if (resume < 42_000) ad else null, history.heard(episode, PlaybackClock(50_400, resume), resume, resume))
+        }
+    }
+
+    @Test
+    fun aPlayingZeroAlsoLimitsProjectionOfTheFirstEpisodePosition() {
+        for (metadataAt in listOf(40_510L, 41_595L, 41_610L)) {
+            checkLastStall(metadataAt, 41_590, 0, playing = true)
         }
     }
 
