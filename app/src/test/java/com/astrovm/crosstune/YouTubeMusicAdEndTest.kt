@@ -1660,6 +1660,12 @@ class YouTubeMusicAdEndTest {
 
     @Test
     fun onlyPlaybackSinceTheLastEpisodeStallCanExplainARewind() {
+        for (first in listOf(0L, 30_000L, 50_000L)) {
+            for (last in listOf(0L, 30_000L, 50_000L)) checkStalledRewind(first, last)
+        }
+    }
+
+    private fun checkStalledRewind(first: Long, last: Long) {
         val ad = item(30_000)
         val episode = item(240_000)
         for (metadataFirst in listOf(true, false)) {
@@ -1671,15 +1677,16 @@ class YouTubeMusicAdEndTest {
                 val before = if (metadataFirst) episode else ad
                 if (metadataFirst) history.heard(episode, stall, 40_510, 40_510)
                 // An older buffering callback can repeat after the newer one.
-                for (at in listOf(40_550L, 41_590L, 40_550L)) {
-                    assertNull(history.heard(before, PlaybackClock(50_000, at, playing = false), at, at))
+                for ((at, position) in listOf(40_550L to first, 41_590L to last, 40_550L to first)) {
+                    assertNull(history.heard(before, PlaybackClock(position, at, playing = false), at, at))
                 }
                 val start = PlaybackClock(50_000, 41_600)
                 assertNull(history.heard(before, start, 41_600, 41_600))
                 if (!metadataFirst) assertNull(history.heard(episode, start, 41_610, 41_610))
                 val next = PlaybackClock(50_000 - rewind, 41_900)
                 // Ten milliseconds of projection plus the usual 50 ms clock tolerance.
-                assertEquals("metadataFirst=$metadataFirst rewind=$rewind", if (rewind <= 60) ad else null,
+                val trace = "stalls=$first,$last metadataFirst=$metadataFirst rewind=$rewind"
+                assertEquals(trace, if (rewind <= 60) ad else null,
                     history.heard(episode, next, 41_900, 41_900))
             }
         }
@@ -1698,6 +1705,28 @@ class YouTubeMusicAdEndTest {
         history.heard(episode, target.copy(playing = false), 41_600, 41_600)
         assertNull(history.heard(episode, target, 41_600, 41_600))
         assertEquals(ad, history.heard(episode, target.copy(atMs = 41_900), 41_900, 41_900))
+    }
+
+    @Test
+    fun delayedMetadataDoesNotMoveTheTimeOfTheLastStall() {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        for (priorStall in listOf(false, true)) {
+            for (rewind in listOf(100L, 150L, 151L)) {
+                val history = YouTubeMusicAdEnd()
+                history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+                val last = PlaybackClock(30_000, 41_500, playing = false)
+                // Both snapshots were read at 41,595. A repeated older
+                // timestamp cannot move the last observed stall backwards.
+                if (priorStall) history.heard(ad, last, 41_500, 41_500)
+                val reported = if (priorStall) last.copy(atMs = 40_500) else last
+                history.heard(episode, reported, 41_595, 41_595)
+                history.heard(episode, PlaybackClock(50_000, 41_600), 41_600, 41_600)
+                val resume = PlaybackClock(50_000 - rewind, 41_900)
+                assertEquals("priorStall=$priorStall rewind=$rewind", if (rewind <= 150) ad else null,
+                    history.heard(episode, resume, 41_900, 41_900))
+            }
+        }
     }
 
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {

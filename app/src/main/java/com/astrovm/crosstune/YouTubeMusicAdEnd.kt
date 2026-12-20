@@ -41,6 +41,7 @@ internal class YouTubeMusicAdEnd {
         val earliestTarget: Long? = null,
         val projection: PlaybackClock = clock,
         val restart: PlaybackClock? = null,
+        val projectFrom: Long = clock.atMs,
     ) {
         // Only progress beyond the observed position can justify backdating a resume.
         val originPosition: Long get() = if (earliestTarget == null) 0 else clock.positionMs
@@ -56,13 +57,16 @@ internal class YouTubeMusicAdEnd {
         val first: Reset?,
         val deadlineElapsed: Long,
         private val bufferedPosition: Long? = null,
+        val lastStallAt: Long = 0,
     ) {
         val resumePosition: Long get() = bufferedPosition ?: first?.originPosition ?: 0
 
         // A stale ad position must not erase the last valid episode stall.
         // Use the same rounding tolerance for a stall as for a playing restart.
-        fun buffering(position: Long): End =
-            copy(bufferedPosition = if (first == null || first.accepts(position)) position else resumePosition)
+        fun buffering(stall: PlaybackClock): End = copy(
+            bufferedPosition = if (first == null || first.accepts(stall.positionMs)) stall.positionMs else resumePosition,
+            lastStallAt = maxOf(lastStallAt, stall.atMs),
+        )
 
         // The player can report the episode length while its clock still
         // shows the last position in the ad. This is a wait, not a reset.
@@ -170,7 +174,8 @@ internal class YouTubeMusicAdEnd {
         val latest = if (played == null) null else stall
         val before = previous.beforeStall(stall)
         // Only a verified end retains a playing clock through a stall.
-        return copy(clock = before, pauseClock = latest, stalledAt = if (before.playing) stall.atMs else null)
+        val through = if (before.playing) maxOf(previous.stalledAt ?: 0L, stall.atMs) else null
+        return copy(clock = before, pauseClock = latest, stalledAt = through)
     }
 
     // A playback rate applies only from the point where it changes. Preserve
@@ -287,11 +292,11 @@ internal class YouTubeMusicAdEnd {
     // The seek alone cannot confirm a restart or replace one already seen.
     private fun Reset.withEpisodeTarget(old: Item, now: PlaybackClock): Reset {
         if (skip || restart != null) return this
-        // The episode cannot have been playing during a stall. Measure
-        // possible projection from the latest buffered episode report,
-        // then keep the first playing target as the rewind limit.
-        if (earliestTarget != null && (clock.playing || now.atMs < clock.atMs)) return this
-        val target = now.midrollTarget(old, clock, clock.atMs, stalled = true) ?: return this
+        // A stall at zero or at the old ad end still limits how long the
+        // episode could have played. Keep its time separate from the target.
+        if (now.atMs < projectFrom || earliestTarget != null && clock.playing) return this
+        val target = now.midrollTarget(old, clock, projectFrom, stalled = true)
+            ?: return if (now.playing) this else copy(projectFrom = now.atMs)
         return Reset(at, now, earliestTarget = target)
     }
 
@@ -301,7 +306,9 @@ internal class YouTubeMusicAdEnd {
 
     // Metadata can arrive first, while the old clock still plays.
     private fun End.withFirst(clock: PlaybackClock, elapsed: Long): End {
-        val target = clock.midrollTarget(old, ad, deadlineElapsed - AD_END_MS, stalledAtEnd)
+        // A delayed read dates the metadata, not the end of buffering.
+        val from = if (stalledAtEnd) lastStallAt else deadlineElapsed - AD_END_MS
+        val target = clock.midrollTarget(old, ad, from, stalledAtEnd)
         val reset = when {
             target != null -> Reset(at, clock, earliestTarget = target)
             (stalledAtEnd || ad.reachesEnd(old, clock.start())) && clock.nearStart(elapsed) -> Reset(at, clock)
@@ -328,7 +335,7 @@ internal class YouTubeMusicAdEnd {
         }
         if (!clock.playing) {
             // A resume can project only the progress made since the last stall.
-            end = current.buffering(clock.positionMs)
+            end = current.buffering(clock)
             return null
         }
         if (first == null || current.first !== first) {
@@ -364,7 +371,7 @@ internal class YouTubeMusicAdEnd {
         val playing = previous.clock ?: return null
         if (first != null) return End(at, old, previous.saved, item, playing, first, deadline)
         return if (previous.atAdEnd(playing, clock, time)) {
-            End(at, old, previous.saved, item, playing, null, deadline)
+            End(at, old, previous.saved, item, playing, null, deadline, lastStallAt = previous.stalledAt ?: 0)
         } else null
     }
 

@@ -4591,7 +4591,26 @@ class PlaybackTest {
 
     @Test
     @Config(shadows = [AnsweredByNow::class])
-    fun aRewindAfterRepeatedBufferingKeepsBothLengths() {
+    fun aRewindAfterRepeatedBufferingKeepsBothLengths() = rewindAfterBuffering(50_000, 50_000)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterBufferingAtZeroKeepsBothLengths() = rewindAfterBuffering(0, 0, metadataFirst = false)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterBufferingAtTheOldAdEndKeepsBothLengths() = rewindAfterBuffering(30_000, 30_000)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterThePlayerBuffersAtTheTargetThenZeroKeepsBothLengths() = rewindAfterBuffering(50_000, 0)
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterTheTargetAndAStaleAdPositionKeepsBothLengths() =
+        rewindAfterBuffering(50_000, 30_000, metadataFirst = false)
+
+    private fun rewindAfterBuffering(first: Long, last: Long, metadataFirst: Boolean = true) {
         allow()
         val title = "Episode after two stalls"
         val artist = "Series"
@@ -4602,17 +4621,23 @@ class PlaybackTest {
         val seen = followed(episode, source)
         AnsweredByNow.phone = 40_500
         music.isAt(PlaybackState.STATE_BUFFERING, 40_500, 101, position = 30_000, afterMs = 30_500)
-        AnsweredByNow.phone = 40_510
-        music.says(title, artist, 240_000, afterMs = 10)
+        if (metadataFirst) {
+            AnsweredByNow.phone = 40_510
+            music.says(title, artist, 240_000, afterMs = 10)
+        }
         AnsweredByNow.phone = 40_550
-        music.isAt(PlaybackState.STATE_BUFFERING, 40_550, 101, position = 50_000, afterMs = 40)
+        music.isAt(PlaybackState.STATE_BUFFERING, 40_550, 101, position = first, afterMs = if (metadataFirst) 40 else 50)
         AnsweredByNow.phone = 41_590
-        music.isAt(PlaybackState.STATE_BUFFERING, 41_590, 101, position = 50_000, afterMs = 1_040)
+        music.isAt(PlaybackState.STATE_BUFFERING, 41_590, 101, position = last, afterMs = 1_040)
         AnsweredByNow.phone = 41_600
         music.isAt(PlaybackState.STATE_PLAYING, 41_600, 101, position = 50_000, afterMs = 10)
+        if (!metadataFirst) {
+            AnsweredByNow.phone = 41_610
+            music.says(title, artist, 240_000, afterMs = 10)
+        }
         source.seekTo(episode, 49_000)
         AnsweredByNow.phone = 41_900
-        music.isAt(PlaybackState.STATE_PLAYING, 41_900, 101, position = 49_000, afterMs = 300)
+        music.isAt(PlaybackState.STATE_PLAYING, 41_900, 101, position = 49_000, afterMs = if (metadataFirst) 300 else 290)
         assertEquals(49_000L, seen.now().clock.positionAt(41_900))
         assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
     }
