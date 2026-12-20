@@ -510,6 +510,24 @@ try {
         await waitForWords(lyrics, FIRST_LINE);
         await amazon.evaluate(() => window.go(15.4));
         await lyrics.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });
+
+        await step("Amazon Music follows its transport slider when there is no audio element", async () => {
+          await amazon.evaluate((seconds) => {
+            window.unload();
+            const transport = document.createElement("div");
+            transport.id = "transport";
+            transport.innerHTML = '<div id="progress-container" role="slider" aria-valuemin="0" aria-valuenow="11"></div>';
+            transport.firstElementChild.setAttribute("aria-valuemax", String(seconds));
+            document.body.append(transport);
+            navigator.mediaSession.playbackState = "playing";
+          }, LENGTH_S);
+          await lyrics.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, FIRST_LINE, { timeout: 5_000 });
+          await amazon.evaluate(() => document.getElementById("progress-container").setAttribute("aria-valuenow", "16"));
+          await lyrics.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });
+          const clock = await lyrics.evaluate(() => JSON.parse(document.getElementById("words").dataset.playback));
+          assert.equal(clock.durationMs, LENGTH_S * 1000);
+          assert.ok(clock.positionMs >= 16_000 && clock.positionMs < 17_000);
+        });
       } finally {
         await browser.close();
       }

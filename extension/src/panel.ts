@@ -116,7 +116,6 @@ function drawWords(): void {
   const key = JSON.stringify([lyrics.words, lyrics.lines]);
   if (drawn === key) return;
   drawn = key;
-  stopFollowing();
   texts = lyrics.lines.length > 0 ? lyrics.lines.map((line) => line.text) : lyrics.words.split("\n");
   script = scriptOf(texts);
   language = undefined;
@@ -273,8 +272,11 @@ function cached(forSong: TabSong): Lyrics | undefined {
   let compatible: Lyrics | undefined;
   for (const entry of remembered) {
     if (!sameRecording(entry.song, forSong)) continue;
-    if (entry.song.lengthMs === forSong.lengthMs) return entry.answer;
     const answer = entry.answer;
+    if (entry.song.lengthMs === forSong.lengthMs) {
+      // An earlier unsuccessful lookup must not replace words that now fit.
+      return answer.kind === "found" ? answer : compatible ?? answer;
+    }
     if (forSong.lengthMs !== undefined && answer.kind === "found" &&
       (entry.song.lengthMs !== undefined || answer.lengthMs !== undefined) &&
       fitsLength(entry.song.lengthMs, forSong.lengthMs) && fitsLength(answer.lengthMs, forSong.lengthMs)) {
@@ -317,8 +319,11 @@ function retry(): void {
 
 async function readSong(): Promise<void> {
   const selected = currentSong(songsIn(await chrome.storage.session.get(null)));
-  const next = withKnownLength(song, selected, lyrics?.kind === "found" ? lyrics.lengthMs : undefined);
-  const sameSong = next !== null && song !== null && sameRecording(next, song) && next.lengthMs === song.lengthMs;
+  const previous = song;
+  const next = withKnownLength(previous, selected, lyrics?.kind === "found" ? lyrics.lengthMs : undefined);
+  const sameSong = next !== null && previous !== null && sameRecording(next, previous) && next.lengthMs === previous.lengthMs;
+  // Even identical words in another tab or recording have their own playback clock.
+  if (!sameSong || next.tabId !== previous.tabId) stopFollowing();
   song = next;
   if (next === null) {
     looking?.abort();
@@ -341,11 +346,16 @@ async function followMusic(): Promise<void> {
   if (source === null) return;
   if (document.visibilityState !== "visible" || lyrics?.kind !== "found" || lyrics.lines.length === 0) return;
   const position = await askPosition(source.tabId);
-  if (song !== source) return;
+  if (song !== source || nodes.words.hidden) return;
   if (position === null || !sameRecording(source, position) ||
     !fitsLength(source.lengthMs, position.durationMs) || !follows(lyrics, position)) {
     stopFollowing();
     return;
+  }
+  // The live clock can confirm a recording before the settled song report.
+  if (source.lengthMs === undefined) {
+    song = { ...source, lengthMs: position.durationMs };
+    for (const entry of remembered) if (entry.answer === lyrics) entry.song = song;
   }
   nodes.words.classList.add("following");
   // Keep the clock that actually lit this line with the display. A separate poll of the

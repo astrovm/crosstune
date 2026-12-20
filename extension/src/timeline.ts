@@ -1,9 +1,11 @@
-// SoundCloud's and Deezer's players keep no <audio> or <video> in the page, so there is nothing to read
-// the position from. Their progress bars say it, SoundCloud's in whole seconds and Deezer's in parts of
-// one a few times a second, which is what the words follow when there is no element.
+// Some players keep their audio outside the document. SoundCloud and Amazon Music report
+// progress in whole seconds, Deezer in parts of a second.
 
-/** The progress bars of SoundCloud's player and of Deezer's, which hold where the song is and how long it lasts. */
-export const PROGRESS_BAR = '.playbackTimeline__progressWrapper, input[data-testid="progress_bar"]';
+export function progressBarSelector(host: string): string {
+  return host === "music.amazon.com"
+    ? '#transport #progress-container[role="slider"]'
+    : '.playbackTimeline__progressWrapper, input[data-testid="progress_bar"]';
+}
 
 /** A bar that moved this lately is playing; it moves at least once a second while it does. */
 const MOVING_MS = 1_500;

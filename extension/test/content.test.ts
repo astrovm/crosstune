@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { POSITION_MESSAGE } from "../src/song.ts";
+import { progressBarSelector } from "../src/timeline.ts";
+
+test("the Amazon transport slider is only used on Amazon Music", () => {
+  assert.equal(progressBarSelector("music.amazon.com"), '#transport #progress-container[role="slider"]');
+  assert.equal(progressBarSelector("www.deezer.com"), '.playbackTimeline__progressWrapper, input[data-testid="progress_bar"]');
+});
 
 test("a position reply identifies the current video between song reports", async (t) => {
   const location = { hostname: "music.youtube.com", search: "?v=original" };

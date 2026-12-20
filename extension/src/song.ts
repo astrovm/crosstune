@@ -37,7 +37,7 @@ export interface Position {
 }
 
 /** The player may have changed before the next settled song report. */
-export type PlayerPosition = Position & SongName;
+export type PlayerPosition = Position & SongName & { durationMs: number };
 
 type NamedRecording = SongName & { videoId?: string };
 

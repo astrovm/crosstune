@@ -78,3 +78,15 @@ test("keep duration only across small corrections on the same tab and recording"
     assert.equal(withKnownLength(old, next), next);
   }
 });
+
+test("a preview cannot follow a sheet with timestamps beyond the player duration", () => {
+  const sheet: Lyrics = { kind: "found", words: "Start\nEnd", source: "lrclib",
+    lines: [{ timeMs: 11000, text: "Start" }, { timeMs: 225000, text: "End" }] };
+  const preview = { positionMs: 12000, playing: true, durationMs: 30000 };
+  assert.equal(follows(sheet, preview), false);
+  assert.equal(follows(sheet, { ...preview, durationMs: 224999 }), false);
+  assert.equal(follows(sheet, { ...preview, durationMs: 225000 }), true);
+  assert.equal(follows(sheet, { ...preview, durationMs: 295000 }), true);
+  const gap = { ...sheet, lines: [...sheet.lines, { timeMs: 295001, text: "" }] };
+  assert.equal(follows(gap, { ...preview, durationMs: 295000 }), true, "a trailing gap is not a sung line");
+});

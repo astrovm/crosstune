@@ -3,8 +3,9 @@
 // keep one in the page. It reads and tells the extension; it never changes the page, and sends nothing out.
 
 import { POSITION_MESSAGE, SONG_MESSAGE, songFrom, videoIdOf, type Position, type SongMessage } from "./song.ts";
-import { PROGRESS_BAR, SecondsClock, readingOf, type Reading } from "./timeline.ts";
+import { SecondsClock, progressBarSelector, readingOf, type Reading } from "./timeline.ts";
 
+const PROGRESS_BAR = progressBarSelector(location.hostname);
 const CHECK_MS = 1_000;
 /** A new song waits a check more, for the player to hold its length rather than the last song's. */
 const SETTLED_CHECKS = 2;
@@ -82,7 +83,7 @@ function check(): void {
   }
 }
 
-function position(): Position | null {
+function position(): (Position & { durationMs: number }) | null {
   if (isAdShowing()) return null;
   const media = mediaElement();
   if (media !== null) return { positionMs: Math.round(media.currentTime * 1_000), durationMs: Math.round(media.duration * 1_000), playing: isPlaying(media) };

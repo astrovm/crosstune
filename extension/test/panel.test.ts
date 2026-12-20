@@ -31,6 +31,8 @@ test("the open panel tracks the player, including late recording details and off
   let turnOnTranslation = () => {};
   const session: Record<string, unknown> = {};
   let changed = () => {};
+  let granted = true;
+  let permissionsChanged = () => {};
   const reads: number[] = [];
   let requests = 0;
   let sessionReads = 0;
@@ -49,7 +51,10 @@ test("the open panel tracks the player, including late recording details and off
       getElementById: (id: string) => id === "words" ? words : id === "translate-problem" ? problem : new ElementStub(),
     },
     chrome: {
-      permissions: { contains: async ({ origins }: { origins: string[] }) => !origins.includes("https://music.amazon.com/*") },
+      permissions: {
+        contains: async ({ origins }: { origins: string[] }) => granted && !origins.includes("https://music.amazon.com/*"),
+        onRemoved: { addListener: (cb: () => void) => { permissionsChanged = cb; } },
+      },
       tabs: {
         sendMessage: async (id: number, message: { type: string }) => {
           assert.equal(message.type, "crosstune-position");
@@ -97,6 +102,10 @@ test("the open panel tracks the player, including late recording details and off
       return Response.json(url.startsWith("https://lrclib.net/") ?
         [{ trackName: "Song", artistName: "Band", instrumental: true }] : {});
     }
+    if (position.videoId.startsWith("identical")) {
+      return Response.json([{ trackName: "Song", artistName: "Band", duration: 295,
+        syncedLyrics: "[00:10.50]One\n[00:15.50]Two\n[00:19.50]Three" }]);
+    }
     if (position.videoId === "corrected") {
       return Response.json([293, 298].map((duration) => ({ trackName: "Song", artistName: "Band", duration,
         syncedLyrics: `[00:10.50]Recording ${duration}\n[00:15.50]Two\n[00:19.50]Three` })));
@@ -128,13 +137,17 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(words.children[0]?.classes.has("now"), true);
     const played = () => JSON.parse(words.dataset["playback"] ?? "null");
     assert.deepEqual(played(), { ...position, tabId: 1, videoId: "original" });
+    await select(1, "original");
+    assert.ok(played(), "an unchanged session keeps its highlight between position checks");
     await select(8, "original");
+    assert.equal(played(), null, "the other tab has not sent a clock yet");
+    assert.equal(words.children[0]?.classes.has("now"), false);
     await tick();
     await select(1, "original");
     reply({ ...position, positionMs: 17000 });
     await settle();
     assert.equal(words.children[1]?.classes.has("now"), false);
-    assert.deepEqual(played(), { ...position, tabId: 1, videoId: "original" });
+    assert.equal(played(), null, "a late reply cannot restore the other tab's clock");
     position.videoId = "new";
     const before = sessionReads;
     await select(1, "new");
@@ -267,6 +280,7 @@ test("the open panel tracks the player, including late recording details and off
       position[key] = "Other";
       await tick();
       assert.equal(words.classes.has("following"), false, key);
+      assert.equal(words.children.some((line) => line.classes.has("now")), false, "the previous line must lose its highlight");
       assert.equal(words.dataset["playback"], undefined);
       position[key] = before;
       await tick();
@@ -294,6 +308,12 @@ test("the open panel tracks the player, including late recording details and off
     await select(1, position.videoId, position.durationMs);
     const before = requests;
     assert.equal(words.children[0]?.textContent, "Take " + before);
+    position.durationMs = 297000;
+    await tick();
+    assert.equal(words.classes.has("following"), true);
+    position.durationMs = 299000;
+    await tick();
+    assert.equal(words.classes.has("following"), false, "rounding cannot move the reference duration at each poll");
     network.onLine = false;
     delete session["tab:1"];
     changed();
@@ -321,9 +341,117 @@ test("the open panel tracks the player, including late recording details and off
     delete session["tab:1"];
     changed();
     await settle();
+    const attempts = requests;
+    await select(1, position.videoId, position.durationMs);
+    assert.equal(requests, attempts, "an exact instrumental replay does not ask again");
+    assert.equal(words.children.length, 0);
+    delete session["tab:1"];
+    changed();
+    await settle();
     instrumental = false;
     await select(1, position.videoId, 295001);
     assert.equal(words.children[0]?.textContent, "Take " + requests);
+  });
+
+  const clearPlayer = async () => {
+    delete session["tab:1"];
+    changed();
+    await settle();
+  };
+  const selectWithoutDuration = async (videoId: string) => {
+    session["tab:1"] = { title: "Song", artist: "Band", tabId: 1, videoId, at: 1, playing: true };
+    changed();
+    await settle();
+  };
+
+  await t.test("a live clock confirms the length before the stored player reports it offline", async () => {
+    position.videoId = "live";
+    position.durationMs = 295000;
+    position.positionMs = 11000;
+    reportDuration = false;
+    await selectWithoutDuration(position.videoId);
+    await tick();
+    const line = words.children[0]?.textContent;
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    network.onLine = false;
+    await select(1, position.videoId);
+    await tick();
+    assert.equal(words.children[0]?.textContent, line);
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    await clearPlayer();
+    await select(1, position.videoId, 295001);
+    assert.equal(words.children[0]?.textContent, line);
+    await select(1, "untimed-duration", 295000);
+    assert.ok(words.children[0]?.textContent, "learning one duration must preserve other offline recordings");
+  });
+
+  await t.test("revoking site access clears the highlight until access returns", async () => {
+    position.videoId = "live";
+    await select(1, position.videoId);
+    await tick();
+    assert.ok(words.dataset["playback"]);
+    granted = false;
+    permissionsChanged();
+    await settle();
+    assert.equal(words.dataset["playback"], undefined);
+    await tick();
+    assert.equal(words.dataset["playback"], undefined);
+    assert.equal(words.classes.has("following"), false);
+    granted = true;
+    permissionsChanged();
+    await settle();
+    await tick();
+    assert.ok(words.dataset["playback"]);
+  });
+
+  await t.test("identical words cannot transfer the current line to a different recording", async () => {
+    network.onLine = true;
+    reportDuration = true;
+    position.videoId = "identical-original";
+    await select(1, position.videoId);
+    position.videoId = "identical-remaster";
+    await select(1, position.videoId);
+    position.positionMs = 16000;
+    await tick();
+    assert.equal(words.children[1]?.classes.has("now"), true);
+    position.videoId = "identical-original";
+    position.positionMs = 0;
+    await select(1, position.videoId);
+    assert.equal(words.children[1]?.classes.has("now"), false);
+    assert.equal(words.dataset["playback"], undefined);
+  });
+
+  await t.test("a matching timed sheet takes priority over an older instrumental result", async () => {
+    network.onLine = true;
+    position.videoId = "recovered";
+    position.positionMs = 11000;
+    position.durationMs = 295000;
+    instrumental = true;
+    await select(1, position.videoId);
+    assert.equal(words.children.length, 0);
+    await clearPlayer();
+    instrumental = false;
+    await selectWithoutDuration(position.videoId);
+    const line = words.children[0]?.textContent;
+    assert.ok(line);
+    network.onLine = false;
+    await select(1, position.videoId);
+    await tick();
+    assert.equal(words.children[0]?.textContent, line);
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    network.onLine = true;
+  });
+
+  await t.test("the exact sheet still wins when a later lookup also returned compatible lyrics", async () => {
+    position.videoId = "two-sheets";
+    await select(1, position.videoId);
+    const exact = words.children[0]?.textContent;
+    assert.ok(exact);
+    await clearPlayer();
+    await selectWithoutDuration(position.videoId);
+    assert.notEqual(words.children[0]?.textContent, exact);
+    await select(1, position.videoId);
+    assert.equal(words.children[0]?.textContent, exact);
   });
 
   await t.test("the cache keeps the last 30 recordings and drops older answers", async () => {

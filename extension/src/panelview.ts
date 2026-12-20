@@ -54,7 +54,11 @@ export function activeLine(lines: readonly Line[], positionMs: number): number {
 
 /** Whether lines can follow the music: the site says where it is, and they're timed for this recording. */
 export function follows(lyrics: Lyrics | null, position: Position | null): boolean {
-  return position !== null && lyrics?.kind === "found" && lyrics.lines.length > 0 && fitsLength(lyrics.lengthMs, position.durationMs);
+  if (position === null || lyrics?.kind !== "found") return false;
+  const last = lyrics.lines.findLast((line) => line.text !== "");
+  // A sheet without a duration can still rule out a preview shorter than its last timestamp.
+  return last !== undefined && fitsLength(lyrics.lengthMs, position.durationMs) &&
+    (position.durationMs === undefined || last.timeMs <= position.durationMs);
 }
 
 /**
