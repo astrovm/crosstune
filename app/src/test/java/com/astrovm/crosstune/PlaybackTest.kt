@@ -274,6 +274,43 @@ class PlaybackTest {
     }
 
     @Test
+    fun spanishSponsoredPlaybackShowsTheArtistsInTheBarAndRecent() {
+        sponsoredPlayback(artist = "Anuncios limitados gracias a Marca")
+        withPlayingModel { model, _ ->
+            val playing = checkNotNull(model.uiState.playingNow).song
+            assertEquals("Song" to "Ana, Bea", playing.title to playing.artist)
+            model.openPlayingNow()
+            shadowOf(Looper.getMainLooper()).idle()
+            val kept = HistoryStore(app.appPreferences()).load().single().metadata
+            assertEquals("Song" to "Ana, Bea", kept.title to kept.artist)
+        }
+    }
+
+    @Test
+    fun japaneseSponsoredPlaybackNamesTheSponsorFirst() {
+        sponsoredPlayback(title = "曲 • Live • 歌手", artist = "提供者の提供で、広告を限定して配信しています")
+        val named = checkNotNull(playback.songForRecognition()).metadata
+        assertEquals("曲 • Live" to "歌手", named.title to named.artist)
+        assertNotNull(followed(MusicMetadata("曲 • Live", "歌手")).last())
+    }
+
+    @Test
+    fun spanishSponsorWordsInsideAnArtistNameLeaveTheTitleAlone() {
+        val artist = "Ana, Anuncios limitados gracias a Marca"
+        sponsoredPlayback(artist = artist)
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song • Ana, Bea" to artist, named.title to named.artist)
+    }
+
+    @Test
+    fun japaneseSponsorWordsInsideAnArtistNameLeaveTheTitleAlone() {
+        val artist = "提供者の提供で、広告を限定して配信しています feat. Ana"
+        sponsoredPlayback(artist = artist)
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song • Ana, Bea" to artist, named.title to named.artist)
+    }
+
+    @Test
     fun aSponsoredSongKeepsTheSeparatorInItsTitle() {
         sponsoredPlayback(title = "Song • Reprise • Ana")
         val named = checkNotNull(playback.songForRecognition()).metadata

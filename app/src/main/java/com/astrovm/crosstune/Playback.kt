@@ -462,7 +462,7 @@ internal class MediaSessionPlayback(
             MusicService.SPOTIFY -> {
                 // A sponsored session thanks the sponsor in the artist field. Split only a complete credit,
                 // at the last separator so any earlier one stays in the song's name.
-                if (artist.startsWith(SPONSORED_ARTIST_PREFIX)) {
+                if (artist.isSpotifySponsor()) {
                     val song = title.substringBeforeLast(SPOTIFY_WORDS_AFTER, "").trim()
                     val credit = title.substringAfterLast(SPOTIFY_WORDS_AFTER).trim()
                     if (song.isNotEmpty() && credit.isNotEmpty()) return song to credit
@@ -2399,8 +2399,12 @@ private const val RECOMMENDATION = "com.spotify.music.extra.IS_RECOMMENDATION"
 /** The exact trailing words seen on Spotify Free 9.2.8.2987 in English (Ireland). */
 private const val RECOMMENDED_FOR_YOU = "Recommended for you"
 
-/** What Spotify puts before the sponsor's name instead of the artist, in English. */
-private const val SPONSORED_ARTIST_PREFIX = "Limited ads, thanks to "
+// Spotify 9.2.10's sponsored_content_subtitle. Match the player's language independently
+// of ours. In Japanese the sponsor comes first. A separator alone can belong to a real title.
+private fun String.isSpotifySponsor(): Boolean =
+    startsWith("Limited ads, thanks to ") ||
+        startsWith("Anuncios limitados gracias a ") ||
+        endsWith("の提供で、広告を限定して配信しています")
 
 /** Exclusive cutoff for the duration check. Some ads exceed it (151,018 ms in Issue #1221). */
 internal const val LONGEST_AD_MS = 150_000L
