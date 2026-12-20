@@ -338,6 +338,9 @@ function keepTiming(answer: Lyrics, player: TabSong, onlyIfMatched = false): boo
   if (answer.prefersOther?.(lengthMs)) timing = "other";
   else if (entry.song.tabId !== player.tabId || !fitsLength(entry.song.lengthMs ?? shortest, lengthMs)) timing = "borrowed";
   if (onlyIfMatched && timing !== "matched") return false;
+  // A replay can close before its first clock. Keep the duration that
+  // confirmed these words so a later player cannot claim them offline.
+  entry.heardMs ??= lengthMs;
   answer.lengthMs = lengthMs;
   entry.timing = timing;
   return timing === "matched";

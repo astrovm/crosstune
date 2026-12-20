@@ -2347,6 +2347,44 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(words.children.length, 0);
   });
 
+  for (const first of ["clock", "storage"]) {
+    await t.test("a confirmed replay keeps its duration after closing before the first clock, " + first + " first", async () => {
+      network.onLine = true;
+      position.videoId = "closed-before-first-clock-" + first;
+      position.durationMs = 295000;
+      reportDuration = false;
+      await selectWithoutDuration(position.videoId);
+      const original = words.children[0]?.textContent;
+      assert.ok(original);
+      await clearPlayer();
+      const before = requests;
+      await select(1, position.videoId);
+      assert.equal(words.children[0]?.textContent, original);
+      await clearPlayer();
+
+      network.onLine = false;
+      position.durationMs = 340000;
+      await selectWithoutDuration(position.videoId, 2);
+      assert.equal(words.children[0]?.textContent, original);
+      if (first === "clock") await tick();
+      else await select(2, position.videoId, position.durationMs);
+      assert.equal(words.children.length, 0);
+      assert.equal(message.textContent, "lyricsOffline");
+      await clearPlayer();
+      await select(2, position.videoId, position.durationMs);
+      assert.equal(words.children.length, 0);
+      await clearPlayer();
+      position.durationMs = 295000;
+      await select(1, position.videoId);
+      await tick();
+      assert.equal(words.children[0]?.textContent, original);
+      assert.equal(words.classes.has("following"), true);
+      assert.equal(requests, before);
+      network.onLine = true;
+      reportDuration = true;
+    });
+  }
+
   await t.test("an offline replay binds cached timing before the first position reply", async () => {
     position.videoId = "offline-storage-without-clock";
     position.durationMs = 295000;
