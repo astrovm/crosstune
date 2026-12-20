@@ -591,13 +591,99 @@ class YouTubeMusicAdEndTest {
     @Test
     fun aProjectedTargetUsesTheRemainingAdTimeAtTheReportedRate() {
         // 20 seconds remain in the ad. At twice speed it ends in ten real seconds.
-        val history = YouTubeMusicAdEnd()
         val ad = item(30_000)
         val episode = item(500_000)
-        history.heard(ad, PlaybackClock(10_000, 30_000, speed = 2f), 30_000, 30_000)
-        history.heard(episode, PlaybackClock(40_200, 40_100, speed = 2f), 40_100, 40_100)
-        val resume = PlaybackClock(40_000, 40_500, speed = 2f)
-        assertEquals(ad, history.heard(episode, resume, 40_500, 40_500))
+        for (target in listOf(40_000L, 39_950L, 39_949L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(10_000, 30_000, speed = 2f), 30_000, 30_000)
+            history.heard(episode, PlaybackClock(40_200, 40_100, speed = 2f), 40_100, 40_100)
+            val resume = PlaybackClock(target, 40_500, speed = 2f)
+            assertEquals(if (target >= 39_950) ad else null, history.heard(episode, resume, 40_500, 40_500))
+        }
+    }
+
+    @Test
+    fun anEarlyAdEndCanAlreadyHaveAProjectedEpisodePosition() {
+        val old = item(30_000)
+        val next = item(500_000)
+        val ad = PlaybackClock(0, 10_000)
+        for (metadataFirst in listOf(false, true)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(old, ad, 10_000, 10_000)
+            val first = PlaybackClock(40_051, 39_976)
+            if (metadataFirst) history.heard(next, ad, 39_925, 39_925)
+            else history.heard(old, first, 39_976, 39_976)
+            history.heard(next, first, 39_976, 39_976)
+            assertEquals(old, history.heard(next, PlaybackClock(40_000, 40_425), 40_425, 40_425))
+        }
+    }
+
+    @Test
+    fun aLateAdEndDoesNotExtendTheDeadlineWhileTheEpisodeBuffers() {
+        for (delay in listOf(AD_END_MS - 1, AD_END_MS, AD_END_MS + 80)) {
+            val history = YouTubeMusicAdEnd()
+            val ad = item(30_000)
+            val episode = item(500_000)
+            val first = PlaybackClock(40_000, 40_081)
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(episode, first, 40_081, 40_081)
+            history.heard(episode, first.copy(playing = false), 40_082, 40_082)
+            val at = first.atMs + delay
+            val resumed = history.heard(episode, first.copy(atMs = at), at, at)
+            assertEquals("delay $delay", if (delay < AD_END_MS) ad else null, resumed)
+        }
+    }
+
+    @Test
+    fun aQueueIdChangeNearZeroCannotInheritAContinuingClock() {
+        for (projected in listOf(false, true)) {
+            val history = YouTubeMusicAdEnd()
+            val old = item(120_000, 26)
+            val stale = old.copy(queueId = 27)
+            val next = item(240_000, 27)
+            val first = PlaybackClock(0, 10_000)
+            val pause = PlaybackClock(1_510, 11_510, playing = false)
+            history.heard(old, first, 10_000, 10_000)
+            val same = if (projected) PlaybackClock(1_499, 11_499) else first
+            history.heard(stale, same, 11_499, 11_499)
+            history.heard(stale, null, 11_510, 11_510, pause)
+            history.heard(next, null, 11_530, 11_530, pause)
+            assertNull(history.heard(next, PlaybackClock(0, 11_610), 11_610, 11_610))
+        }
+    }
+
+    @Test
+    fun aCorrectedLengthBeforeTheFirstClockSetsTheEpisodeBounds() {
+        val ad = item(30_000)
+        val playing = PlaybackClock(0, 10_000)
+        for ((early, exact) in listOf(500_000L to 500_311L, 500_311L to 500_000L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, playing, 10_000, 10_000)
+            history.heard(item(early), playing, 40_000, 40_000)
+            history.heard(item(exact), playing, 40_010, 40_010)
+            val target = PlaybackClock(500_010, 40_015)
+            history.heard(item(exact), target, 40_015, 40_015)
+            assertEquals(exact > target.positionMs, history.waitsFor(item(exact)))
+            val resumed = history.heard(item(exact), target.copy(atMs = 40_215), 40_215, 40_215)
+            assertEquals(if (exact > target.positionMs) ad else null, resumed)
+        }
+    }
+
+    @Test
+    fun aRepeatedPauseCanAdvanceItsTimestampWithoutRestartingTheSkipWindow() {
+        val ad = item(42_730)
+        val next = item(265_311)
+        val pause = PlaybackClock(11_728, 21_728, playing = false)
+        for (delay in listOf(102L, AD_END_MS)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(ad, null, 21_728, 21_728, pause)
+            val repeat = pause.copy(atMs = 21_729)
+            history.heard(ad, null, 21_729, 21_729, repeat)
+            history.heard(next, null, 21_753, 21_753, repeat)
+            val at = pause.atMs + delay
+            assertEquals(if (delay < AD_END_MS) ad else null, history.heard(next, PlaybackClock(0, at), at, at))
+        }
     }
 
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
