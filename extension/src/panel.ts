@@ -88,7 +88,7 @@ let lit = -1;
 let scrolledAt = 0;
 // The player can report its length after lookup. Keep that duration separate
 // from the lookup key and from the timing supplied by the lyrics site.
-let remembered: { song: TabSong; answer: Lyrics; heardMs: number | undefined; shortestMs: number; borrowed: boolean }[] = [];
+let remembered: { song: TabSong; answer: Lyrics; heardMs: number | undefined; shortestMs: number; timing: "matched" | "borrowed" | "other" }[] = [];
 let view: View = "noSong";
 
 /** What's added under each line, off until someone turns it on, as in the app; kept on this device. */
@@ -284,7 +284,7 @@ function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyr
   let bestGap = Infinity;
   let readable: Lyrics | undefined;
   const matches = remembered.filter((entry) => sameRecording(entry.song, forSong));
-  for (const { song: recording, answer, heardMs, borrowed } of matches) {
+  for (const { song: recording, answer, heardMs, timing } of matches) {
     if (recording.lengthMs === length) exact ??= answer;
     if (length === undefined || answer.kind !== "found") continue;
     // A preview can return the full song's words. The sheet's duration identifies
@@ -300,7 +300,7 @@ function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyr
     if (!hasTiming(answer, length)) continue;
     // Borrowing words from a preview can limit later offline replays. It
     // cannot establish which timing the full recording would return.
-    if (timedFor === undefined || borrowed) {
+    if (timedFor === undefined || timing !== "matched") {
       provisional.push(answer);
       continue;
     }
@@ -316,22 +316,24 @@ function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyr
 
 // Bind a sheet without a stated duration to the first player it fits.
 // A later replay or a rounded clock must not move that reference.
-function keepTiming(answer: Lyrics, player: TabSong): void {
+function keepTiming(answer: Lyrics, player: TabSong): boolean {
   const { lengthMs } = player;
-  if (answer.kind !== "found" || answer.lengthMs !== undefined || lengthMs === undefined || !hasTiming(answer, lengthMs)) return;
+  if (answer.kind !== "found" || answer.lengthMs !== undefined || lengthMs === undefined || !hasTiming(answer, lengthMs)) return false;
   answer.lengthMs = lengthMs;
   // Decide once, when the timing is first bound. A later preview must not
   // invalidate a full recording that was already following the player.
   const entry = remembered.find((entry) => entry.answer === answer);
-  if (entry === undefined) return;
+  if (entry === undefined) return false;
   const shortest = Math.min(lengthMs, ...remembered
     .filter((other) => sameRecording(other.song, entry.song))
     .map((other) => other.shortestMs));
   // If the original player has not reported a duration, a different tab
   // can borrow the words but cannot confirm that they match its recording.
-  // A live duration cannot confirm which of several matching recordings
-  // the site picked by name. Let the full lookup choose with that duration.
-  entry.borrowed = answer.hasOtherTiming || entry.song.tabId !== player.tabId || !fitsLength(entry.song.lengthMs ?? shortest, lengthMs);
+  // If the same search would select a different recording, the original
+  // words can be read offline but cannot supply that recording's timing.
+  if (answer.prefersOther?.(lengthMs)) entry.timing = "other";
+  else if (entry.song.tabId !== player.tabId || !fitsLength(entry.song.lengthMs ?? shortest, lengthMs)) entry.timing = "borrowed";
+  return entry.timing === "matched";
 }
 
 // The first duration can come from storage or a position reply. Even a
@@ -376,9 +378,12 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
     draw();
     return;
   }
-  // Only bind the timing of words this player was already showing. Another
-  // tab can still report a preview duration while this request is pending.
-  if (visible !== null) keepTiming(visible, forSong);
+  // Prefer proven timing before binding an unlabelled sheet to a rounded
+  // duration. If the first result still wins, a second search is unnecessary.
+  if (visible !== null && keepTiming(visible, forSong)) {
+    draw();
+    return;
+  }
   visible ??= provisional[0] ?? null;
   lyrics = visible;
   draw();
@@ -427,7 +432,7 @@ async function selectLyrics(forSong: TabSong, visible: Lyrics | null, selection:
   if (answer.kind !== "unavailable") {
     const heardMs = forSong.lengthMs;
     keepTiming(answer, forSong);
-    remembered.unshift({ song: forSong, answer, heardMs, shortestMs: heardMs ?? Infinity, borrowed: false });
+    remembered.unshift({ song: forSong, answer, heardMs, shortestMs: heardMs ?? Infinity, timing: "matched" });
     if (remembered.length > REMEMBERED_SONGS) remembered.pop();
   }
   lyrics = answer;
@@ -526,8 +531,8 @@ async function followMusic(): Promise<void> {
   // A search without a duration may have picked a different recording.
   // Even offline, keep its words readable without claiming a timed match.
   // A preview that already had a duration can still lend its timing offline.
-  const unranked = lyrics.hasOtherTiming && remembered.some((entry) =>
-    entry.answer === lyrics && entry.song.lengthMs === undefined);
+  const unranked = remembered.some((entry) =>
+    entry.answer === lyrics && entry.timing === "other" && entry.song.lengthMs === undefined);
   if ((navigator.onLine || unranked) && cached(live).provisional.includes(lyrics)) {
     stopFollowing();
     return;

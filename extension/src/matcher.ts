@@ -833,19 +833,22 @@ async function findOnYouTubeMusic(metadata: Metadata, apis: Apis, watchUrl: stri
     apis.youtubeMusicSearch(searchQuery(metadata), params),
     metadata.spotifyTrackUrl === undefined ? metadata : apis.withSpotifyAlbum(metadata, metadata.spotifyTrackUrl, abortAfter(timeoutMs / 2, done)),
   ]);
-  return youtubeMusicMatches(items, metadata, track, watchUrl)[0]?.url;
+  return rankYouTubeMusic(youtubeMusicMatches(items, track, watchUrl), metadata)[0]?.url;
 }
 
-/** Lyrics need to know whether another playable recording could win when the player gives its length. */
-export async function youtubeMusicVideos(metadata: Metadata, apis: Apis): Promise<string[]> {
+type MusicMatch = { url: string; artist: string; lengthMs: number | undefined };
+
+/** Retain only matched credits, links and durations so a late clock can rank them without another search. */
+export async function youtubeMusicVideoFor(metadata: Metadata, apis: Apis) {
   const items = await apis.youtubeMusicSearch(searchQuery(metadata), YOUTUBE_MUSIC_SONGS);
-  return youtubeMusicMatches(items, metadata, metadata, YOUTUBE_MUSIC_WATCH_URL)
-    .map((row) => row.url.slice(YOUTUBE_MUSIC_WATCH_URL.length));
+  const matches = youtubeMusicMatches(items, metadata, YOUTUBE_MUSIC_WATCH_URL);
+  return (lengthMs: number | undefined) =>
+    rankYouTubeMusic(matches, { ...metadata, lengthMs })[0]?.url.slice(YOUTUBE_MUSIC_WATCH_URL.length);
 }
 
-function youtubeMusicMatches(items: Obj[], metadata: Metadata, track: Metadata, watchUrl: string) {
-  const isSong = metadata.type === "track";
-  const found: { url: string; artist: string; lengthMs: number | undefined }[] = [];
+function youtubeMusicMatches(items: Obj[], track: Metadata, watchUrl: string) {
+  const isSong = track.type === "track";
+  const found: MusicMatch[] = [];
   for (const item of items) {
     const columns = objects(item["flexColumns"]).map(columnText);
     const name = columns[0] ?? "";
@@ -861,10 +864,15 @@ function youtubeMusicMatches(items: Obj[], metadata: Metadata, track: Metadata, 
       url = id === "" ? undefined : watchUrl + id;
     } else {
       const id = str(obj(obj(item["navigationEndpoint"])?.["browseEndpoint"])?.["browseId"]);
-      url = id === "" ? undefined : (metadata.type === "album" ? YOUTUBE_MUSIC_ALBUM_URL : YOUTUBE_MUSIC_ARTIST_URL) + id;
+      url = id === "" ? undefined : (track.type === "album" ? YOUTUBE_MUSIC_ALBUM_URL : YOUTUBE_MUSIC_ARTIST_URL) + id;
     }
     if (url !== undefined) found.push({ url, artist, lengthMs: lengthMsOf(str(details.at(-1))) });
   }
+  return found;
+}
+
+function rankYouTubeMusic(found: MusicMatch[], metadata: Metadata) {
+  const isSong = metadata.type === "track";
   // A radio edit may find only the album track. A row over twice as long needs more than a matching name.
   const wanted = metadata.lengthMs;
   const eligible = isSong && wanted ? found.filter(({ lengthMs }) => (lengthMs ?? wanted) - wanted <= Math.max(wanted, SAME_LENGTH_MS)) : found;

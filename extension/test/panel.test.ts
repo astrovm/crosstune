@@ -173,6 +173,12 @@ test("the open panel tracks the player, including late recording details and off
       return Response.json(url.startsWith("https://lrclib.net/") ?
         [{ trackName: "Song", artistName: "Band", plainLyrics: "Still here" }] : {});
     }
+    // On the fourth video the initial answer can be superseded by a
+    // recording with a known duration once the player reports its length.
+    if (!reportDuration && position.videoId === "fourth") return Response.json([
+      { trackName: "Song", artistName: "Band", syncedLyrics: `[00:10.50]Take ${requests}\n[00:15.50]Two` },
+      { trackName: "Song", artistName: "Band", duration: 293, syncedLyrics: "[00:10.50]Other take" },
+    ]);
     if (position.videoId === "two-durations") {
       return Response.json([292, 295].map((duration) => ({ trackName: "Song", artistName: "Band", duration,
         syncedLyrics: `[00:10.50]Sheet ${duration}\n[00:15.50]Two\n[00:19.50]Three` })));
@@ -291,7 +297,8 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(requests, 5, "a different recording must not reuse the early lyrics");
     assert.equal(words.children[0]?.textContent, "Take 5");
 
-    // A response with no duration cannot confirm which recording supplied the words.
+    // The first timed copy has no duration, and the second is a 293-second recording.
+    position.videoId = "fourth";
     reportDuration = false;
     session["tab:1"] = { title: "Song", artist: "Band", tabId: 1, videoId: "fourth", playing: true, at: 1 };
     changed();
@@ -306,7 +313,6 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(words.children[0]?.textContent, "Take 6", "an exact replay keeps even a sheet with no duration");
     network.onLine = true;
     reportDuration = true;
-    position.videoId = "fourth";
     position.durationMs = 293000;
     await select(1, "fourth", 295000);
     assert.equal(words.children[0]?.textContent, "Take 7");
@@ -669,6 +675,30 @@ test("the open panel tracks the player, including late recording details and off
     await select(1, position.videoId, 293500);
     assert.equal(words.children[0]?.textContent, "Sheet 292", "the newest of two equally close answers wins when neither query was exact");
   });
+
+  for (const first of ["clock", "storage"]) {
+    await t.test("proven timing wins when a rounded duration arrives from " + first, async () => {
+      network.onLine = true;
+      position.videoId = "rounded-labelled-" + first;
+      position.durationMs = 295000;
+      reportDuration = true;
+      await select(1, position.videoId);
+      const known = words.children[0]?.textContent;
+      assert.ok(known);
+      await clearPlayer();
+      reportDuration = false;
+      await selectWithoutDuration(position.videoId);
+      assert.notEqual(words.children[0]?.textContent, known);
+      const before = requests;
+      position.durationMs = 294999;
+      if (first === "clock") await tick();
+      await select(1, position.videoId, position.durationMs);
+      await tick();
+      reportDuration = true;
+      assert.equal(words.children[0]?.textContent, known);
+      assert.equal(requests, before);
+    });
+  }
 
   await t.test("a shorter duration can put the final sung line outside the recording", async () => {
     network.onLine = true;
@@ -1109,12 +1139,16 @@ test("the open panel tracks the player, including late recording details and off
     position.videoId = "delayed-replacement";
     position.durationMs = 295000;
     position.positionMs = 11000;
-    await selectWithoutDuration(position.videoId);
+    // The preview's last line extends past its end. During a disconnect
+    // its words can still light while the full recording's reply is pending.
+    await select(1, position.videoId, 15000);
     const first = words.children[0];
     assert.ok(first);
     pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
     await select(1, position.videoId);
+    network.onLine = false;
     await tick();
+    network.onLine = true;
     assert.equal(first.classes.has("now"), true);
     replyWithLyrics();
     await settle();
@@ -2246,14 +2280,19 @@ test("the open panel tracks the player, including late recording details and off
   const completedSearches = ["completed video", "completed LRCLIB", "completed NetEase"];
   for (const scenario of ["search", "video", "words", "NetEase", "bare title", ...completedSearches,
       "single video", "single LRCLIB", "duplicate video", "unrelated video", "duplicate NetEase", "unlabelled NetEase",
-      ...completedSearches.map((name) => "offline " + name)]) {
-    const offline = scenario.startsWith("offline ");
-    const stage = scenario.replace(/^offline /, "");
+      ...completedSearches.map((name) => "offline " + name),
+      ...["clock", "storage"].flatMap((order) =>
+        ["video", "LRCLIB", "NetEase"].flatMap((site) => ["first " + order + " " + site, "disconnected " + order + " " + site])),
+      "storage single video", "storage single LRCLIB", "storage single NetEase"]) {
+    const offline = /^(offline|disconnected) /.test(scenario);
+    const matchingFirst = /^(first|disconnected) /.test(scenario);
+    const storageFirst = scenario.includes("storage ");
+    const stage = scenario.replace(/^(offline |storage |(?:first|disconnected) (?:clock|storage) )/, "");
     await t.test("a late duration reselects the recording during " + scenario, async (trial) => {
       await clearPlayer();
       network.onLine = true;
       const single = /^(single|duplicate|unrelated|unlabelled) /.test(stage);
-      const completed = single || stage.startsWith("completed");
+      const completed = single || matchingFirst || stage.startsWith("completed");
       const title = "Africa " + scenario;
       const tagged = stage === "bare title" ? title + " (Remastered)" : title;
       const player = { title: tagged, artist: "Toto", tabId: 1, at: 1, playing: true };
@@ -2276,9 +2315,9 @@ test("the open panel tracks the player, including late recording details and off
             { trackName: title, artistName: "Toto", syncedLyrics: "[00:15.00]Take 295" },
             { trackName: title, artistName: "Toto", duration: 295, plainLyrics: "Only plain words" },
           ]);
-          if (stage === "completed LRCLIB") return Response.json(recordings.map((duration, i) => ({
+          if (stage === "completed LRCLIB" || stage === "LRCLIB") return Response.json((matchingFirst ? [295, 340] : recordings).map((duration, i) => ({
             trackName: title, artistName: "Toto", duration: i === 0 ? undefined : duration,
-            syncedLyrics: (i === 0 ? "[00:10.00]" : "[00:15.00]") + "Take " + duration,
+            syncedLyrics: (duration === 340 ? "[00:10.00]" : "[00:15.00]") + "Take " + duration,
           })));
           if (stage !== "bare title") return Response.json([{ trackName: title, artistName: "Toto", plainLyrics: "Fallback" }]);
           if (target.searchParams.get("track_name") !== title) return Response.json([]);
@@ -2300,6 +2339,7 @@ test("the open panel tracks the player, including late recording details and off
                 })),
               },
             }));
+            if (matchingFirst) return Response.json({ contents: results.reverse() });
             if (stage === "single video") return Response.json({ contents: results.slice(1) });
             if (stage === "duplicate video") return Response.json({ contents: [results[1], results[1]] });
             return Response.json({ contents: results });
@@ -2307,7 +2347,7 @@ test("the open panel tracks the player, including late recording details and off
           if (target.pathname.endsWith("/next")) {
             if (single && requests.filter((r) => r.pathname.endsWith("/next")).length > 1) return new Response(null, { status: 503 });
             const index = ids.indexOf(body.videoId);
-            if (stage === "video" && index === 0) {
+            if (scenario === "video" && index === 0) {
               assert.ok(init.signal);
               superseded.push(init.signal);
               await hold();
@@ -2321,13 +2361,16 @@ test("the open panel tracks the player, including late recording details and off
           ] });
         }
         if (target.pathname.endsWith("/api/search/get")) {
+          if (stage === "single video") return Response.json({ result: { songs: [
+            { id: "wrong", name: title, artists: [{ name: "Toto" }], duration: 295000 },
+          ] } });
           if (stage.endsWith("NetEase") && single) {
             const only = { name: title, artists: [{ name: "Toto" }], id: "295", duration: 0 };
             const second = stage === "duplicate NetEase" ? { ...only, duration: 295000 } : { ...only, id: "other" };
-            return Response.json({ result: { songs: [only, second] } });
+            return Response.json({ result: { songs: stage === "single NetEase" ? [only] : [only, second] } });
           }
-          return Response.json({ result: { songs: stage.endsWith("NetEase") ? recordings.map((duration) => ({
-            id: String(duration), name: title, artists: [{ name: "Toto" }], duration: completed && duration === 340 ? 0 : duration * 1000,
+          return Response.json({ result: { songs: stage.endsWith("NetEase") ? (matchingFirst ? [295, 340] : recordings).map((duration, i) => ({
+            id: String(duration), name: title, artists: [{ name: "Toto" }], duration: completed && i === 0 ? 0 : duration * 1000,
           })) : [] } });
         }
         if (target.pathname.endsWith("/song/lyric")) {
@@ -2342,13 +2385,18 @@ test("the open panel tracks the player, including late recording details and off
       changed();
       await settle();
       if (completed) {
-        assert.equal(words.children[0]?.textContent, single ? "Take 295" : "Take 340");
+        assert.equal(words.children[0]?.textContent, single || matchingFirst ? "Take 295" : "Take 340");
         network.onLine = !offline;
         const before = requests.length;
+        if (storageFirst) {
+          session["tab:1"] = { ...player, lengthMs: current.durationMs };
+          changed();
+          await settle();
+        }
         await tick();
         assert.equal(words.children[0]?.classes.has("now"), false, "the live clock must not confirm the first take");
-        if (single) assert.equal(requests.length, before, "one timed recording needs no second search");
-        if (offline) {
+        if (single || matchingFirst) assert.equal(requests.length, before, "the preferred recording needs no second search");
+        if (offline && !matchingFirst) {
           assert.equal(words.children[0]?.textContent, "Take 340", "the words are still readable");
           assert.equal(words.dataset["playback"], undefined);
           assert.equal(requests.length, before);
@@ -2378,7 +2426,7 @@ test("the open panel tracks the player, including late recording details and off
       assert.equal(words.children[0]?.textContent, "Take 295");
       assert.equal(words.children[0]?.classes.has("now"), true);
       assert.equal(requests.length, count);
-      if (stage === "video") assert.equal(cancelled, true, "the replacement completed while the old video request was pending");
+      if (scenario === "video") assert.equal(cancelled, true, "the replacement completed while the old video request was pending");
       if (completed) return;
       assert.equal(requests.filter((url) => url.hostname === "lrclib.net").length, stage === "bare title" ? 2 : 1);
       assert.equal(requests.filter((url) => url.pathname === "/youtubei/v1/search").length, 1);
@@ -2420,17 +2468,17 @@ test("the open panel tracks the player, including late recording details and off
     const before = requests;
     for (let id = 1; id <= 30; id++) await select(1, "cache-" + id);
     assert.equal(requests, before + 30);
-    // Learning the last recording's duration replaces its provisional
-    // lookup. It must not evict a second song to store the same one twice.
+    // Learning the last recording's duration reuses its timing. It must
+    // not request it again or evict a second song for the same recording.
     reportDuration = false;
     await selectWithoutDuration("cache-31");
     await select(1, "cache-31");
     reportDuration = true;
-    assert.equal(requests, before + 32);
+    assert.equal(requests, before + 31);
     await select(1, "cache-2");
-    assert.equal(requests, before + 32);
+    assert.equal(requests, before + 31);
     await select(1, "cache-1");
-    assert.equal(requests, before + 33);
+    assert.equal(requests, before + 32);
   });
 
   await t.test("the panel retries offline translations and restores repeated, skipped and unchanged lines", async () => {

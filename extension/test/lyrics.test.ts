@@ -47,6 +47,20 @@ test("of two timed copies, the one as long as the song playing wins", async () =
   assert.equal(found(await find({ ...AFRICA, lengthMs: 340_000 }, net)).lines[0]?.timeMs, 40_500);
 });
 
+test("a late duration uses the same LRCLIB ranking as a fresh search, including the last sung line", async () => {
+  const row = { trackName: "Africa", artistName: "Toto" };
+  const net = internet([[LRCLIB, JSON.stringify([
+    { ...row, duration: 0, syncedLyrics: "[00:11]First" },
+    { ...row, duration: 295.001, syncedLyrics: "[00:10]Other\n[04:55.00]Last\n[04:56]♪" },
+  ])]]);
+  const sheet = found(await find({ title: AFRICA.title, artist: AFRICA.artist }, net));
+  assert.equal(sheet.lengthMs, undefined);
+  for (const ms of [294999, 295000, 298001, 298002]) {
+    const fresh = found(await find({ ...AFRICA, lengthMs: ms }, net));
+    assert.equal(sheet.prefersOther?.(ms), fresh.words !== sheet.words);
+  }
+});
+
 test("another artist's song of the same name, or another version, is not this one", async () => {
   const net = internet([[LRCLIB, fixture("lrclib-search.json")], ...nothing]);
   const lyrics = await find({ title: "Africa", artist: "Weezer", lengthMs: 280_000 }, net);
@@ -124,7 +138,7 @@ test("a YouTube Music lyrics page without a matching video cannot supply a previ
   assert.equal(answer.source, "youtube_music");
   assert.equal(answer.lines[0]?.text, FIRST_LINE);
   assert.equal("lengthMs" in answer, false);
-  assert.equal(answer.hasOtherTiming, false, "the player supplied the video ID");
+  assert.equal(answer.prefersOther?.(295000), false, "the player supplied the video ID");
 });
 
 test("with no video to go by, YouTube Music's search finds it", async () => {
@@ -174,7 +188,7 @@ test("one NetEase match without a duration has no other recording to choose", as
   ]);
   const lyrics = found(await find(AFRICA, net));
   assert.equal(lyrics.lengthMs, undefined);
-  assert.equal(lyrics.hasOtherTiming, false);
+  assert.equal(lyrics.prefersOther?.(295000), false);
 });
 
 test("a missing NetEase lyric object leaves the earlier plain words available", async () => {
