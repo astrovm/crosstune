@@ -11,9 +11,11 @@ import kotlin.math.ceil
  */
 internal class YouTubeMusicAdEnd {
     data class Item(val title: String?, val artist: String?, val length: Long, val queueId: Long?) {
-        fun sameTrack(other: Item): Boolean =
+        // The next report can omit a known queue number. A newly supplied
+        // number cannot claim a transition observed on an unidentified item.
+        fun continuesWith(other: Item): Boolean =
             title == other.title && artist == other.artist &&
-                (queueId == other.queueId || queueId == null || other.queueId == null)
+                (queueId == other.queueId || other.queueId == null)
 
         fun sameMetadata(other: Item): Boolean =
             title == other.title && artist == other.artist && abs(length - other.length) <= SteadyLengths.SAME_MS
@@ -41,6 +43,8 @@ internal class YouTubeMusicAdEnd {
     ) {
         // Only progress beyond the observed position can justify backdating a resume.
         val originPosition: Long get() = if (earliestTarget == null) 0 else clock.positionMs
+
+        fun accepts(position: Long): Boolean = earliestTarget == null || position >= earliestTarget - SAME_CLOCK_MS
     }
     private data class End(
         val at: Long,
@@ -52,12 +56,12 @@ internal class YouTubeMusicAdEnd {
         val deadlineElapsed: Long,
         private val bufferedPosition: Long? = null,
     ) {
-        val resumePosition: Long get() {
-            val target = first?.earliestTarget
-            // A stall on the ad clock does not represent progress to the episode target.
-            if (target != null && bufferedPosition != null && bufferedPosition < target) return first.originPosition
-            return bufferedPosition ?: first?.originPosition ?: 0
-        }
+        val resumePosition: Long get() = bufferedPosition ?: first?.originPosition ?: 0
+
+        // A stale ad position must not erase the last valid episode stall.
+        // Use the same rounding tolerance for a stall as for a playing restart.
+        fun buffering(position: Long): End =
+            copy(bufferedPosition = if (first == null || first.accepts(position)) position else resumePosition)
 
         // The player can report the episode length while its clock still
         // shows the last position in the ad. This is a wait, not a reset.
@@ -89,7 +93,7 @@ internal class YouTubeMusicAdEnd {
      * when the new start is confirmed, so a tentative length change cannot erase a saved length.
      */
     fun heard(item: Item, clock: PlaybackClock?, at: Long, elapsed: Long, pause: PlaybackClock? = null): Item? {
-        val same = last?.takeIf { it.item.sameTrack(item) }
+        val same = last?.takeIf { it.item.continuesWith(item) }
         val current = record(item, clock, same, elapsed)
         val previous = same?.takeUnless { it.inherited }
         if (previous == null || clock == null) {
@@ -203,7 +207,7 @@ internal class YouTubeMusicAdEnd {
     // Require playback of this item before remembering its first pause.
     private fun rememberPause(previous: Report?, current: Report, pause: PlaybackClock?): Pause? = when {
         previous == null || pause == null -> null
-        previous.pauseClock != null && previous.saved.queueId == current.saved.queueId -> {
+        previous.pauseClock != null -> {
             // Both callbacks can read one snapshot with the new duration.
             // Only attribute that pause to the old item if its clock agrees.
             when {
@@ -217,11 +221,8 @@ internal class YouTubeMusicAdEnd {
         else -> paused?.takeIf { it.clock.positionMs == pause.positionMs }?.onItem(current)
     }
 
-    private fun Pause.onItem(current: Report): Pause? = when {
-        saved.queueId != current.saved.queueId -> null
-        saved == current.saved -> copy(length = current.item.length)
-        else -> this
-    }
+    private fun Pause.onItem(current: Report): Pause =
+        if (saved == current.saved) copy(length = current.item.length) else this
 
     // The old ad may buffer in place through the duration change. Only a
     // rewind can establish a buffering position belonging to the next song.
@@ -255,8 +256,12 @@ internal class YouTubeMusicAdEnd {
     // An ad can finish on either side of its reported end. Allow that discrepancy
     // when comparing a projected target with a possible rewind. It is not playback
     // time and must never extend the deadline or change the reported position.
-    private fun PlaybackClock.midrollTarget(old: Item, before: PlaybackClock, metadataAt: Long = atMs): Long? {
-        if (old.length >= LONGEST_AD_MS || positionMs - old.length <= SteadyLengths.SAME_MS || !before.reachesEnd(old, atMs)) return null
+    private fun PlaybackClock.midrollTarget(old: Item, before: PlaybackClock, metadataAt: Long = atMs, stalled: Boolean = false): Long? {
+        if (old.length >= LONGEST_AD_MS || positionMs - old.length <= SteadyLengths.SAME_MS) return null
+        // An end confirmed by both the playing clock and a stall remains
+        // complete while the episode loads. Do not project the ad through it.
+        if (stalled) return positionAt(metadataAt)
+        if (!before.reachesEnd(old, atMs)) return null
         val adEnd = before.atMs + ((old.length - before.positionMs) / before.speed.toDouble()).toLong()
         return positionAt(minOf(metadataAt, atMs - abs(atMs - adEnd)))
     }
@@ -269,10 +274,10 @@ internal class YouTubeMusicAdEnd {
 
     // Metadata can arrive first, while the old clock still plays.
     private fun End.withFirst(clock: PlaybackClock, elapsed: Long): End {
-        val target = clock.midrollTarget(old, ad, deadlineElapsed - AD_END_MS)
+        val target = clock.midrollTarget(old, ad, deadlineElapsed - AD_END_MS, stalledAtEnd)
         val reset = when {
             target != null -> Reset(at, clock, earliestTarget = target)
-            ad.reachesEnd(old, clock.start()) && clock.nearStart(elapsed) -> Reset(at, clock)
+            (stalledAtEnd || ad.reachesEnd(old, clock.start())) && clock.nearStart(elapsed) -> Reset(at, clock)
             else -> return this
         }
         return copy(first = reset, bufferedPosition = null)
@@ -285,13 +290,15 @@ internal class YouTubeMusicAdEnd {
         // A refresh can read the clock after the deadline. Count only playback since
         // the target when reconstructing the restart time.
         val origin = clock.start(current.resumePosition)
-        if (!pending.matches(item) || origin >= pending.deadlineElapsed) {
+        // heard already discarded the wait on a queue change, and replaced
+        // it on a change of recording. Only the time limit remains here.
+        if (origin >= pending.deadlineElapsed) {
             end = null
             return null
         }
         if (!clock.playing) {
             // A resume can project only the progress made since the last stall.
-            end = current.copy(bufferedPosition = clock.positionMs)
+            end = current.buffering(clock.positionMs)
             return null
         }
         if (first == null) {
@@ -303,7 +310,8 @@ internal class YouTubeMusicAdEnd {
         if (restart != null && identified) {
             end = null
             if (!first.fits(item)) return null
-            if (first.earliestTarget != null && (!restart.inEpisode(item) || restart.positionMs < first.earliestTarget - SAME_CLOCK_MS)) return null
+            if (first.earliestTarget != null && !restart.inEpisode(item)) return null
+            if (!first.accepts(restart.positionMs)) return null
             return pending.saved
         }
         // The target is fixed, but a continuous rate change sets the slope for later reads.

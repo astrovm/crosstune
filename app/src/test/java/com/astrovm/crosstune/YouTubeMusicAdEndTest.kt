@@ -1423,6 +1423,86 @@ class YouTubeMusicAdEndTest {
         }
     }
 
+    @Test
+    fun aCompletedAdStopsAdvancingWhileTheEpisodeBuffers() {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        for (withAdReport in listOf(true, false)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            val stall = PlaybackClock(30_000, 40_500, playing = false)
+            if (withAdReport) history.heard(ad, stall, 40_500, 40_500)
+            history.heard(episode, stall, 40_510, 40_510)
+            assertTrue(history.waitsFor(episode))
+            history.heard(episode, PlaybackClock(40_000, 41_600), 41_600, 41_600)
+            assertEquals(ad, history.heard(episode, PlaybackClock(40_000, 41_900), 41_900, 41_900))
+        }
+    }
+
+    @Test
+    fun aStaleAdStallCannotReplaceAnEpisodeBufferPosition() {
+        val history = YouTubeMusicAdEnd()
+        val episode = item(240_000)
+        history.heard(item(30_000), PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(episode, PlaybackClock(40_000, 40_000), 40_000, 40_000)
+        history.heard(episode, PlaybackClock(40_400, 40_400, playing = false), 40_400, 40_400)
+        history.heard(episode, PlaybackClock(30_000, 41_499, playing = false), 41_499, 41_499)
+        assertNull(history.heard(episode, PlaybackClock(40_400, 41_500), 41_500, 41_500))
+    }
+
+    @Test
+    fun aStallWithinTheClockToleranceCanDateAProjectedEpisodeRestart() {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        for (gap in listOf(20L, SAME_CLOCK_MS, SAME_CLOCK_MS + 1)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(episode, PlaybackClock(40_000, 40_000), 40_000, 40_000)
+            history.heard(episode, PlaybackClock(40_000 - gap, 40_100, playing = false), 40_100, 40_100)
+            val expected = if (gap <= SAME_CLOCK_MS) ad else null
+            assertEquals("gap $gap", expected, history.heard(episode, PlaybackClock(40_000, 41_500), 41_500, 41_500))
+        }
+    }
+
+    @Test
+    fun aNewQueueNumberAndDurationCannotClaimAnUnknownItemsReset() {
+        val old = item(120_000).copy(queueId = null)
+        val next = item(240_000, 27)
+        for (target in listOf(140_000L, 0L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000)
+            val first = PlaybackClock(target, 130_000)
+            history.heard(old, first, 130_000, 130_000)
+            history.heard(next, first, 130_010, 130_010)
+            assertNull(history.heard(next, PlaybackClock(target, 130_500), 130_500, 130_500))
+        }
+    }
+
+    @Test
+    fun aSongCanStartFromZeroAfterTheAdHasStoppedForBuffering() {
+        val ad = item(30_000)
+        val song = item(240_000)
+        for (delay in listOf(1_499L, 1_500L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(song, PlaybackClock(30_000, 40_500, playing = false), 40_510, 40_510)
+            history.heard(song, PlaybackClock(0, 41_600), 41_600, 41_600)
+            val at = 40_510 + delay
+            val expected = if (delay < AD_END_MS) ad else null
+            assertEquals(expected, history.heard(song, PlaybackClock(0, at), at, at))
+        }
+    }
+
+    @Test
+    fun aStalledAdCannotTurnARewindToAnEarlierEpisodePositionIntoARestart() {
+        val history = YouTubeMusicAdEnd()
+        val episode = item(240_000)
+        history.heard(item(30_000), PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(episode, PlaybackClock(30_000, 40_500, playing = false), 40_510, 40_510)
+        history.heard(episode, PlaybackClock(40_000, 41_600), 41_600, 41_600)
+        assertNull(history.heard(episode, PlaybackClock(35_000, 41_900), 41_900, 41_900))
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
