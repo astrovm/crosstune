@@ -1341,7 +1341,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         gradlew = Path(env["FAKE_GRADLEW"])
         gradlew.write_text('#!/bin/sh\necho "$PWD $*" >> "$FAKE_DIR/ran"\necho "${GRADLE_OPTS:-}" >> "$FAKE_DIR/gradle_opts"\nexit 0\n')
         build_jvm = "-Dorg.gradle.jvmargs=-Xmx2048m -XX:+UseSerialGC -XX:MaxHeapFreeRatio=20 -XX:MinHeapFreeRatio=10 -XX:ReservedCodeCacheSize=64m -Dfile.encoding=UTF-8"
-        test_jvm = "-Dorg.gradle.jvmargs=-Xmx768m -XX:+UseSerialGC -XX:MaxHeapFreeRatio=20 -XX:MinHeapFreeRatio=10 -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Dfile.encoding=UTF-8"
+        test_jvm = "-Dorg.gradle.jvmargs=-Xmx768m -XX:+UseSerialGC -XX:MaxHeapFreeRatio=20 -XX:MinHeapFreeRatio=10 -XX:-ShrinkHeapInSteps -XX:TrimNativeHeapInterval=5000 -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Dfile.encoding=UTF-8"
         build_tasks = ("compileDebugKotlin", "compileDebugUnitTestKotlin",
                        "lintAnalyzeDebug", "lintAnalyzeDebugAndroidTest", "lintAnalyzeDebugUnitTest", "lintDebug",
                        "assembleDebug", "compileReleaseKotlin", "assembleRelease")
@@ -1441,17 +1441,28 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
 
     def test_small_mac_test_init_script_caps_test_workers_without_changing_growth_tests(self):
         script = (BOX.parent / "small-mac-tests.init.gradle").read_text()
+        # A Test task's doFirst runs in the Gradle daemon before it forks a worker.
+        guard = 'if (t.name != "growthTests") { t.doFirst { System.gc() }'
+        _, found, remaining = " ".join(script.split()).partition(guard)
+        self.assertEqual(found, guard)
+        self.assertEqual(script.count("System.gc()"), 1)
+        # The worker assignments and jvmArgs call must all precede the guard's closing brace.
+        guarded, closing, _ = remaining.partition("}")
+        self.assertEqual(closing, "}")
         for expected in (
-            'if (t.name != "growthTests")',
-            't.maxHeapSize = "1408m"',
+            't.maxHeapSize = "1024m"',
             't.maxParallelForks = 1',
-            't.forkEvery = 10L',
+            't.forkEvery = 3L',
             '"-XX:+UseSerialGC"',
             '"-XX:MaxHeapFreeRatio=20"',
             '"-XX:MinHeapFreeRatio=10"',
+            '"-XX:-ShrinkHeapInSteps"',
+            '"-XX:TrimNativeHeapInterval=5000"',
+            '"-XX:TieredStopAtLevel=1"',
             '"-XX:ReservedCodeCacheSize=64m"',
         ):
-            self.assertIn(expected, script)
+            self.assertIn(expected, guarded)
+            self.assertEqual(script.count(expected), 1)
 
     def test_the_sdk_override_applies_when_each_checkout_names_a_host_sdk(self):
         roots = (self.checkout("a"), self.checkout("b"))

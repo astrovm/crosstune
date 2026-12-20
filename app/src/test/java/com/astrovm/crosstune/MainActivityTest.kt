@@ -137,17 +137,14 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-@RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "w411dp-h2000dp")
-class MainActivityTest {
+internal abstract class MainActivityFixture {
 
     @get:Rule
     val composeRule = createEmptyComposeRule()
 
-    private val app: Application = ApplicationProvider.getApplicationContext()
-    private val fake = FakeSpotify()
-    private val morpheMusic = "app.morphe.android.apps.youtube.music"
-    private var controller: ActivityController<MainActivity>? = null
+    protected val app: Application = ApplicationProvider.getApplicationContext()
+    protected val fake = FakeSpotify()
+    protected var controller: ActivityController<MainActivity>? = null
 
     @Before
     fun setUp() {
@@ -184,6 +181,201 @@ class MainActivityTest {
         MainActivity.widgetsUpdater = widgetsUpdaterAsShipped
         CheckLimits.process = CheckLimits()
     }
+
+    /**
+     * Waits for [condition], meanwhile running what background work hands back to the main thread,
+     * which Compose's own wait leaves queued until something else runs it: on a slow machine, words
+     * found in the background never reached the screen.
+     */
+    protected fun waitUntil(timeoutMs: Long, condition: () -> Boolean) =
+        composeRule.waitUntilRunningMain(timeoutMs, condition)
+
+    protected fun launch(intent: Intent = Intent(Intent.ACTION_MAIN)): MainActivity {
+        if (intent.component == null) intent.setClass(app, MainActivity::class.java)
+        val built = Robolectric.buildActivity(MainActivity::class.java, intent).setup()
+        controller = built
+        composeRule.waitForIdle()
+        return built.get()
+    }
+
+    protected fun string(id: Int, vararg args: Any): String = app.getString(id, *args)
+
+    protected fun prefs() = app.getSharedPreferences("crosstune_preferences", Context.MODE_PRIVATE)
+
+    protected fun click(text: String) {
+        val action = resultActionText(text)
+        val button = hasText(action) or hasContentDescription(action)
+        // A song's rarer tools, like Copy, are behind its card's ⋮.
+        if (composeRule.onAllNodes(button).fetchSemanticsNodes().isEmpty()) openMore()
+        composeRule.onNode(button).performClick()
+        composeRule.waitForIdle()
+    }
+
+    /** Opens the menu behind a song card's ⋮. */
+    protected fun openMore() {
+        composeRule.onNodeWithContentDescription(string(R.string.more_button)).performClick()
+        composeRule.waitForIdle()
+    }
+
+    /** With only a search where it opens, "Open in" a destination is its Search; source buttons keep Open. */
+    protected fun resultActionText(text: String): String {
+        if (composeRule.onAllNodes(hasText(text) or hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty()) return text
+        val service = MusicService.entries.firstOrNull { string(it.openLabelRes) == text }
+        val custom = DestinationStore(prefs()).customDestinations().firstOrNull { string(R.string.open_in_custom, it.name) == text }
+        val label = service?.let { string(it.labelRes) } ?: custom?.name ?: return text
+        return string(R.string.search_in_destination, label)
+    }
+
+    /**
+     * Waits for the song's card, after a tap that asks the network: [FakeSpotify.client] answers on threads of its own, which
+     * the tap's idle doesn't wait for. Even a song from Recent may ask, for a cover it has none of.
+     */
+    protected fun waitForResult() {
+        waitUntil(TIMEOUT_MS) { composeRule.onAllNodesWithTag(RESULT_TAG).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    protected fun typeUrl(value: String) {
+        composeRule.onNode(hasSetTextAction()).performTextReplacement(value)
+        composeRule.waitForIdle()
+    }
+
+    protected fun waitForText(text: String) {
+        waitUntil(TIMEOUT_MS) {
+            composeRule.onAllNodesWithTextCount(text) > 0
+        }
+    }
+
+    protected fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllNodesWithTextCount(text: String): Int =
+        onAllNodes(androidx.compose.ui.test.hasText(text)).fetchSemanticsNodes().size
+
+    protected fun nextStartedActivity(): Intent? = shadowOf(app).nextStartedActivity
+
+    protected fun respondWithTrack(title: String?, description: String?) {
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage(title, description)) }
+    }
+
+    /** Opens Settings, on one of its pages when named, as its row is. */
+    protected fun openSettings(page: Int? = null) {
+        click(string(R.string.settings_button))
+        if (page != null) {
+            composeRule.onNode(hasText(string(page)) and hasClickAction()).performScrollTo().performClick()
+            composeRule.waitForIdle()
+        }
+    }
+
+    protected fun dynamicShortcuts(): List<ShortcutInfo> = app.getSystemService(ShortcutManager::class.java).dynamicShortcuts
+
+    protected fun waitUntil(condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (!condition() && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(20L)
+        }
+        assertTrue("condition not met; requests=${fake.requestedUrls}", condition())
+    }
+
+    protected fun resolveTyped(input: String = TRACK_ID) {
+        typeUrl(input)
+        click(string(R.string.resolve_button))
+        waitForResult()
+    }
+
+    /** A song whose words come timed, at 1, 20 and 40 seconds in, from a music app the test plays, the [microphone] allowed. */
+    protected fun timedSong(restricted: Boolean = false, microphone: Boolean = true): FakePlayback {
+        val playback = FakePlayback().apply { this.restricted = restricted }
+        MainActivity.playbackFactory = { playback }
+        if (microphone) shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val words = """[{"trackName":"Dakare Ni Kita Onna","artistName":"Kingo Hamada","plainLyrics":"One\nTwo\nThree",""" +
+            """"syncedLyrics":"[00:01.00] One\n[00:20.00] Two\n[00:40.00] Three"}]"""
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") FakeSpotify.html(request, words)
+            else FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""")
+        }
+        launch()
+        resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
+        click(string(R.string.lyrics_button))
+        return playback
+    }
+
+    companion object {
+        /** What redraws the widgets before any test changes it, put back after each, and run by the test that counts. */
+        val widgetsUpdaterAsShipped: suspend (Context) -> Unit = MainActivity.widgetsUpdater
+        const val TRACK_ID = "11dFghVXANMlKmJXsNCbNl"
+        const val TIMEOUT_MS = 5_000L
+    }
+}
+
+// Robolectric keeps each Android runtime for the life of its worker. Let Gradle run
+// Android 8 and 10 separately from the four newer runtimes on small Macs (Issue #936).
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h2000dp")
+internal class OlderAndroidActivityTest : MainActivityFixture() {
+    @OptIn(ExperimentalGlanceApi::class)
+    @Test
+    @Config(sdk = [26])
+    fun belowAndroid13APickedLanguageIsSavedAndTheShortcutsAndAWidgetDrawingTakeIt() {
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        respondWithTrack("No Cover", "Artist · Song")
+        val activity = launch()
+        assertFalse(activity.isDestroyed)
+        resolveTyped()
+        waitUntil(TIMEOUT_MS) { dynamicShortcuts().size == 4 }
+        fun labels() = dynamicShortcuts().sortedBy { it.rank }.map { it.shortLabel.toString() }
+        val drawn = java.util.concurrent.LinkedBlockingQueue<android.widget.RemoteViews>()
+        // The test drives the activity on Main. Give Glance a serial dispatcher of its own so it
+        // can't copy the widget in the middle of composing it (Issue #1594).
+        val widget = CoroutineScope(Dispatchers.Default.limitedParallelism(1)).launch {
+            LyricsWidget().runComposition(app, sizes = listOf(DpSize(40.dp, 40.dp))).collect { drawn.put(it) }
+        }
+        try {
+            fun says(word: String): Boolean {
+                val views = drawn.poll() ?: return false
+                return views.apply(app, android.widget.FrameLayout(app)).let { root ->
+                    generateSequence(listOf<android.view.View>(root)) { level -> level.flatMap { (it as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).map(g::getChildAt) }.orEmpty() }.ifEmpty { null } }
+                        .flatten().any { it.contentDescription?.toString() == word }
+                }
+            }
+            waitUntil(TIMEOUT_MS) { says(string(R.string.widget_lyrics_label)) }
+
+            openSettings()
+            composeRule.onNodeWithText(string(R.string.setting_language)).performScrollTo().performClick()
+            composeRule.onNodeWithText("Deutsch").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(activity.isDestroyed)
+            // Saved by Crosstune, as Android 8 has nowhere to keep it.
+            assertEquals("de", prefs().getString("language", null))
+            waitUntil(TIMEOUT_MS) { labels() == listOf("No Cover", "Deezer", "Link teilen", "Song zeigen") }
+            waitUntil(TIMEOUT_MS) { says("Songtext") }
+        } finally {
+            runBlocking { widget.cancelAndJoin() }
+            prefs().edit().remove("language").commit()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun beforeAndroid11ShareSheetTargetsAreNotKeptLongLived() {
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        launch()
+        waitUntil(TIMEOUT_MS) { dynamicShortcuts().isNotEmpty() }
+        assertEquals("Deezer", dynamicShortcuts().minBy { it.rank }.shortLabel)
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun beforeAndroid11AllowOpensTheListOfAppsThatMaySeeWhatPlays() {
+        timedSong()
+        waitForText(string(R.string.lyrics_follow_allow))
+        click(string(R.string.follow_turn_on))
+        click(string(R.string.fix_open_settings))
+        assertEquals(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS, checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.action)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h2000dp")
+internal class MainActivityTest : MainActivityFixture() {
+    private val morpheMusic = "app.morphe.android.apps.youtube.music"
 
     // region helpers
 
@@ -274,28 +466,8 @@ class MainActivityTest {
     }
 
     /** What the Quick Settings tile and launcher shortcut send. */
-    /**
-     * Waits for [condition], meanwhile running what background work hands back to the main thread,
-     * which Compose's own wait leaves queued until something else runs it: on a slow machine, words
-     * found in the background never reached the screen.
-     */
-    private fun waitUntil(timeoutMs: Long, condition: () -> Boolean) =
-        composeRule.waitUntilRunningMain(timeoutMs, condition)
-
     private fun pasteIntent() =
         Intent(MainActivity.ACTION_PASTE_FROM_CLIPBOARD).setClassName(app, MainActivity.PASTE_ALIAS)
-
-    private fun launch(intent: Intent = Intent(Intent.ACTION_MAIN)): MainActivity {
-        if (intent.component == null) intent.setClass(app, MainActivity::class.java)
-        val built = Robolectric.buildActivity(MainActivity::class.java, intent).setup()
-        controller = built
-        composeRule.waitForIdle()
-        return built.get()
-    }
-
-    private fun string(id: Int, vararg args: Any): String = app.getString(id, *args)
-
-    private fun prefs() = app.getSharedPreferences("crosstune_preferences", Context.MODE_PRIVATE)
 
     /** Lets an app's song play on long enough to be taken for it, see [SONG_HELD_MS]. */
     private fun playsOn() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SONG_HELD_MS))
@@ -304,30 +476,6 @@ class MainActivityTest {
     private fun clickResultText() {
         composeRule.onNodeWithTag(RESULT_TEXT_TAG).performClick()
         composeRule.waitForIdle()
-    }
-
-    private fun click(text: String) {
-        val action = resultActionText(text)
-        val button = hasText(action) or hasContentDescription(action)
-        // A song's rarer tools, like Copy, are behind its card's ⋮.
-        if (composeRule.onAllNodes(button).fetchSemanticsNodes().isEmpty()) openMore()
-        composeRule.onNode(button).performClick()
-        composeRule.waitForIdle()
-    }
-
-    /** Opens the menu behind a song card's ⋮. */
-    private fun openMore() {
-        composeRule.onNodeWithContentDescription(string(R.string.more_button)).performClick()
-        composeRule.waitForIdle()
-    }
-
-    /** With only a search where it opens, "Open in" a destination is its Search; source buttons keep Open. */
-    private fun resultActionText(text: String): String {
-        if (composeRule.onAllNodes(hasText(text) or hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty()) return text
-        val service = MusicService.entries.firstOrNull { string(it.openLabelRes) == text }
-        val custom = DestinationStore(prefs()).customDestinations().firstOrNull { string(R.string.open_in_custom, it.name) == text }
-        val label = service?.let { string(it.labelRes) } ?: custom?.name ?: return text
-        return string(R.string.search_in_destination, label)
     }
 
     /**
@@ -369,14 +517,6 @@ class MainActivityTest {
         composeRule.onNodeWithTag(RESULT_TAG).assertDoesNotExist()
     }
 
-    /**
-     * Waits for the song's card, after a tap that asks the network: [FakeSpotify.client] answers on threads of its own, which
-     * the tap's idle doesn't wait for. Even a song from Recent may ask, for a cover it has none of.
-     */
-    private fun waitForResult() {
-        waitUntil(TIMEOUT_MS) { composeRule.onAllNodesWithTag(RESULT_TAG).fetchSemanticsNodes().isNotEmpty() }
-    }
-
     private fun waitForDestinationReady() {
         // Copy and Share are behind ⋮, so what's in sight says it: the card, no longer looking for the song.
         waitUntil(TIMEOUT_MS) {
@@ -384,22 +524,8 @@ class MainActivityTest {
         }
     }
 
-    private fun typeUrl(value: String) {
-        composeRule.onNode(hasSetTextAction()).performTextReplacement(value)
-        composeRule.waitForIdle()
-    }
-
     private fun waitForDescription(label: String) =
         waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(hasContentDescription(label)).fetchSemanticsNodes().isNotEmpty() }
-
-    private fun waitForText(text: String) {
-        waitUntil(TIMEOUT_MS) {
-            composeRule.onAllNodesWithTextCount(text) > 0
-        }
-    }
-
-    private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllNodesWithTextCount(text: String): Int =
-        onAllNodes(androidx.compose.ui.test.hasText(text)).fetchSemanticsNodes().size
 
     /**
      * Resolved titles also appear in the history list, so any matching node counts. It may still be
@@ -425,12 +551,6 @@ class MainActivityTest {
         composeRule.onNode(hasText(text) or hasContentDescription(text)).assertDoesNotExist()
     }
 
-    private fun nextStartedActivity(): Intent? = shadowOf(app).nextStartedActivity
-
-    private fun respondWithTrack(title: String?, description: String?) {
-        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage(title, description)) }
-    }
-
     private fun browserFilter() = IntentFilter(Intent.ACTION_VIEW).apply {
         addCategory(Intent.CATEGORY_DEFAULT)
         addCategory(Intent.CATEGORY_BROWSABLE)
@@ -442,15 +562,6 @@ class MainActivityTest {
         click(string(R.string.settings_button))
         block()
         click(string(R.string.back_button))
-    }
-
-    /** Opens Settings, on one of its pages when named, as its row is. */
-    private fun openSettings(page: Int? = null) {
-        click(string(R.string.settings_button))
-        if (page != null) {
-            composeRule.onNode(hasText(string(page)) and hasClickAction()).performScrollTo().performClick()
-            composeRule.waitForIdle()
-        }
     }
 
     /** In Settings, picks what opening a link does. */
@@ -3372,8 +3483,6 @@ class MainActivityTest {
         assertEquals("com.google.android.apps.youtube.music", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.`package`)
     }
 
-    private fun dynamicShortcuts(): List<ShortcutInfo> = app.getSystemService(ShortcutManager::class.java).dynamicShortcuts
-
     @Test
     fun recentSongsAreOfferedOnTheLauncherIconUntilHistoryIsCleared() {
         // No app picked, so the share sheet's own entries aren't there, and the song's all there is.
@@ -3494,48 +3603,6 @@ class MainActivityTest {
         AppLanguage.set(checkNotNull(controller) { "Expected controller to be non-null" }.get(), null)
     }
 
-    @OptIn(ExperimentalGlanceApi::class)
-    @Test
-    @Config(sdk = [26])
-    fun belowAndroid13APickedLanguageIsSavedAndTheShortcutsAndAWidgetDrawingTakeIt() {
-        prefs().edit().putString("default_target", "DEEZER").commit()
-        respondWithTrack("No Cover", "Artist · Song")
-        val activity = launch()
-        assertFalse(activity.isDestroyed)
-        resolveTyped()
-        waitUntil(TIMEOUT_MS) { dynamicShortcuts().size == 4 }
-        fun labels() = dynamicShortcuts().sortedBy { it.rank }.map { it.shortLabel.toString() }
-        val drawn = java.util.concurrent.LinkedBlockingQueue<android.widget.RemoteViews>()
-        // The test drives the activity on Main. Give Glance a serial dispatcher of its own so it
-        // can't copy the widget in the middle of composing it (Issue #1594).
-        val widget = CoroutineScope(Dispatchers.Default.limitedParallelism(1)).launch {
-            LyricsWidget().runComposition(app, sizes = listOf(DpSize(40.dp, 40.dp))).collect { drawn.put(it) }
-        }
-        try {
-            fun says(word: String): Boolean {
-                val views = drawn.poll() ?: return false
-                return views.apply(app, android.widget.FrameLayout(app)).let { root ->
-                    generateSequence(listOf<android.view.View>(root)) { level -> level.flatMap { (it as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).map(g::getChildAt) }.orEmpty() }.ifEmpty { null } }
-                        .flatten().any { it.contentDescription?.toString() == word }
-                }
-            }
-            waitUntil(TIMEOUT_MS) { says(string(R.string.widget_lyrics_label)) }
-
-            openSettings()
-            composeRule.onNodeWithText(string(R.string.setting_language)).performScrollTo().performClick()
-            composeRule.onNodeWithText("Deutsch").performClick()
-            shadowOf(Looper.getMainLooper()).idle()
-            assertTrue(activity.isDestroyed)
-            // Saved by Crosstune, as Android 8 has nowhere to keep it.
-            assertEquals("de", prefs().getString("language", null))
-            waitUntil(TIMEOUT_MS) { labels() == listOf("No Cover", "Deezer", "Link teilen", "Song zeigen") }
-            waitUntil(TIMEOUT_MS) { says("Songtext") }
-        } finally {
-            runBlocking { widget.cancelAndJoin() }
-            prefs().edit().remove("language").commit()
-        }
-    }
-
     @Test
     fun onAPhoneWithNothingToUnlockTheScreenWakesForSpotifysNextSongOnceSet() {
         launch()
@@ -3594,15 +3661,6 @@ class MainActivityTest {
         composeRule.onNodeWithText(string(R.string.visuals_list_summary, names.size - 1, names.size)).assertIsDisplayed()
         // How dark they are is set over them, not here.
         assertEquals(0, composeRule.onAllNodes(hasContentDescription(string(R.string.visuals_brightness))).fetchSemanticsNodes().size)
-    }
-
-    @Test
-    @Config(sdk = [29])
-    fun beforeAndroid11ShareSheetTargetsAreNotKeptLongLived() {
-        prefs().edit().putString("default_target", "DEEZER").commit()
-        launch()
-        waitUntil(TIMEOUT_MS) { dynamicShortcuts().isNotEmpty() }
-        assertEquals("Deezer", dynamicShortcuts().minBy { it.rank }.shortLabel)
     }
 
     private fun sharedFromTopRow(entry: String) = Intent(Intent.ACTION_SEND).apply {
@@ -5080,15 +5138,6 @@ class MainActivityTest {
 
     // region lifecycle and error handling
 
-    private fun waitUntil(condition: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + TIMEOUT_MS
-        while (!condition() && System.currentTimeMillis() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(20L)
-        }
-        assertTrue("condition not met; requests=${fake.requestedUrls}", condition())
-    }
-
     private fun trackLink() = Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/track/$TRACK_ID"))
 
     @Test
@@ -5274,12 +5323,6 @@ class MainActivityTest {
     // endregion
 
     // region features
-
-    private fun resolveTyped(input: String = TRACK_ID) {
-        typeUrl(input)
-        click(string(R.string.resolve_button))
-        waitForResult()
-    }
 
     @Test
     fun lyricsFromAMusicLinkUseTheMatchedYouTubeRecordingsWords() {
@@ -6624,23 +6667,6 @@ class MainActivityTest {
         assertEquals(MusicService.TIDAL.packageName, phone.songsAsked.single().second)
     }
 
-    /** A song whose words come timed, at 1, 20 and 40 seconds in, from a music app the test plays, the [microphone] allowed. */
-    private fun timedSong(restricted: Boolean = false, microphone: Boolean = true): FakePlayback {
-        val playback = FakePlayback().apply { this.restricted = restricted }
-        MainActivity.playbackFactory = { playback }
-        if (microphone) shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
-        val words = """[{"trackName":"Dakare Ni Kita Onna","artistName":"Kingo Hamada","plainLyrics":"One\nTwo\nThree",""" +
-            """"syncedLyrics":"[00:01.00] One\n[00:20.00] Two\n[00:40.00] Three"}]"""
-        fake.handler = { request ->
-            if (request.url.host == "lrclib.net") FakeSpotify.html(request, words)
-            else FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""")
-        }
-        launch()
-        resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
-        click(string(R.string.lyrics_button))
-        return playback
-    }
-
     private fun assertLit(line: String) =
         composeRule.onNode(hasText(line) and SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).assertExists()
 
@@ -7299,16 +7325,6 @@ class MainActivityTest {
         } finally {
             MainActivity.hearingFactory = null
         }
-    }
-
-    @Test
-    @Config(sdk = [29])
-    fun beforeAndroid11AllowOpensTheListOfAppsThatMaySeeWhatPlays() {
-        timedSong()
-        waitForText(string(R.string.lyrics_follow_allow))
-        click(string(R.string.follow_turn_on))
-        click(string(R.string.fix_open_settings))
-        assertEquals(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS, checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.action)
     }
 
     @Test
@@ -10438,12 +10454,8 @@ class MainActivityTest {
     // endregion
 
     private companion object {
-        /** What redraws the widgets before any test changes it, put back after each, and run by the test that counts. */
-        val widgetsUpdaterAsShipped: suspend (Context) -> Unit = MainActivity.widgetsUpdater
         const val UPDATE_APK = "https://github.com/astrovm/crosstune/releases/download/v99.0.0/Crosstune-v99.0.0.apk"
-        const val TRACK_ID = "11dFghVXANMlKmJXsNCbNl"
         const val OTHER_TRACK_ID = "0VjIjW4GlUZAMYd2vXMi3b"
-        const val TIMEOUT_MS = 5_000L
         const val NOW_PLAYING_SHARE = "A Song by Example Band\nhttps://www.google.com/search?q=A+Song+by+Example+Band"
     }
 
