@@ -33,9 +33,21 @@ test("the lyrics add only the two sites that won't answer otherwise", () => {
   assert.ok(!hosts.some((host) => host.includes("lrclib") || host.includes("sscdn")));
 });
 
-test("the content script runs only on music sites the extension already reads", () => {
+test("Amazon Music plays songs but its links are not redirected", () => {
+  for (const manifest of [chrome, firefox]) {
+    const [script] = manifest["content_scripts"] as { matches: string[] }[];
+    assert.ok(script?.matches.includes("https://music.amazon.com/*"));
+    assert.ok((manifest["host_permissions"] as string[]).includes("https://music.amazon.com/*"));
+  }
+  assert.ok(!WATCHED_HOSTS.some((host) => host.endsWith("amazon.com")));
+});
+
+test("the content script runs only on the music sites, each with host permission", () => {
   const watched: readonly string[] = WATCHED_HOSTS;
-  for (const host of PLAYER_HOSTS) assert.ok(watched.includes(host), host);
+  for (const host of PLAYER_HOSTS) {
+    assert.ok(host === "music.amazon.com" || watched.includes(host), host);
+    assert.ok((chrome["host_permissions"] as string[]).includes(`https://${host}/*`));
+  }
   const [script] = chrome["content_scripts"] as { matches: string[] }[];
   assert.deepEqual(script?.matches, PLAYER_HOSTS.map((host) => `https://${host}/*`));
 });

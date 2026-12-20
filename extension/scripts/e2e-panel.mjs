@@ -119,6 +119,7 @@ async function answer(route) {
   const request = route.request();
   const url = request.url();
   if (/^https:\/\/(music|www)\.youtube\.com\/watch/.test(url)) return route.fulfill({ contentType: "text/html", body: musicPage });
+  if (url.startsWith("https://music.amazon.com/albums/")) return route.fulfill({ contentType: "text/html", body: musicPage });
   if (/^https:\/\/soundcloud\.com\/some-uploader\//.test(url)) return route.fulfill({ contentType: "text/html", body: soundcloudPage });
   if (/^https:\/\/www\.deezer\.com\/track\//.test(url)) return route.fulfill({ contentType: "text/html", body: deezerPage });
   asked.push(url);
@@ -373,6 +374,20 @@ try {
     assert.equal(song?.playing, true);
     assert.equal(song?.lengthMs, LENGTH_S * 1000);
     await deezer.close();
+  });
+
+  await step("Amazon Music: the player names the song and its words follow", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Amazon Song"') });
+    const amazon = await context.newPage();
+    await amazon.goto("https://music.amazon.com/albums/B00138F0MQ?trackAsin=B00137O9J2");
+    await amazon.evaluate(() => { window.say("Amazon Song", "Toto"); return window.go(1); });
+    await panel.bringToFront();
+    await panel.getByText("Amazon Song", { exact: true }).waitFor({ timeout: 5_000 });
+    await waitForWords(panel, FIRST_LINE);
+    await amazon.evaluate(() => window.go(15.4));
+    await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });
+    await amazon.close();
   });
 
   await step("an English song for an English reader: nothing to translate, and nothing sent", async () => {

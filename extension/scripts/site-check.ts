@@ -1,0 +1,37 @@
+import { type TabSong, type Position, type SongName, currentSong, songsIn } from "../src/song.ts";
+
+/** "Africa" by Toto on each site, and how a visitor starts it there. */
+export const SITES: Record<string, { url: string; consent?: string[]; play: string[] }> = {
+  spotify: { url: "https://open.spotify.com/track/2374M0fQpWi3dLnB54qaLX", play: ['main [data-testid="action-bar-row"] [data-testid="play-button"]', '[data-testid="play-button"]'] },
+  // The song's own page: the album's, with the song picked, previews the album's first song.
+  applemusic: { url: "https://music.apple.com/us/song/africa/185717604", play: ['main button[data-testid="click-action"]:has(:text-is("Play"))', 'main button[data-testid="click-action"]:has(:text-is("Preview"))'] },
+  deezer: { url: "https://www.deezer.com/track/1079668", consent: ['[data-testid="gdpr-btn-refuse-all"]'], play: ['[data-testid="play_button_play"]'] },
+  soundcloud: { url: "https://soundcloud.com/toto-official/africa-7", consent: ["#onetrust-reject-all-handler"], play: ['.fullHero__title .sc-button-play', 'button:has-text("Play current")', ".playButton"] },
+  amazonmusic: { url: "https://music.amazon.com/albums/B00138F0MQ?trackAsin=B00137O9J2", play: ['button[aria-label="Africa"]', '[role="button"][aria-label="Africa"]'] },
+  tidal: { url: "https://tidal.com/search?q=Africa%20Toto", play: ['[data-test="play-button"]'] },
+  youtubemusic: { url: "https://music.youtube.com/watch?v=FTQbiNvZqaY", play: [] },
+  youtube: { url: "https://www.youtube.com/watch?v=FTQbiNvZqaY", consent: ['button:has-text("Reject all")'], play: [] },
+};
+
+export async function clickAvailable(selectors: string[], click: (selector: string) => Promise<boolean>): Promise<string | null> {
+  for (const selector of selectors) {
+    if (await click(selector).catch(() => false)) return selector;
+  }
+  return null;
+}
+
+export function songOnTab(kept: Record<string, unknown>, tabId: number, shown: SongName): TabSong | null {
+  const song = currentSong(songsIn(kept));
+  return song?.tabId === tabId && song.title === shown.title && song.artist === shown.artist ? song : null;
+}
+
+export interface Highlight {
+  text: string;
+  at: number;
+}
+
+export function noteLine(lit: Highlight[], text: string, position: Position | null): void {
+  const last = lit.at(-1);
+  if (!position?.playing || text === "" || last?.text === text) return;
+  if (last === undefined || position.positionMs > last.at) lit.push({ text, at: position.positionMs });
+}

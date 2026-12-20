@@ -6,6 +6,8 @@
 // TIDAL), which Playwright's Chromium can't; the extension is loaded through DevTools, as Chrome ignores
 // --load-extension. The sound is muted. SHOTS names a folder for a screenshot of each site as it was left.
 
+import { SITES, clickAvailable, noteLine, songOnTab } from "./site-check.ts";
+import { POSITION_MESSAGE } from "../src/song.ts";
 import { chromium } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,40 +16,28 @@ import { fileURLToPath } from "node:url";
 
 const extension = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "chrome");
 /** How long each site's song is watched once it's started, a sample a second. */
-const WATCH_S = 25;
+// The first two sung lines can start more than 25 seconds into the recording.
+const WATCH_S = 40;
 
 /** Clicks the first of [selectors] that shows, and says which; null when none did. */
 async function clickFirst(page, selectors, timeout = 15_000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
-    for (const selector of selectors) {
-      const found = page.locator(selector).first();
-      if (await found.isVisible().catch(() => false)) {
-        await found.click({ timeout: 5_000 }).catch(() => {});
-        return selector;
-      }
-    }
+    const clicked = await clickAvailable(selectors, async (selector) => {
+      const found = page.locator(selector).filter({ visible: true }).first();
+      if (!(await found.isVisible())) return false;
+      await found.click({ timeout: 2_000 });
+      return true;
+    });
+    if (clicked !== null) return clicked;
     await page.waitForTimeout(500);
   }
   return null;
 }
 
-/** "Africa" by Toto on each site, 4:55, and how a visitor starts it there. */
-const SITES = {
-  spotify: { url: "https://open.spotify.com/track/2374M0fQpWi3dLnB54qaLX", play: ['main [data-testid="action-bar-row"] [data-testid="play-button"]', '[data-testid="play-button"]'] },
-  // The song's own page: the album's, with the song picked, previews the album's first song.
-  applemusic: { url: "https://music.apple.com/us/song/africa/185717604", play: ['button[data-testid="click-action"]:has-text("Preview")', 'button:has-text("Preview")'] },
-  deezer: { url: "https://www.deezer.com/track/1079668", consent: ['[data-testid="gdpr-btn-accept-all"]'], play: ['[data-testid="play_button_play"]'] },
-  soundcloud: { url: "https://soundcloud.com/toto-official/africa-7", consent: ["#onetrust-accept-btn-handler"], play: ['.fullHero__title .sc-button-play', 'button:has-text("Play current")', ".playButton"] },
-  amazonmusic: { url: "https://music.amazon.com/albums/B00138F0MQ?trackAsin=B00137O9J2", play: ['music-button[icon-name="play"]'] },
-  tidal: { url: "https://tidal.com/search?q=Africa%20Toto", play: ['[data-test="play-button"]'] },
-  youtubemusic: { url: "https://music.youtube.com/watch?v=FTQbiNvZqaY", play: [] },
-  youtube: { url: "https://www.youtube.com/watch?v=FTQbiNvZqaY", consent: ['button:has-text("Accept all")'], play: [] },
-};
-
 const names = process.argv.slice(2);
 const chosen = names.length === 0 ? Object.keys(SITES) : names;
-for (const name of chosen) if (!(name in SITES)) throw new Error(`No site "${name}": ${Object.keys(SITES).join(", ")}`);
+for (const name of chosen) if (!Object.hasOwn(SITES, name)) throw new Error(`No site "${name}": ${Object.keys(SITES).join(", ")}`);
 
 const profile = process.env.PROFILE ?? (await mkdtemp(join(tmpdir(), "crosstune-sites-")));
 const context = await chromium.launchPersistentContext(profile, {
@@ -69,33 +59,43 @@ try {
     const row = { site: name, landed: "", started: "", named: "", lines: 0, following: false, lit: [], position: "" };
     rows.push(row);
     try {
+      // Get the ID from this tab itself before it leaves the extension. A restored tab can
+      // have the very same URL and song, and redirects can change the URL at any time.
+      await page.goto(`chrome-extension://${id}/options.html`);
+      const tabId = await page.evaluate(async () => (await chrome.tabs.getCurrent()).id);
       await page.goto(site.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
       await page.waitForTimeout(5_000);
       row.landed = page.url();
       if (site.consent !== undefined) await clickFirst(page, site.consent, 5_000);
-      row.started = site.play.length === 0 ? "plays by itself" : ((await clickFirst(page, site.play)) ?? "no play button");
+      row.started = site.play.length === 0 ? "autoplay requested" : ((await clickFirst(page, site.play)) ?? "no play button");
+      // A background panel skips position checks. Start with a fresh lyrics cache each time.
+      await panel.bringToFront();
+      await panel.reload();
       for (let second = 0; second < WATCH_S; second++) {
         await page.waitForTimeout(1_000);
-        const seen = await panel.evaluate(async () => {
-          const kept = Object.values(await chrome.storage.session.get(null)).filter((value) => typeof value === "object" && value !== null && "tabId" in value);
-          const song = kept.sort((a, b) => b.at - a.at)[0];
-          const position = song === undefined ? null : await chrome.tabs.sendMessage(song.tabId, { type: "crosstune-position" }).catch(() => null);
+        const seen = await panel.evaluate(async ({ tabId, type }) => {
+          const position = await chrome.tabs.sendMessage(tabId, { type }).catch(() => null);
+          const kept = await chrome.storage.session.get(null);
           const words = document.getElementById("words");
           return {
-            named: song === undefined ? "" : `${song.title} / ${song.artist}${song.lengthMs === undefined ? "" : ` (${Math.round(song.lengthMs / 1000)} s)`}`,
+            kept, position,
+            title: document.getElementById("title").textContent,
+            artist: document.getElementById("artist").textContent,
             message: document.getElementById("message").hidden ? "" : document.getElementById("message").textContent,
             lines: words.hidden ? 0 : words.querySelectorAll("p:not(.gap)").length,
-            following: words.classList.contains("following"),
-            lit: words.querySelector("p.now")?.textContent ?? "",
-            position: position === null ? "" : `${(position.positionMs / 1000).toFixed(1)}/${position.durationMs === undefined ? "?" : (position.durationMs / 1000).toFixed(0)} s ${position.playing ? "playing" : "paused"}`,
+            lit: !words.hidden && words.classList.contains("following") ? words.querySelector("p.now")?.textContent ?? "" : "",
           };
-        });
-        row.named = seen.named || row.named;
+        }, { tabId, type: POSITION_MESSAGE });
+        const song = songOnTab(seen.kept, tabId, seen);
+        if (song === null) continue;
+        const named = `${song.title} / ${song.artist}${song.lengthMs === undefined ? "" : ` (${Math.round(song.lengthMs / 1000)} s)`}`;
+        if (row.named !== named) Object.assign(row, { named, lines: 0, lit: [], position: "" });
         row.lines = Math.max(row.lines, seen.lines);
         row.message = seen.message;
-        row.following ||= seen.following;
-        if (seen.lit !== "" && row.lit.at(-1)?.text !== seen.lit) row.lit.push({ at: seen.position, text: seen.lit });
-        row.position = seen.position || row.position;
+        const position = seen.position;
+        noteLine(row.lit, seen.lit, position);
+        row.following = row.lit.length >= 2;
+        if (position) row.position = `${(position.positionMs / 1000).toFixed(1)}/${position.durationMs === undefined ? "?" : (position.durationMs / 1000).toFixed(0)} s ${position.playing ? "playing" : "paused"}`;
       }
     } catch (error) {
       row.error = String(error).split("\n")[0];
@@ -108,7 +108,7 @@ try {
   await context.close();
   if (process.env.PROFILE === undefined) await rm(profile, { recursive: true, force: true });
 }
-console.log("\n| Site | Landed on | Started | Song named | Lyrics shown | Lines in time | Last position |");
+console.log("\n| Site | Landed on | Playback action | Song named | Lyrics shown | Lines in time | Last position |");
 console.log("| --- | --- | --- | --- | --- | --- | --- |");
 for (const row of rows) {
   const lyrics = row.lines > 0 ? `${row.lines} lines` : row.message || "no";
