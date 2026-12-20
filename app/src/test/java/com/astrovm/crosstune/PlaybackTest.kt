@@ -4486,23 +4486,42 @@ class PlaybackTest {
     }
 
     @Test
-    fun aSeekAcrossAPodcastAdWaitsForTheActualResume() {
+    fun aSeekAcrossAPodcastAdWaitsForTheActualResume() = seekAcrossMidroll(lengthFirst = false, projected = false)
+
+    @Test
+    fun aSeekAcrossAPodcastAdStillResumesAfterAProjectedClockUpdate() = seekAcrossMidroll(lengthFirst = false, projected = true)
+
+    @Test
+    fun aSeekAcrossAPodcastAdStillResumesWhenTheLengthArrivesFirst() = seekAcrossMidroll(lengthFirst = true, projected = false)
+
+    private fun seekAcrossMidroll(lengthFirst: Boolean, projected: Boolean) {
         allow()
         // Samsung, YouTube Music 9.50.51. The player gives the target while it still says the
         // ad's length. It then buffers there and repeats the target 527 ms after the first report.
         val title = "Long episode"
         val artist = "Episode series"
         val music = youTubeMusic(title, artist, 13_201_380, updated = 3_668_017_753, item = 101)
-        val seen = followed(MusicMetadata(title, artist))
+        // Metadata can report the episode while the getter still holds the original
+        // ad clock. Advance elapsed time with the test looper just as on the phone.
+        val base = 3_668_017_753L - android.os.SystemClock.elapsedRealtime()
+        val source = MediaSessionPlayback(app, now = { base + android.os.SystemClock.elapsedRealtime() }, modes = modes)
+        val seen = followed(MusicMetadata(title, artist), source)
         assertEquals(13_201_380L, seen.now().durationMs)
         music.says(title, artist, 13_201_000, afterMs = 156_631)
         music.says(title, artist, 41_258, afterMs = 70)
         music.isAt(PlaybackState.STATE_PLAYING, 3_668_174_608, 101, afterMs = 154)
         music.says(title, artist, 41_258, afterMs = 32)
         assertTrue(seen.now().ad)
-        music.isAt(PlaybackState.STATE_PLAYING, 3_668_215_947, 101, position = 1_761_991, afterMs = 41_307)
-        music.says(title, artist, 13_201_380, afterMs = 18)
-        music.isAt(PlaybackState.STATE_BUFFERING, 3_668_216_473, 101, position = 1_761_991, afterMs = 508)
+        if (lengthFirst) music.says(title, artist, 13_201_380, afterMs = 41_226)
+        music.isAt(PlaybackState.STATE_PLAYING, 3_668_215_947, 101, position = 1_761_991, afterMs = if (lengthFirst) 81 else 41_307)
+        if (!lengthFirst) music.says(title, artist, 13_201_380, afterMs = 18)
+        if (projected) music.isAt(PlaybackState.STATE_PLAYING, 3_668_215_998, 101, position = 1_762_042, afterMs = 33)
+        val wait = when {
+            projected -> 475L
+            lengthFirst -> 526L
+            else -> 508L
+        }
+        music.isAt(PlaybackState.STATE_BUFFERING, 3_668_216_473, 101, position = 1_761_991, afterMs = wait)
         music.isAt(PlaybackState.STATE_PLAYING, 3_668_216_474, 101, position = 1_761_991, afterMs = 1)
         music.says(title, artist, 13_201_380, afterMs = 25)
         assertFalse(seen.now().ad)

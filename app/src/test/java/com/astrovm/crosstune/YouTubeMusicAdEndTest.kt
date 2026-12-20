@@ -428,6 +428,34 @@ class YouTubeMusicAdEndTest {
         assertEquals(item(30_000), resume(delay = AD_END_MS - 1))
     }
 
+    @Test
+    fun metadataAloneDoesNotMakeAnOutOfRangeSeekOrALateStartAnAdEnd() {
+        val episode = item(500_000)
+        val ad = PlaybackClock(0, 10_000)
+        for (position in listOf(episode.length, AD_END_MS)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(item(30_000), ad, 10_000, 10_000)
+            assertNull(history.heard(episode, ad, 40_000, 40_000))
+            val load = PlaybackClock(position, 40_100, playing = false)
+            assertNull(history.heard(episode, load, 40_100, 40_100))
+            assertFalse(history.waitsFor(episode))
+            assertNull(history.heard(episode, PlaybackClock(position, 40_500), 40_500, 40_500))
+        }
+    }
+
+    @Test
+    fun aPauseOnANewQueueItemCannotEraseThePreviousRecording() {
+        val history = YouTubeMusicAdEnd()
+        val old = item(120_000, 26)
+        val next = item(240_000, 27)
+        val pause = PlaybackClock(5_000, 15_000, playing = false)
+        history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(old.copy(queueId = 27), null, 15_000, 15_000, pause)
+        history.heard(old.copy(queueId = 27), null, 15_010, 15_010, pause)
+        history.heard(next, null, 15_020, 15_020, pause)
+        assertNull(history.heard(next, PlaybackClock(0, 15_100), 15_100, 15_100))
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
