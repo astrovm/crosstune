@@ -334,6 +334,12 @@ function noteDuration(player: TabSong, visible: Lyrics | null): boolean {
       if (sameRecording(entry.song, player)) entry.shortestMs = Math.min(entry.shortestMs, lengthMs);
     }
   }
+  return bindPlayerDuration(visible, lengthMs);
+}
+
+// Plain words have no timing of their own. When a later player reuses them,
+// its first known duration still identifies the recording for offline replay.
+function bindPlayerDuration(visible: Lyrics | null, lengthMs: number | undefined): boolean {
   const entry = remembered.find((entry) => entry.answer === visible);
   if (entry !== undefined) entry.heardMs ??= lengthMs;
   return fitsLength(entry?.heardMs, lengthMs);
@@ -348,6 +354,7 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   if (visible?.kind !== "found" || visible.lines.length === 0) visible = null;
   const { known, provisional } = cached(forSong);
   if (known !== undefined && (visible === null || hasTiming(known, forSong.lengthMs))) {
+    bindPlayerDuration(known, forSong.lengthMs);
     keepTiming(known, forSong.lengthMs);
     lyrics = known;
     draw();

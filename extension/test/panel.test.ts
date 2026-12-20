@@ -162,7 +162,7 @@ test("the open panel tracks the player, including late recording details and off
       return Response.json([{ trackName: "Song", artistName: "Band", duration: 15,
         syncedLyrics: "[00:02.00]Preview\n[00:14.00]End" }]);
     }
-    const plain = position.videoId === "plain-late-recording" ? position.durationMs === 295000 : position.videoId.startsWith("plain");
+    const plain = position.videoId.startsWith("plain-late-recording") ? position.durationMs === 295000 : position.videoId.startsWith("plain");
     if (plain || (position.videoId === "refresh-to-plain" && reportDuration)) {
       return Response.json(url.startsWith("https://lrclib.net/") ?
         [{ trackName: "Song", artistName: "Band", plainLyrics: "Still here" }] : {});
@@ -685,6 +685,7 @@ test("the open panel tracks the player, including late recording details and off
     network.onLine = false;
     await select(1, position.videoId);
     assert.equal(words.children[0]?.textContent, "Still here");
+    const writes = stateWrites.mock.callCount();
     const before = requests;
     network.onLine = true;
     unavailable = true;
@@ -693,6 +694,7 @@ test("the open panel tracks the player, including late recording details and off
     unavailable = false;
     assert.equal(words.children[0]?.textContent, "Still here");
     assert.equal(requests, before);
+    assert.equal(stateWrites.mock.callCount(), writes, "reconnecting must not redraw the state for plain words");
   });
 
   await t.test("the panel still looks up a missing song on reconnect", async () => {
@@ -1902,6 +1904,32 @@ test("the open panel tracks the player, including late recording details and off
     position.durationMs = 295000;
     assert.equal(count, 0);
     assert.equal(offline, "lyricsOffline");
+    assert.equal(requests, before + 1);
+    assert.equal(words.classes.has("following"), true);
+  });
+
+  await t.test("plain words acquire the first known duration even after the original player closes", async () => {
+    network.onLine = true;
+    position.videoId = "plain-late-recording-reopened";
+    position.durationMs = 295000;
+    await selectWithoutDuration(position.videoId);
+    assert.equal(words.children[0]?.textContent, "Still here");
+    await clearPlayer();
+    const before = requests;
+    await select(1, position.videoId, 295000);
+    assert.equal(requests, before);
+    assert.equal(words.children[0]?.textContent, "Still here");
+    await clearPlayer();
+    network.onLine = false;
+    position.durationMs = 340000;
+    await select(2, position.videoId, 340000);
+    const count = words.children.length;
+    network.onLine = true;
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    await tick();
+    position.durationMs = 295000;
+    assert.equal(count, 0);
     assert.equal(requests, before + 1);
     assert.equal(words.classes.has("following"), true);
   });
