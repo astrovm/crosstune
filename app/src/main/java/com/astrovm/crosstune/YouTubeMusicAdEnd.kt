@@ -43,6 +43,7 @@ internal class YouTubeMusicAdEnd {
         val earliestTarget: Long? = null,
         val projection: PlaybackClock = clock,
         val restart: PlaybackClock? = null,
+        val unidentified: PlaybackClock? = null,
         val bufferedPosition: Long? = null,
     ) {
         // Only progress beyond the observed position can justify backdating a resume.
@@ -135,14 +136,14 @@ internal class YouTubeMusicAdEnd {
         } else {
             // A continuous rate change can precede the duration report. Keep a
             // genuine second start distinguishable even if its speed also changes.
-            reset = candidate?.observe(clock)
+            reset = candidate?.observe(clock, identified)
         }
         return advanceEnd(current.item, clock, elapsed, identified, projectFrom)
     }
 
     // A faster restart can catch up with the provisional clock before metadata
     // arrives. Retain the observation that separated the two playback origins.
-    private fun Reset.observe(now: PlaybackClock): Reset = when {
+    private fun Reset.observe(now: PlaybackClock, identified: Boolean): Reset = when {
         // Before the episode duration arrives, retain its last valid stall
         // just as we do when the duration arrives first.
         !now.playing -> if (accepts(now.positionMs)) copy(bufferedPosition = now.positionMs) else this
@@ -150,7 +151,10 @@ internal class YouTubeMusicAdEnd {
         // Until a playing episode target arrives, a provisional zero
         // cannot provide the origin for a restart.
         earliestTarget != null && !clock.playing -> this
-        now.startsAfter(projection) -> copy(restart = now)
+        // A faster restart can catch up while its queue number is missing.
+        // Only a continuation of that clock can supply the missing number.
+        identified && unidentified != null && unidentified.continuesTo(now) -> copy(restart = unidentified)
+        now.startsAfter(projection) -> if (identified) copy(restart = now) else copy(unidentified = now)
         now.speed != projection.speed -> copy(projection = now)
         else -> this
     }
@@ -196,9 +200,11 @@ internal class YouTubeMusicAdEnd {
 
     // A playback rate applies only from the point where it changes. Preserve
     // the observed start through continuous reads, allowing integer rounding.
+    private fun PlaybackClock.continuesTo(now: PlaybackClock): Boolean = abs(positionAt(now.atMs) - now.positionMs) <= 1
+
     private fun Report?.startOf(now: PlaybackClock): PlaybackClock {
         val before = this?.pauseClock ?: return now
-        return start?.takeIf { abs(before.positionAt(now.atMs) - now.positionMs) <= 1 } ?: now
+        return start?.takeIf { before.continuesTo(now) } ?: now
     }
 
     // A stall is still passed to the transition detector. Keep the evidence
@@ -290,7 +296,13 @@ internal class YouTubeMusicAdEnd {
     // An ad can finish on either side of its reported end. Allow that discrepancy
     // when comparing a projected target with a possible rewind. It is not playback
     // time and must never extend the deadline or change the reported position.
-    private fun PlaybackClock.midrollTarget(old: Item, before: PlaybackClock, metadataAt: Long, stalled: Boolean): Long? {
+    private fun PlaybackClock.midrollTarget(
+        old: Item,
+        before: PlaybackClock,
+        metadataAt: Long,
+        stalled: Boolean,
+        projectFrom: Long = before.atMs,
+    ): Long? {
         if (old.length >= LONGEST_AD_MS || positionMs - old.length <= SteadyLengths.SAME_MS) return null
         // An end confirmed by both the playing clock and a stall remains
         // complete while the episode loads. Do not project the ad through it.
@@ -299,7 +311,10 @@ internal class YouTubeMusicAdEnd {
         if (stalled) return positionAt(maxOf(metadataAt, atMs - AD_END_MS))
         if (!before.reachesEnd(old, atMs)) return null
         val adEnd = before.atMs + ((old.length - before.positionMs) / before.speed.toDouble()).toLong()
-        return positionAt(minOf(metadataAt, atMs - abs(atMs - adEnd)))
+        // Even early metadata cannot put the episode before the last
+        // observation of the ad still playing.
+        val earliest = minOf(metadataAt, atMs - abs(atMs - adEnd))
+        return positionAt(maxOf(projectFrom, earliest))
     }
 
     private fun PlaybackClock.inEpisode(item: Item): Boolean = item.length >= LONGEST_AD_MS && positionMs < item.length
@@ -320,10 +335,10 @@ internal class YouTubeMusicAdEnd {
     private fun Reset.fits(item: Item): Boolean = earliestTarget == null || clock.inEpisode(item)
 
     // Metadata can arrive first, while the old clock still plays.
-    private fun End.withFirst(clock: PlaybackClock, elapsed: Long): End {
+    private fun End.withFirst(clock: PlaybackClock, elapsed: Long, projectFrom: Long): End {
         // A delayed read dates the metadata, not the end of buffering.
         val from = lastStallAt ?: (deadlineElapsed - AD_END_MS)
-        val target = clock.midrollTarget(old, ad, from, stalledAtEnd)
+        val target = clock.midrollTarget(old, ad, from, stalledAtEnd, projectFrom)
         val reset = when {
             target != null -> Reset(at, clock, earliestTarget = target)
             (stalledAtEnd || ad.reachesEnd(old, clock.start())) && clock.nearStart(elapsed) -> Reset(at, clock)
@@ -335,7 +350,7 @@ internal class YouTubeMusicAdEnd {
     private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long, identified: Boolean, projectFrom: Long): Item? {
         val pending = end ?: return null
         val first = pending.first
-        val current = if (first == null) pending.withFirst(clock, elapsed) else {
+        val current = if (first == null) pending.withFirst(clock, elapsed, projectFrom) else {
             val target = first.withEpisodeTarget(pending.old, clock, projectFrom)
             if (target === first) pending else pending.copy(first = target, bufferedPosition = null)
         }
@@ -357,7 +372,7 @@ internal class YouTubeMusicAdEnd {
             end = current
             return null
         }
-        val observed = first.observe(clock)
+        val observed = first.observe(clock, identified)
         val restart = observed.restart
         if (restart != null && identified) {
             end = null
