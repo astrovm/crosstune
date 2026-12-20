@@ -317,11 +317,17 @@ function keepTiming(answer: Lyrics, lengthMs: number | undefined): void {
   if (answer.kind === "found" && hasTiming(answer, lengthMs)) answer.lengthMs ??= lengthMs;
 }
 
+// The first duration can come from storage or a position reply. Even a
+// preview too short for the timestamps can show the same words offline.
+function rememberDuration(visible: Lyrics | null, lengthMs: number | undefined): void {
+  for (const entry of remembered) {
+    if (entry.answer === visible) entry.heardMs ??= lengthMs;
+  }
+}
+
 async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<void> {
   looking?.abort();
-  for (const entry of remembered) {
-    if (entry.answer === visible) entry.heardMs ??= forSong.lengthMs;
-  }
+  rememberDuration(visible, forSong.lengthMs);
   // A reconnect can retry the same query whose cached timing failed.
   const { known, provisional } = cached(forSong);
   if (known !== undefined && (visible === null || hasTiming(known, forSong.lengthMs))) {
@@ -428,6 +434,7 @@ async function followMusic(): Promise<void> {
   // Clock and metadata corrections can arrive in either order. Choose the
   // closest timing without moving the reference duration on each clock tick.
   const live = { ...source, lengthMs: position.durationMs };
+  rememberDuration(lyrics, position.durationMs);
   const { known } = cached(live);
   if (known?.kind === "found" && known !== lyrics && hasTiming(known, position.durationMs)) {
     lyrics = known;
@@ -443,6 +450,9 @@ async function followMusic(): Promise<void> {
     looking?.abort();
     song = live;
     keepTiming(lyrics, position.durationMs);
+    // Storage will now report the same length. Retry borrowed preview
+    // timing here because that update will no longer trigger a lookup.
+    if (cached(live).provisional === lyrics) void look(live, lyrics);
   }
   nodes.words.classList.add("following");
   // Keep the clock that actually lit this line with the display. A separate poll of the

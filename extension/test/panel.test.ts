@@ -1422,16 +1422,18 @@ test("the open panel tracks the player, including late recording details and off
     });
   }
 
-  for (const source of ["inferred", "declared"]) {
+  for (const source of ["inferred", "declared", "clock-inferred", "clock-declared"]) {
     await t.test("a preview length learned after lookup keeps its offline words, duration " + source, async () => {
       network.onLine = true;
       position.videoId = "preview-different-timing-late-" + source;
       position.durationMs = 30000;
       await selectWithoutDuration(position.videoId);
       assert.equal(words.children[0]?.textContent, "Preview");
-      await select(1, position.videoId, position.durationMs);
+      const clockOnly = source.startsWith("clock-");
+      if (!clockOnly) await select(1, position.videoId, position.durationMs);
       await tick();
       assert.equal(words.classes.has("following"), false);
+      if (clockOnly) await clearPlayer();
       position.durationMs = 295200;
       await select(1, position.videoId, position.durationMs);
       await tick();
@@ -1448,6 +1450,33 @@ test("the open panel tracks the player, including late recording details and off
       network.onLine = true;
     });
   }
+
+  await t.test("a live clock can recover a full lookup interrupted after a late preview", async () => {
+    network.onLine = true;
+    position.videoId = "preview-different-timing-reopen";
+    position.positionMs = 11828;
+    position.durationMs = 30000;
+    await selectWithoutDuration(position.videoId);
+    await select(1, position.videoId, position.durationMs);
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    position.durationMs = 295200;
+    await select(1, position.videoId, position.durationMs);
+    await clearPlayer();
+    replyWithLyrics();
+    await settle();
+    const before = requests;
+    await selectWithoutDuration(position.videoId);
+    await tick();
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(requests, before + 1);
+    assert.equal(words.children[0]?.textContent, "Recording");
+    assert.equal(words.children[0]?.classes.has("now"), false);
+    position.positionMs = 14200;
+    await tick();
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    assert.equal(requests, before + 1);
+  });
 
   await t.test("a full duration supplied by the site needs no second lookup after a preview", async () => {
     network.onLine = true;
