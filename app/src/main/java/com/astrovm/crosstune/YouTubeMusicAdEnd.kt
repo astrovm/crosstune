@@ -69,6 +69,7 @@ internal class YouTubeMusicAdEnd {
         // A stale ad position must not erase the last valid episode stall.
         // Use the same rounding tolerance for a stall as for a playing restart.
         fun buffering(stall: PlaybackClock): End = copy(
+            first = first?.copy(unidentified = null),
             bufferedPosition = if (first == null || first.accepts(stall.positionMs)) stall.positionMs else resumePosition,
             // A completed ad stays complete even if the player buffers elsewhere.
             stalledAtEnd = stalledAtEnd || abs(stall.positionMs - old.length) <= SteadyLengths.SAME_MS,
@@ -115,12 +116,15 @@ internal class YouTubeMusicAdEnd {
         // a restart still belongs to the last numbered item. Wait for its ID.
         val identified = current.identified
         val skipped = paused?.onItem(current)
+        // Check the duration transition on the first playing report. Only
+        // the identity of an otherwise valid skip may be confirmed later.
+        val confirmed = skipped?.takeIf { it.confirmed(previous, current) }
         paused = when {
             !clock.playing -> skipped?.buffering(clock)
             identified -> null
-            else -> skipped
+            else -> confirmed
         }
-        if (identified && skipped != null && skipped.confirmed(previous, current)) return skipped.saved
+        if (identified && confirmed != null) return confirmed.saved
 
         val projectFrom = previous.sample?.atMs ?: clock.atMs
         val pending = reset
@@ -143,7 +147,10 @@ internal class YouTubeMusicAdEnd {
     private fun Reset.observe(now: PlaybackClock, identified: Boolean): Reset = when {
         // Before the episode duration arrives, retain its last valid stall
         // just as we do when the duration arrives first.
-        !now.playing -> if (accepts(now.positionMs)) copy(bufferedPosition = now.positionMs) else this
+        !now.playing -> copy(
+            bufferedPosition = if (accepts(now.positionMs)) now.positionMs else bufferedPosition,
+            unidentified = null,
+        )
         restart != null -> this
         // Until a playing episode target arrives, a provisional zero
         // cannot provide the origin for a restart.
@@ -154,11 +161,12 @@ internal class YouTubeMusicAdEnd {
         // original position even if several reads precede the queue number.
         unidentified != null && unidentified.latest.continuesTo(now) ->
             if (identified) copy(restart = unidentified.origin) else copy(unidentified = unidentified.copy(latest = now))
+        // A delayed getter can have advanced at both rates. Follow the
+        // observed position only if playback can account for that advance.
+        projection.playing && projection.continuesTo(now) -> copy(projection = now, unidentified = null)
         now.startsAfter(projection) -> if (identified) copy(restart = now) else copy(unidentified = Unidentified(now))
-        // A rate change changes the slope, not the origin. A forward seek
-        // must not make a later rewind look like the episode restarting.
-        now.speed != projection.speed -> copy(projection = now.copy(positionMs = projection.positionAt(now.atMs)))
-        else -> this
+        // A different clock cannot later identify a restart by coincidence.
+        else -> copy(unidentified = null)
     }
 
     // Fresh metadata can accompany a stale playback state. Its queue
@@ -202,7 +210,13 @@ internal class YouTubeMusicAdEnd {
 
     // A playback rate applies only from the point where it changes. Preserve
     // the observed start through continuous reads, allowing integer rounding.
-    private fun PlaybackClock.continuesTo(now: PlaybackClock): Boolean = abs(positionAt(now.atMs) - now.positionMs) <= 1
+    private fun PlaybackClock.continuesTo(now: PlaybackClock): Boolean {
+        // A speed change can happen anywhere between the two observations.
+        // The slowest and fastest possible positions bound continuous play.
+        val before = positionAt(now.atMs)
+        val after = copy(speed = now.speed).positionAt(now.atMs)
+        return now.positionMs in (minOf(before, after) - 1)..(maxOf(before, after) + 1)
+    }
 
     private fun Report?.startOf(now: PlaybackClock): PlaybackClock {
         val before = this?.pauseClock ?: return now

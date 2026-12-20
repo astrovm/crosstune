@@ -1893,7 +1893,8 @@ class YouTubeMusicAdEndTest {
     fun aFasterRestartCanCatchUpWhileItsQueueNumberIsMissing() {
         val ad = item(30_000, 101)
         val episode = item(240_000, 101)
-        for ((id, rounding) in listOf(101L to 0, 102L to 0, 101L to 1, 101L to 2)) {
+        val reports = listOf(101L to 0, 102L to 0, 101L to 1, 101L to 2, 101L to -1, 101L to -2)
+        for ((id, rounding) in reports) {
             val history = YouTubeMusicAdEnd()
             history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
             history.heard(episode, PlaybackClock(50_000, 40_000), 40_000, 40_000)
@@ -1901,7 +1902,7 @@ class YouTubeMusicAdEndTest {
             assertNull(history.heard(episode.copy(queueId = null), restart, 40_400, 40_400))
             val continued = PlaybackClock(50_800L + rounding, 40_800, speed = 2f)
             val result = history.heard(episode.copy(queueId = id), continued, 40_800, 40_800)
-            assertEquals(if (id == 101L && rounding <= 1) ad else null, result)
+            assertEquals("id=$id rounding=$rounding", if (id == 101L && rounding in -1..1) ad else null, result)
         }
     }
 
@@ -2011,6 +2012,77 @@ class YouTubeMusicAdEndTest {
         val stall = PlaybackClock(50_080, 41_600, playing = false)
         assertNull(history.heard(episode, stall, 41_600, 41_600))
         assertNull(history.waitingSince)
+    }
+
+    @Test
+    fun delayedSpeedChangesKeepThePositionReachedAtTheNewRate() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for ((before, after) in listOf(2f to 1f, 1f to 2f, 2f to 0.5f, 0.75f to 1.25f)) {
+            for (delay in listOf(0L, 60L, 75L, 200L)) {
+                val history = YouTubeMusicAdEnd()
+                history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+                val target = PlaybackClock(50_000, 40_000, before)
+                history.heard(episode, target, 40_000, 40_000)
+                val change = PlaybackClock(target.positionAt(40_100), 40_100, after)
+                val at = change.atMs + delay
+                val read = PlaybackClock(change.positionAt(at), at, after)
+                val trace = "$before to $after after $delay ms"
+                assertNull(trace, history.heard(episode, read, at, at))
+                val continued = PlaybackClock(change.positionAt(40_400), 40_400, after)
+                assertNull(trace, history.heard(episode, continued, 40_400, 40_400))
+                assertEquals(trace, ad, history.heard(episode, PlaybackClock(50_000, 40_500, after), 40_500, 40_500))
+            }
+        }
+    }
+
+    @Test
+    fun aProjectedAccelerationCannotHideAGenuineRestart() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (at in listOf(40_020L, 40_080L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(episode, PlaybackClock(50_000, 40_000), 40_000, 40_000)
+            val change = PlaybackClock(50_020, 40_020, speed = 2f)
+            assertNull(history.heard(episode, PlaybackClock(change.positionAt(at), at, speed = 2f), at, at))
+            assertEquals(ad, history.heard(episode, PlaybackClock(50_000, 40_090, speed = 2f), 40_090, 40_090))
+        }
+    }
+
+    @Test
+    fun theSongMustReplaceTheAdBeforePlaybackEvenWhenTheQueueNumberIsMissing() {
+        val ad = item(30_000, 101)
+        val song = item(240_000, 101)
+        for (whilePaused in listOf(false, true)) {
+            val history = YouTubeMusicAdEnd()
+            val pause = PlaybackClock(5_000, 15_000, playing = false)
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(ad, null, 15_000, 15_000, pause)
+            if (whilePaused) history.heard(song, null, 15_010, 15_010, pause)
+            val missing = song.copy(queueId = null)
+            assertNull(history.heard(missing, PlaybackClock(0, 15_100), 15_100, 15_100))
+            assertNull(history.heard(missing, PlaybackClock(100, 15_200, speed = 2f), 15_200, 15_200))
+            val confirmed = history.heard(song, PlaybackClock(1_500, 15_900, speed = 2f), 15_900, 15_900)
+            assertEquals(if (whilePaused) ad else null, confirmed)
+            assertNull(history.heard(song, PlaybackClock(1_500, 15_900, speed = 2f), 15_910, 15_910))
+        }
+    }
+
+    @Test
+    fun anInterruptedUnidentifiedClockCannotBackdateAResumeAtTheDeadline() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (at in listOf(41_599L, 41_600L, 41_601L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(episode, PlaybackClock(50_100, 40_100), 40_100, 40_100)
+            assertNull(history.heard(episode.copy(queueId = null), PlaybackClock(50_000, 40_400), 40_400, 40_400))
+            assertNull(history.heard(episode, PlaybackClock(51_000, 41_000), 41_000, 41_000))
+            history.heard(episode, PlaybackClock(51_200, 41_200, playing = false), 41_200, 41_200)
+            val resume = history.heard(episode, PlaybackClock(51_200, at), at, at)
+            assertEquals("resume at $at", if (at < 41_600) ad else null, resume)
+        }
     }
 
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
