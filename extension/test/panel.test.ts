@@ -26,6 +26,8 @@ class ElementStub extends EventTarget {
 test("the open panel tracks the player, including late recording details and offline changes", async (t) => {
   const words = new ElementStub();
   const redraw = t.mock.method(words, "replaceChildren");
+  const state = new ElementStub();
+  const stateWrites = t.mock.method(state, "setAttribute");
   const problem = new ElementStub();
   const message = new ElementStub();
   const window = new EventTarget();
@@ -51,7 +53,13 @@ test("the open panel tracks the player, including late recording details and off
     document: {
       visibilityState: "visible", documentElement: {}, querySelectorAll: () => [], querySelector: () => new ElementStub(),
       createElement: () => new ElementStub(),
-      getElementById: (id: string) => id === "words" ? words : id === "message" ? message : id === "translate-problem" ? problem : new ElementStub(),
+      getElementById: (id: string) => {
+        if (id === "words") return words;
+        if (id === "state") return state;
+        if (id === "message") return message;
+        if (id === "translate-problem") return problem;
+        return new ElementStub();
+      },
     },
     chrome: {
       permissions: {
@@ -106,6 +114,15 @@ test("the open panel tracks the player, including late recording details and off
         [{ trackName: "Song", artistName: "Band", instrumental: true }] : {});
     }
     if (unavailable) return new Response(null, { status: 503 });
+    if (position.videoId === "corrected-last-line") {
+      const words = reportDuration
+        ? { duration: 295, syncedLyrics: "[00:10.00]Long\n[04:54.90]End" }
+        : { plainLyrics: "Plain" };
+      return Response.json(url.startsWith("https://lrclib.net/") ? [{ trackName: "Song", artistName: "Band", ...words }] : {});
+    }
+    if (position.videoId === "preview-unknown-length") {
+      return Response.json([{ trackName: "Song", artistName: "Band", syncedLyrics: "[00:10.00]Full\n[04:20.00]End" }]);
+    }
     if (position.videoId.startsWith("shortened")) {
       const end = position.videoId === "shortened-at-end" ? "54.90" : "54.00";
       return Response.json([
@@ -773,8 +790,10 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(words.children[0]?.textContent, "Sheet 295");
     assert.equal(words.children[0]?.classes.has("now"), true);
     const scrolls = words.children[0]?.scrolls;
+    const writes = stateWrites.mock.callCount();
     await tick();
     assert.equal(words.children[0]?.scrolls, scrolls, "a repeated clock leaves the current line in place");
+    assert.equal(stateWrites.mock.callCount(), writes, "a repeated clock leaves the panel state alone");
     position.durationMs = 292000;
     await tick();
     assert.equal(words.children[0]?.textContent, "Sheet 292");
@@ -1128,6 +1147,94 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(line.classes.has("now"), true);
     assert.equal(line.scrolls, before);
     position.durationMs = 295000;
+  });
+
+  await t.test("the corrected duration also governs retries after the network comes back", async () => {
+    position.videoId = "corrected-last-line";
+    position.durationMs = 294800;
+    position.positionMs = 11000;
+    reportDuration = true;
+    await select(1, position.videoId, position.durationMs);
+    assert.equal(words.children[0]?.textContent, "Long");
+    network.onLine = false;
+    position.durationMs = 295000;
+    await select(1, position.videoId);
+    await tick();
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    const before = requests;
+    network.onLine = true;
+    reportDuration = false;
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    await tick();
+    reportDuration = true;
+    assert.equal(words.children[0]?.textContent, "Long");
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    assert.equal(requests, before);
+  });
+
+  await t.test("a preview cannot supply the duration of a longer sheet", async () => {
+    network.onLine = true;
+    position.videoId = "preview-unknown-length";
+    position.durationMs = 30000;
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Full");
+    assert.equal(words.classes.has("following"), false);
+    network.onLine = false;
+    position.durationMs = 295000;
+    await select(1, position.videoId);
+    await tick();
+    network.onLine = true;
+    assert.equal(words.children[0]?.textContent, "Full");
+    assert.equal(words.children[0]?.classes.has("now"), true);
+  });
+
+  await t.test("a stored correction between identical sheets leaves the line in place", async () => {
+    position.videoId = "identical-stored";
+    position.durationMs = 294000;
+    await select(1, position.videoId, position.durationMs);
+    await clearPlayer();
+    position.durationMs = 295000;
+    await selectWithoutDuration(position.videoId);
+    await select(1, position.videoId);
+    await tick();
+    const line = words.children[0];
+    assert.ok(line);
+    assert.equal(line.classes.has("now"), true);
+    const before = line.scrolls;
+    await select(1, position.videoId, 294499);
+    await tick();
+    assert.equal(words.children[0], line);
+    assert.equal(line.classes.has("now"), true);
+    assert.equal(line.scrolls, before);
+  });
+
+  await t.test("plain lyrics use their known recording length on offline replay", async () => {
+    network.onLine = true;
+    position.videoId = "plain-longer-recording";
+    await select(1, position.videoId, 295000);
+    assert.equal(words.children[0]?.textContent, "Still here");
+    network.onLine = false;
+    await clearPlayer();
+    await select(2, position.videoId, 340000);
+    network.onLine = true;
+    assert.equal(words.children.length, 0);
+    assert.equal(message.textContent, "lyricsOffline");
+  });
+
+  await t.test("invalid timing clears the current highlight before the next position reply", async () => {
+    position.durationMs = 295000;
+    position.videoId = "shortened-before-poll";
+    await select(1, position.videoId);
+    await tick();
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    network.onLine = false;
+    await select(1, position.videoId, 293000);
+    network.onLine = true;
+    assert.equal(words.dataset["playback"], undefined);
+    assert.equal(words.children[0]?.classes.has("now"), false);
+    assert.equal(words.children[0]?.textContent, "Long");
   });
 
   await t.test("the cache keeps the last 30 recordings and drops older answers", async () => {

@@ -69,6 +69,7 @@ test("keep duration only across small corrections on the same tab and recording"
   assert.equal(withKnownLength(song, old), old);
   assert.equal(withKnownLength(old, null), null);
   assert.deepEqual(withKnownLength(old, paused), { ...paused, lengthMs: old.lengthMs });
+  assert.deepEqual(withKnownLength(old, paused, { ...timed, lengthMs: 340_000 }), { ...paused, lengthMs: old.lengthMs });
   assert.deepEqual(withKnownLength(old, { ...old, lengthMs: 295_001 }), old);
   const adjusted = { ...old, lengthMs: 297_000 };
   assert.equal(withKnownLength(old, adjusted, { ...timed, lengthMs: 293_000 }), adjusted);

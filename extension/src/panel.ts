@@ -283,7 +283,9 @@ function cached(forSong: TabSong): Lyrics | undefined {
     if (length === undefined || answer.kind !== "found") continue;
     // A preview can return the full song's words. The sheet's duration identifies
     // that recording even if the request was made during a different take.
-    const timedFor = answer.lengthMs ?? recording.lengthMs;
+    // keepTiming assigns a player duration only when the lines fit. A
+    // preview shorter than the final lyric cannot identify the full take.
+    const timedFor = answer.lengthMs ?? (answer.lines.length === 0 ? recording.lengthMs : undefined);
     if (!fitsLength(timedFor, length)) continue;
     if (answer.lines.length === 0 || !navigator.onLine) readable ??= answer;
     if (timedFor === undefined || !hasTiming(answer, length)) continue;
@@ -366,18 +368,19 @@ async function readSong(): Promise<void> {
   const selected = currentSong(songsIn(await chrome.storage.session.get(null)));
   const previous = song;
   const next = recordingFor(previous, selected);
-  const sameSong = next !== null && previous !== null && sameRecording(next, previous) && next.lengthMs === previous.lengthMs;
-  // Even identical words in another tab or recording have their own playback clock.
-  if (!sameSong || next.tabId !== previous.tabId) stopFollowing();
+  const sameSong = next !== null && previous !== null && sameRecording(next, previous);
+  const samePlayer = sameSong && previous.tabId === next.tabId && fitsLength(previous.lengthMs, next.lengthMs);
+  // A different player always needs a new clock. For a correction on this
+  // player, drawWords resets the highlight if the lines themselves change.
+  if (!samePlayer || (lyrics !== null && !hasTiming(lyrics, next.lengthMs))) stopFollowing();
   song = next;
   if (next === null) {
     looking?.abort();
     lyrics = null;
     draw();
-  } else if (!sameSong) {
+  } else if (!sameSong || next.lengthMs !== previous.lengthMs) {
     // A small correction can invalidate timing without changing the words.
-    const correction = previous?.tabId === next.tabId && sameRecording(previous, next) && fitsLength(previous.lengthMs, next.lengthMs);
-    void look(next, correction && lyrics?.kind === "found" && lyrics.lines.length > 0 ? lyrics : null);
+    void look(next, samePlayer && lyrics?.kind === "found" && lyrics.lines.length > 0 ? lyrics : null);
   } else draw();
 }
 

@@ -11,7 +11,10 @@ export function withKnownLength(previous: TabSong | null, next: TabSong | null, 
   if (previous === null || previous.lengthMs === undefined || next === null) return next;
   if (previous.tabId !== next.tabId || !sameRecording(previous, next) ||
     !fitsLength(previous.lengthMs, next.lengthMs)) return next;
-  if (sheet?.kind === "found" && sheet.lines.length > 0 && !hasTiming(sheet, next.lengthMs)) return next;
+  // Rounding can move the last sung line into or out of the recording.
+  // Keep the duration used for a retry consistent with the one that can play it.
+  if (next.lengthMs !== undefined && sheet?.kind === "found" && sheet.lines.length > 0 &&
+    (!hasTiming(sheet, next.lengthMs) || !hasTiming(sheet, previous.lengthMs))) return next;
   return { ...next, lengthMs: previous.lengthMs };
 }
 
