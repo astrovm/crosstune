@@ -6935,7 +6935,10 @@ class ListeningTest {
                 waitUntil(TIMEOUT_MS) { fragments.size >= 2 }
                 assertEquals("inEarly=$inEarly fragments=$fragments", listOf(6, 6), fragments.map { it.words.size })
                 composeRule.waitForIdle()
-                assertEquals("inEarly=$inEarly must not corroborate against stale pre-lag earlier while", 13_500L, controllerModel().uiState.lyricLines[1].timeMs)
+                // Outlier filtering can leave a line in place even when stale timing was saved.
+                val state = controllerModel().uiState
+                assertFalse("inEarly=$inEarly saved timing from before the clock correction", state.lyricsSynced)
+                assertEquals("inEarly=$inEarly moved the lyrics after the clock correction", 13_500L, state.lyricLines[1].timeMs)
             } finally {
                 MainActivity.singingFactory = realSinging
             }
