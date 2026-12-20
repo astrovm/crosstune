@@ -2143,6 +2143,121 @@ class YouTubeMusicAdEndTest {
         }
     }
 
+    @Test
+    fun earlyMetadataCanIdentifyOnlyOneQueueItem() {
+        val original = item(120_000, 101)
+        for (rate in listOf(1f, 2f)) {
+            for (buffered in listOf(false, true)) {
+                val history = YouTubeMusicAdEnd()
+                history.heard(original.copy(queueId = null), null, 90, 90)
+                if (buffered) history.heard(original, PlaybackClock(0, 95, playing = false), 95, 95)
+                history.checkInheritedClock(original, rate)
+            }
+        }
+    }
+
+    @Test
+    fun aQueueNumberArrivingWithMetadataClaimsItImmediately() {
+        val original = item(120_000, 101)
+        val first = YouTubeMusicAdEnd()
+        first.heard(original, null, 90, 90)
+        first.checkInheritedClock(original, 1f)
+        YouTubeMusicAdEnd().checkInheritedClock(original.copy(queueId = null), 1f)
+
+        val changed = YouTubeMusicAdEnd()
+        val previous = item(240_000, 100).copy(title = "Previous")
+        changed.heard(previous, PlaybackClock(80, 90), 90, 90)
+        changed.checkInheritedClock(original, 1f)
+    }
+
+    private fun YouTubeMusicAdEnd.checkInheritedClock(original: YouTubeMusicAdEnd.Item, rate: Float) {
+        val next = original.copy(queueId = 102)
+        val song = item(240_000, 102)
+        val start = PlaybackClock(0, 100, rate)
+        heard(original, start, 100, 100)
+        val playing = PlaybackClock(start.positionAt(200), 200)
+        heard(original, playing, 200, 200)
+        heard(next, PlaybackClock(playing.positionAt(500), 500), 500, 500)
+        val last = PlaybackClock(playing.positionAt(2_000), 2_000)
+        heard(next, last, 2_000, 2_000)
+        val pause = last.copy(playing = false)
+        heard(next, null, 2_000, 2_000, pause)
+        heard(song, null, 2_010, 2_010, pause)
+        assertNull(heard(song, PlaybackClock(0, 2_100), 2_100, 2_100))
+    }
+
+    @Test
+    fun aBriefStallDoesNotHideARestartAfterSpeedingUp() = afterBriefStall(accelerate = true)
+
+    @Test
+    fun aBriefStallDoesNotTurnASlowdownIntoARestart() = afterBriefStall(accelerate = false)
+
+    private fun afterBriefStall(accelerate: Boolean) {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (target in listOf(0L, 50_000L)) {
+            for (delay in listOf(0L, 10L, 50L)) {
+                for (metadataAt in listOf(40_000L, 40_100L + delay, 41_010L)) {
+                    val history = YouTubeMusicAdEnd()
+                    val trace = "target=$target delay=$delay metadataAt=$metadataAt"
+                    fun read(clock: PlaybackClock): YouTubeMusicAdEnd.Item? {
+                        val current = if (clock.atMs >= metadataAt) episode else ad
+                        return history.heard(current, clock, clock.atMs, clock.atMs)
+                    }
+                    read(PlaybackClock(0, 10_000))
+                    val first = PlaybackClock(target, 40_000, if (accelerate) 1f else 2f)
+                    read(first)
+                    val position = first.positionAt(40_100)
+                    read(PlaybackClock(position, 40_100, playing = false))
+                    val resume = PlaybackClock(position, 40_100 + delay, 2f)
+                    assertNull(trace, read(resume))
+                    if (accelerate) {
+                        val last = PlaybackClock(resume.positionAt(40_710), 40_710, 2f)
+                        assertNull(trace, read(last))
+                        assertEquals(trace, ad, read(last.copy(atMs = 41_010)))
+                    } else {
+                        val slower = PlaybackClock(resume.positionAt(40_200), 40_200)
+                        assertNull(trace, read(slower))
+                        assertNull(trace, read(PlaybackClock(slower.positionAt(40_400), 40_400)))
+                        assertNull(trace, read(PlaybackClock(slower.positionAt(41_010), 41_010)))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aStaleAdPositionStillReportsAStallBeforeTheDurationArrives() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (current in listOf(ad, episode)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(current, PlaybackClock(50_000, 40_000, 2f), 40_000, 40_000)
+            for (at in listOf(40_250L, 40_390L)) {
+                history.heard(current, PlaybackClock(30_000, at, playing = false), at, at)
+            }
+            assertEquals(ad, history.heard(episode, PlaybackClock(50_500, 40_400), 40_400, 40_400))
+        }
+    }
+
+    @Test
+    fun onlyProgressSinceBufferingCanSetTheFasterClock() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (extra in listOf(0L, 1L, 2L, 100L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(episode, PlaybackClock(50_000, 40_000), 40_000, 40_000)
+            history.heard(episode, PlaybackClock(50_100, 40_100, playing = false), 40_100, 40_100)
+            // At most 200 ms more at double speed, with one millisecond for rounding.
+            val resumed = PlaybackClock(50_300 + extra, 40_200, 2f)
+            assertNull(history.heard(episode, resumed, 40_200, 40_200))
+            val result = history.heard(episode, resumed.copy(atMs = 40_300), 40_300, 40_300)
+            assertEquals("extra=$extra", if (extra <= 1) ad else null, result)
+        }
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)

@@ -61,7 +61,7 @@ internal class YouTubeMusicAdEnd {
         val ad: PlaybackClock,
         val first: Reset?,
         val deadlineElapsed: Long,
-        val bufferedPosition: Long? = first?.bufferedPosition,
+        private val bufferedPosition: Long? = first?.bufferedPosition,
         val stalledAtEnd: Boolean = false,
     ) {
         val resumePosition: Long get() = bufferedPosition ?: first?.originPosition ?: 0
@@ -126,10 +126,10 @@ internal class YouTubeMusicAdEnd {
         }
         if (identified && confirmed != null) return confirmed.saved
 
-        val projectFrom = previous.sample?.atMs ?: clock.atMs
+        val prior = previous.sample ?: clock
         val pending = reset
         val candidate = if (pending != null && at - pending.at < AD_END_MS) {
-            pending.withEpisodeTarget(previous.item, clock, projectFrom)
+            pending.withEpisodeTarget(previous.item, clock, prior.atMs)
         } else nearReset(previous, clock, at, elapsed)
         if (previous.saved.length != current.saved.length) {
             reset = null
@@ -137,14 +137,14 @@ internal class YouTubeMusicAdEnd {
         } else {
             // A continuous rate change can precede the duration report. Keep a
             // genuine second start distinguishable even if its speed also changes.
-            reset = candidate?.observe(clock, identified, candidate.bufferedPosition)
+            reset = candidate?.observe(clock, identified, prior)
         }
-        return advanceEnd(current.item, clock, elapsed, identified, projectFrom)
+        return advanceEnd(current.item, clock, elapsed, identified, prior)
     }
 
     // A faster restart can catch up with the provisional clock before metadata
     // arrives. Retain the observation that separated the two playback origins.
-    private fun Reset.observe(now: PlaybackClock, identified: Boolean, stall: Long?): Reset = when {
+    private fun Reset.observe(now: PlaybackClock, identified: Boolean, prior: PlaybackClock): Reset = when {
         // Before the episode duration arrives, retain its last valid stall
         // just as we do when the duration arrives first.
         !now.playing -> copy(
@@ -161,16 +161,22 @@ internal class YouTubeMusicAdEnd {
         // original position even if several reads precede the queue number.
         unidentified != null && unidentified.latest.continuesTo(now) ->
             if (identified) copy(restart = unidentified.origin) else copy(unidentified = unidentified.copy(latest = now))
-        projection.playsThrough(now, stall) -> copy(projection = now, unidentified = null)
+        projection.playsThrough(now, prior) -> copy(projection = now, unidentified = null)
         now.startsAfter(projection) -> if (identified) copy(restart = now) else copy(unidentified = Unidentified(now))
         // A different clock cannot later identify a restart by coincidence.
         else -> copy(unidentified = null)
     }
 
-    // A delayed getter can have advanced at both rates. A stall between
-    // reads rules out uninterrupted play, even if the new rate is slower.
-    private fun PlaybackClock.playsThrough(now: PlaybackClock, stall: Long?): Boolean =
-        playing && stall == null && continuesTo(now)
+    // Only the first playing sample after buffering has to account for the
+    // stall. Keep the buffered position separately for the restart deadline.
+    private fun PlaybackClock.playsThrough(now: PlaybackClock, prior: PlaybackClock): Boolean {
+        if (!playing) return false
+        if (prior.playing) return continuesTo(now)
+        // A pause within clock tolerance can change speed on resume. Allow
+        // acceleration only since the last stall so a seek cannot move the clock.
+        val fastest = PlaybackClock(positionAt(prior.atMs), prior.atMs, maxOf(speed, now.speed))
+        return !now.startsAfter(this) && now.positionMs <= fastest.positionAt(now.atMs) + 1
+    }
 
     // Fresh metadata can accompany a stale playback state. Its queue
     // number belongs to that state and cannot identify a newer restart.
@@ -189,8 +195,14 @@ internal class YouTubeMusicAdEnd {
         val saved = if (matching == null) known else known.copy(length = matching.saved.length)
         val playing = clock?.takeIf { it.playing }
         val start = playing?.let { matching.startOf(it) }
-        val inherited = matching != null && (same == null || same.inherited) && !matching.freshStart(playing, elapsed)
-        val metadataAt = if (matching == null) prior.firstSeen(clock, elapsed) else matching.metadataAt
+        // Early metadata can prove one new queue item's start. Once claimed,
+        // another queue needs a distinct clock or new metadata of its own.
+        val (inherited, metadataAt) = when {
+            matching == null -> false to prior.firstSeen(known.queueId, clock, elapsed)
+            same != null && !same.inherited -> false to matching.metadataAt
+            matching.freshStart(playing, elapsed) -> false to null
+            else -> true to matching.metadataAt
+        }
         // Buffering can interrupt playback just before a pause. A stall alone
         // is no evidence that this recording or queue item has played.
         val current = Report(known, saved, clock, inherited, metadataAt, playing, start, identified)
@@ -240,10 +252,12 @@ internal class YouTubeMusicAdEnd {
 
     // The first read of new metadata can already include playback projected
     // from a distinct start. A continuing old clock cannot date the new item.
-    private fun Report?.firstSeen(now: PlaybackClock?, elapsed: Long): Long? {
-        // Only a metadata-only first read can date the start of a session.
-        // An existing clock can already belong to another queue item.
-        if (this == null) return if (now == null) elapsed else null
+    private fun Report?.firstSeen(queueId: Long?, now: PlaybackClock?, elapsed: Long): Long? {
+        // At session start, only unclaimed metadata without a clock can
+        // date a future queue item. An existing clock may belong to another.
+        if (this == null) return if (queueId == null && now == null) elapsed else null
+        // A new queue number arriving with metadata has already claimed it.
+        if (queueId != null && queueId != item.queueId) return null
         if (now?.playing != true || !rewoundTo(now)) return elapsed
         // Projected positions drop the fraction of a millisecond. Use the
         // earliest origin that could have yielded this integer position.
@@ -381,8 +395,9 @@ internal class YouTubeMusicAdEnd {
         return start.start(resumePosition)
     }
 
-    private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long, identified: Boolean, projectFrom: Long): Item? {
+    private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long, identified: Boolean, prior: PlaybackClock): Item? {
         val pending = end ?: return null
+        val projectFrom = prior.atMs
         val first = pending.first
         val current = if (first == null) pending.withFirst(clock, elapsed, projectFrom) else {
             val target = first.withEpisodeTarget(pending.old, clock, projectFrom)
@@ -406,7 +421,7 @@ internal class YouTubeMusicAdEnd {
             end = current
             return null
         }
-        val observed = first.observe(clock, identified, current.bufferedPosition)
+        val observed = first.observe(clock, identified, prior)
         val restart = observed.restart
         if (restart != null && identified) {
             end = null

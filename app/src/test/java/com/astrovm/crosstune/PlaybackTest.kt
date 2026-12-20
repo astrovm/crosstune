@@ -4666,6 +4666,32 @@ class PlaybackTest {
         assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
     }
 
+    @Test
+    fun aShortStallBeforeDoubleSpeedStillFollowsTheActualEpisodeStart() {
+        allow()
+        val title = "Playback at double speed"
+        val artist = "Series"
+        var now = 10_000L
+        val music = youTubeMusic(title, artist, 30_000, updated = now, item = 101)
+        val seen = followed(MusicMetadata(title, artist), playbackOn { now })
+        fun report(at: Long, position: Long, speed: Float, state: Int = PlaybackState.STATE_PLAYING) {
+            val elapsed = at - now
+            now = at
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(elapsed))
+            val reading = PlaybackState.Builder(recorded(state, at, 101, position)).setState(state, position, speed, at).build()
+            shadowOf(music).executeOnPlaybackStateChanged(reading)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        report(40_000, 50_000, 1f)
+        music.says(title, artist, 240_000)
+        report(40_100, 50_100, 1f, PlaybackState.STATE_BUFFERING)
+        report(40_110, 50_100, 2f)
+        report(40_710, 51_300, 2f)
+        report(41_010, 51_300, 2f)
+        assertEquals(51_300L, seen.now().clock.positionAt(now))
+        assertEquals(listOf(240_000L), keptLengths(title, artist))
+    }
+
     private enum class LeadIn { BUFFERING, ZERO, BUFFERING_THEN_ZERO }
 
     private fun afterCompletedAd(leadIn: LeadIn, stallAgain: Boolean = false, rewind: Boolean = false) {
