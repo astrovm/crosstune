@@ -6,7 +6,7 @@
 import { Apis, YOUTUBE_MUSIC_BROWSE_URL, YOUTUBE_MUSIC_NEXT_URL } from "./apis.ts";
 import { Unreachable, json, type Fetcher } from "./http.ts";
 import { findObject, list, num, obj, objects, str, type Obj } from "./json.ts";
-import { lookFor } from "./matcher.ts";
+import { youtubeMusicVideoFor } from "./matcher.ts";
 import { artistInside, bareTitle, distance, leadArtist, normalize, sameVersion, saysAnotherVersion, withGuests, withoutEditionTag, withoutFeaturing, words, wordsMatch } from "./names.ts";
 import { decodeEntities, youtubeMusicVideo } from "./parsers.ts";
 
@@ -19,7 +19,7 @@ export type Source = "lrclib" | "youtube_music" | "netease" | "letras" | "genius
 
 export type Lyrics =
   /** The words, and [lines] with when each is sung, when they're timed for a recording [lengthMs] long. */
-  | { kind: "found"; words: string; lines: Line[]; lengthMs?: number; source: Source }
+  | { kind: "found"; words: string; lines: Line[]; lengthMs?: number; source: Source; prefersOther?: (lengthMs: number) => boolean }
   /** Everyone answered, and no one has them. */
   | { kind: "none" }
   /** The song has no words. */
@@ -188,23 +188,41 @@ function sameTake(row: Obj, song: Song): boolean {
   return [...takeLabels(album, true)].every((label) => requested.has(label));
 }
 
+const rowLength = (row: Obj) => (num(row["duration"]) > 0 ? Math.round(num(row["duration"]) * 1_000) : undefined);
+
+// Only a timed copy that fits the eventual player can outrank an unlabelled sheet.
+function otherTimings(rows: Obj[]) {
+  const copies: { length: number; end: number }[] = [];
+  for (const row of rows) {
+    const length = rowLength(row);
+    if (length === undefined) continue;
+    const last = timedLines(str(row["syncedLyrics"])).findLast((line) => line.text !== "");
+    if (last !== undefined) copies.push({ length, end: last.timeMs });
+  }
+  return (playing: number) => copies.some(({ length, end }) => fitsLength(length, playing) && end <= playing);
+}
+
 function lrclibAnswer(rows: Obj[], song: Song): Lyrics {
   const usable = rows.filter((row) => str(row["trackName"]).trim() !== "" && str(row["artistName"]).trim() !== "");
   const exact = usable.filter((row) => isExact(row, song));
   const named = exact.length > 0 ? exact : usable.filter((row) => belongsTo(row, song));
   // Timed copies of different lengths are different takes, so the one as long as the song comes first.
-  const rowLength = (row: Obj) => (num(row["duration"]) > 0 ? Math.round(num(row["duration"]) * 1_000) : undefined);
   const gap = (row: Obj) => {
     const length = rowLength(row);
     return length === undefined || song.lengthMs === undefined || !fitsLength(length, song.lengthMs) ? Number.MAX_SAFE_INTEGER : Math.abs(length - song.lengthMs);
   };
   const ordered = [...named].sort((a, b) => gap(a) - gap(b));
+  let fallback: Lyrics | undefined;
   for (const row of ordered) {
     const lines = timedLines(str(row["syncedLyrics"]));
     if (!isTimed(lines)) continue;
     const length = rowLength(row);
-    return { kind: "found", words: wordsFrom(lines), lines, ...(length === undefined ? {} : { lengthMs: length }), source: "lrclib" };
+    const answer: Lyrics = { kind: "found", words: wordsFrom(lines), lines, source: "lrclib",
+      ...(length === undefined ? { prefersOther: otherTimings(ordered) } : { lengthMs: length }) };
+    if (isFollowing(answer, song)) return answer;
+    fallback ??= answer;
   }
+  if (fallback !== undefined) return fallback;
   const plain = ordered.find((row) => str(row["plainLyrics"]).trim() !== "");
   if (plain !== undefined) {
     const words = withoutAds(withoutNamesHeader(str(plain["plainLyrics"]))).join("\n").trim();
@@ -251,14 +269,6 @@ async function fromLrclib(song: Song, requested: Song, fetcher: Fetcher, pause: 
 
 // YouTube Music
 
-async function videoFor(song: Song, fetcher: Fetcher): Promise<string | undefined> {
-  if (song.videoId !== undefined) return song.videoId;
-  const apis = new Apis(fetcher, "");
-  const match = await lookFor("youtubemusic", { title: song.title, artist: song.artist, type: "track", ...(song.lengthMs === undefined ? {} : { lengthMs: song.lengthMs }) }, apis);
-  if (match.kind === "failed") throw new Unreachable("YouTube Music's search");
-  return match.kind === "found" ? (new URL(match.url).searchParams.get("v") ?? undefined) : undefined;
-}
-
 async function ytmPost(url: string, body: unknown, fetcher: Fetcher): Promise<string> {
   const reply = await fetcher(url, json(body));
   if (!reply.ok) throw new Unreachable(`YouTube Music answered ${reply.status}`);
@@ -280,7 +290,10 @@ function youTubeMusicWords(page: unknown): Lyrics {
 
 async function fromYouTubeMusic(song: Song, fetcher: Fetcher): Promise<Lyrics> {
   try {
-    const videoId = await videoFor(song, fetcher);
+    const videoFor = song.videoId === undefined
+      ? await youtubeMusicVideoFor({ title: song.title, artist: song.artist, type: "track" }, new Apis(fetcher, ""))
+      : () => song.videoId;
+    const videoId = videoFor(song.lengthMs);
     if (videoId === undefined) return { kind: "none" };
     const watching = await ytmPost(YOUTUBE_MUSIC_NEXT_URL, { context: { client: WEB_REMIX }, videoId }, fetcher);
     // A song without words has no page for them.
@@ -289,9 +302,10 @@ async function fromYouTubeMusic(song: Song, fetcher: Fetcher): Promise<Lyrics> {
     // Only YouTube Music's app is given them timed.
     const answer = youTubeMusicWords(JSON.parse(await ytmPost(YOUTUBE_MUSIC_BROWSE_URL, { context: { client: ANDROID_MUSIC }, browseId: page }, fetcher)));
     if (answer.kind !== "found") return answer;
-    // Timed for that very release, which, found by its name, may be another edit of the song.
-    const lengthMs = youtubeMusicVideo(JSON.parse(watching), videoId)?.lengthMs ?? (song.videoId === undefined ? undefined : song.lengthMs);
-    return lengthMs === undefined ? answer : { ...answer, lengthMs };
+    // A video ID can also play a preview. Only the service can supply a
+    // recording length here. The panel learns a player length if the lines fit.
+    const lengthMs = youtubeMusicVideo(JSON.parse(watching), videoId)?.lengthMs;
+    return lengthMs === undefined ? { ...answer, prefersOther: (ms) => videoFor(ms) !== videoId } : { ...answer, lengthMs };
   } catch (error) {
     if (error instanceof Unreachable || error instanceof SyntaxError) return { kind: "unavailable" };
     throw error;
@@ -359,10 +373,10 @@ function withoutCreditShape<T>(lines: T[], text: (line: T) => string): T[] {
   return dropClosing(dropOpening(kept, text), text);
 }
 
-function netEaseAnswer(lrc: string, lengthMs: number | undefined): Lyrics {
+function netEaseAnswer(lrc: string, lengthMs: number | undefined, prefersOther: (ms: number) => boolean): Lyrics {
   // Its note for an instrumental takes the words' place.
   if (lrc.includes(NETEASE_INSTRUMENTAL)) return { kind: "instrumental" };
-  const length = lengthMs === undefined ? {} : { lengthMs };
+  const length = lengthMs === undefined ? { prefersOther } : { lengthMs };
   const timed = timedLines(lrc);
   if (timed.length > 0) {
     const lines = withoutCreditShape(timed, (line) => line.text);
@@ -389,12 +403,14 @@ async function fromNetEase(song: Song, fetcher: Fetcher): Promise<Lyrics> {
     if (result === undefined) return { kind: "unavailable" };
     const matching = objects(result["songs"]).filter((row) => netEaseMatch(row, song));
     // Of the same song, the recording as long as the one playing is the one timed for it.
-    const chosen = matching.find((row) => song.lengthMs !== undefined && fitsLength(num(row["duration"]), song.lengthMs)) ?? matching[0];
-    if (chosen === undefined) return { kind: "none" };
-    const lyric = await fetcher(`${NETEASE_LYRIC_URL}?${new URLSearchParams({ id: str(chosen["id"]), lv: "1" })}`);
+    const copies = matching.map((row) => ({ id: str(row["id"]), duration: num(row["duration"]) }));
+    const first = copies[0];
+    if (first === undefined) return { kind: "none" };
+    const choose = (ms: number | undefined) => copies.find((row) => fitsLength(row.duration, ms)) ?? first;
+    const { id, duration } = choose(song.lengthMs);
+    const lyric = await fetcher(`${NETEASE_LYRIC_URL}?${new URLSearchParams({ id, lv: "1" })}`);
     if (!lyric.ok) return { kind: "unavailable" };
-    const duration = num(chosen["duration"]);
-    return netEaseAnswer(str(obj(obj(JSON.parse(lyric.text))?.["lrc"])?.["lyric"]), duration > 0 ? duration : undefined);
+    return netEaseAnswer(str(obj(obj(JSON.parse(lyric.text))?.["lrc"])?.["lyric"]), duration > 0 ? duration : undefined, (ms) => choose(ms).id !== id);
   } catch (error) {
     if (error instanceof Unreachable || error instanceof SyntaxError) return { kind: "unavailable" };
     throw error;
@@ -527,8 +543,15 @@ async function fromGenius(song: Song, fetcher: Fetcher): Promise<Lyrics> {
 
 // All together
 
+/** The last sung line can rule out a preview even when the sheet gives no duration. */
+export function hasTiming(answer: Lyrics, playing: number | undefined): boolean {
+  if (answer.kind !== "found") return false;
+  const last = answer.lines.findLast((line) => line.text !== "");
+  return last !== undefined && fitsLength(answer.lengthMs, playing) && (playing === undefined || last.timeMs <= playing);
+}
+
 function isFollowing(answer: Lyrics, song: Song): boolean {
-  return answer.kind === "found" && answer.lines.length > 0 && fitsLength(answer.lengthMs, song.lengthMs);
+  return hasTiming(answer, song.lengthMs);
 }
 
 /** Words found anywhere win, and of those, the best timed, the first among equals; then what the others said. */

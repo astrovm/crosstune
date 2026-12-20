@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeLine, fitsLength, follows, translates, viewOf, type ViewInput } from "../src/panelview.ts";
+import { activeLine, fitsLength, follows, translates, viewOf, withKnownLength, type ViewInput } from "../src/panelview.ts";
 import type { Lyrics } from "../src/lyrics.ts";
 
 const words: Lyrics = { kind: "found", words: "One\nTwo", lines: [], source: "letras" };
@@ -60,4 +60,36 @@ test("words are translated unless they're in the language they'd go into, once t
   // Chinese by how it's written: simplified words are translated for someone reading traditional.
   assert.equal(translates("zh-CN", "zh-TW"), true);
   assert.equal(translates("zh-TW", "zh-TW"), false);
+});
+
+test("keep duration only across small corrections on the same tab and recording", () => {
+  const old = { ...song, lengthMs: 295_000 };
+  const paused = { ...song, playing: false, at: 10 };
+  assert.equal(withKnownLength(null, old), old);
+  assert.equal(withKnownLength(song, old), old);
+  assert.equal(withKnownLength(old, null), null);
+  assert.deepEqual(withKnownLength(old, paused), { ...paused, lengthMs: old.lengthMs });
+  assert.deepEqual(withKnownLength(old, paused, { ...timed, lengthMs: 340_000 }), { ...paused, lengthMs: old.lengthMs });
+  assert.deepEqual(withKnownLength(old, { ...old, lengthMs: 295_001 }), old);
+  const adjusted = { ...old, lengthMs: 297_000 };
+  assert.equal(withKnownLength(old, adjusted, { ...timed, lengthMs: 293_000 }), adjusted);
+  assert.deepEqual(withKnownLength(old, adjusted, { ...timed, lengthMs: 295_000 }), old);
+  assert.deepEqual(withKnownLength(old, adjusted, words), old);
+  assert.deepEqual(withKnownLength(old, adjusted, { kind: "none" }), old);
+  for (const changed of [{ tabId: 2 }, { title: "Other" }, { artist: "New" }, { videoId: "b" }, { lengthMs: 340_000 }]) {
+    const next = { ...paused, ...changed };
+    assert.equal(withKnownLength(old, next), next);
+  }
+});
+
+test("a preview cannot follow a sheet with timestamps beyond the player duration", () => {
+  const sheet: Lyrics = { kind: "found", words: "Start\nEnd", source: "lrclib",
+    lines: [{ timeMs: 11000, text: "Start" }, { timeMs: 225000, text: "End" }] };
+  const preview = { positionMs: 12000, playing: true, durationMs: 30000 };
+  assert.equal(follows(sheet, preview), false);
+  assert.equal(follows(sheet, { ...preview, durationMs: 224999 }), false);
+  assert.equal(follows(sheet, { ...preview, durationMs: 225000 }), true);
+  assert.equal(follows(sheet, { ...preview, durationMs: 295000 }), true);
+  const gap = { ...sheet, lines: [...sheet.lines, { timeMs: 295001, text: "" }] };
+  assert.equal(follows(gap, { ...preview, durationMs: 295000 }), true, "a trailing gap is not a sung line");
 });

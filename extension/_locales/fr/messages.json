@@ -5,6 +5,7 @@
   "optionsEnabled": { "message": "Ouvrir les liens de musique dans le service ci-dessous" },
   "optionsService": { "message": "Ouvrir dans" },
   "optionsAccess": { "message": "Crosstune a besoin d'accéder aux sites de musique pour ouvrir les liens et afficher les paroles." },
+  "optionsAmazon": { "message": "Afficher les paroles sur Amazon Music" },
   "optionsAllow": { "message": "Autoriser" },
   "lyricsNoSong": { "message": "Lance un morceau sur un site de musique" },
   "lyricsLoading": { "message": "Recherche des paroles" },

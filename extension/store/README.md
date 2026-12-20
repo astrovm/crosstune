@@ -11,15 +11,16 @@ What the Chrome Web Store, Firefox Add-ons and Edge Add-ons ask for, ready to pa
 
 ## Chrome's privacy tab
 
-**Single purpose:** A companion for listening to music on the web: a click on a Spotify, YouTube Music, YouTube, Apple Music, Deezer, TIDAL or SoundCloud link opens the same song, album or artist in the chosen service, and a side panel shows the lyrics of what's playing on those sites, with a translation or Latin letters under each line when asked.
+**Single purpose:** A companion for listening to music on the web: a click on a Spotify, YouTube Music, YouTube, Apple Music, Deezer, TIDAL or SoundCloud link opens the same song, album or artist in the chosen service, and a side panel shows the lyrics of what's playing on those sites and Amazon Music, with a translation or Latin letters under each line when asked.
 
 **Permission justifications:**
 
 - `webNavigation`: sees when a tab is about to open a music link, so it can open the same item in the chosen service instead.
 - `storage`: keeps the two settings, on or off and the chosen service, in the browser, and for the session only, what each music tab says it plays.
 - `sidePanel`: shows the lyrics in the browser's side panel. Chrome and Edge only; Firefox has its sidebar.
-- `scripting`: reaches the music tabs already open when the extension is installed or updated, so the lyrics work without reloading them. It runs only the extension's own script, on the music sites. Chrome and Edge only.
+- `scripting`: reaches the music tabs already open when the extension is installed or updated, so the lyrics work without reloading them. It runs only the extension's own script, on the music sites. It also registers the optional Amazon Music player on Chrome, Edge and Firefox.
 - `declarativeNetRequestWithHostAccess`: YouTube Music's and YouTube's search answers only requests that come from their own site, so the extension's searches to them say they come from it. Nothing else is changed.
+- Optional host permission: Amazon Music (`music.amazon.com`) for playback metadata and position only, after the user opts in.
 - Host permissions: the music sites whose links it opens and whose pages say what's playing, and their public endpoints it asks for a link's title and artist and to find the same item elsewhere. ListenBrainz finds a song on Spotify, whose search needs an account. TIDAL's search needs one too, so Deezer's search finds the item there, and TIDAL is asked by the song's ISRC or the album's barcode Deezer gives. When several releases match an Apple Music album, the extension checks their barcodes with Apple. For a TIDAL artist Deezer doesn't settle, MusicBrainz is asked for the artist by the link's address, then for their recordings by the artist's MusicBrainz ID, and TIDAL by up to three of those recordings' ISRCs; MusicBrainz needs no permission. NetEase Cloud Music, Letras and Genius give a song's lyrics; LRCLIB does too and needs no permission. Google Translate, or MyMemory when it fails, translates the lines once translation is turned on, and needs no permission either.
 
 **Remote code:** No. All code is in the package.

@@ -1,10 +1,22 @@
 // What the lyrics panel shows, apart from how it draws it: which one state, and which line is lit.
 
-import { fitsLength, type Line, type Lyrics } from "./lyrics.ts";
-import type { Position, TabSong } from "./song.ts";
+import { fitsLength, hasTiming, type Line, type Lyrics } from "./lyrics.ts";
+import { sameRecording, type Position, type TabSong } from "./song.ts";
 import { untranslatedTag } from "./translation.ts";
 
 export { fitsLength } from "./lyrics.ts";
+
+/** Keep a known duration through rounding or unloading, only while this tab has the same recording. */
+export function withKnownLength(previous: TabSong | null, next: TabSong | null, sheet: Lyrics | null = null): TabSong | null {
+  if (previous === null || previous.lengthMs === undefined || next === null) return next;
+  if (previous.tabId !== next.tabId || !sameRecording(previous, next) ||
+    !fitsLength(previous.lengthMs, next.lengthMs)) return next;
+  // Rounding can move the last sung line into or out of the recording.
+  // Keep the duration used for a retry consistent with the one that can play it.
+  if (next.lengthMs !== undefined && sheet?.kind === "found" && sheet.lines.length > 0 &&
+    (!hasTiming(sheet, next.lengthMs) || !hasTiming(sheet, previous.lengthMs))) return next;
+  return { ...next, lengthMs: previous.lengthMs };
+}
 
 export type View = "access" | "noSong" | "offline" | "loading" | "words" | "none" | "instrumental" | "unavailable";
 
@@ -46,7 +58,7 @@ export function activeLine(lines: readonly Line[], positionMs: number): number {
 
 /** Whether lines can follow the music: the site says where it is, and they're timed for this recording. */
 export function follows(lyrics: Lyrics | null, position: Position | null): boolean {
-  return position !== null && lyrics?.kind === "found" && lyrics.lines.length > 0 && fitsLength(lyrics.lengthMs, position.durationMs);
+  return position !== null && lyrics !== null && hasTiming(lyrics, position.durationMs);
 }
 
 /**

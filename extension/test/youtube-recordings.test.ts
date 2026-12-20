@@ -65,15 +65,17 @@ test("a short Spotify link searches YouTube when only the much longer song is av
 test("YouTube Music checks only playable songs and leaves album results alone", async () => {
   assert.deepEqual(await find(song, row("1:30", ""), row("1:30", "second00000")), second);
   const album = row("4:00", "", song.title, "Album", song.artist);
-  const contents = [{
-    musicResponsiveListItemRenderer: {
-      ...album.musicResponsiveListItemRenderer,
-      navigationEndpoint: { browseEndpoint: { browseId: "albumId" } },
-    },
-  }];
-  const net = internet([["https://music.youtube.com/youtubei/v1/search", JSON.stringify({ contents })]]);
-  assert.deepEqual(await lookFor("youtubemusic", { ...song, type: "album", lengthMs: 90_000 }, new Apis(net.fetch, "US")), {
-    kind: "found",
-    url: "https://music.youtube.com/browse/albumId",
-  });
+  for (const type of ["album", "artist"] as const) {
+    const contents = ["", type + "Id"].map((browseId) => ({
+      musicResponsiveListItemRenderer: {
+        ...album.musicResponsiveListItemRenderer,
+        navigationEndpoint: { browseEndpoint: { browseId } },
+      },
+    }));
+    const net = internet([["https://music.youtube.com/youtubei/v1/search", JSON.stringify({ contents })]]);
+    assert.deepEqual(await lookFor("youtubemusic", { ...song, type, lengthMs: 90_000 }, new Apis(net.fetch, "US")), {
+      kind: "found",
+      url: type === "album" ? "https://music.youtube.com/browse/albumId" : "https://music.youtube.com/channel/artistId",
+    });
+  }
 });

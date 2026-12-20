@@ -2,9 +2,10 @@
 // the browser's own media controls, and the position of their <video> or <audio>, for the sites that
 // keep one in the page. It reads and tells the extension; it never changes the page, and sends nothing out.
 
-import { POSITION_MESSAGE, SONG_MESSAGE, songFrom, videoIdOf, type Position, type SongMessage } from "./song.ts";
-import { PROGRESS_BAR, SecondsClock, readingOf, type Reading } from "./timeline.ts";
+import { POSITION_MESSAGE, SONG_MESSAGE, STOP_AMAZON, songFrom, videoIdOf, type Position, type SongMessage } from "./song.ts";
+import { SecondsClock, progressBarSelector, readingOf, type Reading } from "./timeline.ts";
 
+const PROGRESS_BAR = progressBarSelector(location.hostname);
 const CHECK_MS = 1_000;
 /** A new song waits a check more, for the player to hold its length rather than the last song's. */
 const SETTLED_CHECKS = 2;
@@ -39,10 +40,13 @@ function isPlaying(media: HTMLMediaElement | null): boolean {
   return state === "playing" || (state === "none" && clock.moving(performance.now()));
 }
 
-function report(): SongMessage["song"] {
+function liveSong() {
   const metadata = navigator.mediaSession.metadata;
-  if (metadata === null) return null;
-  const named = songFrom(location.hostname, { title: metadata.title, artist: metadata.artist, album: metadata.album });
+  return metadata === null ? null : songFrom(location.hostname, metadata);
+}
+
+function report(): SongMessage["song"] {
+  const named = liveSong();
   if (named === null) return null;
   const media = mediaElement();
   const lengthMs = media === null ? progressBar()?.lengthSeconds : media.duration;
@@ -79,7 +83,7 @@ function check(): void {
   }
 }
 
-function position(): Position | null {
+function position(): (Position & { durationMs: number }) | null {
   if (isAdShowing()) return null;
   const media = mediaElement();
   if (media !== null) return { positionMs: Math.round(media.currentTime * 1_000), durationMs: Math.round(media.duration * 1_000), playing: isPlaying(media) };
@@ -90,12 +94,21 @@ function position(): Position | null {
 }
 
 // The bar's moves are what time the part of a second, so they're noted as they happen, not when asked.
-new MutationObserver((changes) => {
+const observer = new MutationObserver((changes) => {
   if (changes.some((change) => change.target instanceof Element && change.target.matches(PROGRESS_BAR))) position();
-}).observe(document, { attributes: true, attributeFilter: ["aria-valuenow"], subtree: true });
+});
+observer.observe(document, { attributes: true, attributeFilter: ["aria-valuenow"], subtree: true });
 
 chrome.runtime.onMessage.addListener((message: { type?: string } | undefined, _sender, respond) => {
-  if (message?.type === POSITION_MESSAGE) respond(position());
+  if (message?.type === STOP_AMAZON && location.hostname === "music.amazon.com") {
+    clearInterval(timer);
+    timer = undefined;
+    observer.disconnect();
+  }
+  if (timer === undefined || message?.type !== POSITION_MESSAGE) return;
+  const current = position();
+  const named = liveSong();
+  respond(current === null || named === null ? null : { ...named, ...current, videoId: videoIdOf(location.hostname, location.search) });
 });
 
 timer = setInterval(check, CHECK_MS);

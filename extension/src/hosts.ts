@@ -25,6 +25,9 @@ export const LYRICS_HOSTS = ["music.163.com", "www.letras.com", "genius.com"] as
 /** Spotify's short links come from subdomains such as "abc.spotify.link". */
 export const WILDCARD_HOSTS = ["*.spotify.link"] as const;
 
+/** Only read Amazon Music after the user opts in. Its links never redirect. */
+export const AMAZON_MATCH = "https://music.amazon.com/*";
+
 export const HOST_PERMISSIONS: string[] = [...WATCHED_HOSTS, ...API_HOSTS, ...LYRICS_HOSTS, ...WILDCARD_HOSTS].map((host) => `https://${host}/*`);
 
 /**

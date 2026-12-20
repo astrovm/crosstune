@@ -12,19 +12,23 @@
     label.stack { flex-direction: column; align-items: stretch; gap: 6px; }
     select { font: inherit; padding: 10px; min-height: 48px; }
     input[type="checkbox"] { width: 24px; height: 24px; }
-    #access { margin: 0 0 16px; padding: 12px; border: 1px solid; border-radius: 8px; }
-    #access button { font: inherit; margin-top: 8px; min-height: 48px; padding: 0 20px; }
+    .access { margin: 0 0 16px; padding: 12px; border: 1px solid; border-radius: 8px; }
+    .access button { font: inherit; margin-top: 8px; min-height: 48px; padding: 0 20px; }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
   <h1 data-i18n="extName">Crosstune</h1>
-  <div id="access" hidden>
+  <div id="access" class="access" hidden>
     <div data-i18n="optionsAccess">Crosstune needs access to the music sites to open links for you.</div>
     <button id="allow" type="button" data-i18n="optionsAllow">Allow</button>
   </div>
   <label><input id="enabled" type="checkbox"><span data-i18n="optionsEnabled">Open music links in the service below</span></label>
   <label class="stack"><span data-i18n="optionsService">Open in</span><select id="service"></select></label>
+  <div id="amazon" class="access" hidden>
+    <div id="amazon-label" data-i18n="optionsAmazon">Show lyrics on Amazon Music</div>
+    <button id="allow-amazon" type="button" aria-describedby="amazon-label" data-i18n="optionsAllow">Allow</button>
+  </div>
   <script src="options.js"></script>
 </body>
 </html>

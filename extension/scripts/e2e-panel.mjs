@@ -7,8 +7,9 @@
 // CHROME points at another Chromium, Brave or Edge, to try it there.
 
 import { chromium } from "playwright";
+import { SITES, clickAvailable, waitForAmazon } from "./site-check.ts";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -119,6 +120,7 @@ async function answer(route) {
   const request = route.request();
   const url = request.url();
   if (/^https:\/\/(music|www)\.youtube\.com\/watch/.test(url)) return route.fulfill({ contentType: "text/html", body: musicPage });
+  if (url.startsWith("https://music.amazon.com/albums/")) return route.fulfill({ contentType: "text/html", body: musicPage });
   if (/^https:\/\/soundcloud\.com\/some-uploader\//.test(url)) return route.fulfill({ contentType: "text/html", body: soundcloudPage });
   if (/^https:\/\/www\.deezer\.com\/track\//.test(url)) return route.fulfill({ contentType: "text/html", body: deezerPage });
   asked.push(url);
@@ -153,6 +155,14 @@ async function openPanel(from) {
 const shown = (panel) => panel.locator("#message").innerText();
 
 /** A state: its words, and an icon that's really drawn. */
+async function waitForRegistration(page) {
+  const deadline = Date.now() + 5_000;
+  while (!(await page.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).some((item) => item.id === "amazon-music")))) {
+    assert.ok(Date.now() < deadline, "Amazon Music content script was not registered");
+    await page.waitForTimeout(100);
+  }
+}
+
 async function waitForMessage(panel, words) {
   await panel.waitForFunction((expected) => document.getElementById("message")?.textContent === expected && !document.getElementById("state").hidden, words, { timeout: 15_000 });
   assert.equal(await panel.locator("#state > svg:visible").count(), 1, `one icon with "${words}"`);
@@ -162,10 +172,24 @@ async function waitForWords(panel, line) {
   await panel.waitForFunction((expected) => !document.getElementById("words").hidden && [...document.querySelectorAll("#words p")].some((p) => p.firstChild?.textContent === expected), line, { timeout: 15_000 });
 }
 
+// The previous page can have identical lyrics. Wait for the new player's own clock.
+async function waitForPlayer(panel, title) {
+  await panel.bringToFront();
+  await panel.waitForFunction((name) => document.getElementById("title").textContent === name, title, { timeout: 15_000 });
+  const song = await panel.evaluate(async (name) =>
+    Object.values(await chrome.storage.session.get(null)).find((kept) => kept?.title === name), title);
+  assert.ok(song, `no player for ${title}`);
+  await waitForWords(panel, FIRST_LINE);
+  await panel.waitForFunction((id) => {
+    const words = document.getElementById("words");
+    return words.classList.contains("following") && JSON.parse(words.dataset.playback ?? "null")?.tabId === id;
+  }, song.tabId, { timeout: 5_000 });
+}
+
 async function shot(panel, name) {
   await mkdir(shots, { recursive: true });
   await panel.bringToFront();
-  await panel.screenshot({ path: join(shots, `${name}.png`) });
+  await panel.screenshot({ path: join(shots, `${name}.png`), animations: "disabled" });
 }
 
 /** The narrowest side panel with the largest text a browser offers: nothing runs off the side, and the tools stay big enough to tap. */
@@ -322,16 +346,93 @@ try {
     await waitForWords(panel, FIRST_LINE);
   });
 
+  await step("a late matching duration keeps the lyrics offline", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Late Duration"') });
+    await music.evaluate(() => { window.unload(); window.say("Late Duration", "Toto"); });
+    await panel.bringToFront();
+    await panel.waitForFunction(() => document.getElementById("title").textContent === "Late Duration");
+    await waitForWords(panel, FIRST_LINE);
+    await context.setOffline(true);
+    try {
+      await panel.waitForFunction(() => !navigator.onLine);
+      await music.evaluate((seconds) => { window.load(seconds); return window.go(1); }, LENGTH_S);
+      const deadline = Date.now() + 5_000;
+      while (!(await panel.evaluate(async () => Object.values(await chrome.storage.session.get(null))
+        .some((song) => song?.title === "Late Duration" && song.lengthMs)))) {
+        assert.ok(Date.now() < deadline, "the offline player did not report its duration");
+        await panel.waitForTimeout(100);
+      }
+      await music.evaluate(() => window.go(15.4));
+      await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 4_000 });
+    } finally {
+      await shot(panel, "late-duration");
+      await context.setOffline(false);
+    }
+  });
+
   await step("a player slow to say how long the recording is: the words as long as it win", async () => {
     lyricsSites = nothing();
     lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Slow Player"') });
     await music.evaluate(() => { window.unload(); window.say("Slow Player", "Toto"); });
+    await panel.waitForFunction(() => document.getElementById("title").textContent === "Slow Player");
     await waitForWords(panel, FIRST_LINE);
     await music.evaluate(() => { window.load(340); return window.go(40.6); });
     await panel.bringToFront();
     // Only the copy timed for 340 seconds has its first line there; the other's has it at 10.5.
     await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, FIRST_LINE, { timeout: 15_000 });
-    await music.evaluate((seconds) => { window.load(seconds); return window.go(1); }, LENGTH_S);
+  });
+
+  await step("switching recordings without closing the panel replaces the old timings", async () => {
+    await music.evaluate((seconds) => { window.load(seconds); return window.go(15.4); }, LENGTH_S);
+    await panel.bringToFront();
+    try {
+      await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 4_000 });
+    } finally {
+      await shot(panel, "recording-changed");
+    }
+    await music.evaluate(() => window.go(1));
+  });
+
+  await step("a preview keeps its words offline without taking over full recording timing", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: JSON.stringify([
+      { trackName: "Two Copies", artistName: "Toto", syncedLyrics: "[00:10.00]Preview\n[04:20.00]End" },
+      { trackName: "Two Copies", artistName: "Toto", duration: 295, syncedLyrics: "[00:14.00]Recording\n[04:21.00]End" },
+    ]) });
+    const play = async (seconds) => music.evaluate(async (length) => {
+      window.load(length);
+      window.say("Two Copies", "Toto");
+      await window.go(1);
+      document.querySelector("audio").pause();
+    }, seconds);
+    const preview = async () => {
+      await play(30);
+      await waitForWords(panel, "Preview");
+      assert.equal(await panel.locator("#words p.now").count(), 0);
+    };
+    const recording = async () => {
+      await play(295.2);
+      await waitForWords(panel, "Recording");
+      // Wait for a fresh clock poll after the lookup. This used to select the preview again.
+      await music.evaluate(() => { document.querySelector("audio").currentTime = 11.828; });
+      await panel.waitForFunction(() => JSON.parse(document.getElementById("words").dataset.playback ?? "null")?.positionMs === 11828);
+      assert.equal(await panel.locator("#words p.now").count(), 0);
+      await music.evaluate(() => { document.querySelector("audio").currentTime = 14.2; });
+      await panel.waitForFunction(() => document.querySelector("#words p.now")?.textContent === "Recording");
+    };
+    await panel.bringToFront();
+    await preview();
+    await recording();
+    await context.setOffline(true);
+    try {
+      await panel.waitForFunction(() => !navigator.onLine);
+      await preview();
+      await recording();
+    } finally {
+      await context.setOffline(false);
+      await music.evaluate((seconds) => { window.load(seconds); return window.go(1); }, LENGTH_S);
+    }
   });
 
   await step("a site with no media element, SoundCloud: the words follow its progress bar, within the second", async () => {
@@ -343,9 +444,7 @@ try {
     await sound.goto("https://soundcloud.com/some-uploader/barely-audible");
     assert.equal(await sound.locator("audio, video").count(), 0);
     await sound.evaluate(() => { window.say("Barely Audible", "Toto"); window.go(1); });
-    await waitForWords(panel, FIRST_LINE);
-    await panel.bringToFront();
-    await panel.waitForFunction(() => document.getElementById("words")?.classList.contains("following"), null, { timeout: 5_000 });
+    await waitForPlayer(panel, "Barely Audible");
     // The bar says 15 and stays: the line starts at 15.5 less the panel's 0.3 s lead, so it takes the
     // time since the bar moved, which a reading in whole seconds has none of, to light it.
     await sound.evaluate(() => window.go(15));
@@ -363,9 +462,7 @@ try {
     await deezer.goto("https://www.deezer.com/track/123");
     assert.equal(await deezer.locator("audio, video").count(), 0);
     await deezer.evaluate(() => { window.say("Deezer Song", "Toto"); window.go(1); });
-    await waitForWords(panel, FIRST_LINE);
-    await panel.bringToFront();
-    await panel.waitForFunction(() => document.getElementById("words")?.classList.contains("following"), null, { timeout: 5_000 });
+    await waitForPlayer(panel, "Deezer Song");
     await deezer.evaluate(() => window.go(14.5));
     await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });
     // Playing, as its bar moves, though the page told the browser nothing.
@@ -373,6 +470,111 @@ try {
     assert.equal(song?.playing, true);
     assert.equal(song?.lengthMs, LENGTH_S * 1000);
     await deezer.close();
+  });
+
+  await step("Amazon Music plays the requested row when its label is behind the track controls", async () => {
+    const album = await context.newPage();
+    try {
+      await album.evaluate(() => {
+        for (const title of ["Rosanna", "Africa"]) {
+          const row = document.body.appendChild(document.createElement("music-text-row"));
+          const root = row.attachShadow({ mode: "open" });
+          root.innerHTML = `<div role="button" aria-label="${title}" style="pointer-events:none">${title}</div>
+            <button aria-label="Play">Play</button>`;
+          root.querySelector("button").onclick = () => { document.title = title; };
+        }
+      });
+      const chosen = await clickAvailable(SITES.amazonmusic.play, async (selector) => {
+        const button = album.locator(selector).filter({ visible: true }).first();
+        if (!(await button.isVisible())) return false;
+        await button.click({ timeout: 2_000 });
+        return true;
+      });
+      assert.ok(chosen);
+      assert.equal(await album.title(), "Africa");
+    } finally {
+      await album.close();
+    }
+  });
+
+  await step("Amazon Music: existing players work while optional access is withheld", async () => {
+    const settings = await context.newPage();
+    await settings.goto(`chrome-extension://${await extensionId(context)}/options.html`);
+    await settings.locator("#allow-amazon").waitFor();
+    assert.equal(await settings.locator("#access").isVisible(), false);
+    assert.equal(await settings.evaluate(() => chrome.permissions.contains({ origins: ["https://music.amazon.com/*"] })), false);
+    await assert.rejects(waitForAmazon(settings, false), /Allow Amazon Music/);
+    await shot(settings, "optional-amazon");
+    await settings.close();
+    const amazon = await context.newPage();
+    await amazon.goto(`chrome-extension://${await extensionId(context)}/options.html`);
+    const amazonId = await amazon.evaluate(async () => (await chrome.tabs.getCurrent()).id);
+    await amazon.goto("https://music.amazon.com/albums/B00138F0MQ?trackAsin=B00137O9J2");
+    await amazon.evaluate(() => { window.say("Amazon Song", "Toto"); return window.go(1); });
+    await panel.bringToFront();
+    await waitForRegistration(panel);
+    await assert.rejects(panel.evaluate((id) => chrome.tabs.sendMessage(id, { type: "crosstune-position" }), amazonId),
+      /Receiving end does not exist/);
+    await amazon.close();
+  });
+
+  await step("Amazon Music: after a host grant the player names the song and its words follow", async () => {
+    // Headless Chromium cannot accept the browser's optional site prompt. Give a disposable
+    // copy only that host at install time. Its content script still needs dynamic registration.
+    const temp = await mkdtemp(join(tmpdir(), "crosstune-amazon-"));
+    const granted = join(temp, "extension");
+    try {
+      await cp(extension, granted, { recursive: true });
+      const path = join(granted, "manifest.json");
+      const manifest = JSON.parse(await readFile(path, "utf8"));
+      assert.deepEqual(manifest.optional_host_permissions, ["https://music.amazon.com/*"]);
+      manifest.host_permissions.push(...manifest.optional_host_permissions);
+      delete manifest.optional_host_permissions;
+      await writeFile(path, JSON.stringify(manifest));
+      const browser = await chromium.launchPersistentContext(join(temp, "profile"), {
+        ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chromium" }),
+        ignoreDefaultArgs: ["--disable-extensions"],
+        args: [`--disable-extensions-except=${granted}`, `--load-extension=${granted}`, "--autoplay-policy=no-user-gesture-required", "--mute-audio"],
+      });
+      try {
+        await browser.route(/^https?:/, answer);
+        lyricsSites = nothing();
+        lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Amazon Song"') });
+        const lyrics = await openPanel(browser);
+        await waitForAmazon(lyrics, false);
+        await waitForRegistration(lyrics);
+        const amazon = await browser.newPage();
+        await amazon.goto("https://music.amazon.com/albums/B00138F0MQ?trackAsin=B00137O9J2");
+        await amazon.evaluate(() => { window.say("Amazon Song", "Toto"); return window.go(1); });
+        await lyrics.bringToFront();
+        await lyrics.getByText("Amazon Song", { exact: true }).waitFor({ timeout: 5_000 });
+        await waitForWords(lyrics, FIRST_LINE);
+        await amazon.evaluate(() => window.go(15.4));
+        await lyrics.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });
+
+        await step("Amazon Music follows its transport slider when there is no audio element", async () => {
+          await amazon.evaluate((seconds) => {
+            window.unload();
+            const transport = document.createElement("div");
+            transport.id = "transport";
+            transport.innerHTML = '<div id="progress-container" role="slider" aria-valuemin="0" aria-valuenow="11"></div>';
+            transport.firstElementChild.setAttribute("aria-valuemax", String(seconds));
+            document.body.append(transport);
+            navigator.mediaSession.playbackState = "playing";
+          }, LENGTH_S);
+          await lyrics.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, FIRST_LINE, { timeout: 5_000 });
+          await amazon.evaluate(() => document.getElementById("progress-container").setAttribute("aria-valuenow", "16"));
+          await lyrics.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });
+          const clock = await lyrics.evaluate(() => JSON.parse(document.getElementById("words").dataset.playback));
+          assert.equal(clock.durationMs, LENGTH_S * 1000);
+          assert.ok(clock.positionMs >= 16_000 && clock.positionMs < 17_000);
+        });
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      await rm(temp, { recursive: true, force: true });
+    }
   });
 
   await step("an English song for an English reader: nothing to translate, and nothing sent", async () => {

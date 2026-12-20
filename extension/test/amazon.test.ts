@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { HOST_PERMISSIONS } from "../src/hosts.ts";
+
+const amazon = "https://music.amazon.com/*";
+
+test("install and update register a single player scoped to Amazon Music", async (t) => {
+  const installed: (() => Promise<void>)[] = [];
+  const event = { addListener() {} };
+  type Report = { type: string; song?: { title: string; artist: string; playing: boolean } | null };
+  type Sender = { id: string; tab: { id: number }; url?: string };
+  let receive = (_report: Report, _sender: Sender) => {};
+  let navigate = (_detail: { frameId: number; tabId: number }) => {};
+  let removeTab = (_id: number) => {};
+  let revoked = async (_access: chrome.permissions.Permissions) => {};
+  const stored: Record<string, { title: string }> = {};
+  const stopped: unknown[] = [];
+  const openTabs: { id?: number }[] = [{ id: 3 }];
+  let allowed = true;
+  let closed = false;
+  const scripts: chrome.scripting.RegisteredContentScript[] = [];
+  Object.assign(globalThis, {
+    chrome: {
+      runtime: {
+        id: "extension",
+        onInstalled: { addListener: (listener: () => Promise<void>) => installed.push(listener) },
+        onMessage: { addListener: (fn: typeof receive) => { receive = fn; } },
+      },
+      storage: { session: {
+        get: async () => ({ ...stored }),
+        set: async (entry: typeof stored) => { Object.assign(stored, entry); },
+        remove: async (key: string) => { delete stored[key]; },
+      } },
+      permissions: {
+        contains: async (request: chrome.permissions.Permissions) => {
+          assert.deepEqual(request, { origins: [amazon] });
+          return allowed;
+        },
+        onRemoved: { addListener: (fn: typeof revoked) => { revoked = fn; } },
+      },
+      webNavigation: { onBeforeNavigate: event, onCommitted: { addListener: (fn: typeof navigate) => { navigate = fn; } } },
+      tabs: {
+        onRemoved: { addListener: (fn: typeof removeTab) => { removeTab = fn; } }, query: async (filter: chrome.tabs.QueryInfo) => filter.url ? [] : openTabs,
+        sendMessage: async (id: number, message: object) => {
+          if (closed) throw new Error("Already closed");
+          stopped.push([id, message]);
+        },
+      },
+      sidePanel: { setPanelBehavior() {} },
+      scripting: {
+        async getRegisteredContentScripts(filter: chrome.scripting.ContentScriptFilter) {
+          assert.deepEqual(filter, { ids: ["amazon-music"] });
+          return scripts;
+        },
+        async registerContentScripts(additions: chrome.scripting.RegisteredContentScript[]) {
+          scripts.push(...additions);
+        },
+      },
+    },
+  });
+  await import("../src/background.ts");
+  for (const listener of installed) await listener();
+  for (const listener of installed) await listener();
+  assert.deepEqual(scripts, [{ id: "amazon-music", matches: [amazon], js: ["content.js"] }]);
+  const player = { title: "North Pier", artist: "Ana", playing: true };
+  const amazonTab = { id: "extension", tab: { id: 3 }, url: "https://music.amazon.com/albums/test" };
+  const otherTab = { ...amazonTab, tab: { id: 4 }, url: "https://music.youtube.com/" };
+  const report = { type: "crosstune-song", song: player };
+
+  await t.test("revoking Amazon access clears only its sessions and rejects later reports", async () => {
+    receive(report, amazonTab);
+    receive(report, otherTab);
+    await t.waitFor(() => assert.equal(stored["tab:3"]?.title, "North Pier"));
+    assert.equal(stored["tab:4"]?.title, "North Pier");
+    await revoked({});
+    await revoked({ origins: ["https://music.youtube.com/*"] });
+    assert.equal(stored["tab:3"]?.title, "North Pier");
+    assert.deepEqual(stopped, []);
+    allowed = false;
+    await revoked({ origins: [amazon] });
+    assert.equal(stored["tab:3"], undefined);
+    assert.deepEqual(stopped, [[3, { type: "crosstune-stop-amazon" }]]);
+    receive({ type: "crosstune-song", song: { ...player, title: "Sunset" } }, amazonTab);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(stored["tab:3"], undefined);
+    assert.equal(stored["tab:4"]?.title, "North Pier");
+    receive({ type: "crosstune-song", song: null }, otherTab);
+    assert.deepEqual(stored, {});
+    allowed = true;
+    receive(report, amazonTab);
+    await t.waitFor(() => assert.equal(stored["tab:3"]?.title, "North Pier"));
+    closed = true;
+    await revoked({ origins: [amazon] });
+    assert.deepEqual(stored, {});
+  });
+  await t.test("revocation reaches idle players without a stored song or readable URL", async () => {
+    closed = false;
+    stopped.length = 0;
+    openTabs.push({ id: 8 }, {});
+    assert.deepEqual(stored, {});
+    await revoked({ origins: [amazon] });
+    assert.deepEqual(stopped, [3, 8].map((id) => [id, { type: "crosstune-stop-amazon" }]));
+  });
+
+  await t.test("a pending grant cannot publish a first song after revocation", async (check) => {
+    let finish = (_granted: boolean) => {};
+    const delayed = new Promise<boolean>((resolve) => { finish = resolve; });
+    check.mock.method(chrome.permissions, "contains", () => delayed);
+    receive(report, amazonTab);
+    await revoked({ origins: [amazon] });
+    finish(true);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(stored, {});
+  });
+
+  await t.test("an unidentified page cannot publish a song and a missing song clears its tab", () => {
+    receive(report, { id: "extension", tab: { id: 3 } });
+    assert.deepEqual(stored, {});
+    receive(report, otherTab);
+    assert.equal(stored["tab:4"]?.title, "North Pier");
+    receive({ type: "crosstune-song" }, otherTab);
+    assert.deepEqual(stored, {});
+  });
+
+  await t.test("a settled permission check releases its tab entry", async (check) => {
+    const released = check.mock.method(Map.prototype, "delete");
+    const id = 971341;
+    receive(report, { ...amazonTab, tab: { id } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(stored["tab:" + id]?.title, "North Pier");
+    assert.ok(released.mock.calls.some((call) => call.arguments[0] === id && call.result));
+    removeTab(id);
+  });
+
+  await t.test("an old permission check cannot restore a closed or replaced player", async () => {
+    const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+    receive(report, amazonTab);
+    removeTab(3);
+    await settle();
+    assert.deepEqual(stored, {});
+    receive(report, amazonTab);
+    navigate({ frameId: 0, tabId: 3 });
+    await settle();
+    assert.deepEqual(stored, {});
+    receive(report, amazonTab);
+    navigate({ frameId: 1, tabId: 3 });
+    await settle();
+    assert.equal(stored["tab:3"]?.title, "North Pier");
+    removeTab(3);
+    assert.deepEqual(stored, {});
+    receive(report, amazonTab);
+    receive({ ...report, song: null }, amazonTab);
+    await settle();
+    assert.deepEqual(stored, {});
+    receive(report, amazonTab);
+    receive(report, { ...otherTab, tab: amazonTab.tab });
+    await settle();
+    await revoked({ origins: [amazon] });
+    assert.equal(stored["tab:3"]?.title, "North Pier");
+    removeTab(3);
+    receive(report, amazonTab);
+    await revoked({ origins: [amazon] });
+    await settle();
+    assert.deepEqual(stored, {});
+  });
+});
+
+test("granting or declining Amazon Music leaves existing site access unchanged", async (t) => {
+  class Control extends EventTarget {
+    hidden = true;
+    append() {}
+  }
+  const controls = new Map<string, Control>();
+  const control = (id: string) => {
+    const node = controls.get(id) ?? new Control();
+    controls.set(id, node);
+    return node;
+  };
+  const requested: string[][] = [];
+  let grant = false;
+  Object.assign(globalThis, {
+    document: { querySelectorAll: () => [], createElement: () => new Control(), getElementById: control },
+    chrome: {
+      storage: { local: { get: async () => ({}) } },
+      permissions: {
+        contains: async ({ origins }: { origins: string[] }) => !origins.includes(amazon),
+        request: async ({ origins }: { origins: string[] }) => {
+          requested.push(origins);
+          return grant;
+        },
+      },
+    },
+  });
+  await import("../src/options.ts");
+  await t.waitFor(() => assert.equal(control("amazon").hidden, false));
+  assert.equal(controls.get("access")?.hidden, true);
+  assert.equal(requested.length, 0);
+  control("allow-amazon").dispatchEvent(new Event("click"));
+  await Promise.resolve();
+  assert.equal(control("amazon").hidden, false);
+  grant = true;
+  control("allow-amazon").dispatchEvent(new Event("click"));
+  await t.waitFor(() => assert.equal(control("amazon").hidden, true));
+  control("allow").dispatchEvent(new Event("click"));
+  assert.deepEqual(requested, [[amazon], [amazon], HOST_PERMISSIONS]);
+});

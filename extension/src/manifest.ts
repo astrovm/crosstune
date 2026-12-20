@@ -1,7 +1,7 @@
 // What the browser is told the extension is, for each browser. Chrome, Edge and Brave have a side
 // panel; Firefox has a sidebar, shows the panel page there, and asks for nothing more to do it.
 
-import { HOST_PERMISSIONS, PLAYER_MATCHES } from "./hosts.ts";
+import { AMAZON_MATCH, HOST_PERMISSIONS, PLAYER_MATCHES } from "./hosts.ts";
 
 export type Target = "chrome" | "firefox";
 
@@ -16,6 +16,7 @@ export function manifestFor(target: Target, version: string): Record<string, unk
     default_locale: "en",
     declarative_net_request: { rule_resources: [{ id: "youtube", enabled: true, path: "rules.json" }] },
     host_permissions: HOST_PERMISSIONS,
+    optional_host_permissions: [AMAZON_MATCH],
     content_scripts: [{ matches: PLAYER_MATCHES, js: ["content.js"], run_at: "document_idle" }],
     icons: ICONS,
     action: { default_title: "__MSG_actionTitle__", default_icon: ICONS },
@@ -25,8 +26,7 @@ export function manifestFor(target: Target, version: string): Record<string, unk
   if (target === "chrome") {
     return {
       ...base,
-      // sidePanel shows the lyrics. scripting only reaches the music tabs already open when the
-      // extension is installed or updated, as Chrome doesn't give those the content script itself.
+      // Both browsers register the optional player. Chrome also needs scripting for open tabs.
       permissions: [...permissions, "sidePanel", "scripting"],
       minimum_chrome_version: "120",
       background: { service_worker: "background.js" },
@@ -35,7 +35,7 @@ export function manifestFor(target: Target, version: string): Record<string, unk
   }
   return {
     ...base,
-    permissions,
+    permissions: [...permissions, "scripting"],
     background: { scripts: ["background.js"] },
     sidebar_action: { default_panel: "panel.html", default_title: "__MSG_actionTitle__", default_icon: ICONS, open_at_install: false },
     browser_specific_settings: {

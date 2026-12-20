@@ -18,6 +18,8 @@ export interface SongName {
 /** What a tab says it plays. */
 export interface TabSong extends SongName {
   tabId: number;
+  /** A revoked optional player must also disappear from the current session. */
+  amazon?: boolean;
   /** When the tab last said anything changed. */
   at: number;
   playing: boolean;
@@ -29,9 +31,20 @@ export interface TabSong extends SongName {
 
 /** What a tab's page says it's doing, for the lines to follow; null when it's not saying. */
 export interface Position {
+  /** Read with the position, even if the next metadata report has not arrived yet. */
+  videoId?: string;
   positionMs: number;
   durationMs?: number;
   playing: boolean;
+}
+
+/** The player may have changed before the next settled song report. */
+export type PlayerPosition = Position & SongName & { durationMs: number };
+
+type NamedRecording = SongName & { videoId?: string };
+
+export function sameRecording(a: NamedRecording, b: NamedRecording): boolean {
+  return a.title === b.title && a.artist === b.artist && a.videoId === b.videoId;
 }
 
 /** The song a site's [metadata] names, or null for anything that isn't one, whose name then goes nowhere. */
@@ -74,6 +87,7 @@ export function songsIn(kept: Record<string, unknown>): TabSong[] {
 }
 
 export const SONG_MESSAGE = "crosstune-song";
+export const STOP_AMAZON = "crosstune-stop-amazon";
 export const POSITION_MESSAGE = "crosstune-position";
 
 /** What the content script tells the background page: a song, or null when its tab has none. */

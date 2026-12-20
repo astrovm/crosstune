@@ -47,6 +47,20 @@ test("of two timed copies, the one as long as the song playing wins", async () =
   assert.equal(found(await find({ ...AFRICA, lengthMs: 340_000 }, net)).lines[0]?.timeMs, 40_500);
 });
 
+test("a late duration uses the same LRCLIB ranking as a fresh search, including the last sung line", async () => {
+  const row = { trackName: "Africa", artistName: "Toto" };
+  const net = internet([[LRCLIB, JSON.stringify([
+    { ...row, duration: 0, syncedLyrics: "[00:11]First" },
+    { ...row, duration: 295.001, syncedLyrics: "[00:10]Other\n[04:55.00]Last\n[04:56]♪" },
+  ])]]);
+  const sheet = found(await find({ title: AFRICA.title, artist: AFRICA.artist }, net));
+  assert.equal(sheet.lengthMs, undefined);
+  for (const ms of [294999, 295000, 298001, 298002]) {
+    const fresh = found(await find({ ...AFRICA, lengthMs: ms }, net));
+    assert.equal(sheet.prefersOther?.(ms), fresh.words !== sheet.words);
+  }
+});
+
 test("another artist's song of the same name, or another version, is not this one", async () => {
   const net = internet([[LRCLIB, fixture("lrclib-search.json")], ...nothing]);
   const lyrics = await find({ title: "Africa", artist: "Weezer", lengthMs: 280_000 }, net);
@@ -73,6 +87,26 @@ test("a contributor's mark for the music is a pause, not words", async () => {
   assert.equal(lyrics.words, `${FIRST_LINE}\nMusic`);
 });
 
+test("a sheet ending after playback cannot block another source with usable timing", async () => {
+  const beyond = { trackName: "Africa", artistName: "Toto", syncedLyrics: "[00:10.00]One\n[04:50.00]Last" };
+  const player = { ...AFRICA, lengthMs: 272_000, videoId: "FTQbiNvZqaY" };
+  const net = internet([
+    [LRCLIB, JSON.stringify([beyond])],
+    [YTM_NEXT, fixture("ytm-next-lyrics.json")],
+    [YTM_BROWSE, fixture("ytm-browse-lyrics-timed.json")],
+  ]);
+  assert.equal(found(await find(player, net)).source, "youtube_music");
+});
+
+test("a second LRCLIB copy can fit when the first runs past the recording", async () => {
+  const bad = { trackName: "Africa", artistName: "Toto", syncedLyrics: "[00:10.00]One\n[04:56.00]Last" };
+  const good = { ...bad, syncedLyrics: "[00:10.00]Right\n[04:55.00]Last" };
+  const net = internet([[LRCLIB, JSON.stringify([bad, good])]]);
+  const answer = found(await find(AFRICA, net));
+  assert.equal(answer.lines[0]?.text, "Right");
+  assert.equal("lengthMs" in answer, false);
+});
+
 test("YouTube Music's words are asked next, for the video playing, and its timing is kept", async () => {
   const net = internet([
     [LRCLIB, "[]"],
@@ -91,6 +125,20 @@ test("YouTube Music's words are asked next, for the video playing, and its timin
   assert.equal(lyrics.lines.at(-1)?.text, "");
   assert.equal(lyrics.lengthMs, 272_000);
   assert.ok(!lyrics.words.includes("♪"));
+});
+
+test("a YouTube Music lyrics page without a matching video cannot supply a preview length", async () => {
+  const net = internet([
+    [LRCLIB, "[]"],
+    [YTM_NEXT, JSON.stringify({ browseId: "MPLYt_OmZ6OuUbt2B" })],
+    [YTM_BROWSE, fixture("ytm-browse-lyrics-timed.json")],
+    [NETEASE_SEARCH, "{}"],
+  ]);
+  const answer = found(await find({ ...AFRICA, lengthMs: 30_000, videoId: "FTQbiNvZqaY" }, net));
+  assert.equal(answer.source, "youtube_music");
+  assert.equal(answer.lines[0]?.text, FIRST_LINE);
+  assert.equal("lengthMs" in answer, false);
+  assert.equal(answer.prefersOther?.(295000), false, "the player supplied the video ID");
 });
 
 test("with no video to go by, YouTube Music's search finds it", async () => {
@@ -121,9 +169,38 @@ test("NetEase's words come without its credits, timed", async () => {
   ]);
   const lyrics = found(await find(AFRICA, net));
   assert.equal(lyrics.source, "netease");
+  assert.equal(lyrics.lengthMs, 295000);
   assert.deepEqual(lyrics.lines[0], { timeMs: 10_500, text: FIRST_LINE });
   assert.ok(!lyrics.words.includes("作词"));
-  assert.ok(net.asked.some((url) => url.includes("id=2016009")));
+  const request = net.asked.find((url) => url.startsWith(NETEASE_LYRIC));
+  assert.ok(request);
+  const params = new URL(request).searchParams;
+  assert.equal(params.get("id"), "2016009");
+  assert.equal(params.get("lv"), "1");
+});
+
+test("one NetEase match without a duration has no other recording to choose", async () => {
+  const net = internet([
+    [LRCLIB, "[]"],
+    [YTM_SEARCH, "{}"],
+    [NETEASE_SEARCH, fixture("netease-search.json").replace("295000", "0")],
+    [NETEASE_LYRIC, fixture("netease-lyric.json")],
+  ]);
+  const lyrics = found(await find(AFRICA, net));
+  assert.equal(lyrics.lengthMs, undefined);
+  assert.equal(lyrics.prefersOther?.(295000), false);
+});
+
+test("a missing NetEase lyric object leaves the earlier plain words available", async () => {
+  for (const reply of ["null", "{}"]) {
+    const net = internet([
+      [LRCLIB, JSON.stringify([{ trackName: "Africa", artistName: "Toto", plainLyrics: "Fallback" }])],
+      [YTM_SEARCH, "{}"],
+      [NETEASE_SEARCH, fixture("netease-search.json")],
+      [NETEASE_LYRIC, reply],
+    ]);
+    assert.equal(found(await find(AFRICA, net)).words, "Fallback");
+  }
 });
 
 test("NetEase's own note for an instrumental says it has no words", async () => {

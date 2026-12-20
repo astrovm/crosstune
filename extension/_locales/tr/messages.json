@@ -5,6 +5,7 @@
   "optionsEnabled": { "message": "Müzik bağlantılarını aşağıdaki serviste aç" },
   "optionsService": { "message": "Şurada aç" },
   "optionsAccess": { "message": "Crosstune, bağlantıları açmak ve sözleri göstermek için müzik sitelerine erişmeli." },
+  "optionsAmazon": { "message": "Amazon Music’te şarkı sözlerini göster" },
   "optionsAllow": { "message": "İzin ver" },
   "lyricsNoSong": { "message": "Bir müzik sitesinde şarkı çal" },
   "lyricsLoading": { "message": "Sözler aranıyor" },
