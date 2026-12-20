@@ -2253,6 +2253,26 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(whileWaiting, 0);
   });
 
+  await t.test("a matching online replay fixes the recording before the clock arrives", async () => {
+    network.onLine = true;
+    position.videoId = "online-storage-without-clock";
+    reportDuration = false;
+    await selectWithoutDuration(position.videoId);
+    const original = words.children[0]?.textContent;
+    assert.ok(original);
+    await clearPlayer();
+    const before = requests;
+    await select(1, position.videoId, 295000);
+    assert.equal(words.children[0]?.textContent, original);
+    assert.equal(requests, before);
+    await clearPlayer();
+    network.onLine = false;
+    await select(2, position.videoId, 340000);
+    reportDuration = true;
+    network.onLine = true;
+    assert.equal(words.children.length, 0);
+  });
+
   await t.test("an offline replay binds cached timing before the first position reply", async () => {
     position.videoId = "offline-storage-without-clock";
     position.durationMs = 295000;
@@ -2301,11 +2321,14 @@ test("the open panel tracks the player, including late recording details and off
       ...completedSearches.map((name) => "offline " + name),
       ...["clock", "storage"].flatMap((order) =>
         ["video", "LRCLIB", "NetEase"].flatMap((site) => ["first " + order + " " + site, "disconnected " + order + " " + site])),
-      "storage single video", "storage single LRCLIB", "storage single NetEase"]) {
+      "storage single video", "storage single LRCLIB", "storage single NetEase",
+      ...["video", "LRCLIB", "NetEase"].flatMap((site) => ["reopen single " + site, "interrupt completed " + site])]) {
     const offline = /^(offline|disconnected) /.test(scenario);
     const matchingFirst = /^(first|disconnected) /.test(scenario);
-    const storageFirst = scenario.includes("storage ");
-    const stage = scenario.replace(/^(offline |storage |(?:first|disconnected) (?:clock|storage) )/, "");
+    const interrupt = scenario.startsWith("interrupt ");
+    const reopen = interrupt || scenario.startsWith("reopen ");
+    const storageFirst = reopen || scenario.includes("storage ");
+    const stage = scenario.replace(/^(reopen |interrupt |offline |storage |(?:first|disconnected) (?:clock|storage) )/, "");
     await t.test("a late duration reselects the recording during " + scenario, async (trial) => {
       await clearPlayer();
       network.onLine = true;
@@ -2329,6 +2352,7 @@ test("the open panel tracks the player, including late recording details and off
         const target = new URL(url);
         requests.push(target);
         if (target.hostname === "lrclib.net") {
+          if (interrupt && requests.length > 1) await hold();
           if (stage === "single LRCLIB") return Response.json([
             { trackName: title, artistName: "Toto", syncedLyrics: "[00:15.00]Take 295" },
             { trackName: title, artistName: "Toto", duration: 295, plainLyrics: "Only plain words" },
@@ -2407,13 +2431,25 @@ test("the open panel tracks the player, including late recording details and off
         network.onLine = !offline;
         const before = requests.length;
         const writes = stateWrites.mock.callCount();
+        if (reopen) await clearPlayer();
         if (storageFirst) {
           session["tab:1"] = { ...player, lengthMs: current.durationMs };
           changed();
           await settle();
           assert.deepEqual(JSON.parse(words.dataset["recording"] ?? "{}"), session["tab:1"]);
         }
+        if (interrupt) {
+          assert.equal(waiting, true);
+          network.onLine = false;
+          window.dispatchEvent(new Event("offline"));
+          current.positionMs = 162000;
+        }
         await tick();
+        if (interrupt) {
+          assert.equal(words.children[0]?.scrolls, 0, "the wrong recording must never scroll, even on the first offline tick");
+          assert.equal(words.dataset["playback"], undefined);
+          network.onLine = true;
+        }
         if (single && !storageFirst) assert.equal(stateWrites.mock.callCount(), writes, "the matching clock needs no redraw");
         assert.equal(words.children[0]?.classes.has("now"), false, "the live clock must not confirm the first take");
         if (single || matchingFirst) assert.equal(requests.length, before, "the preferred recording needs no second search");
