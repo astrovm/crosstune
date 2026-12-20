@@ -2,7 +2,7 @@
 // the browser's own media controls, and the position of their <video> or <audio>, for the sites that
 // keep one in the page. It reads and tells the extension; it never changes the page, and sends nothing out.
 
-import { POSITION_MESSAGE, SONG_MESSAGE, songFrom, videoIdOf, type Position, type SongMessage } from "./song.ts";
+import { POSITION_MESSAGE, SONG_MESSAGE, STOP_AMAZON, songFrom, videoIdOf, type Position, type SongMessage } from "./song.ts";
 import { SecondsClock, progressBarSelector, readingOf, type Reading } from "./timeline.ts";
 
 const PROGRESS_BAR = progressBarSelector(location.hostname);
@@ -94,12 +94,18 @@ function position(): (Position & { durationMs: number }) | null {
 }
 
 // The bar's moves are what time the part of a second, so they're noted as they happen, not when asked.
-new MutationObserver((changes) => {
+const observer = new MutationObserver((changes) => {
   if (changes.some((change) => change.target instanceof Element && change.target.matches(PROGRESS_BAR))) position();
-}).observe(document, { attributes: true, attributeFilter: ["aria-valuenow"], subtree: true });
+});
+observer.observe(document, { attributes: true, attributeFilter: ["aria-valuenow"], subtree: true });
 
 chrome.runtime.onMessage.addListener((message: { type?: string } | undefined, _sender, respond) => {
-  if (message?.type !== POSITION_MESSAGE) return;
+  if (message?.type === STOP_AMAZON && location.hostname === "music.amazon.com") {
+    clearInterval(timer);
+    timer = undefined;
+    observer.disconnect();
+  }
+  if (timer === undefined || message?.type !== POSITION_MESSAGE) return;
   const current = position();
   const named = liveSong();
   respond(current === null || named === null ? null : { ...named, ...current, videoId: videoIdOf(location.hostname, location.search) });

@@ -12,7 +12,8 @@ class ElementStub extends EventTarget {
     remove: (name: string) => this.classes.delete(name),
     toggle: (name: string, on: boolean) => on ? this.classes.add(name) : this.classes.delete(name),
   };
-  scrollIntoView() {}
+  scrolls = 0;
+  scrollIntoView() { this.scrolls++; }
   hidden = false;
   setAttribute() {}
   removeAttribute() {}
@@ -105,7 +106,7 @@ test("the open panel tracks the player, including late recording details and off
         [{ trackName: "Song", artistName: "Band", instrumental: true }] : {});
     }
     if (unavailable) return new Response(null, { status: 503 });
-    if (position.videoId === "shortened") {
+    if (position.videoId.startsWith("shortened")) {
       return Response.json([
         { trackName: "Song", artistName: "Band", duration: 295, syncedLyrics: "[00:10.00]Long\n[04:54.00]End" },
         { trackName: "Song", artistName: "Band", duration: 293, syncedLyrics: "[00:10.00]Short\n[04:50.00]End" },
@@ -142,6 +143,9 @@ test("the open panel tracks the player, including late recording details and off
   await settle();
   await tick();
   assert.deepEqual(reads, []);
+  window.dispatchEvent(new Event("online"));
+  await settle();
+  assert.equal(requests, 0);
   assert.equal(redraw.mock.callCount(), 0, "an empty panel needs no lyric redraw");
   const select = async (tabId: number, videoId: string, lengthMs = 295000) => {
     session["tab:1"] = { title: "Song", artist: "Band", tabId, videoId, lengthMs, playing: true, at: 1 };
@@ -650,6 +654,155 @@ test("the open panel tracks the player, including late recording details and off
     window.dispatchEvent(new Event("online"));
     await settle();
     assert.equal(words.children[0]?.textContent, "Take " + requests);
+  });
+
+  await t.test("a preview lookup can supply its full-length sheet offline", async () => {
+    network.onLine = true;
+    reportDuration = true;
+    position.videoId = "preview-to-song";
+    position.durationMs = 295000;
+    position.positionMs = 11000;
+    await select(1, position.videoId, 30000);
+    await t.waitFor(() => assert.ok(words.children[0]?.textContent));
+    const line = words.children[0]?.textContent;
+    network.onLine = false;
+    await select(1, position.videoId);
+    await tick();
+    assert.equal(words.children[0]?.textContent, line);
+    assert.equal(words.children[0]?.classes.has("now"), true);
+  });
+
+  await t.test("reconnecting before a late duration also retains plain words", async () => {
+    network.onLine = true;
+    position.videoId = "plain-online-first";
+    await selectWithoutDuration(position.videoId);
+    await t.waitFor(() => assert.equal(words.children[0]?.textContent, "Still here"));
+    network.onLine = false;
+    window.dispatchEvent(new Event("offline"));
+    const before = requests;
+    network.onLine = true;
+    unavailable = true;
+    window.dispatchEvent(new Event("online"));
+    await select(1, position.videoId);
+    unavailable = false;
+    assert.equal(words.children[0]?.textContent, "Still here");
+    assert.equal(requests, before);
+  });
+
+  await t.test("a small correction can move closer to a different cached sheet", async () => {
+    network.onLine = true;
+    position.videoId = "nearby";
+    position.durationMs = 292000;
+    await clearPlayer();
+    await selectWithoutDuration(position.videoId);
+    await select(1, position.videoId, 292000);
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Sheet 292");
+    position.durationMs = 294999;
+    await select(1, position.videoId, position.durationMs);
+    assert.equal(words.children[0]?.textContent, "Sheet 295", "storage can correct timing before the next poll");
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Sheet 295");
+    assert.equal(words.children[0]?.classes.has("now"), true);
+  });
+
+  await t.test("on reconnect replace invalid offline timing with a fitting sheet", async () => {
+    network.onLine = true;
+    position.videoId = "shortened-reconnect";
+    position.durationMs = 295000;
+    await select(1, position.videoId);
+    assert.equal(words.children[0]?.textContent, "Long");
+    network.onLine = false;
+    position.durationMs = 293000;
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Long");
+    assert.equal(words.classes.has("following"), false);
+    network.onLine = true;
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Short");
+    assert.equal(words.children[0]?.classes.has("now"), true);
+  });
+
+  await t.test("a failed timing refresh keeps the readable sheet and can retry", async () => {
+    network.onLine = true;
+    position.videoId = "shortened-retry";
+    position.durationMs = 295000;
+    await select(1, position.videoId);
+    network.onLine = false;
+    position.durationMs = 293000;
+    await select(1, position.videoId, position.durationMs);
+    assert.equal(words.children[0]?.textContent, "Long");
+    network.onLine = true;
+    instrumental = true;
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    instrumental = false;
+    assert.equal(words.children[0]?.textContent, "Long");
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Short");
+    assert.equal(words.children[0]?.classes.has("now"), true);
+  });
+
+  await t.test("a corrected live clock selects the closest timing before storage catches up", async () => {
+    network.onLine = true;
+    position.videoId = "nearby";
+    position.positionMs = 14500;
+    position.durationMs = 292000;
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Sheet 292");
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    position.durationMs = 294999;
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Sheet 295");
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    const scrolls = words.children[0]?.scrolls;
+    await tick();
+    assert.equal(words.children[0]?.scrolls, scrolls, "a repeated clock leaves the current line in place");
+    position.durationMs = 292000;
+    await tick();
+    assert.equal(words.children[0]?.textContent, "Sheet 292");
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    position.positionMs = 11000;
+  });
+
+  await t.test("an exact query with invalid timing can recover when the network returns", async () => {
+    network.onLine = true;
+    position.videoId = "invalid-exact";
+    position.durationMs = 340000;
+    reportDuration = true;
+    await select(1, position.videoId, 295000);
+    await t.waitFor(() => assert.ok(words.children[0]?.textContent));
+    const original = words.children[0]?.textContent;
+    network.onLine = false;
+    position.durationMs = 295000;
+    await tick();
+    assert.equal(words.classes.has("following"), false);
+    network.onLine = true;
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    await tick();
+    assert.notEqual(words.children[0]?.textContent, original);
+    assert.equal(words.children[0]?.classes.has("now"), true);
+  });
+
+  await t.test("a timed sheet without a duration stays with the player that supplied it", async () => {
+    network.onLine = true;
+    position.videoId = "offline-remaster";
+    reportDuration = false;
+    await select(1, position.videoId, 340000);
+    assert.ok(words.children[0]?.textContent);
+    await clearPlayer();
+    network.onLine = false;
+    await select(1, position.videoId, 295000);
+    assert.equal(words.children.length, 0);
+    assert.equal(message.textContent, "lyricsOffline");
+    reportDuration = true;
   });
 
   await t.test("the cache keeps the last 30 recordings and drops older answers", async () => {

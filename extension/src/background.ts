@@ -8,7 +8,7 @@ import { realFetcher } from "./http.ts";
 import { AMAZON_MATCH, PLAYER_MATCHES, WATCHED_HOSTS } from "./hosts.ts";
 import { serviceFor } from "./services.ts";
 import { loadSettings } from "./settings.ts";
-import { SONG_MESSAGE, tabKey, type SongMessage } from "./song.ts";
+import { SONG_MESSAGE, STOP_AMAZON, songsIn, tabKey, type SongMessage } from "./song.ts";
 
 /** The whole job has this long, so a slow service never leaves a link half done. */
 const DEADLINE_MS = 8_000;
@@ -73,24 +73,58 @@ chrome.webNavigation.onBeforeNavigate.addListener((details) => void onNavigation
 // Spotify's short links live on a subdomain of their own for each sender.
 chrome.webNavigation.onBeforeNavigate.addListener((details) => void onNavigation(details), { url: [{ hostSuffix: ".spotify.link" }] });
 
+// Permission checks can outlive a page, a track or the grant itself.
+const checking = new Map<number, Promise<boolean>>();
+
+function forgetTab(tabId: number): void {
+  checking.delete(tabId);
+  void chrome.storage.session.remove(tabKey(tabId));
+}
+
 chrome.tabs.onRemoved.addListener((tabId) => {
   latest.delete(tabId);
   sentFrom.delete(tabId);
   lastSeen.delete(tabId);
-  void chrome.storage.session.remove(tabKey(tabId));
+  forgetTab(tabId);
+});
+
+// Chrome can leave an existing content script running after its host access
+// is removed. Stop those players and discard their sessions, even after a
+// service worker restart. A late report must still pass the permission check.
+chrome.permissions.onRemoved.addListener(async ({ origins }) => {
+  if (!origins?.includes(AMAZON_MATCH)) return;
+  checking.clear();
+  for (const song of songsIn(await chrome.storage.session.get(null))) {
+    if (!song.amazon) continue;
+    forgetTab(song.tabId);
+    void chrome.tabs.sendMessage(song.tabId, { type: STOP_AMAZON }).catch(() => {});
+  }
 });
 
 // What a music tab says it plays, kept for the session, each tab under a key of its own.
 chrome.runtime.onMessage.addListener((message: Partial<SongMessage> | undefined, sender) => {
   const tabId = sender.tab?.id;
   if (message?.type !== SONG_MESSAGE || sender.id !== chrome.runtime.id || tabId === undefined) return;
-  if (message.song === null || message.song === undefined) void chrome.storage.session.remove(tabKey(tabId));
-  else void chrome.storage.session.set({ [tabKey(tabId)]: { ...message.song, tabId, at: Date.now() } });
+  if (message.song === null || message.song === undefined) return forgetTab(tabId);
+  const entry = { ...message.song, tabId, at: Date.now() };
+  if (sender.url === undefined) return;
+  if (sender.url.startsWith("https://music.amazon.com/")) {
+    const access = chrome.permissions.contains({ origins: [AMAZON_MATCH] });
+    checking.set(tabId, access);
+    void access.then((granted) => {
+      if (checking.get(tabId) !== access) return;
+      checking.delete(tabId);
+      if (granted) void chrome.storage.session.set({ [tabKey(tabId)]: { ...entry, amazon: true } });
+    });
+  } else {
+    checking.delete(tabId);
+    void chrome.storage.session.set({ [tabKey(tabId)]: entry });
+  }
 });
 
 // A tab that goes to a new page has stopped playing what it was; if it's a music page, it says so again.
 chrome.webNavigation.onCommitted.addListener((details) => {
-  if (details.frameId === 0) void chrome.storage.session.remove(tabKey(details.tabId));
+  if (details.frameId === 0) forgetTab(details.tabId);
 });
 
 // A static match would require Amazon access on upgrade. The browser checks the optional

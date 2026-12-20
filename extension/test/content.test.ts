@@ -11,6 +11,8 @@ test("the Amazon transport slider is only used on Amazon Music", () => {
 test("a position reply identifies the current video between song reports", async (t) => {
   const location = { hostname: "music.youtube.com", search: "?v=original" };
   let loaded = true;
+  let disconnected = false;
+  let reports = 0;
   const media = { duration: 295, currentTime: 16, ended: false, paused: false };
   let ask = (_type?: string | null) => {};
   let response: unknown;
@@ -20,8 +22,14 @@ test("a position reply identifies the current video between song reports", async
   Object.assign(globalThis, {
     location,
     document: { querySelector: () => null, querySelectorAll: () => loaded ? [media] : [] },
-    MutationObserver: class { observe() {} },
-    chrome: { runtime: { onMessage: { addListener: (fn: (message: object | undefined, sender: object, reply: (value: unknown) => void) => void) => {
+    MutationObserver: class {
+      observe(target: Document, options: MutationObserverInit) {
+        assert.equal(target, document);
+        assert.deepEqual(options, { attributes: true, attributeFilter: ["aria-valuenow"], subtree: true });
+      }
+      disconnect() { disconnected = true; }
+    },
+    chrome: { runtime: { sendMessage: async () => { reports++; }, onMessage: { addListener: (fn: (message: object | undefined, sender: object, reply: (value: unknown) => void) => void) => {
       ask = (type = POSITION_MESSAGE) => fn(type === null ? undefined : { type }, {}, (value) => { response = value; });
     } } } },
   });
@@ -47,4 +55,20 @@ test("a position reply identifies the current video between song reports", async
   loaded = false;
   ask();
   assert.equal(response, null);
+  loaded = true;
+  ask("crosstune-stop-amazon");
+  ask();
+  assert.equal(disconnected, false);
+  assert.ok(response);
+  location.hostname = "music.amazon.com";
+  ask();
+  assert.ok(response);
+  assert.equal(disconnected, false);
+  ask("crosstune-stop-amazon");
+  assert.equal(disconnected, true);
+  response = undefined;
+  ask();
+  assert.equal(response, undefined);
+  t.mock.timers.tick(3000);
+  assert.equal(reports, 0);
 });

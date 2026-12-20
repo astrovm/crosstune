@@ -18,6 +18,8 @@ export interface SongName {
 /** What a tab says it plays. */
 export interface TabSong extends SongName {
   tabId: number;
+  /** A revoked optional player must also disappear from the current session. */
+  amazon?: boolean;
   /** When the tab last said anything changed. */
   at: number;
   playing: boolean;
@@ -85,6 +87,7 @@ export function songsIn(kept: Record<string, unknown>): TabSong[] {
 }
 
 export const SONG_MESSAGE = "crosstune-song";
+export const STOP_AMAZON = "crosstune-stop-amazon";
 export const POSITION_MESSAGE = "crosstune-position";
 
 /** What the content script tells the background page: a song, or null when its tab has none. */

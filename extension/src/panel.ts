@@ -273,15 +273,16 @@ function cached(forSong: TabSong): Lyrics | undefined {
   let exact: Lyrics | undefined;
   let closest: Lyrics | undefined;
   let bestGap = Infinity;
-  let offline: Lyrics | undefined;
+  let readable: Lyrics | undefined;
   for (const { song: recording, answer } of remembered) {
     if (!sameRecording(recording, forSong)) continue;
     if (recording.lengthMs === length) exact ??= answer;
-    if (length === undefined || answer.kind !== "found" ||
-      !fitsLength(recording.lengthMs, length) || !fitsLength(answer.lengthMs, length)) continue;
-    // Plain words or unconfirmed timing are still readable without a network.
-    if (!navigator.onLine) offline ??= answer;
+    if (length === undefined || answer.kind !== "found") continue;
+    // A preview can return the full song's words. The sheet's duration identifies
+    // that recording even if the request was made during a different take.
     const timedFor = answer.lengthMs ?? recording.lengthMs;
+    if (!fitsLength(timedFor, length)) continue;
+    if (answer.lines.length === 0 || !navigator.onLine) readable ??= answer;
     if (timedFor === undefined || !hasTiming(answer, length)) continue;
     // Prefer the closest sheet, as in lookup. Break a tie with the original query.
     const gap = Math.abs(timedFor - length);
@@ -290,24 +291,27 @@ function cached(forSong: TabSong): Lyrics | undefined {
       bestGap = gap;
     }
   }
-  return closest ?? offline ?? exact;
+  return closest ?? readable ?? exact;
 }
 
-async function look(forSong: TabSong): Promise<void> {
+async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<void> {
   looking?.abort();
-  const known = cached(forSong);
+  // A reconnect can retry the same query whose cached timing failed.
+  const known = visible === null ? cached(forSong) : undefined;
   if (known !== undefined) {
     lyrics = known;
     draw();
     return;
   }
-  lyrics = null;
+  lyrics = visible;
   draw();
   if (!navigator.onLine) return;
   const mine = new AbortController();
   looking = mine;
   const answer = await findLyrics(forSong, realFetcher(REQUEST_TIMEOUT_MS, mine.signal));
   if (mine.signal.aborted) return;
+  // A failed timing refresh must not erase words that the listener can still read.
+  if (visible !== null && answer.kind !== "found") return;
   // A site that wouldn't answer may yet: that isn't kept.
   if (answer.kind !== "unavailable") {
     remembered.unshift({ song: forSong, answer });
@@ -321,13 +325,25 @@ async function look(forSong: TabSong): Promise<void> {
 }
 
 function retry(): void {
-  if (song !== null) void look(song);
+  if (song === null) return;
+  if (lyrics?.kind !== "found") void look(song);
+  else if (lyrics.lines.length > 0 && !hasTiming(lyrics, song.lengthMs)) void look(song, lyrics);
+}
+
+function recordingFor(previous: TabSong | null, selected: TabSong | null): TabSong | null {
+  // Rounding usually leaves the same timing in range, but it can also make a
+  // different cached copy closer. Use the same selection as a fresh replay.
+  if (selected?.lengthMs !== undefined) {
+    const best = cached(selected);
+    if (best !== undefined && best !== lyrics && hasTiming(best, selected.lengthMs)) return selected;
+  }
+  return withKnownLength(previous, selected, lyrics);
 }
 
 async function readSong(): Promise<void> {
   const selected = currentSong(songsIn(await chrome.storage.session.get(null)));
   const previous = song;
-  const next = withKnownLength(previous, selected, lyrics);
+  const next = recordingFor(previous, selected);
   const sameSong = next !== null && previous !== null && sameRecording(next, previous) && next.lengthMs === previous.lengthMs;
   // Even identical words in another tab or recording have their own playback clock.
   if (!sameSong || next.tabId !== previous.tabId) stopFollowing();
@@ -358,16 +374,16 @@ async function followMusic(): Promise<void> {
     stopFollowing();
     return;
   }
-  // The live clock can confirm a recording before the settled song report.
-  if (source.lengthMs === undefined) {
-    const live = { ...source, lengthMs: position.durationMs };
-    const known = cached(live);
-    if (known?.kind === "found" && hasTiming(known, position.durationMs)) {
-      lyrics = known;
-      draw();
-    }
-    if (follows(lyrics, position)) song = live;
+  // Clock and metadata corrections can arrive in either order. Choose the
+  // closest timing without moving the reference duration on each clock tick.
+  const live = { ...source, lengthMs: position.durationMs };
+  const known = cached(live);
+  if (known?.kind === "found" && known !== lyrics && hasTiming(known, position.durationMs)) {
+    stopFollowing();
+    lyrics = known;
+    draw();
   }
+  if (source.lengthMs === undefined && follows(lyrics, position)) song = live;
   if (!follows(lyrics, position)) {
     stopFollowing();
     return;
@@ -413,7 +429,7 @@ nodes.translateFailed.addEventListener("click", () => {
 });
 for (const event of ["wheel", "touchmove", "keydown"]) nodes.scroller.addEventListener(event, () => { scrolledAt = Date.now(); }, { passive: true });
 window.addEventListener("online", () => {
-  if (lyrics?.kind !== "found") retry();
+  retry();
   if (translating === "failed" || translating === "offline") translating = "idle";
   void translateWords();
 });
