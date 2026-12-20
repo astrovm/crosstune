@@ -2255,14 +2255,14 @@ test("the open panel tracks the player, including late recording details and off
       const recordings = [340, 295];
       const ids = ["LongerTake0", "WantedTake0"];
       const lengths = ["5:40", "4:55"];
-      const requests: string[] = [];
+      const requests: URL[] = [];
       let release = () => {};
       const held = new Promise<void>((resolve) => { release = resolve; });
       let waiting = false;
       const hold = async () => { waiting = true; await held; };
       trial.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
-        requests.push(url);
         const target = new URL(url);
+        requests.push(target);
         if (target.hostname === "lrclib.net") {
           if (stage !== "bare title") return Response.json([{ trackName: title, artistName: "Toto", plainLyrics: "Fallback" }]);
           if (target.searchParams.get("track_name") !== title) return Response.json([]);
@@ -2332,10 +2332,10 @@ test("the open panel tracks the player, including late recording details and off
       assert.equal(words.children[0]?.textContent, "Take 295");
       assert.equal(words.children[0]?.classes.has("now"), true);
       assert.equal(requests.length, count);
-      assert.equal(requests.filter((url) => url.includes("lrclib.net")).length, stage === "bare title" ? 2 : 1);
-      assert.equal(requests.filter((url) => url.includes("/v1/search")).length, 1);
-      if (stage === "search") assert.equal(requests.filter((url) => url.includes("/v1/next")).length, 1);
-      if (stage === "video") assert.equal(requests.filter((url) => url.includes("/v1/browse")).length, 1);
+      assert.equal(requests.filter((url) => url.hostname === "lrclib.net").length, stage === "bare title" ? 2 : 1);
+      assert.equal(requests.filter((url) => url.pathname === "/youtubei/v1/search").length, 1);
+      if (stage === "search") assert.equal(requests.filter((url) => url.pathname === "/youtubei/v1/next").length, 1);
+      if (stage === "video") assert.equal(requests.filter((url) => url.pathname === "/youtubei/v1/browse").length, 1);
     });
   }
 
