@@ -6,7 +6,8 @@ gradle.projectsEvaluated {
             // Let the daemon shrink its heap in one collection before it forks the first worker.
             if (t.name != "growthTests") {
                 t.doFirst { System.gc() }
-                t.maxHeapSize = "1408m"
+                // Leave room for Android runtimes and Rosetta outside the Java heap.
+                t.maxHeapSize = "1024m"
                 t.maxParallelForks = 1
                 // Several Robolectric SDKs and Compose runtimes can stay resident
                 // together until the worker exits. Bound that lifetime on Rosetta.

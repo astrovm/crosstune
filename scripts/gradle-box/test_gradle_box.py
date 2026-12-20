@@ -1450,7 +1450,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         guarded, closing, _ = remaining.partition("}")
         self.assertEqual(closing, "}")
         for expected in (
-            't.maxHeapSize = "1408m"',
+            't.maxHeapSize = "1024m"',
             't.maxParallelForks = 1',
             't.forkEvery = 3L',
             '"-XX:+UseSerialGC"',
