@@ -1904,6 +1904,42 @@ class YouTubeMusicAdEndTest {
         }
     }
 
+    @Test
+    fun playingAfterAStallLimitsHowFarTheEpisodeCanHaveAdvanced() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (rewind in listOf(0L, 60L, 61L, 1_000L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(episode, PlaybackClock(29_000, 39_000, playing = false), 39_000, 39_000)
+            history.heard(episode, PlaybackClock(29_990, 39_990), 39_990, 39_990)
+            assertNull(history.heard(episode, PlaybackClock(50_000, 40_000), 40_000, 40_000))
+            val result = history.heard(episode, PlaybackClock(50_000 - rewind, 40_300), 40_300, 40_300)
+            assertEquals("rewind=$rewind", if (rewind <= 60) ad else null, result)
+        }
+    }
+
+    @Test
+    fun anUnnumberedRewindDoesNotBecomeARestartAsItPlays() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        val missing = episode.copy(queueId = null)
+        for ((id, rate) in listOf(101L to 1f, 102L to 1f, 101L to 0.5f, 101L to 2f)) {
+            for (rewind in listOf(0L, 50L, 51L, 1_000L)) {
+                val history = YouTubeMusicAdEnd()
+                history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+                history.heard(episode, PlaybackClock(50_000, 40_000), 40_000, 40_000)
+                val start = 50_000 - rewind
+                assertNull(history.heard(missing, PlaybackClock(start, 40_300), 40_300, 40_300))
+                val later = PlaybackClock(start + 1_000, 41_300, speed = rate)
+                assertNull(history.heard(missing, later, 41_300, 41_300))
+                val resumed = PlaybackClock(later.positionAt(41_310), 41_310, speed = rate)
+                val result = history.heard(episode.copy(queueId = id), resumed, 41_310, 41_310)
+                assertEquals("id=$id speed=$rate rewind=$rewind", if (id == 101L && rewind <= 50) ad else null, result)
+            }
+        }
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
