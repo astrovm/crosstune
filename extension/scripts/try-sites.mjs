@@ -80,6 +80,7 @@ try {
           const words = document.getElementById("words");
           return {
             kept, position,
+            displayed: JSON.parse(words.dataset.recording),
             playback: words.dataset.playback ? JSON.parse(words.dataset.playback) : null,
             title: document.getElementById("title").textContent,
             artist: document.getElementById("artist").textContent,
@@ -92,7 +93,11 @@ try {
         // The live clock can switch from a preview to the song before session storage catches up.
         const live = seen.position?.durationMs;
         if (song === null || (seen.position && seen.position.videoId !== song.videoId) || !fitsLength(song.lengthMs, live)) continue;
-        const duration = song.lengthMs ?? live;
+        const shown = seen.displayed;
+        if (shown?.tabId !== tabId || shown.videoId !== song.videoId || !fitsLength(shown.lengthMs, song.lengthMs ?? live)) continue;
+        const played = seen.playback;
+        const fromPlayer = played?.tabId === tabId && played.videoId === song.videoId;
+        const duration = song.lengthMs ?? live ?? shown.lengthMs ?? (fromPlayer ? played.durationMs : undefined);
         const same = recording?.title === song.title && recording.artist === song.artist && recording.videoId === song.videoId &&
           fitsLength(recording.lengthMs, duration);
         if (!same) Object.assign(row, { lines: 0, lit: [], position: "" });
@@ -104,8 +109,7 @@ try {
         const position = seen.position;
         // A second tab can take over and close between samples. Only the panel's own
         // position tells us which tab and recording supplied the highlighted line.
-        const played = seen.playback;
-        if (played?.tabId === tabId && played.videoId === song.videoId && fitsLength(length, played.durationMs)) {
+        if (fromPlayer && fitsLength(length, played.durationMs)) {
           noteLine(row.lit, seen.lit, played);
         }
         row.following = row.lit.length >= 2;

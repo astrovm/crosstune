@@ -42,7 +42,11 @@ test("site checks never accept tracking and select the Amazon track rather than 
   assert.deepEqual(SITES["deezer"]?.consent, ['[data-testid="gdpr-btn-refuse-all"]']);
   assert.deepEqual(SITES["soundcloud"]?.consent, ["#onetrust-reject-all-handler"]);
   assert.deepEqual(SITES["youtube"]?.consent, ['button:has-text("Reject all")']);
-  assert.deepEqual(SITES["amazonmusic"]?.play, ['button[aria-label="Africa"]', '[role="button"][aria-label="Africa"]']);
+  assert.deepEqual(SITES["amazonmusic"]?.play, [
+    'button[aria-label="Africa"]',
+    'music-text-row:has([role="button"][aria-label="Africa"]) button[aria-label="Play"]',
+    '[role="button"][aria-label="Africa"]',
+  ]);
 });
 
 test("two different lines count only when the player advances", () => {

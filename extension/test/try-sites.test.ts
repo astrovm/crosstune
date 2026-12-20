@@ -29,24 +29,33 @@ for (const headed of [false, true]) test(`the site report credits only the selec
     if (second === 9 && (site.includes("youtube") || site.includes("amazon") || site.includes("spotify"))) return "One";
     // A brief duration conflict at second 12 also leaves the old line on screen.
     if (site.includes("soundcloud") && (second === 12 || second === 13)) return "One";
-    if (site.includes("spotify") && second === 12) return "Third";
+    if (site.includes("spotify") && [12, 15, 16, 17].includes(second)) return "Third";
+    if (site.includes("music.youtube") && second === 15) return "Previous recording";
     if (site.includes("music.youtube") && second === 14) return "Next video";
     return second < 9 ? "One" : "Two";
   };
   const words = {
     get dataset() {
-      if (second <= 2 || site.includes("tidal")) return {};
+      const displayedId = site.includes("music.youtube") ? second <= 9 ? "first" : "second" : undefined;
+      // The displayed recording, the panel's last highlight and the live poll
+      // may each be from a different player while a page is changing tracks.
+      const switching = site.includes("spotify");
+      const recording = JSON.stringify(switching && second === 16 ? null : {
+        ...shown(), videoId: displayedId, tabId: switching && second === 15 ? 8 : tabId,
+        lengthMs: switching && second === 17 ? 30000 : undefined,
+      });
+      if (second <= 2 || site.includes("tidal")) return { recording };
       // A different tab can take over at 17 s and close between the 11 and 12 s samples.
       const other = site.includes("spotify") && (second === 9 || second === 12);
-      const videoId = site.includes("music.youtube") ? second <= 9 ? "first" : "second" : undefined;
+      const videoId = site.includes("music.youtube") && second === 15 ? "first" : displayedId;
       const preview = ((site.includes("amazon") || site.includes("soundcloud")) && second <= 9) ||
         (site.includes("soundcloud") && second === 13);
-      return { playback: JSON.stringify({
+      return { recording, playback: JSON.stringify({
         tabId: other ? 8 : tabId, videoId, positionMs: other ? 17000 : 1000 * second - 25,
-        durationMs: preview ? 30000 : 295000, playing: !site.includes("deezer"),
+        durationMs: site.includes("deezer") || (site.includes("soundcloud") && headed && second < 9) ? undefined : preview ? 30000 : 295000, playing: !site.includes("deezer"),
       }) };
     },
-    get hidden() { return second === 4; },
+    get hidden() { return second === 4 || (site.includes("music.youtube") && !headed && second >= 10); },
     classList: { contains: (key: string) => key === "following" && second !== 5 },
     querySelectorAll: (selector: string) => selector === "p:not(.gap)" ? ["One", "Two"] : [],
     querySelector: (selector: string) => selector !== "p.now" || second === 6 ? null : second === 3 ? { firstChild: null, textContent: "" } : {
@@ -57,6 +66,9 @@ for (const headed of [false, true]) test(`the site report credits only the selec
   Object.assign(globalThis, {
     document: { getElementById: (key: string) => {
       if (key === "words") return words;
+      if (key === "message" && site.includes("music.youtube") && !headed && second >= 10) {
+        return { hidden: false, textContent: "No lyrics for this song" };
+      }
       if (key === "message") return { hidden: true, textContent: "old" };
       return { textContent: key === "title" ? shown().title : key === "artist" ? shown().artist : "" };
     } },
@@ -73,6 +85,7 @@ for (const headed of [false, true]) test(`the site report credits only the selec
           assert.equal(id, tabId);
           assert.equal(message.type, POSITION_MESSAGE);
           if (site.includes("deezer")) return { positionMs: 3000, playing: false };
+          if (!headed && site.includes("soundcloud") && second < 9) return null;
           if (second <= 2 || site.includes("tidal") || (headed && second === 40)) throw new Error("no listener yet");
           const preview = (site.includes("amazon") && second < 9) || (site.includes("soundcloud") && (second < 9 || second === 12));
           const videoId = site.includes("music.youtube") ? second < 9 ? "first" : second === 14 ? "next" : "second" : undefined;
@@ -137,6 +150,15 @@ for (const headed of [false, true]) test(`the site report credits only the selec
   const restored = JSON.parse(output[6] ?? "");
   assert.deepEqual(restored.lit, [{ text: "Two", at: 9975 }]);
   assert.equal(restored.following, false);
+  assert.equal(restored.error, undefined, "an empty panel during a switch must not end the run");
+  const video = JSON.parse(output[4] ?? "");
+  assert.equal(video.following, false);
+  if (headed) assert.deepEqual(video.lit, [{ text: "Two", at: 9975 }]);
+  else {
+    assert.equal(video.lines, 0, "the previous video's words cannot count for a video without lyrics");
+    assert.equal(video.message, "No lyrics for this song");
+    assert.deepEqual(video.lit, []);
+  }
   const late = JSON.parse(output[7] ?? "");
   assert.deepEqual(late.lit, [{ text: "Two", at: 9975 }]);
   assert.equal(late.following, false);
@@ -152,7 +174,11 @@ for (const headed of [false, true]) test(`the site report credits only the selec
     "chrome-extension://test/options.html", "https://open.spotify.com/track/2374M0fQpWi3dLnB54qaLX",
     "chrome-extension://test/options.html", "https://soundcloud.com/toto-official/africa-7",
   ]);
-  assert.deepEqual(clicked, ['main button[data-testid="click-action"]:has(:text-is("Play"))', 'button:has-text("Play current")']);
+  assert.deepEqual(clicked, [
+    'main button[data-testid="click-action"]:has(:text-is("Play"))',
+    ...(headed ? ['music-text-row:has([role="button"][aria-label="Africa"]) button[aria-label="Play"]'] : []),
+    'button:has-text("Play current")',
+  ]);
   assert.deepEqual(JSON.parse(output[0] ?? ""), {
     site: "applemusic", landed: visited[2], started: clicked[0], named: "Africa / Toto (295 s)",
     lines: 2, following: true, lit: [{ text: "One", at: 6975 }, { text: "Two", at: 8975 }],
@@ -170,9 +196,6 @@ for (const headed of [false, true]) test(`the site report credits only the selec
     site: "tidal", landed: visited[8], started: "no play button", named: "Africa / Cover",
     lines: 2, following: false, lit: [], position: "", message: "",
   });
-  const video = JSON.parse(output[4] ?? "");
-  assert.equal(video.following, false);
-  assert.deepEqual(video.lit, [{ text: "Two", at: 9975 }]);
   const amazon = JSON.parse(output[5] ?? "");
   if (headed) {
     assert.equal(amazon.following, false);

@@ -7,7 +7,7 @@
 // CHROME points at another Chromium, Brave or Edge, to try it there.
 
 import { chromium } from "playwright";
-import { waitForAmazon } from "./site-check.ts";
+import { SITES, clickAvailable, waitForAmazon } from "./site-check.ts";
 import assert from "node:assert/strict";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -429,6 +429,31 @@ try {
     assert.equal(song?.playing, true);
     assert.equal(song?.lengthMs, LENGTH_S * 1000);
     await deezer.close();
+  });
+
+  await step("Amazon Music plays the requested row when its label is behind the track controls", async () => {
+    const album = await context.newPage();
+    try {
+      await album.evaluate(() => {
+        for (const title of ["Rosanna", "Africa"]) {
+          const row = document.body.appendChild(document.createElement("music-text-row"));
+          const root = row.attachShadow({ mode: "open" });
+          root.innerHTML = `<div role="button" aria-label="${title}" style="pointer-events:none">${title}</div>
+            <button aria-label="Play">Play</button>`;
+          root.querySelector("button").onclick = () => { document.title = title; };
+        }
+      });
+      const chosen = await clickAvailable(SITES.amazonmusic.play, async (selector) => {
+        const button = album.locator(selector).filter({ visible: true }).first();
+        if (!(await button.isVisible())) return false;
+        await button.click({ timeout: 2_000 });
+        return true;
+      });
+      assert.ok(chosen);
+      assert.equal(await album.title(), "Africa");
+    } finally {
+      await album.close();
+    }
   });
 
   await step("Amazon Music: existing players work while optional access is withheld", async () => {

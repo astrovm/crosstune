@@ -9,7 +9,13 @@ export const SITES: Record<string, { url: string; consent?: string[]; play: stri
   applemusic: { url: "https://music.apple.com/us/song/africa/185717604", play: ['main button[data-testid="click-action"]:has(:text-is("Play"))', 'main button[data-testid="click-action"]:has(:text-is("Preview"))'] },
   deezer: { url: "https://www.deezer.com/track/1079668", consent: ['[data-testid="gdpr-btn-refuse-all"]'], play: ['[data-testid="play_button_play"]'] },
   soundcloud: { url: "https://soundcloud.com/toto-official/africa-7", consent: ["#onetrust-reject-all-handler"], play: ['.fullHero__title .sc-button-play', 'button:has-text("Play current")', ".playButton"] },
-  amazonmusic: { url: "https://music.amazon.com/albums/B00138F0MQ?trackAsin=B00137O9J2", play: ['button[aria-label="Africa"]', '[role="button"][aria-label="Africa"]'] },
+  // One album layout puts the row's accessible label behind the controls.
+  // Use the Play button inside that track, never the album's first Play button.
+  amazonmusic: { url: "https://music.amazon.com/albums/B00138F0MQ?trackAsin=B00137O9J2", play: [
+    'button[aria-label="Africa"]',
+    'music-text-row:has([role="button"][aria-label="Africa"]) button[aria-label="Play"]',
+    '[role="button"][aria-label="Africa"]',
+  ] },
   tidal: { url: "https://tidal.com/search?q=Africa%20Toto", play: ['[data-test="play-button"]'] },
   youtubemusic: { url: "https://music.youtube.com/watch?v=FTQbiNvZqaY", play: [] },
   youtube: { url: "https://www.youtube.com/watch?v=FTQbiNvZqaY", consent: ['button:has-text("Reject all")'], play: [] },

@@ -82,11 +82,11 @@ let song: TabSong | null = null;
 let lyrics: Lyrics | null = null;
 /** The look-up under way: a new song replaces it, and its late answer is dropped. */
 let looking: AbortController | undefined;
-let drawn = "";
+let drawn: Lyrics | null = null;
 let lit = -1;
 let following = false;
 let scrolledAt = 0;
-const remembered = new Map<string, Lyrics>();
+const remembered: { song: TabSong; answer: Lyrics }[] = [];
 let view: View = "noSong";
 
 /** What's added under each line, off until someone turns it on, as in the app; kept on this device. */
@@ -104,13 +104,15 @@ let translations: (string | null)[] | null = null;
 let translating: "idle" | "asking" | "failed" | "offline" = "idle";
 let translatingFor: AbortController | undefined;
 
-const songKey = (of: TabSong) => JSON.stringify([of.title, of.artist, of.videoId, of.lengthMs]);
+const songKey = (of: TabSong) => JSON.stringify([of.title, of.artist, of.videoId]);
 
 function drawWords(): void {
   if (lyrics?.kind !== "found") return;
-  const key = `${song === null ? "" : songKey(song)}\n${lyrics.source}`;
+  // A duration arriving late need not replace the words or their translations.
+  const key = lyrics;
   if (drawn === key) return;
   drawn = key;
+  delete nodes.words.dataset["playback"];
   lit = -1;
   texts = lyrics.lines.length > 0 ? lyrics.lines.map((line) => line.text) : lyrics.words.split("\n");
   script = scriptOf(texts);
@@ -167,7 +169,7 @@ function drawTools(): void {
 }
 
 /** Which language the words are in, worked out by the browser itself, so a song in the reader's own isn't sent. */
-async function readLanguage(key: string): Promise<void> {
+async function readLanguage(key: Lyrics): Promise<void> {
   const detected = await tell(wordsToDetect(texts));
   const found = detected === null ? null : sungIn(detected, texts, untoldChinese(target));
   if (drawn !== key) return;
@@ -231,6 +233,7 @@ function draw(): void {
   nodes.title.textContent = song?.title ?? "";
   nodes.artist.textContent = song?.artist ?? "";
   nodes.words.hidden = view !== "words";
+  nodes.words.dataset["recording"] = JSON.stringify(song);
   nodes.state.hidden = view === "words";
   nodes.state.setAttribute("aria-busy", String(view === "loading"));
   nodes.skeleton.hidden = view !== "loading";
@@ -246,10 +249,10 @@ function draw(): void {
   if (action !== undefined) nodes.action.textContent = say(action);
   nodes.action.dataset["view"] = view;
   if (view === "words") drawWords();
-  else if (drawn !== "") {
+  else if (drawn !== null) {
     // A retry on reconnect belongs only to the lyrics still on screen.
     translatingFor?.abort();
-    drawn = "";
+    drawn = null;
     texts = [];
     language = undefined;
     script = null;
@@ -260,14 +263,25 @@ function draw(): void {
   drawTools();
 }
 
+// Prefer an exact recording. A late or rounded duration may also use a timed
+// answer if the player and the sheet both agree with the corrected duration.
+function cached(forSong: TabSong): Lyrics | undefined {
+  let compatible: Lyrics | undefined;
+  for (const entry of remembered) {
+    if (songKey(entry.song) !== songKey(forSong)) continue;
+    if (entry.song.lengthMs === forSong.lengthMs) return entry.answer;
+    const answer = entry.answer;
+    if (forSong.lengthMs !== undefined && answer.kind === "found" && answer.lengthMs !== undefined &&
+      fitsLength(entry.song.lengthMs, forSong.lengthMs) && fitsLength(answer.lengthMs, forSong.lengthMs)) {
+      compatible ??= answer;
+    }
+  }
+  return compatible;
+}
+
 async function look(forSong: TabSong): Promise<void> {
   looking?.abort();
-  const key = songKey(forSong);
-  // A player can report its duration after we already have the right timed words,
-  // even while offline. Reuse that answer only if its timing fits this recording.
-  const early = remembered.get(songKey({ ...forSong, lengthMs: undefined }));
-  const known = remembered.get(key) ??
-    (early?.kind === "found" && early.lengthMs !== undefined && fitsLength(early.lengthMs, forSong.lengthMs) ? early : undefined);
+  const known = cached(forSong);
   if (known !== undefined) {
     lyrics = known;
     draw();
@@ -282,11 +296,14 @@ async function look(forSong: TabSong): Promise<void> {
   if (mine.signal.aborted) return;
   // A site that wouldn't answer may yet: that isn't kept.
   if (answer.kind !== "unavailable") {
-    remembered.set(key, answer);
-    if (remembered.size > REMEMBERED_SONGS) remembered.delete(remembered.keys().next().value ?? "");
+    remembered.unshift({ song: forSong, answer });
+    if (remembered.length > REMEMBERED_SONGS) remembered.pop();
   }
   lyrics = answer;
-  draw();
+  // Rounding was harmless while waiting. Recheck the latest duration against
+  // the returned sheet before showing it, even if the session never changes again.
+  if (song !== forSong) await readSong();
+  else draw();
 }
 
 function retry(): void {
@@ -296,7 +313,7 @@ function retry(): void {
 async function readSong(): Promise<void> {
   const selected = currentSong(songsIn(await chrome.storage.session.get(null)));
   const next = withKnownLength(song, selected, lyrics?.kind === "found" ? lyrics.lengthMs : undefined);
-  const sameSong = next !== null && song !== null && songKey(next) === songKey(song);
+  const sameSong = next !== null && song !== null && songKey(next) === songKey(song) && next.lengthMs === song.lengthMs;
   song = next;
   if (next === null) {
     looking?.abort();
