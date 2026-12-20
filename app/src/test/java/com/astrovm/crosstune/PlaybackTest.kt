@@ -4667,13 +4667,21 @@ class PlaybackTest {
     }
 
     @Test
-    fun aShortStallBeforeDoubleSpeedStillFollowsTheActualEpisodeStart() {
+    fun aShortStallBeforeDoubleSpeedStillFollowsTheActualEpisodeStart() = doubleSpeedAfterStall(seek = false)
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aRewindRequestedByCrosstuneCannotConfirmAnAdRestart() = doubleSpeedAfterStall(seek = true)
+
+    private fun doubleSpeedAfterStall(seek: Boolean) {
         allow()
         val title = "Playback at double speed"
         val artist = "Series"
         var now = 10_000L
         val music = youTubeMusic(title, artist, 30_000, updated = now, item = 101)
-        val seen = followed(MusicMetadata(title, artist), playbackOn { now })
+        val source = playbackOn { now }
+        val episode = MusicMetadata(title, artist)
+        val seen = followed(episode, source)
         fun report(at: Long, position: Long, speed: Float, state: Int = PlaybackState.STATE_PLAYING) {
             val elapsed = at - now
             now = at
@@ -4686,6 +4694,27 @@ class PlaybackTest {
         music.says(title, artist, 240_000)
         report(40_100, 50_100, 1f, PlaybackState.STATE_BUFFERING)
         report(40_110, 50_100, 2f)
+        if (seek) {
+            report(41_310, 52_500, 2f)
+            source.seekTo(episode, 51_500)
+            assertEquals(listOf("seekTo 51500"), asked())
+            report(41_320, 51_500, 2f)
+            assertEquals(51_500L, seen.now().clock.positionAt(now))
+            assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
+
+            // A later ad in this session still needs its own restart check.
+            music.says(title, artist, 20_000)
+            report(42_000, 0, 1f)
+            assertTrue(seen.now().ad)
+            assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
+            report(62_000, 60_000, 1f)
+            music.says(title, artist, 240_000)
+            report(62_300, 60_000, 1f)
+            assertFalse(seen.now().ad)
+            assertEquals(60_000L, seen.now().clock.positionAt(now))
+            assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
+            return
+        }
         report(40_710, 51_300, 2f)
         report(41_010, 51_300, 2f)
         assertEquals(51_300L, seen.now().clock.positionAt(now))

@@ -172,10 +172,18 @@ internal class YouTubeMusicAdEnd {
     private fun PlaybackClock.playsThrough(now: PlaybackClock, prior: PlaybackClock): Boolean {
         if (!playing) return false
         if (prior.playing) return continuesTo(now)
-        // A pause within clock tolerance can change speed on resume. Allow
-        // acceleration only since the last stall so a seek cannot move the clock.
+        // The player can report the same stall several times, then resume
+        // more slowly before the next read. Date the stall on the old clock.
+        // A stale position must not buy more than the usual clock tolerance.
+        val reached = atMs + longestPlay(prior.positionMs - positionMs)
+        val earliest = now.atMs - SAME_CLOCK_MS
+        val from = minOf(earliest, reached.coerceIn(prior.atMs - SAME_CLOCK_MS, prior.atMs))
+        val slowest = PlaybackClock(positionAt(from), from, minOf(speed, now.speed))
         val fastest = PlaybackClock(positionAt(prior.atMs), prior.atMs, maxOf(speed, now.speed))
-        return !now.startsAfter(this) && now.positionMs <= fastest.positionAt(now.atMs) + 1
+        // If both rates are fractional, the player can truncate twice,
+        // once when changing speed and once when projecting the new clock.
+        val rounding = if (speed != now.speed && speed % 1f != 0f && now.speed % 1f != 0f) 1 else 0
+        return now.positionMs in (slowest.positionAt(earliest) - rounding)..(fastest.positionAt(now.atMs) + 1)
     }
 
     // Fresh metadata can accompany a stale playback state. Its queue
@@ -259,11 +267,13 @@ internal class YouTubeMusicAdEnd {
         // A new queue number arriving with metadata has already claimed it.
         if (queueId != null && queueId != item.queueId) return null
         if (now?.playing != true || !rewoundTo(now)) return elapsed
-        // Projected positions drop the fraction of a millisecond. Use the
-        // earliest origin that could have yielded this integer position.
-        val longestPlay = ceil((now.positionMs + 1.0) / now.speed).toLong() - 1
-        return minOf(elapsed, now.atMs - longestPlay)
+        return minOf(elapsed, now.atMs - now.longestPlay(now.positionMs))
     }
+
+    // Projected positions drop the fraction of a millisecond. Use the
+    // longest elapsed time that could have yielded this integer progress.
+    private fun PlaybackClock.longestPlay(progressMs: Long): Long =
+        ceil((progressMs + 1.0) / speed).toLong() - 1
 
     private fun Report.rewoundTo(now: PlaybackClock): Boolean {
         val before = clock ?: return false

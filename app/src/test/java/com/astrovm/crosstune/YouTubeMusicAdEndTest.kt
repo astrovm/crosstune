@@ -2242,6 +2242,91 @@ class YouTubeMusicAdEndTest {
     }
 
     @Test
+    fun aSlowdownAfterABriefStallCanArriveWithTheNextClockRead() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (target in listOf(0L, 50_000L)) {
+            for (metadataFirst in listOf(true, false)) {
+                val history = YouTubeMusicAdEnd()
+                history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+                val current = if (metadataFirst) episode else ad
+                history.heard(current, PlaybackClock(target, 40_000, 2f), 40_000, 40_000)
+                history.heard(current, PlaybackClock(target + 200, 40_100, playing = false), 40_100, 40_100)
+                // Resume at 2x after 10 ms and slow to 1x at 40,200. Only the later getter is delivered.
+                val read = PlaybackClock(target + 580, 40_400)
+                assertNull(history.heard(episode, read, 40_400, 40_400))
+                assertNull(history.heard(episode, read.copy(positionMs = target + 780, atMs = 40_600), 40_600, 40_600))
+                assertEquals(ad, history.heard(episode, PlaybackClock(target + 780, 40_900), 40_900, 40_900))
+            }
+        }
+    }
+
+    @Test
+    fun aRepeatedStallDoesNotExtendTheClockToleranceOnASlowerResume() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (delay in listOf(0L, SAME_CLOCK_MS, SAME_CLOCK_MS + 1)) {
+            for (lag in listOf(0L, 10L, 200L)) {
+                val history = YouTubeMusicAdEnd()
+                history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+                history.heard(episode, PlaybackClock(50_000, 40_000, 2f), 40_000, 40_000)
+                for (time in listOf(40_100L, 40_100 + delay)) {
+                    history.heard(episode, PlaybackClock(50_200, time, playing = false), time, time)
+                }
+                val at = 40_100 + delay + lag
+                val read = PlaybackClock(50_200 + lag, at)
+                val expected = if (delay > SAME_CLOCK_MS) ad else null
+                assertEquals("delay=$delay lag=$lag", expected, history.heard(episode, read, at, at))
+            }
+        }
+    }
+
+    @Test
+    fun theStallPositionCanAlreadyBeRoundedDown() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (speed in listOf(0.25f, 0.5f, 1.25f, 1.5f)) {
+            for (repeat in listOf(false, true)) {
+                val history = YouTubeMusicAdEnd()
+                history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+                val start = PlaybackClock(50_000, 40_000, speed)
+                history.heard(episode, start, 40_000, 40_000)
+                // At 1.5x the first 99 ms give 148 ms, then 7 ms give 10 ms.
+                val stall = PlaybackClock(start.positionAt(40_099), 40_099, playing = false)
+                history.heard(episode, stall, 40_099, 40_099)
+                if (repeat) history.heard(episode, stall.copy(atMs = 40_149), 40_149, 40_149)
+                val resumed = PlaybackClock(stall.positionMs, 40_149, speed)
+                val read = PlaybackClock(resumed.positionAt(40_156), 40_156, speed)
+                assertNull("speed=$speed repeat=$repeat", history.heard(episode, read, 40_156, 40_156))
+                assertEquals(ad, history.heard(episode, read.copy(atMs = 40_456), 40_456, 40_456))
+            }
+        }
+    }
+
+    @Test
+    fun aRateChangeAfterBufferingCanDropTwoFractionsOfAMillisecond() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        fun resume(before: Float, after: Float, progress: Long): YouTubeMusicAdEnd.Item? {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            val start = PlaybackClock(50_000, 40_000, before)
+            history.heard(episode, start, 40_000, 40_000)
+            val stalled = start.positionAt(40_100)
+            history.heard(episode, PlaybackClock(stalled, 40_100, playing = false), 40_100, 40_100)
+            return history.heard(episode, PlaybackClock(stalled + progress, 40_154, after), 40_154, 40_154)
+        }
+        // After 50 ms of buffering, 3 ms at 1.25x and 1 ms at 1.5x give 3 + 1 ms.
+        // Four uninterrupted milliseconds at 1.25x would give 5 ms.
+        assertNull(resume(1.25f, 1.5f, 4))
+        assertEquals(ad, resume(1.25f, 1.5f, 3))
+        assertEquals(ad, resume(1.25f, 1.25f, 4))
+        assertEquals(ad, resume(1f, 1.5f, 3))
+        assertEquals(ad, resume(1.25f, 2f, 4))
+        assertEquals(ad, resume(2f, 1f, 3))
+    }
+
+    @Test
     fun onlyProgressSinceBufferingCanSetTheFasterClock() {
         val ad = item(30_000, 101)
         val episode = item(240_000, 101)

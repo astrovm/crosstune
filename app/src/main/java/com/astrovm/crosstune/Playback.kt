@@ -1308,7 +1308,12 @@ internal class MediaSessionPlayback(
             val actions = controller.playbackStateNow?.actions ?: 0L
             if (actions and PlaybackState.ACTION_SEEK_TO == 0L) return
             moves = Any()
-            synchronized(queueWatchers) { queueWatchers[controller.sessionToken]?.song = null }
+            synchronized(queueWatchers) {
+                queueWatchers[controller.sessionToken]?.song = null
+                // The next jump can be our own seek. Start fresh on this session
+                // so it cannot confirm an earlier ad transition.
+                adEnds.computeIfPresent(controller.sessionToken) { _, _ -> YouTubeMusicAdEnd() }
+            }
             controller.clockCommand("seek", positionMs) { seekTo(positionMs) }
         }
     }
