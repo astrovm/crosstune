@@ -35,6 +35,7 @@ internal class YouTubeMusicAdEnd {
         val skip: Boolean = false,
         val earliestTarget: Long? = null,
         val projection: PlaybackClock = clock,
+        val restart: PlaybackClock? = null,
     ) {
         // Only progress beyond the observed position can justify backdating a resume.
         val originPosition: Long get() = if (earliestTarget == null) 0 else clock.positionMs
@@ -86,8 +87,8 @@ internal class YouTubeMusicAdEnd {
             return null
         }
 
-        val skipped = paused
-        paused = if (clock.playing) null else skipped?.copy(bufferedPosition = clock.positionMs)
+        val skipped = paused?.onItem(current)
+        paused = if (clock.playing) null else skipped?.buffering(clock)
         if (skipped != null && skipped.confirmed(previous, current, clock, elapsed)) return skipped.saved
 
         val candidate = reset?.takeIf { at - it.at < AD_END_MS } ?: nearReset(previous, clock, at, elapsed)
@@ -97,13 +98,19 @@ internal class YouTubeMusicAdEnd {
         } else {
             // A continuous rate change can precede the duration report. Keep a
             // genuine second start distinguishable even if its speed also changes.
-            reset = candidate?.atRateOf(clock)
+            reset = candidate?.observe(clock)
         }
         return advanceEnd(item, clock, elapsed)
     }
 
-    private fun Reset.atRateOf(now: PlaybackClock): Reset =
-        if (now.playing && now.speed != projection.speed && !now.startsAfter(projection)) copy(projection = now) else this
+    // A faster restart can catch up with the provisional clock before metadata
+    // arrives. Retain the observation that separated the two playback origins.
+    private fun Reset.observe(now: PlaybackClock): Reset = when {
+        !now.playing || restart != null -> this
+        now.startsAfter(projection) -> copy(restart = now)
+        now.speed != projection.speed -> copy(projection = now)
+        else -> this
+    }
 
     // A queue change can precede both the new metadata and its start, come
     // between them, or follow both. A pause alone cannot establish a new origin.
@@ -122,8 +129,12 @@ internal class YouTubeMusicAdEnd {
     }
 
     private fun Report.freshStart(now: PlaybackClock?, elapsed: Long): Boolean {
-        if (now?.nearStart(elapsed) != true) return false
-        if (clock?.playing == true && now.startsAfter(clock)) return true
+        if (now?.playing != true || !now.nearStart(elapsed)) return false
+        if (clock != null) {
+            if (clock.playing && now.startsAfter(clock)) return true
+            // The queue may have changed while the previous position was stalled.
+            if (!clock.playing && clock.positionMs - now.positionMs >= AD_END_MS) return true
+        }
         // A newly named item may already have started on the preceding queue ID.
         return metadataAt != null && elapsed - metadataAt in 0 until AD_END_MS && now.start() >= metadataAt
     }
@@ -134,10 +145,19 @@ internal class YouTubeMusicAdEnd {
         previous == null || pause == null -> null
         previous.played && previous.saved == current.saved -> Pause(current.saved, current.item.length, pause)
         // A repeated pause can have a new timestamp. Keep the original deadline.
-        else -> paused?.takeIf { it.clock.positionMs == pause.positionMs }?.let {
-            if (it.saved == current.saved) it.copy(length = current.item.length) else it
-        }
+        else -> paused?.takeIf { it.clock.positionMs == pause.positionMs }?.onItem(current)
     }
+
+    private fun Pause.onItem(current: Report): Pause? = when {
+        saved.queueId != current.saved.queueId -> null
+        saved == current.saved -> copy(length = current.item.length)
+        else -> this
+    }
+
+    // The old ad may buffer in place through the duration change. Only a
+    // rewind can establish a buffering position belonging to the next song.
+    private fun Pause.buffering(stall: PlaybackClock): Pause =
+        if (clock.positionMs - stall.positionMs >= AD_END_MS) copy(bufferedPosition = stall.positionMs) else this
 
     // Skip ad can pause a short item, replace its duration while still paused, then start
     // the song only once. A pause or a length correction on its own never removes a length.
@@ -207,14 +227,16 @@ internal class YouTubeMusicAdEnd {
             end = current
             return null
         }
-        if (clock.startsAfter(first.projection)) {
+        val observed = first.observe(clock)
+        val restart = observed.restart
+        if (restart != null) {
             end = null
             if (!first.fits(item)) return null
-            if (first.earliestTarget != null && (!clock.inEpisode(item) || clock.positionMs < first.earliestTarget - SAME_CLOCK_MS)) return null
+            if (first.earliestTarget != null && (!restart.inEpisode(item) || restart.positionMs < first.earliestTarget - SAME_CLOCK_MS)) return null
             return pending.saved
         }
         // The target is fixed, but a continuous rate change sets the slope for later reads.
-        end = pending.copy(first = first.atRateOf(clock))
+        end = pending.copy(first = observed)
         return null
     }
 

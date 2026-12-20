@@ -1009,6 +1009,123 @@ class YouTubeMusicAdEndTest {
         assertEquals(ad, history.heard(song, PlaybackClock(10, 40_510), 40_510, 40_510))
     }
 
+    @Test
+    fun aBufferingClockIsNotFreshPlaybackOnTheNewQueue() {
+        val history = YouTubeMusicAdEnd()
+        val inherited = item(120_000, 27)
+        val song = item(240_000, 27)
+        history.heard(inherited.copy(queueId = 26), PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(inherited, PlaybackClock(990, 10_990), 10_990, 10_990)
+        history.heard(inherited, PlaybackClock(1_499, 11_600, playing = false), 11_600, 11_600)
+        val pause = PlaybackClock(1_500, 11_610, playing = false)
+        history.heard(inherited, null, 11_610, 11_610, pause)
+        history.heard(song, null, 11_620, 11_620, pause)
+        assertNull(history.heard(song, PlaybackClock(0, 11_710), 11_710, 11_710))
+    }
+
+    @Test
+    fun bufferingAtTheAdPositionDoesNotChangeTheSongsPlaybackOrigin() {
+        val history = YouTubeMusicAdEnd()
+        val ad = item(42_730)
+        val song = item(265_311)
+        history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+        val pause = PlaybackClock(11_728, 21_668, playing = false)
+        history.heard(ad, null, 21_668, 21_668, pause)
+        val stall = pause.copy(atMs = 21_680)
+        history.heard(ad, stall, 21_680, 21_680)
+        history.heard(song, stall, 21_693, 21_693)
+        assertEquals(ad, history.heard(song, PlaybackClock(1_398, 23_168), 23_168, 23_168))
+    }
+
+    @Test
+    fun aRestartRemainsObservedEvenIfAFasterClockCatchesUpBeforeMetadata() {
+        val history = YouTubeMusicAdEnd()
+        val ad = item(30_000)
+        val song = item(240_000)
+        history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(ad, PlaybackClock(0, 40_000, speed = 2f), 40_000, 40_000)
+        history.heard(ad, PlaybackClock(400, 40_200), 40_200, 40_200)
+        history.heard(ad, PlaybackClock(0, 40_400, speed = 2f), 40_400, 40_400)
+        val caughtUp = PlaybackClock(1_200, 41_000, speed = 2f)
+        history.heard(ad, caughtUp, 41_000, 41_000)
+        assertEquals(ad, history.heard(song, caughtUp, 41_010, 41_010))
+    }
+
+    @Test
+    fun bufferingAfterATimelyQueueChangeCanOutlastTheMetadataWindow() {
+        val history = YouTubeMusicAdEnd()
+        val ad = item(30_000, 27)
+        val song = item(240_000, 27)
+        val old = PlaybackClock(0, 10_000)
+        history.heard(item(120_000, 26), old, 10_000, 10_000)
+        history.heard(ad.copy(queueId = 26), old, 18_990, 18_990)
+        history.heard(ad, PlaybackClock(9_000, 19_000, playing = false), 19_000, 19_000)
+        history.heard(ad, PlaybackClock(0, 20_490), 20_490, 20_490)
+        val reset = PlaybackClock(0, 50_490)
+        history.heard(ad, reset, 50_490, 50_490)
+        history.heard(song, reset, 50_500, 50_500)
+        assertEquals(ad, history.heard(song, PlaybackClock(0, 50_990), 50_990, 50_990))
+    }
+
+    @Test
+    fun aDurationCorrectionDuringBufferingCountsTowardsThePausedAdLimit() {
+        for ((first, corrected) in listOf(149_000L to 150_000L, 150_000L to 149_000L)) {
+            val history = YouTubeMusicAdEnd()
+            val ad = item(first)
+            val song = item(240_000)
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            val pause = PlaybackClock(5_000, 15_000, playing = false)
+            history.heard(ad, null, 15_000, 15_000, pause)
+            val stall = pause.copy(atMs = 15_005)
+            history.heard(ad, stall, 15_005, 15_005)
+            history.heard(item(corrected), stall, 15_010, 15_010)
+            history.heard(song, stall, 15_020, 15_020)
+            assertEquals(if (corrected < 150_000) ad else null, history.heard(song, PlaybackClock(0, 15_100), 15_100, 15_100))
+        }
+    }
+
+    @Test
+    fun aRepeatedPauseCannotTransferAnUnknownQueueToAClaimedItem() {
+        val history = YouTubeMusicAdEnd()
+        val old = item(120_000).copy(queueId = null)
+        val next = item(240_000, 27)
+        history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000)
+        val pause = PlaybackClock(5_000, 15_000, playing = false)
+        history.heard(old, null, 15_000, 15_000, pause)
+        history.heard(next.copy(queueId = null), null, 15_010, 15_010, pause)
+        history.heard(next, null, 15_020, 15_020, pause)
+        assertNull(history.heard(next, PlaybackClock(0, 15_100), 15_100, 15_100))
+    }
+
+    @Test
+    fun aStalledQueueNeedsADistinctRewindToEstablishFreshPlayback() {
+        for (position in listOf(1_499L, 1_500L)) {
+            val history = YouTubeMusicAdEnd()
+            val ad = item(30_000, 27)
+            val song = item(240_000, 27)
+            history.heard(ad.copy(queueId = 26), PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(ad, PlaybackClock(position, 11_500, playing = false), 11_500, 11_500)
+            history.heard(ad, PlaybackClock(0, 13_000), 13_000, 13_000)
+            val reset = PlaybackClock(0, 43_000)
+            history.heard(ad, reset, 43_000, 43_000)
+            history.heard(song, reset, 43_010, 43_010)
+            assertEquals(if (position >= AD_END_MS) ad else null, history.heard(song, PlaybackClock(0, 43_500), 43_500, 43_500))
+        }
+    }
+
+    @Test
+    fun aStallAtTheMinimumRewindCannotBackdateALateStart() {
+        val history = YouTubeMusicAdEnd()
+        val ad = item(30_000)
+        val song = item(240_000)
+        history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+        val pause = PlaybackClock(2_500, 12_500, playing = false)
+        history.heard(ad, null, 12_500, 12_500, pause)
+        history.heard(song, null, 12_520, 12_520, pause)
+        history.heard(song, PlaybackClock(1_000, 12_530, playing = false), 12_530, 12_530)
+        assertNull(history.heard(song, PlaybackClock(1_000, 14_000), 14_000, 14_000))
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
