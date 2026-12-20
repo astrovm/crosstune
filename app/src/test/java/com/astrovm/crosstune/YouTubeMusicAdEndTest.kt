@@ -2421,6 +2421,21 @@ class YouTubeMusicAdEndTest {
     }
 
     @Test
+    fun aRepeatedPositionWithinToleranceStillAllowsALaterRestart() {
+        val ad = item(30_000, 101)
+        val episode = item(240_000, 101)
+        for (current in listOf(ad, episode)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(current, PlaybackClock(50_000, 40_000), 40_000, 40_000)
+            // The next read is too early to distinguish a restart from clock jitter.
+            val early = PlaybackClock(50_000, 40_000 + SAME_CLOCK_MS)
+            assertNull(history.heard(current, early, early.atMs, early.atMs))
+            assertEquals(ad, history.heard(episode, PlaybackClock(50_000, 40_500), 40_500, 40_500))
+        }
+    }
+
+    @Test
     fun aMeasuredStallCannotBeExplainedByASlowerRateAfterTheResume() {
         val ad = item(30_000, 101)
         val episode = item(240_000, 101)
