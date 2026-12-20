@@ -28,7 +28,13 @@ internal class YouTubeMusicAdEnd {
         val metadataAt: Long?,
     )
     private data class Pause(val saved: Item, val length: Long, val clock: PlaybackClock)
-    private data class Reset(val at: Long, val clock: PlaybackClock, val skip: Boolean = false, val earliestTarget: Long? = null) {
+    private data class Reset(
+        val at: Long,
+        val clock: PlaybackClock,
+        val skip: Boolean = false,
+        val earliestTarget: Long? = null,
+        val projection: PlaybackClock = clock,
+    ) {
         // Only progress beyond the observed position can justify backdating a resume.
         val originPosition: Long get() = if (earliestTarget == null) 0 else clock.positionMs
     }
@@ -40,8 +46,10 @@ internal class YouTubeMusicAdEnd {
         val ad: PlaybackClock,
         val first: Reset?,
         val deadlineElapsed: Long,
-        val bufferedPosition: Long = 0,
-    )
+        private val bufferedPosition: Long? = null,
+    ) {
+        val resumePosition: Long get() = bufferedPosition ?: first?.originPosition ?: 0
+    }
 
     private var last: Report? = null
     private var paused: Pause? = null
@@ -96,17 +104,17 @@ internal class YouTubeMusicAdEnd {
     private fun record(item: Item, clock: PlaybackClock?, same: Report?, elapsed: Long): Report {
         val prior = last
         val known = item.copy(queueId = item.queueId ?: same?.let { it.item.queueId })
-        val saved = if (same != null && same.saved.sameMetadata(known)) known.copy(length = same.saved.length) else known
-        val changed = prior != null && !prior.saved.sameMetadata(known)
-        val inherited = prior != null && !changed && (same == null || same.inherited) &&
-            !prior.freshStart(clock, elapsed)
-        val metadataAt = if (changed) elapsed else same?.metadataAt
+        // SteadyLengths keys the recording by its credits and duration, independently of the queue.
+        val matching = prior?.takeIf { it.saved.sameMetadata(known) }
+        val saved = if (matching == null) known else known.copy(length = matching.saved.length)
+        val inherited = matching != null && (same == null || same.inherited) && !matching.freshStart(clock, elapsed)
+        val metadataAt = if (prior != null && matching == null) elapsed else same?.metadataAt
         return Report(known, saved, clock, inherited, metadataAt).also { last = it }
     }
 
     private fun Report.freshStart(now: PlaybackClock?, elapsed: Long): Boolean {
         if (now?.nearStart(elapsed) != true) return false
-        if (clock != null && now.startsAfter(clock)) return true
+        if (clock?.playing == true && now.startsAfter(clock)) return true
         // A newly named item may already have started on the preceding queue ID.
         return metadataAt != null && elapsed - metadataAt in 0 until AD_END_MS && now.start() >= metadataAt
     }
@@ -125,7 +133,8 @@ internal class YouTubeMusicAdEnd {
     // Skip ad can pause a short item, replace its duration while still paused, then start
     // the song only once. A pause or a length correction on its own never removes a length.
     private fun Pause.confirmed(previous: Report, next: Report, start: PlaybackClock, elapsed: Long): Boolean =
-        start.playing && previous.saved == next.saved && length < LONGEST_AD_MS && clock.positionMs <= length &&
+        start.playing && previous.saved == next.saved && saved.length != next.saved.length &&
+            length < LONGEST_AD_MS && clock.positionMs <= length &&
             next.item.length >= LONGEST_AD_MS && next.item.length - length > SteadyLengths.SAME_MS &&
             start.start() - clock.atMs in 0 until AD_END_MS && start.nearStart(elapsed) &&
             clock.positionMs - start.positionMs >= AD_END_MS
@@ -166,7 +175,7 @@ internal class YouTubeMusicAdEnd {
             ad.reachesEnd(old, clock.start()) && clock.nearStart(elapsed) -> Reset(at, clock)
             else -> return this
         }
-        return copy(first = reset)
+        return copy(first = reset, bufferedPosition = null)
     }
 
     private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long): Item? {
@@ -175,7 +184,7 @@ internal class YouTubeMusicAdEnd {
         val current = if (first == null) pending.withFirst(clock, elapsed) else pending
         // A refresh can read the clock after the deadline. Count only playback since
         // the target when reconstructing the restart time.
-        val origin = clock.start(maxOf(current.bufferedPosition, current.first?.originPosition ?: 0))
+        val origin = clock.start(current.resumePosition)
         if (!pending.matches(item) || origin >= pending.deadlineElapsed) {
             end = null
             return null
@@ -189,12 +198,14 @@ internal class YouTubeMusicAdEnd {
             end = current
             return null
         }
-        if (clock.startsAfter(first.clock)) {
+        if (clock.startsAfter(first.projection)) {
             end = null
             if (!first.fits(item)) return null
             if (first.earliestTarget != null && (!clock.inEpisode(item) || clock.positionMs < first.earliestTarget - SAME_CLOCK_MS)) return null
             return pending.saved
         }
+        // The target is fixed, but a continuous rate change sets the slope for later reads.
+        if (clock.speed != first.projection.speed) end = pending.copy(first = first.copy(projection = clock))
         return null
     }
 
@@ -205,6 +216,8 @@ internal class YouTubeMusicAdEnd {
     private fun beginEnd(previous: Report, item: Item, clock: PlaybackClock, first: Reset?, at: Long, elapsed: Long): End? {
         val old = previous.item
         if (old.length <= 0 || item.length <= 0) return null
+        // A correction can arrive after the reset but before the song's length.
+        if (old.length >= LONGEST_AD_MS && (first?.skip == true || first?.earliestTarget != null)) return null
         if (first?.skip == true && item.length < old.length) return null
         val time = maxOf(elapsed, clock.atMs)
         val deadline = time + AD_END_MS

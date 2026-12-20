@@ -837,6 +837,107 @@ class YouTubeMusicAdEndTest {
         assertNull(history.heard(next, PlaybackClock(0, 15_100), 15_100, 15_100))
     }
 
+    @Test
+    fun aRoundedAdKeepsItsSavedDurationAcrossTheQueueChange() {
+        val history = YouTubeMusicAdEnd()
+        val old = PlaybackClock(0, 1_000)
+        val ad = item(30_258, 27)
+        val rounded = item(30_000, 27)
+        val song = item(240_000, 27)
+        history.heard(item(120_000, 26).copy(title = "Previous"), old, 1_000, 1_000)
+        history.heard(ad.copy(queueId = 26), old, 9_990, 9_990)
+        history.heard(ad.copy(queueId = 26), PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(rounded, PlaybackClock(10, 10_010), 10_010, 10_010)
+        val first = PlaybackClock(0, 40_258)
+        history.heard(rounded, first, 40_258, 40_258)
+        history.heard(song, first, 40_268, 40_268)
+        assertEquals(ad, history.heard(song, PlaybackClock(0, 40_758), 40_758, 40_758))
+    }
+
+    @Test
+    fun bufferingAnInheritedClockCannotClaimThePreviousRecording() {
+        val history = YouTubeMusicAdEnd()
+        val inherited = item(120_000, 27)
+        history.heard(item(120_000, 26), PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(inherited, PlaybackClock(990, 10_990), 10_990, 10_990)
+        history.heard(inherited, PlaybackClock(1_000, 11_000, playing = false), 11_000, 11_000)
+        history.heard(inherited, PlaybackClock(1_010, 11_010), 11_010, 11_010)
+        val pause = PlaybackClock(1_510, 11_510, playing = false)
+        history.heard(inherited, null, 11_510, 11_510, pause)
+        val song = item(240_000, 27)
+        history.heard(song, null, 11_520, 11_520, pause)
+        assertNull(history.heard(song, PlaybackClock(0, 11_610), 11_610, 11_610))
+    }
+
+    @Test
+    fun aLengthCorrectionCanDisqualifyAnAlreadyObservedReset() {
+        for ((at, target) in listOf(159_000L to 170_000L, 15_000L to 0L)) {
+            for (corrected in listOf(149_999L, 150_000L, 150_001L)) {
+                val history = YouTubeMusicAdEnd()
+                val old = item(149_000)
+                val first = PlaybackClock(target, at)
+                val song = item(240_000)
+                history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000)
+                history.heard(old, first, at, at)
+                history.heard(item(corrected), first, at + 10, at + 10)
+                history.heard(song, first, at + 20, at + 20)
+                val later = first.copy(atMs = at + 500)
+                val expected = if (corrected < LONGEST_AD_MS) old else null
+                assertEquals("target $target corrected $corrected", expected, history.heard(song, later, at + 500, at + 500))
+            }
+        }
+    }
+
+    @Test
+    fun theBufferingPositionCanBeBehindTheProjectedFirstPosition() {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        for (origin in listOf(41_500L, 41_574L, 41_575L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(episode, PlaybackClock(40_075, 40_075), 40_075, 40_075)
+            history.heard(episode, PlaybackClock(40_000, 40_500, playing = false), 40_500, 40_500)
+            val read = PlaybackClock(40_000 + 41_575 - origin, 41_575)
+            assertEquals(if (origin < 41_575) ad else null, history.heard(episode, read, read.atMs, read.atMs))
+        }
+    }
+
+    @Test
+    fun aContinuousSpeedChangeIsNotASecondStart() {
+        val history = YouTubeMusicAdEnd()
+        val episode = item(240_000)
+        history.heard(item(30_000), PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(episode, PlaybackClock(40_000, 40_000, speed = 2f), 40_000, 40_000)
+        assertNull(history.heard(episode, PlaybackClock(40_400, 40_200), 40_200, 40_200))
+        assertNull(history.heard(episode, PlaybackClock(40_600, 40_400), 40_400, 40_400))
+    }
+
+    @Test
+    fun twoOppositeCorrectionsToOneSavedLengthCannotConfirmASkip() {
+        val history = YouTubeMusicAdEnd()
+        val playing = PlaybackClock(0, 10_000)
+        history.heard(item(149_000), playing, 10_000, 10_000)
+        history.heard(item(148_000), playing, 14_999, 14_999)
+        history.heard(item(148_000), null, 15_000, 15_000, PlaybackClock(5_000, 15_000, playing = false))
+        assertNull(history.heard(item(150_000), PlaybackClock(0, 15_100), 15_100, 15_100))
+    }
+
+    @Test
+    fun theMidrollLimitAlsoAppliesWhenTheEpisodeDurationArrivesFirst() {
+        for (duration in listOf(LONGEST_AD_MS - 1, LONGEST_AD_MS)) {
+            val history = YouTubeMusicAdEnd()
+            val old = item(duration)
+            val song = item(240_000)
+            val playing = PlaybackClock(0, 10_000)
+            val at = 10_000 + duration
+            history.heard(old, playing, 10_000, 10_000)
+            history.heard(song, playing, at - 10, at - 10)
+            history.heard(song, PlaybackClock(170_000, at), at, at)
+            val expected = if (duration < LONGEST_AD_MS) old else null
+            assertEquals(expected, history.heard(song, PlaybackClock(170_000, at + 500), at + 500, at + 500))
+        }
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
