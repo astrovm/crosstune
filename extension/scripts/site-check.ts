@@ -1,3 +1,5 @@
+import type { Page } from "playwright";
+import { AMAZON_MATCH } from "../src/hosts.ts";
 import { type TabSong, type Position, type SongName, currentSong, songsIn } from "../src/song.ts";
 
 /** "Africa" by Toto on each site, and how a visitor starts it there. */
@@ -19,6 +21,13 @@ export function sitesToTry(names: string[]): string[] {
     if (!Object.hasOwn(SITES, name)) throw new Error(`No site "${name}": ${Object.keys(SITES).join(", ")}`);
   }
   return chosen;
+}
+
+/** Headed runs give the tester time to allow just this player in Settings. */
+export async function waitForAmazon(page: Page, headed: boolean): Promise<void> {
+  await page.waitForFunction((origin) => chrome.permissions.contains({ origins: [origin] }), AMAZON_MATCH,
+    { timeout: headed ? 60_000 : 1_000 })
+    .catch(() => { throw new Error("Allow Amazon Music in extension settings with HEADED=1"); });
 }
 
 export async function clickAvailable(selectors: string[], click: (selector: string) => Promise<boolean>): Promise<string | null> {

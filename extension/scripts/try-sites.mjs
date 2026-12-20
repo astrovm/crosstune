@@ -6,7 +6,7 @@
 // TIDAL), which Playwright's Chromium can't; the extension is loaded through DevTools, as Chrome ignores
 // --load-extension. The sound is muted. SHOTS names a folder for a screenshot of each site as it was left.
 
-import { SITES, clickAvailable, noteLine, sitesToTry, songOnTab } from "./site-check.ts";
+import { SITES, waitForAmazon, clickAvailable, noteLine, sitesToTry, songOnTab } from "./site-check.ts";
 import { POSITION_MESSAGE } from "../src/song.ts";
 import { chromium } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -61,6 +61,7 @@ try {
       // Get the ID from this tab itself before it leaves the extension. A restored tab can
       // have the very same URL and song, and redirects can change the URL at any time.
       await page.goto(`chrome-extension://${id}/options.html`);
+      if (name === "amazonmusic") await waitForAmazon(page, process.env.HEADED === "1");
       const tabId = await page.evaluate(async () => (await chrome.tabs.getCurrent()).id);
       await page.goto(site.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
       await page.waitForTimeout(5_000);
@@ -88,12 +89,14 @@ try {
         }, { tabId, type: POSITION_MESSAGE });
         const song = songOnTab(seen.kept, tabId, seen);
         if (song === null) continue;
-        // The player can unload while the tab still names the recording. Keep its last known duration.
-        const same = recording?.title === song.title && recording.artist === song.artist;
+        // A duration can appear late or disappear on unload. Two different known
+        // durations, or a change of video ID, identify different recordings.
+        const same = recording?.title === song.title && recording.artist === song.artist && recording.videoId === song.videoId &&
+          (recording.lengthMs === undefined || song.lengthMs === undefined || recording.lengthMs === song.lengthMs);
+        if (!same) Object.assign(row, { lines: 0, lit: [], position: "" });
         const length = song.lengthMs ?? (same ? recording.lengthMs : undefined);
         recording = { ...song, lengthMs: length };
-        const named = `${song.title} / ${song.artist}${length === undefined ? "" : ` (${Math.round(length / 1000)} s)`}`;
-        if (row.named !== named) Object.assign(row, { named, lines: 0, lit: [], position: "" });
+        row.named = `${song.title} / ${song.artist}${length === undefined ? "" : ` (${Math.round(length / 1000)} s)`}`;
         row.lines = Math.max(row.lines, seen.lines);
         row.message = seen.message;
         const position = seen.position;

@@ -5,6 +5,7 @@
   "optionsEnabled": { "message": "Musik-Links im Dienst unten öffnen" },
   "optionsService": { "message": "Öffnen in" },
   "optionsAccess": { "message": "Crosstune braucht Zugriff auf die Musikseiten, um Links zu öffnen und Songtexte zu zeigen." },
+  "optionsAmazon": { "message": "Songtexte auf Amazon Music anzeigen" },
   "optionsAllow": { "message": "Erlauben" },
   "lyricsNoSong": { "message": "Spiel einen Song auf einer Musikseite ab" },
   "lyricsLoading": { "message": "Songtext wird gesucht" },

@@ -5,6 +5,7 @@
   "optionsEnabled": { "message": "在下方的服務中開啟音樂連結" },
   "optionsService": { "message": "開啟方式" },
   "optionsAccess": { "message": "Crosstune 需要存取音樂網站才能開啟連結並顯示歌詞。" },
+  "optionsAmazon": { "message": "在 Amazon Music 上顯示歌詞" },
   "optionsAllow": { "message": "允許" },
   "lyricsNoSong": { "message": "在音樂網站上播放一首歌" },
   "lyricsLoading": { "message": "正在尋找歌詞" },

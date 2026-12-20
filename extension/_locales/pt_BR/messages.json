@@ -5,6 +5,7 @@
   "optionsEnabled": { "message": "Abrir links de música no serviço abaixo" },
   "optionsService": { "message": "Abrir em" },
   "optionsAccess": { "message": "O Crosstune precisa de acesso aos sites de música para abrir links e mostrar letras." },
+  "optionsAmazon": { "message": "Mostrar letras no Amazon Music" },
   "optionsAllow": { "message": "Permitir" },
   "lyricsNoSong": { "message": "Toque uma música em um site de música" },
   "lyricsLoading": { "message": "Procurando a letra" },

@@ -5,6 +5,7 @@
   "optionsEnabled": { "message": "音楽リンクを下のサービスで開く" },
   "optionsService": { "message": "開くサービス" },
   "optionsAccess": { "message": "リンクを開いて歌詞を表示するには、音楽サイトへのアクセスが必要です。" },
+  "optionsAmazon": { "message": "Amazon Music で歌詞を表示" },
   "optionsAllow": { "message": "許可" },
   "lyricsNoSong": { "message": "音楽サイトで曲を再生してください" },
   "lyricsLoading": { "message": "歌詞を探しています" },

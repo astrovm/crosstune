@@ -4,7 +4,7 @@
 // letters, worked out here, and translated, which sends them to Google Translate only once someone
 // turns that on, and never when they're in the language they'd go into.
 
-import { HOST_PERMISSIONS, PANEL_PERMISSIONS } from "./hosts.ts";
+import { HOST_PERMISSIONS } from "./hosts.ts";
 import { realFetcher } from "./http.ts";
 import { findLyrics, type Lyrics } from "./lyrics.ts";
 import { activeLine, fitsLength, follows, translates, viewOf, type View } from "./panelview.ts";
@@ -337,7 +337,7 @@ async function followMusic(): Promise<void> {
 }
 
 async function readAccess(): Promise<void> {
-  access = await chrome.permissions.contains({ origins: PANEL_PERMISSIONS });
+  access = await chrome.permissions.contains({ origins: HOST_PERMISSIONS });
   draw();
 }
 

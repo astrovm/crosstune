@@ -15,6 +15,7 @@ for (const headed of [false, true]) test(`the site report credits only the selec
   let focused = false;
   let reloads = 0;
   let now = 0;
+  let permissionTimeout = 0;
   const tabId = 9;
   const song = { tabId, at: 1, title: "Africa", artist: "Toto", playing: true };
   const shown = () => {
@@ -39,20 +40,28 @@ for (const headed of [false, true]) test(`the site report credits only the selec
       return { textContent: key === "title" ? shown().title : key === "artist" ? shown().artist : "" };
     } },
     chrome: {
+      permissions: { contains: async ({ origins }: { origins: string[] }) => {
+        assert.deepEqual(origins, ["https://music.amazon.com/*"]);
+        return headed;
+      } },
       tabs: {
         getCurrent: async () => ({ id: tabId }),
         sendMessage: async (id: number, message: { type: string }) => {
           assert.equal(id, tabId);
           assert.equal(message.type, POSITION_MESSAGE);
           if (site.includes("deezer")) return { positionMs: 3000, playing: false };
-          if (second === 1 || site.includes("tidal") || (headed && second === 40)) throw new Error("no listener yet");
+          if (second <= 2 || site.includes("tidal") || (headed && second === 40)) throw new Error("no listener yet");
           return { positionMs: 1000 * second, durationMs: 295000, playing: true };
         },
       },
       storage: {
         local: { set: async () => {} },
-        session: { get: async () => site.includes("youtube") ? { [tabKey(8)]: stale } : {
-          [tabKey(tabId)]: second < 4 || (headed && second === 40) || (second === 40 && !site.includes("apple")) ? shown() : { ...song, lengthMs: 295000 },
+        session: { get: async () => site.includes("amazon") ? {
+          [tabKey(tabId)]: { ...song, lengthMs: second < 9 ? 30000 : 295000 },
+        } : site.includes("music.youtube") ? {
+          [tabKey(tabId)]: { ...song, videoId: second < 9 ? "first" : "second", lengthMs: 295000 },
+        } : site.includes("youtube") ? { [tabKey(8)]: stale } : {
+          [tabKey(tabId)]: second < 9 || (headed && second === 40) || (second === 40 && !site.includes("apple")) ? shown() : { ...song, lengthMs: 295000 },
         } },
       },
     },
@@ -62,6 +71,10 @@ for (const headed of [false, true]) test(`the site report credits only the selec
     url: () => site,
     bringToFront: async () => { focused = true; },
     reload: async () => { assert.ok(focused); reloads++; },
+    waitForFunction: async (fn: (origin: string) => Promise<boolean>, origin: string, options: { timeout: number }) => {
+      permissionTimeout = options.timeout;
+      if (!(await fn(origin))) throw new Error("missing permission");
+    },
     waitForTimeout: async (ms: number) => { now += ms; if (ms === 1000) second++; },
     evaluate: (fn: (arg: unknown) => unknown, arg: unknown) => fn(arg),
     locator: (selector: string) => ({
@@ -87,18 +100,21 @@ for (const headed of [false, true]) test(`the site report credits only the selec
   const args = process.argv;
   const env = process.env;
   process.env = { ...env, HEADED: headed ? "1" : "0" };
-  process.argv = ["node", "try-sites.mjs", "applemusic", "youtube", "deezer", "tidal"];
+  process.argv = ["node", "try-sites.mjs", "applemusic", "youtube", "deezer", "tidal", "youtubemusic", "amazonmusic"];
   t.after(() => { process.argv = args; process.env = env; });
   await import(new URL(`../scripts/try-sites.mjs?headed=${headed}`, import.meta.url).href);
   assert.equal(headless, !headed);
+  assert.equal(permissionTimeout, headed ? 60_000 : 1_000);
   assert.ok(muted);
-  assert.equal(reloads, 4);
+  assert.equal(reloads, headed ? 6 : 5);
   assert.deepEqual(visited, [
     "chrome-extension://test/panel.html",
     "chrome-extension://test/options.html", "https://music.apple.com/us/song/africa/185717604",
     "chrome-extension://test/options.html", "https://www.youtube.com/watch?v=FTQbiNvZqaY",
     "chrome-extension://test/options.html", "https://www.deezer.com/track/1079668",
     "chrome-extension://test/options.html", "https://tidal.com/search?q=Africa%20Toto",
+    "chrome-extension://test/options.html", "https://music.youtube.com/watch?v=FTQbiNvZqaY",
+    "chrome-extension://test/options.html", ...(headed ? ["https://music.amazon.com/albums/B00138F0MQ?trackAsin=B00137O9J2"] : []),
   ]);
   assert.deepEqual(clicked, ['main button[data-testid="click-action"]:has(:text-is("Play"))']);
   assert.deepEqual(JSON.parse(output[0] ?? ""), {
@@ -118,5 +134,13 @@ for (const headed of [false, true]) test(`the site report credits only the selec
     site: "tidal", landed: visited[8], started: "no play button", named: "Africa / Cover",
     lines: 2, following: false, lit: [], position: "", message: "",
   });
-  assert.match(output[4] ?? "", /Playback action/);
+  const video = JSON.parse(output[4] ?? "");
+  assert.equal(video.following, false);
+  assert.deepEqual(video.lit, [{ text: "Two", at: 9000 }]);
+  const amazon = JSON.parse(output[5] ?? "");
+  if (headed) {
+    assert.equal(amazon.following, false);
+    assert.deepEqual(amazon.lit, [{ text: "Two", at: 9000 }]);
+  } else assert.equal(amazon.error, "Error: Allow Amazon Music in extension settings with HEADED=1");
+  assert.match(output[6] ?? "", /Playback action/);
 });

@@ -1,6 +1,6 @@
 // The options page: on or off, and the service links open in.
 
-import { HOST_PERMISSIONS } from "./hosts.ts";
+import { AMAZON_MATCH, HOST_PERMISSIONS } from "./hosts.ts";
 import { SERVICES, SERVICE_NAMES, isService } from "./services.ts";
 import { loadSettings, saveSettings } from "./settings.ts";
 
@@ -17,7 +17,14 @@ for (const node of document.querySelectorAll<HTMLElement>("[data-i18n]")) {
 
 const enabled = element<HTMLInputElement>("enabled");
 const service = element<HTMLSelectElement>("service");
-const access = element<HTMLElement>("access");
+// Ask for each grant separately so that declining Amazon never blocks another player.
+async function offerAccess(box: string, button: string, origins: string[]): Promise<void> {
+  const access = element(box);
+  element(button).addEventListener("click", () => {
+    void chrome.permissions.request({ origins }).then((granted) => { access.hidden = granted; });
+  });
+  access.hidden = await chrome.permissions.contains({ origins });
+}
 
 for (const key of SERVICES) {
   const option = document.createElement("option");
@@ -36,14 +43,8 @@ async function main(): Promise<void> {
     if (isService(service.value)) void saveSettings({ service: service.value });
   });
 
-  // Chrome grants the sites when the extension is installed; Firefox asks for them after.
-  async function showAccess(): Promise<void> {
-    access.hidden = await chrome.permissions.contains({ origins: HOST_PERMISSIONS });
-  }
-  element("allow").addEventListener("click", () => {
-    void chrome.permissions.request({ origins: HOST_PERMISSIONS }).then(showAccess);
-  });
-  await showAccess();
+  await offerAccess("access", "allow", HOST_PERMISSIONS);
+  await offerAccess("amazon", "allow-amazon", [AMAZON_MATCH]);
 }
 
 void main();

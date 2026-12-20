@@ -5,7 +5,7 @@
 
 import { decide } from "./destination.ts";
 import { realFetcher } from "./http.ts";
-import { PLAYER_MATCHES, WATCHED_HOSTS } from "./hosts.ts";
+import { AMAZON_MATCH, PLAYER_MATCHES, WATCHED_HOSTS } from "./hosts.ts";
 import { serviceFor } from "./services.ts";
 import { loadSettings } from "./settings.ts";
 import { SONG_MESSAGE, tabKey, type SongMessage } from "./song.ts";
@@ -91,6 +91,16 @@ chrome.runtime.onMessage.addListener((message: Partial<SongMessage> | undefined,
 // A tab that goes to a new page has stopped playing what it was; if it's a music page, it says so again.
 chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId === 0) void chrome.storage.session.remove(tabKey(details.tabId));
+});
+
+// A static match would require Amazon access on upgrade. The browser checks the optional
+// host grant before injecting a registered script, including after access is revoked.
+chrome.runtime.onInstalled.addListener(async () => {
+  const id = "amazon-music";
+  const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [id] });
+  if (registered.length === 0) {
+    await chrome.scripting.registerContentScripts([{ id, matches: [AMAZON_MATCH], js: ["content.js"] }]);
+  }
 });
 
 /** What only Firefox has: its sidebar, the panel's place there. */

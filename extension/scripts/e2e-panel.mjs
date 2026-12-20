@@ -8,7 +8,7 @@
 
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -376,18 +376,64 @@ try {
     await deezer.close();
   });
 
-  await step("Amazon Music: the player names the song and its words follow", async () => {
-    lyricsSites = nothing();
-    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Amazon Song"') });
+  await step("Amazon Music: existing players work while optional access is withheld", async () => {
+    const settings = await context.newPage();
+    await settings.goto(`chrome-extension://${await extensionId(context)}/options.html`);
+    await settings.locator("#allow-amazon").waitFor();
+    assert.equal(await settings.locator("#access").isVisible(), false);
+    assert.equal(await settings.evaluate(() => chrome.permissions.contains({ origins: ["https://music.amazon.com/*"] })), false);
+    await shot(settings, "optional-amazon");
+    await settings.close();
     const amazon = await context.newPage();
+    await amazon.goto(`chrome-extension://${await extensionId(context)}/options.html`);
+    const amazonId = await amazon.evaluate(async () => (await chrome.tabs.getCurrent()).id);
     await amazon.goto("https://music.amazon.com/albums/B00138F0MQ?trackAsin=B00137O9J2");
     await amazon.evaluate(() => { window.say("Amazon Song", "Toto"); return window.go(1); });
     await panel.bringToFront();
-    await panel.getByText("Amazon Song", { exact: true }).waitFor({ timeout: 5_000 });
-    await waitForWords(panel, FIRST_LINE);
-    await amazon.evaluate(() => window.go(15.4));
-    await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });
+    await panel.waitForFunction(async () => (await chrome.scripting.getRegisteredContentScripts()).some((item) => item.id === "amazon-music"));
+    await assert.rejects(panel.evaluate((id) => chrome.tabs.sendMessage(id, { type: "crosstune-position" }), amazonId),
+      /Receiving end does not exist/);
     await amazon.close();
+  });
+
+  await step("Amazon Music: after a host grant the player names the song and its words follow", async () => {
+    // Headless Chromium cannot accept the browser's optional site prompt. Give a disposable
+    // copy only that host at install time. Its content script still needs dynamic registration.
+    const temp = await mkdtemp(join(tmpdir(), "crosstune-amazon-"));
+    const granted = join(temp, "extension");
+    try {
+      await cp(extension, granted, { recursive: true });
+      const path = join(granted, "manifest.json");
+      const manifest = JSON.parse(await readFile(path, "utf8"));
+      assert.deepEqual(manifest.optional_host_permissions, ["https://music.amazon.com/*"]);
+      manifest.host_permissions.push(...manifest.optional_host_permissions);
+      delete manifest.optional_host_permissions;
+      await writeFile(path, JSON.stringify(manifest));
+      const browser = await chromium.launchPersistentContext(join(temp, "profile"), {
+        ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chromium" }),
+        ignoreDefaultArgs: ["--disable-extensions"],
+        args: [`--disable-extensions-except=${granted}`, `--load-extension=${granted}`, "--autoplay-policy=no-user-gesture-required", "--mute-audio"],
+      });
+      try {
+        await browser.route(/^https?:/, answer);
+        lyricsSites = nothing();
+        lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Amazon Song"') });
+        const lyrics = await openPanel(browser);
+        await lyrics.waitForFunction(async () => (await chrome.scripting.getRegisteredContentScripts()).some((item) => item.id === "amazon-music"));
+        const amazon = await browser.newPage();
+        await amazon.goto("https://music.amazon.com/albums/B00138F0MQ?trackAsin=B00137O9J2");
+        await amazon.evaluate(() => { window.say("Amazon Song", "Toto"); return window.go(1); });
+        await lyrics.bringToFront();
+        await lyrics.getByText("Amazon Song", { exact: true }).waitFor({ timeout: 5_000 });
+        await waitForWords(lyrics, FIRST_LINE);
+        await amazon.evaluate(() => window.go(15.4));
+        await lyrics.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      await rm(temp, { recursive: true, force: true });
+    }
   });
 
   await step("an English song for an English reader: nothing to translate, and nothing sent", async () => {

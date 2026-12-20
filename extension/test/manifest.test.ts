@@ -17,7 +17,7 @@ test("Chrome gets a side panel and Firefox a sidebar, each its own", () => {
 
 test("the permissions are the narrow ones, each with a reason in the store's README", () => {
   assert.deepEqual(chrome["permissions"], ["webNavigation", "storage", "declarativeNetRequestWithHostAccess", "sidePanel", "scripting"]);
-  assert.deepEqual(firefox["permissions"], ["webNavigation", "storage", "declarativeNetRequestWithHostAccess"]);
+  assert.deepEqual(firefox["permissions"], ["webNavigation", "storage", "declarativeNetRequestWithHostAccess", "scripting"]);
 });
 
 test("no permission for every site, or to read every tab", () => {
@@ -37,8 +37,9 @@ test("the lyrics add only the two sites that won't answer otherwise", () => {
 test("Amazon Music plays songs but its links are not redirected", () => {
   for (const manifest of [chrome, firefox]) {
     const [script] = manifest["content_scripts"] as { matches: string[] }[];
-    assert.ok(script?.matches.includes("https://music.amazon.com/*"));
-    assert.ok((manifest["host_permissions"] as string[]).includes("https://music.amazon.com/*"));
+    assert.equal(script?.matches.includes("https://music.amazon.com/*"), false);
+    assert.equal((manifest["host_permissions"] as string[]).includes("https://music.amazon.com/*"), false);
+    assert.deepEqual(manifest["optional_host_permissions"], ["https://music.amazon.com/*"]);
   }
   assert.ok(!WATCHED_HOSTS.some((host) => isOn(host, "amazon.com")));
 });
@@ -46,7 +47,7 @@ test("Amazon Music plays songs but its links are not redirected", () => {
 test("the content script runs only on the music sites, each with host permission", () => {
   const watched: readonly string[] = WATCHED_HOSTS;
   for (const host of PLAYER_HOSTS) {
-    assert.ok(host === "music.amazon.com" || watched.includes(host), host);
+    assert.ok(watched.includes(host), host);
     assert.ok((chrome["host_permissions"] as string[]).includes(`https://${host}/*`));
   }
   const [script] = chrome["content_scripts"] as { matches: string[] }[];

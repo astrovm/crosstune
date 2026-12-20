@@ -25,19 +25,19 @@ export const LYRICS_HOSTS = ["music.163.com", "www.letras.com", "genius.com"] as
 /** Spotify's short links come from subdomains such as "abc.spotify.link". */
 export const WILDCARD_HOSTS = ["*.spotify.link"] as const;
 
-// Amazon Music can play a song in the panel, but its links are never redirected.
-const AMAZON_PLAYER = "music.amazon.com";
+/** Only read Amazon Music after the user opts in. Its links never redirect. */
+export const AMAZON_MATCH = "https://music.amazon.com/*";
 
-// A user can keep the earlier grants without giving the extension access to Amazon Music.
-export const PANEL_PERMISSIONS = [...WATCHED_HOSTS, ...API_HOSTS, ...LYRICS_HOSTS, ...WILDCARD_HOSTS].map((host) => `https://${host}/*`);
-export const HOST_PERMISSIONS = [...PANEL_PERMISSIONS, `https://${AMAZON_PLAYER}/*`];
+export const HOST_PERMISSIONS: string[] = [...WATCHED_HOSTS, ...API_HOSTS, ...LYRICS_HOSTS, ...WILDCARD_HOSTS].map((host) => `https://${host}/*`);
 
-/** Sites where the content script reads what is playing. */
+/**
+ * Sites whose pages play music, which the content script reads what's playing from. All are among
+ * [WATCHED_HOSTS], so reading them asks for no more than opening their links does.
+ */
 export const PLAYER_HOSTS = [
   "music.youtube.com", "www.youtube.com", "m.youtube.com",
   "open.spotify.com",
   "music.apple.com",
-  AMAZON_PLAYER,
   "www.deezer.com",
   "tidal.com", "listen.tidal.com",
   "soundcloud.com", "m.soundcloud.com",
