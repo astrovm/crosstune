@@ -31,7 +31,7 @@ internal class YouTubeMusicAdEnd {
         val metadataAt: Long?,
         val pauseClock: PlaybackClock?,
         val start: PlaybackClock?,
-        val stalledAtEnd: Boolean = false,
+        val stalledAt: Long? = null,
     )
     private data class Pause(val saved: Item, val length: Long, val clock: PlaybackClock, val bufferedPosition: Long = 0)
     private data class Reset(
@@ -153,18 +153,21 @@ internal class YouTubeMusicAdEnd {
         val metadataAt = if (prior != null && matching == null) prior.firstSeen(clock, elapsed) else matching?.metadataAt
         // Buffering can interrupt playback just before a pause. A stall alone
         // is no evidence that this recording or queue item has played.
+        val current = Report(known, saved, clock, inherited, metadataAt, playing, start)
         val report = if (clock != null && !clock.playing && matching != null) {
-            // Earlier stalls can still prove a rewind. Only the latest one
-            // can corroborate a pause read together with a new duration.
-            val latest = if (same?.pauseClock == null) null else clock
-            val before = matching.beforeStall(clock)
-            // Only a verified end retains a playing clock through a stall.
-            Report(known, saved, before, inherited, metadataAt, latest, null, stalledAtEnd = before.playing)
-        } else {
-            Report(known, saved, clock, inherited, metadataAt, playing, start)
-        }
+            current.buffering(matching, clock, same?.pauseClock)
+        } else current
         last = report
         return report
+    }
+
+    private fun Report.buffering(previous: Report, stall: PlaybackClock, played: PlaybackClock?): Report {
+        // Earlier stalls can still prove a rewind. Only the latest one
+        // can corroborate a pause read together with a new duration.
+        val latest = if (played == null) null else stall
+        val before = previous.beforeStall(stall)
+        // Only a verified end retains a playing clock through a stall.
+        return copy(clock = before, pauseClock = latest, stalledAt = if (before.playing) stall.atMs else null)
     }
 
     // A playback rate applies only from the point where it changes. Preserve
@@ -182,7 +185,7 @@ internal class YouTubeMusicAdEnd {
         // The queue ID can arrive at any of those stalls or at the start itself.
         if (!before.playing) return maxOf(before, stall, compareBy { it.positionMs })
         // A completed ad must have reached its end on the playing clock as well.
-        if (stalledAtEnd || abs(stall.positionMs - item.length) <= SteadyLengths.SAME_MS && before.reachesEnd(item, stall.atMs)) return before
+        if (stalledAt != null || abs(stall.positionMs - item.length) <= SteadyLengths.SAME_MS && before.reachesEnd(item, stall.atMs)) return before
         return stall
     }
 
@@ -250,10 +253,11 @@ internal class YouTubeMusicAdEnd {
         val oldClock = previous.clock ?: return null
         // After a seek across a mid-roll, the episode position arrives while the session
         // still carries the ad's duration. The first position can be minutes past that end.
-        clock.midrollTarget(previous.item, oldClock, stalled = previous.stalledAtEnd)?.let { return Reset(at, clock, earliestTarget = it) }
+        clock.midrollTarget(previous.item, oldClock, previous.stalledAt ?: clock.atMs, previous.stalledAt != null)
+            ?.let { return Reset(at, clock, earliestTarget = it) }
         if (!clock.nearStart(elapsed)) return null
         return when {
-            previous.stalledAtEnd || oldClock.reachesEnd(item = previous.item, at = clock.start()) -> Reset(at, clock)
+            previous.stalledAt != null || oldClock.reachesEnd(item = previous.item, at = clock.start()) -> Reset(at, clock)
             oldClock.skippedAd(item = previous.item, reset = clock) -> Reset(at, clock, skip = true)
             else -> null
         }
@@ -262,11 +266,13 @@ internal class YouTubeMusicAdEnd {
     // An ad can finish on either side of its reported end. Allow that discrepancy
     // when comparing a projected target with a possible rewind. It is not playback
     // time and must never extend the deadline or change the reported position.
-    private fun PlaybackClock.midrollTarget(old: Item, before: PlaybackClock, metadataAt: Long = atMs, stalled: Boolean = false): Long? {
+    private fun PlaybackClock.midrollTarget(old: Item, before: PlaybackClock, metadataAt: Long, stalled: Boolean): Long? {
         if (old.length >= LONGEST_AD_MS || positionMs - old.length <= SteadyLengths.SAME_MS) return null
         // An end confirmed by both the playing clock and a stall remains
         // complete while the episode loads. Do not project the ad through it.
-        if (stalled) return positionAt(metadataAt)
+        // Only the episode clock may have advanced since the last stall.
+        // Limit the uncertainty to one transition, even after a long wait.
+        if (stalled) return positionAt(maxOf(metadataAt, atMs - AD_END_MS))
         if (!before.reachesEnd(old, atMs)) return null
         val adEnd = before.atMs + ((old.length - before.positionMs) / before.speed.toDouble()).toLong()
         return positionAt(minOf(metadataAt, atMs - abs(atMs - adEnd)))
@@ -350,12 +356,17 @@ internal class YouTubeMusicAdEnd {
         val deadline = time + AD_END_MS
         val playing = previous.clock ?: return null
         if (first != null) return End(at, old, previous.saved, item, playing, first, deadline)
-        // The episode duration may arrive while still stalled at the ad end.
-        val continuing = if (clock.playing) abs(clock.positionAt(time) - playing.positionAt(time)) <= SAME_CLOCK_MS
-        else abs(clock.positionMs - old.length) <= SteadyLengths.SAME_MS
-        return if (continuing && (previous.stalledAtEnd || playing.reachesEnd(old, time))) {
+        return if (previous.atAdEnd(playing, clock, time)) {
             End(at, old, previous.saved, item, playing, null, deadline)
         } else null
+    }
+
+    // A batched getter can read the first stall much later than it happened.
+    // Only a playing state can advance between its timestamp and the read.
+    private fun Report.atAdEnd(playing: PlaybackClock, now: PlaybackClock, time: Long): Boolean {
+        val continuing = if (now.playing) abs(now.positionAt(time) - playing.positionAt(time)) <= SAME_CLOCK_MS
+        else abs(now.positionMs - item.length) <= SteadyLengths.SAME_MS
+        return continuing && (stalledAt != null || playing.reachesEnd(item, if (now.playing) time else now.atMs))
     }
 
     // Project the last playing clock, not the time since we first heard this item. Time paused does not count.

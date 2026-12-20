@@ -1573,6 +1573,35 @@ class YouTubeMusicAdEndTest {
         assertEquals(ad, history.heard(song, PlaybackClock(0, 41_900), 41_900, 41_900))
     }
 
+    @Test
+    fun aDelayedBatchUsesTheFirstStallTimestampToCheckTheAdEnd() {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        for (readAt in listOf(41_500L, 41_501L, 41_599L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(episode, PlaybackClock(30_000, 40_500, playing = false), readAt, readAt)
+            assertTrue("batched at $readAt", history.waitsFor(episode))
+            assertNull(history.heard(episode, PlaybackClock(40_000, 41_600), 41_600, 41_600))
+            assertEquals(ad, history.heard(episode, PlaybackClock(40_000, 41_900), 41_900, 41_900))
+        }
+    }
+
+    @Test
+    fun theFirstEpisodeClockAfterAStallCanAlreadyIncludePlayback() {
+        val ad = item(30_000)
+        val episode = item(240_000)
+        for (projection in listOf(20L, 75L, 150L)) {
+            val history = YouTubeMusicAdEnd()
+            history.heard(ad, PlaybackClock(0, 10_000), 10_000, 10_000)
+            history.heard(ad, PlaybackClock(30_000, 40_500, playing = false), 40_500, 40_500)
+            val projected = PlaybackClock(40_000 + projection, 41_600)
+            assertNull(history.heard(episode, projected, 41_600, 41_600))
+            assertTrue(history.waitsFor(episode))
+            assertEquals("projected by $projection", ad, history.heard(episode, PlaybackClock(40_000, 41_900), 41_900, 41_900))
+        }
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
