@@ -115,7 +115,7 @@ test("the open panel tracks the player, including late recording details and off
         [{ trackName: "Song", artistName: "Band", instrumental: true }] : {});
     }
     if (unavailable) return new Response(null, { status: 503 });
-    if (position.videoId === "FTQbiNvZqaY") {
+    if (position.videoId === "FTQbiNvZqaY" || position.videoId === "ytm-replay") {
       if (url.startsWith("https://music.youtube.com/youtubei/v1/next")) {
         return new Response(fixture("ytm-next-lyrics.json").replace("MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"));
       }
@@ -1282,6 +1282,87 @@ test("the open panel tracks the player, including late recording details and off
     assert.equal(words.children[0], line);
     assert.equal(line.scrolls, 1);
     assert.equal(line.classes.has("now"), true);
+  });
+
+  await t.test("a plain retry before the next clock cannot discard timing that can recover", async () => {
+    network.onLine = true;
+    position.videoId = "corrected-last-line-retry-unknown";
+    position.durationMs = 294800;
+    reportDuration = true;
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    const line = words.children[0];
+    assert.ok(line);
+    assert.equal(line.textContent, "Long");
+    network.onLine = false;
+    window.dispatchEvent(new Event("offline"));
+    const before = requests;
+    reportDuration = false;
+    network.onLine = true;
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    assert.ok(requests > before);
+    position.durationMs = 295000;
+    await tick();
+    reportDuration = true;
+    assert.equal(words.children[0], line);
+    assert.equal(line.classes.has("now"), true);
+    await select(1, position.videoId);
+    await tick();
+    assert.equal(line.scrolls, 1);
+    network.onLine = false;
+    await clearPlayer();
+    await select(1, position.videoId);
+    await tick();
+    network.onLine = true;
+    assert.equal(words.children[0]?.textContent, "Long");
+    assert.equal(words.children[0]?.classes.has("now"), true);
+  });
+
+  await t.test("a connection loss during replay leaves the matching preview lookup available", async () => {
+    network.onLine = true;
+    position.videoId = "ytm-replay";
+    position.durationMs = 30000;
+    position.positionMs = 11000;
+    await select(1, position.videoId, position.durationMs);
+    assert.equal(words.children[0]?.textContent, "Full");
+    await clearPlayer();
+    const before = requests;
+    position.durationMs = 295000;
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    await select(1, position.videoId);
+    assert.ok(requests > before);
+    network.onLine = false;
+    window.dispatchEvent(new Event("offline"));
+    await tick();
+    const during = words.children[0];
+    unavailable = true;
+    replyWithLyrics();
+    await settle();
+    await finishRetries();
+    await tick();
+    unavailable = false;
+    network.onLine = true;
+    assert.equal(during?.textContent, "Full");
+    assert.equal(words.children[0]?.textContent, "Full");
+    assert.equal(words.children[0]?.classes.has("now"), true);
+  });
+
+  await t.test("closing the player during a lookup prevents a late answer from entering the cache", async () => {
+    network.onLine = true;
+    position.videoId = "closed-during-lookup";
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    await select(1, position.videoId);
+    await clearPlayer();
+    const before = sessionReads;
+    replyWithLyrics();
+    await settle();
+    assert.equal(sessionReads, before, "a cancelled answer needs no session read");
+    network.onLine = false;
+    await select(1, position.videoId);
+    assert.equal(words.children.length, 0);
+    assert.equal(message.textContent, "lyricsOffline");
+    network.onLine = true;
   });
 
   await t.test("a preview cannot supply the duration of a longer sheet", async () => {

@@ -271,8 +271,9 @@ function draw(): void {
 
 // Keep lookup keys immutable. An exact query can have returned a different
 // take, and learning the live duration cannot make that sheet an exact match.
-function cached(forSong: TabSong): Lyrics | undefined {
+function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyrics | null } {
   const length = forSong.lengthMs;
+  let provisional: Lyrics | null = null;
   let exact: Lyrics | undefined;
   let closest: Lyrics | undefined;
   let bestGap = Infinity;
@@ -288,7 +289,11 @@ function cached(forSong: TabSong): Lyrics | undefined {
     const timedFor = answer.lengthMs ?? (answer.lines.length === 0 ? recording.lengthMs : undefined);
     if (!fitsLength(timedFor, length)) continue;
     if (answer.lines.length === 0 || !navigator.onLine) readable ??= answer;
-    if (timedFor === undefined || !hasTiming(answer, length)) continue;
+    if (!hasTiming(answer, length)) continue;
+    if (timedFor === undefined) {
+      provisional ??= answer;
+      continue;
+    }
     // Prefer the closest sheet, as in lookup. Break a tie with the original query.
     const gap = Math.abs(timedFor - length);
     if (gap < bestGap || (gap === bestGap && recording.lengthMs === length)) {
@@ -296,7 +301,7 @@ function cached(forSong: TabSong): Lyrics | undefined {
       bestGap = gap;
     }
   }
-  return closest ?? readable ?? exact;
+  return { known: closest ?? readable ?? exact, provisional };
 }
 
 // Bind a sheet without a stated duration to the first player it fits.
@@ -308,16 +313,18 @@ function keepTiming(answer: Lyrics, lengthMs: number | undefined): void {
 async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<void> {
   looking?.abort();
   // A reconnect can retry the same query whose cached timing failed.
-  const known = cached(forSong);
-  // The current sheet can outlive the request, even if the player changes
-  // tabs or the refresh fails. Bind its timing before starting the lookup.
-  if (visible !== null) keepTiming(visible, forSong.lengthMs);
+  const { known, provisional } = cached(forSong);
   if (known !== undefined && (visible === null || hasTiming(known, forSong.lengthMs))) {
     keepTiming(known, forSong.lengthMs);
     lyrics = known;
     draw();
     return;
   }
+  // A replay can start online and lose the connection during lookup. Show
+  // the same fitting sheet that would be available on an offline replay.
+  visible ??= provisional;
+  // A replay in another tab can outlive this request. Bind the timing now.
+  if (visible !== null) keepTiming(visible, forSong.lengthMs);
   lyrics = visible;
   draw();
   if (!navigator.onLine) return;
@@ -327,9 +334,10 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   if (mine.signal.aborted) return;
   // A failed timing refresh must not erase words that the listener can still read.
   if (visible !== null) {
-    if (answer.kind !== "found") return;
+    // The next clock can correct the length even after the reply arrives.
+    // A timing refresh must never replace a timed sheet with plain words.
+    if (!hasTiming(answer, forSong.lengthMs)) return;
     if (hasTiming(visible, forSong.lengthMs)) {
-      if (!hasTiming(answer, forSong.lengthMs)) return;
       // Only a matching timed refresh can replace a provisional sheet.
       // A preview must leave the full recording available for offline use.
       remembered = remembered.filter((entry) => entry.answer !== visible);
@@ -358,7 +366,7 @@ function recordingFor(previous: TabSong | null, selected: TabSong | null): TabSo
   // Rounding usually leaves the same timing in range, but it can also make a
   // different cached copy closer. Use the same selection as a fresh replay.
   if (selected?.lengthMs !== undefined) {
-    const best = cached(selected);
+    const best = cached(selected).known;
     if (best !== undefined && best !== lyrics && hasTiming(best, selected.lengthMs)) return selected;
   }
   return withKnownLength(previous, selected, lyrics);
@@ -405,7 +413,7 @@ async function followMusic(): Promise<void> {
   // Clock and metadata corrections can arrive in either order. Choose the
   // closest timing without moving the reference duration on each clock tick.
   const live = { ...source, lengthMs: position.durationMs };
-  const known = cached(live);
+  const { known } = cached(live);
   if (known?.kind === "found" && known !== lyrics && hasTiming(known, position.durationMs)) {
     lyrics = known;
     draw();
