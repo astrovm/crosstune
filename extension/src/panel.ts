@@ -87,7 +87,7 @@ let lit = -1;
 let scrolledAt = 0;
 // The player can report its length after lookup. Keep that duration separate
 // from the lookup key and from the timing supplied by the lyrics site.
-let remembered: { song: TabSong; answer: Lyrics; heardMs: number | undefined; labelled: boolean }[] = [];
+let remembered: { song: TabSong; answer: Lyrics; heardMs: number | undefined; labelled: boolean; afterPreview: boolean }[] = [];
 let view: View = "noSong";
 
 /** What's added under each line, off until someone turns it on, as in the app; kept on this device. */
@@ -280,7 +280,7 @@ function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyr
   let closest: Lyrics | undefined;
   let bestGap = Infinity;
   let readable: Lyrics | undefined;
-  for (const { song: recording, answer, heardMs, labelled } of remembered) {
+  for (const { song: recording, answer, heardMs, labelled, afterPreview } of remembered) {
     if (!sameRecording(recording, forSong)) continue;
     if (recording.lengthMs === length) exact ??= answer;
     if (length === undefined || answer.kind !== "found") continue;
@@ -297,7 +297,7 @@ function cached(forSong: TabSong): { known: Lyrics | undefined; provisional: Lyr
     if (!hasTiming(answer, length)) continue;
     // Borrowing words from a preview can limit later offline replays. It
     // cannot establish which timing the full recording would return.
-    if (timedFor === undefined || (!labelled && !fitsLength(heardMs, length))) {
+    if (timedFor === undefined || (!labelled && (afterPreview || !fitsLength(heardMs, length)))) {
       provisional ??= answer;
       continue;
     }
@@ -367,7 +367,11 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
   if (answer.kind !== "unavailable") {
     const labelled = answer.kind === "found" && answer.lengthMs !== undefined;
     keepTiming(answer, forSong.lengthMs);
-    remembered.unshift({ song: forSong, answer, heardMs: forSong.lengthMs, labelled });
+    // A lookup without a length can return preview timing again. Even if
+    // the text changed, wait for a lookup with the full player's duration.
+    const afterPreview = forSong.lengthMs === undefined && remembered.some((entry) =>
+      sameRecording(entry.song, forSong) && !hasTiming(answer, entry.heardMs));
+    remembered.unshift({ song: forSong, answer, heardMs: forSong.lengthMs, labelled, afterPreview });
     if (remembered.length > REMEMBERED_SONGS) remembered.pop();
   }
   lyrics = answer;
@@ -453,6 +457,11 @@ async function followMusic(): Promise<void> {
     // Storage will now report the same length. Retry borrowed preview
     // timing here because that update will no longer trigger a lookup.
     if (cached(live).provisional === lyrics) void look(live, lyrics);
+  }
+  // Borrowed words stay readable while the site checks their timing.
+  if (navigator.onLine && cached(live).provisional === lyrics) {
+    stopFollowing();
+    return;
   }
   nodes.words.classList.add("following");
   // Keep the clock that actually lit this line with the display. A separate poll of the

@@ -136,7 +136,8 @@ test("the open panel tracks the player, including late recording details and off
     if (position.videoId.startsWith("preview-different-timing")) {
       return Response.json(url.startsWith("https://lrclib.net/") ? [
         { trackName: "Song", artistName: "Band", duration: position.videoId.endsWith("declared") ? 340 : undefined,
-          syncedLyrics: "[00:10.00]Preview\n[04:20.00]End" },
+          syncedLyrics: position.videoId.endsWith("edited") && position.durationMs > 30000
+            ? "[00:10.00]Edited\n[04:20.00]End" : "[00:10.00]Preview\n[04:20.00]End" },
         { trackName: "Song", artistName: "Band", duration: 295, syncedLyrics: "[00:14.00]Recording\n[04:21.00]End" },
       ] : {});
     }
@@ -1451,6 +1452,33 @@ test("the open panel tracks the player, including late recording details and off
     });
   }
 
+  await t.test("only the player that supplied a clock can keep offline preview words", async () => {
+    network.onLine = true;
+    reportDuration = true;
+    position.videoId = "unmeasured-recording";
+    position.durationMs = 340000;
+    await selectWithoutDuration(position.videoId);
+    assert.ok(words.children[0]?.textContent);
+    await clearPlayer();
+
+    position.videoId = "separate-preview";
+    position.durationMs = 30000;
+    await selectWithoutDuration(position.videoId);
+    const writes = stateWrites.mock.callCount();
+    await tick();
+    assert.ok(words.classes.has("following"));
+    assert.equal(stateWrites.mock.callCount(), writes, "a matching clock needs no refresh");
+    await clearPlayer();
+
+    network.onLine = false;
+    position.videoId = "unmeasured-recording";
+    await select(2, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(words.children.length, 0, "the 340 s recording was never heard as a preview");
+    assert.equal(message.textContent, "lyricsOffline");
+    network.onLine = true;
+  });
+
   await t.test("a live clock can recover a full lookup interrupted after a late preview", async () => {
     network.onLine = true;
     position.videoId = "preview-different-timing-reopen";
@@ -1476,6 +1504,122 @@ test("the open panel tracks the player, including late recording details and off
     await tick();
     assert.equal(words.children[0]?.classes.has("now"), true);
     assert.equal(requests, before + 1);
+  });
+
+  for (const initial of ["known", "late"]) {
+    for (const first of ["clock", "storage"]) {
+      await t.test("an interrupted lookup keeps preview timing off until confirmed, " + initial + " preview and " + first + " first", async () => {
+        network.onLine = true;
+        position.videoId = "preview-different-timing-" + initial + "-" + first;
+        position.positionMs = 11828;
+        position.durationMs = 30000;
+        if (initial === "late") await selectWithoutDuration(position.videoId);
+        await select(1, position.videoId, position.durationMs);
+        pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+        position.durationMs = 295200;
+        await select(1, position.videoId, position.durationMs);
+        await clearPlayer();
+        replyWithLyrics();
+        await settle();
+        await selectWithoutDuration(position.videoId);
+        const before = requests;
+        pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+        if (first === "clock") await tick();
+        await select(1, position.videoId, position.durationMs);
+        await tick();
+        const lit = words.children[0]?.classes.has("now");
+        const clock = words.dataset["playback"];
+        replyWithLyrics();
+        await settle();
+        assert.equal(requests, before + 1, "only the full lookup can confirm its timing");
+        assert.equal(lit, false, "the preview must not light during the full lookup");
+        assert.equal(clock, undefined);
+        assert.equal(words.children[0]?.textContent, "Recording");
+        await tick();
+        assert.equal(words.children[0]?.classes.has("now"), false);
+        position.positionMs = 14200;
+        await tick();
+        assert.equal(words.children[0]?.classes.has("now"), true);
+      });
+    }
+  }
+
+  await t.test("a durationless replay still needs full timing after the preview words change", async () => {
+    network.onLine = true;
+    position.videoId = "preview-different-timing-edited";
+    position.positionMs = 11828;
+    position.durationMs = 30000;
+    await select(1, position.videoId, 30000);
+    assert.equal(words.children[0]?.textContent, "Preview");
+    await clearPlayer();
+    position.durationMs = 295200;
+    await selectWithoutDuration(position.videoId);
+    assert.equal(words.children[0]?.textContent, "Edited");
+    const before = requests;
+    await tick();
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(requests, before + 1);
+    assert.equal(words.children[0]?.textContent, "Recording");
+    assert.equal(words.children[0]?.classes.has("now"), false);
+  });
+
+  await t.test("an unlabelled result from the full lookup can follow after a preview", async () => {
+    network.onLine = true;
+    position.videoId = "ytm-confirmed-without-label";
+    position.positionMs = 11000;
+    position.durationMs = 30000;
+    await select(1, position.videoId, 30000);
+    await clearPlayer();
+    position.durationMs = 295000;
+    await select(1, position.videoId);
+    const before = requests;
+    await tick();
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    assert.equal(requests, before, "the full lookup already checked the timing");
+  });
+
+  await t.test("a longer recording is not evidence of an earlier preview", async () => {
+    network.onLine = true;
+    reportDuration = false;
+    position.videoId = "two-full-versions";
+    position.durationMs = 340000;
+    await select(1, position.videoId, position.durationMs);
+    await clearPlayer();
+    position.durationMs = 295000;
+    await selectWithoutDuration(position.videoId);
+    const before = requests;
+    await tick();
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    assert.equal(requests, before, "both versions include the last line");
+    reportDuration = true;
+  });
+
+  await t.test("rechecking borrowed words clears the offline highlight while the full timing loads", async () => {
+    network.onLine = true;
+    position.videoId = "preview-different-timing-offline-highlight";
+    position.durationMs = 30000;
+    position.positionMs = 11828;
+    await select(1, position.videoId, position.durationMs);
+    await clearPlayer();
+    network.onLine = false;
+    position.durationMs = 295200;
+    await select(1, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(words.children[0]?.classes.has("now"), true);
+    pending = new Promise<void>((resolve) => { replyWithLyrics = resolve; });
+    network.onLine = true;
+    window.dispatchEvent(new Event("online"));
+    await tick();
+    const during = words.children[0]?.classes.has("now");
+    const clock = words.dataset["playback"];
+    replyWithLyrics();
+    await settle();
+    assert.equal(during, false);
+    assert.equal(clock, undefined);
+    assert.equal(words.children[0]?.textContent, "Recording");
   });
 
   await t.test("a full duration supplied by the site needs no second lookup after a preview", async () => {
