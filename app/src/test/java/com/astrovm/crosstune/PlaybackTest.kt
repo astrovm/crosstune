@@ -4589,6 +4589,34 @@ class PlaybackTest {
     @Config(shadows = [AnsweredByNow::class])
     fun aRewindAfterPlayingPastTheBufferedTargetKeepsBothLengths() = afterCompletedAd(LeadIn.BUFFERING, rewind = true)
 
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aRewindAfterRepeatedBufferingKeepsBothLengths() {
+        allow()
+        val title = "Episode after two stalls"
+        val artist = "Series"
+        val episode = MusicMetadata(title, artist)
+        AnsweredByNow.phone = 10_000
+        val music = youTubeMusic(title, artist, 30_000, updated = 10_000, item = 101)
+        val source = playbackOn { AnsweredByNow.phone }
+        val seen = followed(episode, source)
+        AnsweredByNow.phone = 40_500
+        music.isAt(PlaybackState.STATE_BUFFERING, 40_500, 101, position = 30_000, afterMs = 30_500)
+        AnsweredByNow.phone = 40_510
+        music.says(title, artist, 240_000, afterMs = 10)
+        AnsweredByNow.phone = 40_550
+        music.isAt(PlaybackState.STATE_BUFFERING, 40_550, 101, position = 50_000, afterMs = 40)
+        AnsweredByNow.phone = 41_590
+        music.isAt(PlaybackState.STATE_BUFFERING, 41_590, 101, position = 50_000, afterMs = 1_040)
+        AnsweredByNow.phone = 41_600
+        music.isAt(PlaybackState.STATE_PLAYING, 41_600, 101, position = 50_000, afterMs = 10)
+        source.seekTo(episode, 49_000)
+        AnsweredByNow.phone = 41_900
+        music.isAt(PlaybackState.STATE_PLAYING, 41_900, 101, position = 49_000, afterMs = 300)
+        assertEquals(49_000L, seen.now().clock.positionAt(41_900))
+        assertEquals(listOf(30_000L, 240_000L), keptLengths(title, artist))
+    }
+
     private enum class LeadIn { BUFFERING, ZERO, BUFFERING_THEN_ZERO }
 
     private fun afterCompletedAd(leadIn: LeadIn, stallAgain: Boolean = false, rewind: Boolean = false) {

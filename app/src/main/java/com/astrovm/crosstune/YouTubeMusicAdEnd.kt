@@ -287,9 +287,10 @@ internal class YouTubeMusicAdEnd {
     // The seek alone cannot confirm a restart or replace one already seen.
     private fun Reset.withEpisodeTarget(old: Item, now: PlaybackClock): Reset {
         if (skip || restart != null) return this
-        // The first playing target establishes both the clock and the
-        // rewind limit. A stall may have shown an earlier seek position.
-        if (earliestTarget != null && (clock.playing || !now.playing)) return this
+        // The episode cannot have been playing during a stall. Measure
+        // possible projection from the latest buffered episode report,
+        // then keep the first playing target as the rewind limit.
+        if (earliestTarget != null && (clock.playing || now.atMs < clock.atMs)) return this
         val target = now.midrollTarget(old, clock, clock.atMs, stalled = true) ?: return this
         return Reset(at, now, earliestTarget = target)
     }
