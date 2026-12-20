@@ -717,6 +717,15 @@ test("the open panel tracks the player, including late recording details and off
     await tick();
     assert.equal(words.children[0]?.textContent, line);
     assert.equal(words.children[0]?.classes.has("now"), true);
+    // The sheet declared its full length. The preview can still read it
+    // after rounding, but must never use that timing.
+    await clearPlayer();
+    position.durationMs = 30001;
+    await select(2, position.videoId, position.durationMs);
+    await tick();
+    assert.equal(words.children[0]?.textContent, line);
+    assert.equal(words.classes.has("following"), false);
+    position.durationMs = 295000;
   });
 
   await t.test("reconnecting before a late duration also retains plain words", async () => {
