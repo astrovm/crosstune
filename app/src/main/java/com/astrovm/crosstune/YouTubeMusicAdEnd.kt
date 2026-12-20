@@ -51,6 +51,11 @@ internal class YouTubeMusicAdEnd {
         private val bufferedPosition: Long? = null,
     ) {
         val resumePosition: Long get() = bufferedPosition ?: first?.originPosition ?: 0
+
+        // Android can omit an established queue ID during a stall. A missing
+        // number on its own is not enough to associate another playing item.
+        fun matches(item: Item): Boolean =
+            (next.queueId == item.queueId || bufferedPosition != null && item.queueId == null) && next.sameMetadata(item)
     }
 
     private var last: Report? = null
@@ -67,9 +72,6 @@ internal class YouTubeMusicAdEnd {
         val first = pending.first ?: return false
         return pending.matches(item) && first.fits(item)
     }
-
-    // A player can round the episode duration to whole seconds while it buffers.
-    private fun End.matches(item: Item): Boolean = next.queueId == item.queueId && next.sameMetadata(item)
 
     /**
      * Records the current getter, including on a late callback. [clock] is null for a pause or
@@ -124,8 +126,8 @@ internal class YouTubeMusicAdEnd {
         val metadataAt = if (prior != null && matching == null) elapsed else matching?.metadataAt
         // Buffering can interrupt playback just before a pause. A stall alone
         // is no evidence that this recording or queue item has played.
-        val report = if (clock != null && !clock.playing && same?.saved == saved) {
-            Report(known, saved, same.beforeStall(clock), inherited, metadataAt, same.played)
+        val report = if (clock != null && !clock.playing && matching != null) {
+            Report(known, saved, matching.beforeStall(clock), inherited, metadataAt, same?.played == true)
         } else {
             Report(known, saved, clock, inherited, metadataAt, clock?.playing == true)
         }
@@ -138,7 +140,8 @@ internal class YouTubeMusicAdEnd {
     private fun Report.beforeStall(stall: PlaybackClock): PlaybackClock {
         val before = clock ?: return stall
         // Several stalls can describe the same rewind before a new queue item plays.
-        if (inherited && !before.playing) return maxOf(before, stall, compareBy { it.positionMs })
+        // The queue ID can arrive at any of those stalls or at the start itself.
+        if (!before.playing) return maxOf(before, stall, compareBy { it.positionMs })
         // A completed ad must have reached its end on the playing clock as well.
         if (abs(stall.positionMs - item.length) <= SteadyLengths.SAME_MS && before.reachesEnd(item, stall.atMs)) return before
         return stall
@@ -270,7 +273,9 @@ internal class YouTubeMusicAdEnd {
         val deadline = time + AD_END_MS
         val playing = previous.clock ?: return null
         if (first != null) return End(at, old, previous.saved, item, playing, first, deadline)
-        val continuing = clock.playing && abs(clock.positionAt(time) - playing.positionAt(time)) <= SAME_CLOCK_MS
+        // The episode duration may arrive while still stalled at the ad end.
+        val continuing = if (clock.playing) abs(clock.positionAt(time) - playing.positionAt(time)) <= SAME_CLOCK_MS
+        else abs(clock.positionMs - old.length) <= SteadyLengths.SAME_MS
         return if (continuing && playing.reachesEnd(old, time)) End(at, old, previous.saved, item, playing, null, deadline) else null
     }
 

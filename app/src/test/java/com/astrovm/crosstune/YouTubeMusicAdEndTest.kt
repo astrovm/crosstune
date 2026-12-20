@@ -1127,14 +1127,19 @@ class YouTubeMusicAdEndTest {
     }
 
     @Test
-    fun repeatedStallsKeepTheRewindUntilTheNewQueueStarts() {
+    fun repeatedStallsKeepTheRewindUntilTheNewQueueStarts() = stalledQueueChange(27)
+
+    @Test
+    fun aDelayedQueueIdCanArriveAtTheSecondStall() = stalledQueueChange(26)
+
+    private fun stalledQueueChange(firstId: Long) {
         val history = YouTubeMusicAdEnd()
         val ad = item(30_000, 27)
         val song = item(240_000, 27)
         val old = PlaybackClock(0, 10_000)
         history.heard(item(120_000, 26).copy(title = "Previous"), old, 10_000, 10_000)
         history.heard(ad.copy(queueId = 26), old, 18_990, 18_990)
-        history.heard(ad, PlaybackClock(9_000, 19_000, playing = false), 19_000, 19_000)
+        history.heard(ad.copy(queueId = firstId), PlaybackClock(9_000, 19_000, playing = false), 19_000, 19_000)
         history.heard(ad, PlaybackClock(0, 19_100, playing = false), 19_100, 19_100)
         history.heard(ad, PlaybackClock(0, 20_490), 20_490, 20_490)
         val reset = PlaybackClock(0, 50_490)
@@ -1172,6 +1177,37 @@ class YouTubeMusicAdEndTest {
         history.heard(ad, first, 50_000, 50_000)
         history.heard(next, first, 50_010, 50_010)
         assertEquals(ad, history.heard(next, PlaybackClock(0, 50_500), 50_500, 50_500))
+    }
+
+    @Test
+    fun onlyTheBufferingItemCanOmitItsPreviouslyReportedQueueId() {
+        val history = pendingRestart()
+        val next = item(40_000)
+        val unnamed = next.copy(queueId = null)
+        assertFalse(history.waitsFor(unnamed))
+        val stall = PlaybackClock(0, 30_100, playing = false)
+        history.heard(unnamed, stall, 30_100, 30_100)
+        assertTrue(history.waitsFor(unnamed))
+        assertTrue(history.waitsFor(next))
+        assertFalse(history.waitsFor(next.copy(queueId = 999)))
+        assertFalse(history.waitsFor(unnamed.copy(title = "Other")))
+        assertFalse(history.waitsFor(unnamed.copy(length = 50_000)))
+        assertEquals(item(20_000), history.heard(next, PlaybackClock(0, 30_200), 30_200, 30_200))
+    }
+
+    @Test
+    fun anEpisodeCanReportItsLengthDuringTheFinalAdStall() {
+        for ((delay, gap) in listOf(0L to SteadyLengths.SAME_MS, 0L to SteadyLengths.SAME_MS + 1, 3_000L to 0L)) {
+            val history = YouTubeMusicAdEnd()
+            val ad = item(30_000)
+            val episode = item(240_000)
+            history.heard(ad, PlaybackClock(0, 10_000 + delay), 10_000 + delay, 10_000 + delay)
+            val stall = PlaybackClock(ad.length - gap, 40_000, playing = false)
+            history.heard(episode, stall, 40_018, 40_018)
+            history.heard(episode, PlaybackClock(40_000, 40_081), 40_081, 40_081)
+            val expected = if (delay == 0L && gap <= SteadyLengths.SAME_MS) ad else null
+            assertEquals(expected, history.heard(episode, PlaybackClock(40_000, 40_581), 40_581, 40_581))
+        }
     }
 
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {

@@ -4506,10 +4506,13 @@ class PlaybackTest {
     @Test
     fun aStallAtTheEndOfTheAdKeepsTheCompletedClock() = seekAcrossMidroll(Midroll.AD_STALL)
 
-    private enum class Midroll { CAPTURE, PROJECTED, LENGTH_FIRST, LATE_READ, ROUNDED, UNKNOWN_STALL, AD_STALL }
+    @Test
+    fun theEpisodeLengthCanArriveWhileStalledAtTheCompletedAd() = seekAcrossMidroll(Midroll.STALLED_LENGTH)
+
+    private enum class Midroll { CAPTURE, PROJECTED, LENGTH_FIRST, LATE_READ, ROUNDED, UNKNOWN_STALL, AD_STALL, STALLED_LENGTH }
 
     private fun seekAcrossMidroll(order: Midroll) {
-        val lengthFirst = order == Midroll.LENGTH_FIRST
+        val lengthFirst = order == Midroll.LENGTH_FIRST || order == Midroll.STALLED_LENGTH
         allow()
         // Samsung, YouTube Music 9.50.51. The player gives the target while it still says the
         // ad's length. It then buffers there and repeats the target 527 ms after the first report.
@@ -4527,11 +4530,16 @@ class PlaybackTest {
         music.isAt(PlaybackState.STATE_PLAYING, 3_668_174_608, 101, afterMs = 154)
         music.says(title, artist, 41_258, afterMs = 32)
         assertTrue(seen.now().ad)
-        if (lengthFirst) music.says(title, artist, 13_201_380, afterMs = 41_226)
-        if (order == Midroll.AD_STALL) {
+        if (order == Midroll.LENGTH_FIRST) music.says(title, artist, 13_201_380, afterMs = 41_226)
+        if (order == Midroll.AD_STALL || order == Midroll.STALLED_LENGTH) {
             music.isAt(PlaybackState.STATE_BUFFERING, 3_668_215_866, 101, position = 41_258, afterMs = 41_226)
         }
-        val delay = if (lengthFirst || order == Midroll.AD_STALL) 81L else 41_307L
+        if (order == Midroll.STALLED_LENGTH) music.says(title, artist, 13_201_380, afterMs = 18)
+        val delay = when (order) {
+            Midroll.AD_STALL, Midroll.LENGTH_FIRST -> 81L
+            Midroll.STALLED_LENGTH -> 63L
+            else -> 41_307L
+        }
         music.isAt(PlaybackState.STATE_PLAYING, 3_668_215_947, 101, position = 1_761_991, afterMs = delay)
         if (!lengthFirst) music.says(title, artist, 13_201_380, afterMs = 18)
         if (order == Midroll.PROJECTED) music.isAt(PlaybackState.STATE_PLAYING, 3_668_215_998, 101, position = 1_762_042, afterMs = 33)
@@ -4542,11 +4550,13 @@ class PlaybackTest {
         } else {
             val wait = when (order) {
                 Midroll.PROJECTED, Midroll.ROUNDED -> 475L
-                Midroll.LENGTH_FIRST -> 526L
+                Midroll.LENGTH_FIRST, Midroll.STALLED_LENGTH -> 526L
                 else -> 508L
             }
             val queue = if (order == Midroll.UNKNOWN_STALL) MediaSession.QueueItem.UNKNOWN_ID.toLong() else 101L
             music.isAt(PlaybackState.STATE_BUFFERING, 3_668_216_473, queue, position = 1_761_991, afterMs = wait)
+            assertTrue(seen.now().ad)
+            assertEquals(0L, seen.now().clock.positionMs)
             music.isAt(PlaybackState.STATE_PLAYING, 3_668_216_474, 101, position = 1_761_991, afterMs = 1)
         }
         music.says(title, artist, 13_201_380, afterMs = 25)
