@@ -1,2 +1,4 @@
-When Spotify thanks a sponsor in Spanish or Japanese, the player and Recent now show the song’s artists.
-On YouTube Music, lyrics follow the episode when you seek past an ad. Skipping an ad no longer saves its length as the song’s when the player pauses during the skip.
+Visuals at 100% brightness show at full strength with no dim shade.
+Steadier lyrics timing: untimed Japanese, Chinese and Korean lines lock onto sung starts, noisy Shazam speeds stay out of pace, and player lag stays out of saved timing.
+Better instrumental detection, Japanese sung readings, and Japanese song matching.
+YouTube Music follows after seeking or skipping past ads, and Spanish or Japanese Spotify sponsor credits keep the song’s artists.
