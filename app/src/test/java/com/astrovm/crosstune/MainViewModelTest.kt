@@ -9212,12 +9212,15 @@ class MainViewModelTest {
         normal.stopListeningAlong()
         assertEquals(90_000L, gap(normal))
         // Heard as another song, or with no place in it, Shazam's speed says nothing of this one.
-        normalEars.queue.add(faster.copy(metadata = MusicMetadata("Moon", "Luna")))
-        normalEars.queue.add(faster.copy(offsetMs = null))
-        normal.listenAlong()
+        val ignoredEars = ScriptedEars(
+            faster.copy(metadata = MusicMetadata("Moon", "Luna")),
+            faster.copy(offsetMs = null),
+        )
+        val ignored = lyricsModel(playback, answer = words, listener = ignoredEars)
+        ignored.listenAlong()
         pass(20_000)
-        normal.stopListeningAlong()
-        assertEquals(90_000L, gap(normal))
+        ignored.stopListeningAlong()
+        assertEquals(90_000L, gap(ignored))
     }
 
     @Test
