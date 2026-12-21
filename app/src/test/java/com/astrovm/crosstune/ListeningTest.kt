@@ -7439,6 +7439,74 @@ class ListeningTest {
     }
 
     @Test
+    fun aSingleOffSpeedHearingDoesNotSkewANormalVideosPace() {
+        val hearing = FakeHearing()
+        val phone = heardVideo(hearing)
+        playerAt(phone, 12_000)
+        composeRule.runOnIdle { controllerModel().syncLine(0) }
+        repeat(2) { hearsAt(hearing, 200_000, 1f) }
+        // One slow outlier and one fast outlier must not move wordsPace or save a skewed pace to LyricsSyncStore.
+        hearsAt(hearing, 200_000, 0.95f)
+        composeRule.runOnIdle { assertEquals(40_000L, wordsSpan()) }
+        hearsAt(hearing, 200_000, 1.05f)
+        composeRule.runOnIdle { assertEquals(40_000L, wordsSpan()) }
+        val found = SyncedLyrics.parse("[00:00.00] Demo one\n[00:10.00] Demo two\n[00:40.00] Demo three")
+        val song = checkNotNull(controllerModel().uiState.lyricsFor) { "Expected controllerModel().uiState.lyricsFor to be non-null" }
+        assertEquals(1.0, LyricsSyncStore(prefs()).pace(song, found), 0.0001)
+    }
+
+    @Test
+    fun oppositeOffSpeedHearingsCancelOutToNormalPace() {
+        val hearing = FakeHearing()
+        val phone = heardVideo(hearing)
+        playerAt(phone, 12_000)
+        composeRule.runOnIdle { controllerModel().syncLine(0) }
+        hearsAt(hearing, 200_000, 0.95f)
+        composeRule.runOnIdle { assertEquals(40_000 / 0.95, wordsSpan().toDouble(), 1.0) }
+        hearsAt(hearing, 200_000, 1.05f)
+        composeRule.runOnIdle { assertEquals(40_000L, wordsSpan()) }
+    }
+
+    @Test
+    fun twoDifferentSlowHearingsKeepTheSlowerPaceClosestToNormal() {
+        val hearing = FakeHearing()
+        val phone = heardVideo(hearing)
+        playerAt(phone, 12_000)
+        composeRule.runOnIdle { controllerModel().syncLine(0) }
+        hearsAt(hearing, 200_000, 0.95f)
+        hearsAt(hearing, 200_000, 0.90f)
+        composeRule.runOnIdle { assertEquals(40_000 / 0.95, wordsSpan().toDouble(), 1.0) }
+    }
+
+    @Test
+    fun twoDifferentFastHearingsKeepTheFasterPaceClosestToNormal() {
+        val hearing = FakeHearing()
+        val phone = heardVideo(hearing)
+        playerAt(phone, 12_000)
+        composeRule.runOnIdle { controllerModel().syncLine(0) }
+        hearsAt(hearing, 200_000, 1.05f)
+        hearsAt(hearing, 200_000, 1.10f)
+        composeRule.runOnIdle { assertEquals(40_000 / 1.05, wordsSpan().toDouble(), 1.0) }
+    }
+
+    @Test
+    fun anEvenSplitOfNormalAndFastHearingsKeepsClockAndPaceAtNormalSpeed() {
+        val hearing = FakeHearing()
+        val phone = heardVideo(hearing)
+        playerAt(phone, 12_000)
+        composeRule.runOnIdle { controllerModel().syncLine(0) }
+        hearsAt(hearing, 200_000, 1f)
+        hearsAt(hearing, 200_000, 1.05f)
+        composeRule.runOnIdle { assertEquals(40_000L, wordsSpan()) }
+        hearsAt(hearing, 200_000, 1f)
+        hearsAt(hearing, 200_000, 1.05f)
+        composeRule.runOnIdle {
+            assertEquals(1f, checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.clock.speed, 0.001f)
+            assertEquals(40_000L, wordsSpan())
+        }
+    }
+
+    @Test
     fun aLineOfASlowVideoIsSoughtWhereItIs() {
         val phone = videoHeardGoingAt(FakeHearing(), listOf(0.99f, 0.99f, 0.99f))
         playerAt(phone, 12_000)
