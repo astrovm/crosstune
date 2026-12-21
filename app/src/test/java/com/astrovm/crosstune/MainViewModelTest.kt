@@ -9199,23 +9199,28 @@ class MainViewModelTest {
         val again = lyricsModel(playback, answer = words)
         assertEquals((90_000 / 1.035).toLong().toDouble(), gap(again).toDouble(), 1.0)
         // Heard just as much off as Shazam tells, it's off all the same; a hair less, it goes on as timed.
-        ears.queue.add(faster.copy(speed = 1f + MainViewModel.MIN_SKEW))
-        model.listenAlong()
+        val skewedEars = ScriptedEars(faster.copy(speed = 1f + MainViewModel.MIN_SKEW))
+        val skewed = lyricsModel(playback, answer = words, listener = skewedEars)
+        skewed.listenAlong()
         idle()
-        model.stopListeningAlong()
-        assertEquals(90_000 / (1.0 + MainViewModel.MIN_SKEW), gap().toDouble(), 1.0)
-        ears.queue.add(faster.copy(speed = Math.nextDown(1f + MainViewModel.MIN_SKEW)))
-        model.listenAlong()
+        skewed.stopListeningAlong()
+        assertEquals(90_000 / (1.0 + MainViewModel.MIN_SKEW), gap(skewed).toDouble(), 1.0)
+        val normalEars = ScriptedEars(faster.copy(speed = Math.nextDown(1f + MainViewModel.MIN_SKEW)))
+        val normal = lyricsModel(playback, answer = words, listener = normalEars)
+        normal.listenAlong()
         idle()
-        model.stopListeningAlong()
-        assertEquals(90_000L, gap())
+        normal.stopListeningAlong()
+        assertEquals(90_000L, gap(normal))
         // Heard as another song, or with no place in it, Shazam's speed says nothing of this one.
-        ears.queue.add(faster.copy(metadata = MusicMetadata("Moon", "Luna")))
-        ears.queue.add(faster.copy(offsetMs = null))
-        model.listenAlong()
+        val ignoredEars = ScriptedEars(
+            faster.copy(metadata = MusicMetadata("Moon", "Luna")),
+            faster.copy(offsetMs = null),
+        )
+        val ignored = lyricsModel(playback, answer = words, listener = ignoredEars)
+        ignored.listenAlong()
         pass(20_000)
-        model.stopListeningAlong()
-        assertEquals(90_000L, model.uiState.lyricLines.let { it[2].timeMs - it[1].timeMs })
+        ignored.stopListeningAlong()
+        assertEquals(90_000L, gap(ignored))
     }
 
     @Test

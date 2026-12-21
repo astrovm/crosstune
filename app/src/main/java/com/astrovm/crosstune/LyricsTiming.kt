@@ -739,20 +739,20 @@ internal class LyricsTiming(
     private data class PendingGap(val wordsMs: Long, val match: String, val gapMs: Long)
 
     /**
-     * How fast [app] plays [shown] against how its words are timed, by how much faster or slower than
-     * the recording it matched Shazam [heard] it: words timed for a release play that much sooner or
-     * later as it goes on. Words that say they're timed for one as long as this keep its pace.
+     * How fast [app] plays [shown] against how its words are timed, by the middle heard speed of the
+     * recording Shazam matched: words timed for a release play that much sooner or later as it goes
+     * on. Words that say they're timed for one as long as this keep its pace.
      */
     private fun learnPace(app: Following, shown: MusicMetadata, heard: Heard.Song, playerSpeed: Float) {
         // Words found with no timing are timed by ear, by the clock of what plays: there's no release they're timed for to pace.
         val lines = foundLines()
         if (heard.clock == null || !sameSong(heard.metadata, shown) || lines.isEmpty()) return
         if (found()?.asLongAs(app.recordingDuration(shown)) == true) return
-        val speed = heard.speed / playerSpeed
+        val speed = medianSpeed()
         val heardPace = if (abs(speed - 1) >= MainViewModel.MIN_SKEW) 1.0 / speed else 1.0
         if (heardPace == wordsPace) return
         wordsPace = heardPace
-        TimingLog.note("pace $heardPace from speed ${heard.speed} player speed $playerSpeed")
+        TimingLog.note("pace $heardPace from speed ${heard.speed} player speed $playerSpeed median $speed")
         syncStore.save(shown, lines, withGuess(syncPoints), heardPace, keptByHand, ownTimes())
         showPoints(shown)
     }
@@ -948,11 +948,18 @@ internal class LyricsTiming(
         return leadFromMs + ((positionMs - leadFromMs + lead) / leadSpeed).toLong()
     }
 
+    /** Middle heard speed, or the value in the middle pair closest to normal speed when hearings are even. */
+    private fun medianSpeed(): Float {
+        val sorted = leadSpeeds.sorted()
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 1) sorted[mid] else 1f.coerceIn(sorted[mid - 1], sorted[mid])
+    }
+
     /** How fast the video goes by the song, as most hearings of it say, once enough have: one's speed is well off at times, so it's their middle one. */
     private val leadSpeed: Float
         get() {
             if (leadSpeeds.size < MainViewModel.LEAD_SPEED_HEARINGS) return 1f
-            return leadSpeeds.sorted()[leadSpeeds.size / 2].takeIf { it in LEAD_SPEEDS } ?: 1f
+            return medianSpeed().takeIf { it in LEAD_SPEEDS } ?: 1f
         }
 
     /** Whether [leadTaken] takes the speed off [appFollowing]'s clock, which it does once it has a lead and enough hearings to tell the speed. */
