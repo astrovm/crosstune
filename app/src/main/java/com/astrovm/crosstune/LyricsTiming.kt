@@ -752,7 +752,7 @@ internal class LyricsTiming(
         val heardPace = if (abs(speed - 1) >= MainViewModel.MIN_SKEW) 1.0 / speed else 1.0
         if (heardPace == wordsPace) return
         wordsPace = heardPace
-        TimingLog.note("pace $heardPace from speed $speed player speed $playerSpeed")
+        TimingLog.note("pace $heardPace from speed ${heard.speed} player speed $playerSpeed median $speed")
         syncStore.save(shown, lines, withGuess(syncPoints), heardPace, keptByHand, ownTimes())
         showPoints(shown)
     }
