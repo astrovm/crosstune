@@ -217,6 +217,58 @@ class DependencyCacheTest(unittest.TestCase):
         self.assertEqual(savers, hashed)
 
 
+class CiTest(unittest.TestCase):
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+
+    def test_main_downloads_what_each_task_of_a_release_needs(self):
+        # A release builds from the dependencies main saves. What a task needs is downloaded as it runs.
+        def tasks(text):
+            return set(re.findall(r"(?<=\s):[\w-]+:\w+", text))
+
+        build = self.ci.split("\n  build:\n", 1)[1].split("\n  required-ci:\n", 1)[0]
+        release = tasks((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))
+        self.assertIn(":app:bundleRelease", release)
+        # The first needs nothing. The second would fail for the coverage of one test class, and needs what the report does.
+        self.assertEqual({":app:checkTestForks", ":app:koverVerifyDebug"}, release - tasks(build))
+        self.assertIn(":app:koverXmlReportDebug", tasks(build))
+
+    def test_the_test_classes_ci_names_are_there(self):
+        # Those of main's own steps run in no pull request, so a class renamed would only fail there.
+        named = re.findall(r"--tests com\.astrovm\.crosstune\.(\w+)", self.ci)
+        self.assertIn("HexTest", named)
+        tests = ROOT / "app/src/test/java/com/astrovm/crosstune"
+        self.assertEqual([], [name for name in named if not (tests / f"{name}.kt").is_file()])
+
+    def picked(self, *files):
+        """What the changes job says to run for a pull request that changed [files], or for main with none given."""
+        step = self.ci.split("      - id: filter\n", 1)[1].split("\n\n", 1)[0]
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as temporary:
+            gh = Path(temporary, "gh")
+            gh.write_text('#!/bin/sh\nprintf "%s\\n" "$FILES"\n', encoding="utf-8")
+            gh.chmod(0o755)
+            output = Path(temporary, "output")
+            env = {"PATH": f"{temporary}:{os.environ['PATH']}", "FILES": "\n".join(files), "PR": "7" if files else "",
+                   "EVENT": "pull_request" if files else "push", "MATCHER": "", "GITHUB_REPOSITORY": "o/r", "GITHUB_OUTPUT": str(output)}
+            subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, check=True, stdout=subprocess.DEVNULL)
+            picked = dict(line.split("=") for line in output.read_text(encoding="utf-8").splitlines())
+        self.assertEqual({"app", "extension", "matcher", "play"}, set(picked))
+        return {name for name, runs in picked.items() if runs == "true"}
+
+    def test_the_google_play_tests_run_when_what_they_read_changes(self):
+        self.assertEqual({"app", "extension", "play"}, self.picked())
+        for file in (".github/play/play.sh", ".github/play/test/fake_play.rb", ".github/play/Gemfile.lock", ".github/workflows/ci.yml"):
+            self.assertIn("play", self.picked("README.md", file), file)
+        for file in ("docs/index.html", "app/build.gradle.kts", ".github/workflows/release.yml", ".github/player.md", "site/.github/play/a", ".github/workflows/ci.yml.md"):
+            self.assertNotIn("play", self.picked(file), file)
+        self.assertEqual(set(), self.picked("docs/index.html", "site/a.html", "report/worker.mjs"))
+
+    def test_the_play_job_reads_only_what_its_filter_names(self):
+        play = self.ci.split("\n  play:\n", 1)[1].split("\n  extension:\n", 1)[0]
+        self.assertIn("    if: needs.changes.outputs.play == 'true'\n", play)
+        self.assertIn("          sparse-checkout: .github/play\n", play)
+
+
 LANGUAGES = ["actions", "c-cpp", "java-kotlin", "javascript-typescript", "python"]
 
 

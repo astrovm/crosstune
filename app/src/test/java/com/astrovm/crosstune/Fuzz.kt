@@ -7,8 +7,8 @@ package com.astrovm.crosstune
  * runs before the app's slow tests. The test task reads them all.
  *
  * The fuzzes that take most of a minute read one case in [SAMPLED] in the test task, and all of them with `-PfuzzFull`,
- * as CI's fuzz job runs them: read whole beside the other tests, they used the processor the other tests needed, and
- * took the test job near its time limit.
+ * as CI's growth-fuzz job runs them: read whole beside the other tests, they used the processor the other tests needed, and
+ * took the job for all of them near its time limit.
  */
 object Fuzz {
     /** Set by the pitest task in `app/build.gradle.kts`. */

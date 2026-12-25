@@ -1,6 +1,6 @@
 name: Matcher cases
 
-# MatcherCasesTest's whole matrix and all its made-up searches, where CI's test job runs one in 20 of them: about
+# MatcherCasesTest's whole matrix and all its made-up searches, where CI's test jobs run one in 20 of them: about
 # 600,000 searches, against what main opened. What opened is uploaded, to make main's again from (see the test).
 # CI calls it when a pull request changes the matcher, and Mutants weekly each week.
 on:
