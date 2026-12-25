@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import re
 import runpy
 import sys
 import tempfile
@@ -61,17 +62,24 @@ class Classes(unittest.TestCase):
 class Split(unittest.TestCase):
     def test_every_class_is_in_exactly_one_job(self):
         classes = shards.test_classes()
-        for count, forks in ((1, 2), (2, 1), (3, 1), (4, 2)):
+        for count, forks in ((1, 2), (2, 1), (3, 1), (6, 2)):
             jobs = shards.split(classes, shards.read_seconds(), count, forks)
             self.assertEqual(len(jobs), count)
             self.assertEqual(sorted(name for job in jobs for name in job), classes)
 
     def test_the_jobs_ci_runs_take_about_as_long_as_each_other(self):
         classes, seconds = shards.test_classes(), shards.read_seconds()
-        for count, forks in ((4, 2), (3, 1)):
+        for count, forks in ((6, 2), (3, 1)):
             jobs = shards.split(classes, seconds, count, forks)
             perfect = sum(seconds.get(name, shards.UNKNOWN) for name in classes) / count / forks
             self.assertLess(max(shards.slowest(job, seconds, forks) for job in jobs), 1.1 * perfect, (count, forks))
+
+    def test_ci_says_the_same_number_of_jobs_everywhere(self):
+        ci = (shards.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn('shards.py others "$SHARD/6" >', ci)
+        self.assertIn("shards.py check test-shards 6\n", ci)
+        self.assertIn("name: test ${{ matrix.shard }} of 6\n", ci)
+        self.assertEqual(re.findall(r"shard: \[(.*)\]", ci), ["1, 2, 3, 4, 5, 6"])
 
     def test_a_jobs_processes_get_its_classes_in_turn(self):
         seconds = {"A": 10, "B": 1, "C": 10, "D": 1}

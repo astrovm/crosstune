@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Splits the app's unit test classes between CI jobs, so each job takes about as long as the others.
 
-  python3 scripts/test-shards/shards.py others 2/4           # the classes the other 3 jobs run, for -PskipTests
+  python3 scripts/test-shards/shards.py others 2/6           # the classes the other 5 jobs run, for -PskipTests
   python3 scripts/test-shards/shards.py own 2/3 --forks 1    # the classes this job runs, for -PmutateTests
-  python3 scripts/test-shards/shards.py check RESULTS 4      # after the jobs: each class ran in one of them
+  python3 scripts/test-shards/shards.py check RESULTS 6      # after the jobs: each class ran in one of them
   python3 scripts/test-shards/shards.py seconds RESULTS...   # writes seconds.tsv again from runs' results
 
 The classes come from the test sources, and how long each takes from seconds.tsv beside this file. An old or missing

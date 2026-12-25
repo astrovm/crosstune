@@ -11,7 +11,7 @@ import java.util.zip.GZIPInputStream
  * No title reads worse than on main: each of [TitleFuzz]'s titles is read here and compared with main's readings,
  * made by `scripts/titlefuzz/baseline.py`. A reading that differs is one of [BETTER], with why it's better, or the
  * test fails. Every difference is written to `build/titles-differences.tsv` to look at. The unit tests read one title
- * in [Fuzz.SAMPLED], as all of them take a minute: all of them with `-PfuzzFull`, as CI's fuzz job runs it.
+ * in [Fuzz.SAMPLED], as all of them take a minute: all of them with `-PfuzzFull`, as CI's growth-fuzz job runs it.
  */
 class TitlesAgainstMainTest {
     @Test
