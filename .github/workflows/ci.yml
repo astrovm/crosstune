@@ -212,9 +212,59 @@ jobs:
       - run: npx playwright install chromium
       - run: npm run e2e:panel
 
-  # Unit tests with the 100% line coverage gate. They draw no visuals, so projectM isn't built.
-  test:
+  # The unit tests, in four jobs at once, each with the classes scripts/test-shards/shards.py gives it. In one job they
+  # took 25 to 40 minutes, most of a pull request's wait. They draw no visuals, so projectM isn't built.
+  test-shard:
+    name: test ${{ matrix.shard }} of 4
     needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    # A failed test in one leaves the others running, so a run says every test that failed, as one job did.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      CROSSTUNE_MAVEN_MIRROR: "true"
+    steps:
+      # A shallow clone keeps the Git-derived version constant, so task outputs are reused across commits.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # On main only the first saves Gradle's caches, which the others and the test job start from too. They'd save
+      # the same transforms four times over, and the repository has 10 GB for all of its caches.
+      - uses: ./.github/actions/jdk
+        with:
+          gradle: ${{ matrix.shard == 1 && 'read-write' || 'read-only' }}
+
+      # The build cache is enabled here rather than in gradle.properties: a code scan that compiles with it on may be
+      # given its classes from the cache, which leaves it no code to analyze.
+      - name: Test
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 scripts/test-shards/shards.py others "$SHARD/4" > "$RUNNER_TEMP/other-shards.txt"
+          ./gradlew :app:testDebugUnitTest -PskipTests="$RUNNER_TEMP/other-shards.txt" --build-cache --configuration-cache
+
+      - name: Upload the results and coverage
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-${{ matrix.shard }}
+          # The results' XML too: it has when each class started, so how the classes were split between the test
+          # processes, and which one ran longest, can be read from a run. shards.py takes its times from it.
+          path: |
+            app/build/reports/tests/
+            app/build/test-results/testDebugUnitTest/
+            app/build/kover/bin-reports/
+          retention-days: 14
+          if-no-files-found: warn
+
+  # Every unit test ran, in one job each, and together they pass the 100% line coverage gate.
+  test:
+    needs: [changes, test-shard]
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-26.04
     # Main also warms lint, release builds and PIT on a shared-cache miss.
@@ -227,13 +277,24 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-reports-*
+          path: test-shards
+
+      - name: Every test class ran in one job
+        run: python3 scripts/test-shards/shards.py check test-shards 4
+
       - uses: ./.github/actions/jdk
         id: jdk
+        with:
+          gradle: read-only
 
-      # The build cache is enabled here rather than in gradle.properties: CodeQL's autobuild restores
-      # Gradle's caches too, and a compile served from the cache leaves it no code to analyze.
-      - name: Test
-        run: ./gradlew :app:checkTestForks :app:testDebugUnitTest :pitest-changed-lines:test :app:koverLogDebug :app:koverXmlReportDebug :app:koverVerifyDebug --build-cache --configuration-cache
+      # The same gates as :app:ci, on the coverage of the four jobs.
+      - name: Coverage
+        run: >-
+          ./gradlew :app:checkTestForks :pitest-changed-lines:test :app:koverLogDebug :app:koverXmlReportDebug
+          :app:koverVerifyDebug -PkoverOfJobs=test-shards --build-cache --configuration-cache
 
       # Lint, release builds and PIT resolve artifacts the unit tests do not. Run the real tasks so
       # every job starts from their dependencies too; a dry run would not download them.
@@ -252,17 +313,12 @@ jobs:
             !~/.gradle/caches/modules-2/gc.properties
           key: ${{ steps.jdk.outputs.dependencies-key }}
 
-      - name: Upload test and coverage reports
+      - name: Upload the coverage report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-reports
-          # The results' XML too: it has when each class started, so how the classes were split between the test
-          # processes, and which one ran longest, can be read from a run.
-          path: |
-            app/build/reports/tests/
-            app/build/test-results/testDebugUnitTest/
-            app/build/reports/kover/
+          name: coverage-report
+          path: app/build/reports/kover/
           retention-days: 14
           if-no-files-found: warn
 
@@ -527,6 +583,7 @@ jobs:
       - python
       - site
       - extension
+      - test-shard
       - test
       - growth
       - fuzz

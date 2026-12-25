@@ -1,0 +1,139 @@
+name: CodeQL
+
+# Code scanning, in place of GitHub's default setup, which scans all five languages on every push. For the app's Kotlin
+# it builds every variant, minified: 9 of its 11 minutes, for the same files that one compile reads.
+# - A pull request scans the languages it changed, without tests, once it's ready for review and on each push after
+#   that. A draft waits.
+# - Every day main gets the full scan, tests included.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Every checkout prints Git's hint to name the initial branch. This is what it asks for.
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+concurrency:
+  # A newer push replaces a pull request's scan; full scans never cancel.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || 'full' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    name: CodeQL / Plan
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      languages: ${{ steps.plan.outputs.languages }}
+    steps:
+      # test_workflows.py runs this step.
+      - name: Pick the languages to scan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          # Each language and the changed files that call for its scan. Tests don't, as a pull request's scan leaves
+          # them out, and the scan of the Kotlin and Java never has them. Their build files do: a new Kotlin may be
+          # one CodeQL can't read.
+          LANGUAGES: |
+            {
+              "actions": "^\\.github/(workflows|actions)/|(^|/)action\\.ya?ml$",
+              "c-cpp": "\\.(c|cc|cpp|h|hpp)$|(^|/)CMakeLists\\.txt$|^\\.github/workflows/codeql\\.yml$",
+              "java-kotlin": "^([^/]+/)+src/(?!test/|androidTest/|sharedTest/).*\\.(kt|java|xml|properties)$|\\.gradle(\\.kts)?$|^gradle(/|\\.properties$)|^gradlew$|^\\.github/(actions/jdk/|workflows/codeql\\.yml$)",
+              "javascript-typescript": "^(?!extension/test/|.*\\.test\\.mjs$|scripts/test-[^/]*\\.cjs$).*\\.([cm]?[jt]s|[jt]sx|html)$|^\\.github/workflows/codeql\\.yml$",
+              "python": "^(?!(.*/)?test_[^/]*$).*\\.py$|^\\.github/workflows/codeql\\.yml$"
+            }
+        run: |
+          if [[ -z $PR ]]; then
+            languages=$(jq -c 'keys' <<<"$LANGUAGES")
+          else
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
+            languages=$(jq -c --arg files "$files" '($files | split("\n")) as $files
+              | to_entries | map(.value as $pattern | select(any($files[]; test($pattern))) | .key)' <<<"$LANGUAGES")
+          fi
+          echo "Scanning: $languages"
+          echo "languages=$languages" >> "$GITHUB_OUTPUT"
+
+  analyze:
+    name: CodeQL / Analyze (${{ matrix.language }})
+    needs: plan
+    if: needs.plan.outputs.languages != '[]'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(needs.plan.outputs.languages) }}
+    env:
+      CROSSTUNE_MAVEN_MIRROR: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The Gradle dependencies that CI's run on main saves. The default setup saved 570 MB of its own for each push.
+      - if: matrix.language == 'java-kotlin'
+        uses: ./.github/actions/jdk
+        with:
+          gradle: read-only
+
+      - name: Set up CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.language == 'java-kotlin' && 'manual' || 'none' }}
+          dependency-caching: false
+          db-location: ${{ runner.temp }}/codeql
+          # The daily scan covers the tests. A pattern that matches a folder leaves out all that's in it.
+          config: |
+            ${{ github.event_name == 'pull_request' && 'paths-ignore: ["extension/test/**", "**/*.test.mjs", "scripts/test-*.cjs", "**/test_*.py"]' || '' }}
+
+      # CodeQL reads the Kotlin and Java the compilers are given while it watches them. So each module compiles once,
+      # and nothing comes from the build cache, as a compile the cache serves leaves it nothing to read.
+      - if: matrix.language == 'java-kotlin'
+        name: Compile the app and its tools
+        run: >-
+          ./gradlew --no-daemon --no-build-cache
+          :app:compileReleaseKotlin :app:compileReleaseJavaWithJavac
+          :baselineprofile:compileNonMinifiedReleaseKotlin :baselineprofile:compileNonMinifiedReleaseJavaWithJavac
+          :pitest-changed-lines:compileJava :work-count:compileJava
+
+      # A scan of less than all the code finds nothing in the rest, and says nothing of it. Code in a source set or a
+      # module that the step above doesn't compile fails here: add its compile tasks there.
+      - if: matrix.language == 'java-kotlin'
+        name: CodeQL read every file
+        shell: bash
+        env:
+          DATABASE: ${{ runner.temp }}/codeql
+          # sort and comm have to agree on the order.
+          LC_ALL: C
+        run: |
+          git ls-files -- '*/src/*.kt' '*/src/*.java' ':!*/src/test/*' ':!*/src/androidTest/*' ':!*/src/sharedTest/*' | sort > "$RUNNER_TEMP/code.txt"
+          (cd "$DATABASE/java/src$GITHUB_WORKSPACE" && find . -name '*.kt' -o -name '*.java') | sed 's|^\./||' | sort > "$RUNNER_TEMP/read.txt"
+          echo "CodeQL read $(wc -l < "$RUNNER_TEMP/read.txt") files of the $(wc -l < "$RUNNER_TEMP/code.txt") in the modules."
+          missing=$(comm -23 "$RUNNER_TEMP/code.txt" "$RUNNER_TEMP/read.txt")
+          if [ -n "$missing" ] || [ ! -s "$RUNNER_TEMP/code.txt" ]; then
+            echo "::error::CodeQL did not read every Kotlin and Java file"
+            echo "$missing"
+            exit 1
+          fi
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          # The default setup's category, so its alerts and their dismissals carry over.
+          category: /language:${{ matrix.language }}
