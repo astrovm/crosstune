@@ -297,10 +297,11 @@ jobs:
           :app:koverVerifyDebug -PkoverOfJobs=test-shards --build-cache --configuration-cache
 
       # Lint, release builds and PIT resolve artifacts the unit tests do not. Run the real tasks so
-      # every job starts from their dependencies too; a dry run would not download them.
+      # every job starts from their dependencies too; a dry run would not download them. koverFindJar
+      # fetches the coverage agent, which this job's own steps don't run.
       - name: Resolve the other jobs' dependencies
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.jdk.outputs.dependencies-hit != 'true'
-        run: ./gradlew :app:lintDebug :app:detekt :app:assembleDebug :app:assembleRelease :app:bundleRelease :app:cachePitestDependencies --build-cache --configuration-cache
+        run: ./gradlew :app:lintDebug :app:detekt :app:assembleDebug :app:assembleRelease :app:bundleRelease :app:cachePitestDependencies :app:koverFindJar --build-cache --configuration-cache
 
       # The cache is immutable. An exact hit needs no save; a new build-file hash gets a new key.
       - name: Save Gradle dependencies

@@ -228,6 +228,8 @@ class CodeqlTest(unittest.TestCase):
             "app/src/main/java/com/astrovm/crosstune/Lyrics.kt": ["java-kotlin"],
             "app/src/main/AndroidManifest.xml": ["java-kotlin"],
             "app/src/debug/res/xml/network_security_config.xml": ["java-kotlin"],
+            "app/src/debug/java/com/astrovm/crosstune/Debug.kt": ["java-kotlin"],
+            "newmodule/src/main/kotlin/com/astrovm/crosstune/New.kt": ["java-kotlin"],
             "baselineprofile/src/main/java/com/astrovm/crosstune/baselineprofile/StartupBenchmark.kt": ["java-kotlin"],
             "tools/work-count/src/main/java/com/astrovm/crosstune/workcount/Work.java": ["java-kotlin"],
             "build.gradle.kts": ["java-kotlin"],
@@ -239,6 +241,7 @@ class CodeqlTest(unittest.TestCase):
             "extension/src/popup.ts": ["javascript-typescript"],
             "docs/es/index.html": ["javascript-typescript"],
             "scripts/mutants.py": ["python"],
+            "scripts/test-shards/shards.py": ["python"],
             ".github/workflows/codeql.yml": LANGUAGES,
             # Tests, which a pull request's scan leaves out, and what no language reads.
             "app/src/test/java/com/astrovm/crosstune/LyricsTest.kt": [],
@@ -262,8 +265,9 @@ class CodeqlTest(unittest.TestCase):
     def test_a_pull_requests_scan_leaves_out_the_files_that_call_for_none(self):
         workflow = (WORKFLOWS / "codeql.yml").read_text(encoding="utf-8")
         ignored = json.loads(re.search(r"paths-ignore: (\[.*?\])", workflow).group(1))
-        # CodeQL's ** stands for any folders, none too, or for all of one's files; its * for part of a name.
-        patterns = [re.compile(re.escape(one).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*")) for one in ignored]
+        # CodeQL's ** stands for any folders, none too, or for all of one's files; its * for part of a name. A pattern
+        # that matches a folder matches all that's in it.
+        patterns = [re.compile(re.escape(one).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*") + "(?:/.*)?") for one in ignored]
         tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.splitlines()
         code = [file for file in tracked if re.search(r"\.(py|[cm]?[jt]s|[jt]sx|html)$", file)]
         left_out = {file for file in code if any(pattern.fullmatch(file) for pattern in patterns)}
