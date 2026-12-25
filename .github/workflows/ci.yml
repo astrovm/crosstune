@@ -61,7 +61,8 @@ jobs:
             fi
             exit 0
           fi
-          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[].filename')
+          # A file that moved counts where it was too.
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[] | .filename, (.previous_filename // empty)')
           printf '%s\n' "$files"
           # Any file outside these makes it the app's change.
           if grep -vE '^(README\.md$|CONTRIBUTING\.md$|AGENTS\.md$|LICENSE$|docs/|fastlane/|site/|report/|extension/|ruff\.toml$|scripts/(ruff-requirements\.txt$|build-site\.py$|test-site-[^/]*\.cjs$|shots/|milkdrop-render/|record/|gradle-box/|reports/|ci-warnings/|perf/))' <<< "$files" > /dev/null; then
@@ -315,8 +316,10 @@ jobs:
         with:
           gradle: read-only
 
-      # After Gradle's own caches, which it adds to.
+      # After Gradle's own caches, which it adds to. It only saves time: without it, as when this job runs again days
+      # later, Gradle compiles the app here.
       - name: Take the compiled app
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: compiled-app

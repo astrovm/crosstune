@@ -239,16 +239,19 @@ class CiTest(unittest.TestCase):
         tests = ROOT / "app/src/test/java/com/astrovm/crosstune"
         self.assertEqual([], [name for name in named if not (tests / f"{name}.kt").is_file()])
 
-    def picked(self, *files):
-        """What the changes job says to run for a pull request that changed [files], or for main with none given."""
+    def picked(self, *files, moved=None):
+        """What the changes job says to run for a pull request that changed [files], or for main with none given. [moved]
+        says where the ones that moved were."""
         step = self.ci.split("      - id: filter\n", 1)[1].split("\n\n", 1)[0]
         script = textwrap.dedent(step.split("        run: |\n", 1)[1])
         with tempfile.TemporaryDirectory() as temporary:
             gh = Path(temporary, "gh")
-            gh.write_text('#!/bin/sh\nprintf "%s\\n" "$FILES"\n', encoding="utf-8")
+            # What gh does with -q, which is the last it's given.
+            gh.write_text('#!/bin/sh\nfor last; do :; done\nprintf "%s" "$FILES" | jq -r "$last"\n', encoding="utf-8")
             gh.chmod(0o755)
             output = Path(temporary, "output")
-            env = {"PATH": f"{temporary}:{os.environ['PATH']}", "FILES": "\n".join(files), "PR": "7" if files else "",
+            listed = [{"filename": file, **({"previous_filename": moved[file]} if file in (moved or {}) else {})} for file in files]
+            env = {"PATH": f"{temporary}:{os.environ['PATH']}", "FILES": json.dumps(listed), "PR": "7" if files else "",
                    "EVENT": "pull_request" if files else "push", "MATCHER": "", "GITHUB_REPOSITORY": "o/r", "GITHUB_OUTPUT": str(output)}
             subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, check=True, stdout=subprocess.DEVNULL)
             picked = dict(line.split("=") for line in output.read_text(encoding="utf-8").splitlines())
@@ -262,6 +265,11 @@ class CiTest(unittest.TestCase):
         for file in ("docs/index.html", "app/build.gradle.kts", ".github/workflows/release.yml", ".github/player.md", "site/.github/play/a", ".github/workflows/ci.yml.md"):
             self.assertNotIn("play", self.picked(file), file)
         self.assertEqual(set(), self.picked("docs/index.html", "site/a.html", "report/worker.mjs"))
+
+    def test_a_file_that_moved_counts_where_it_was(self):
+        self.assertEqual({"play", "app"}, self.picked("docs/guard.rb", moved={"docs/guard.rb": ".github/play/guard.rb"}))
+        self.assertEqual({"app"}, self.picked("docs/A.kt", "docs/b.md", moved={"docs/A.kt": "app/src/main/A.kt"}))
+        self.assertEqual(set(), self.picked("docs/new.md", moved={"docs/new.md": "docs/old.md"}))
 
     def test_the_play_job_reads_only_what_its_filter_names(self):
         play = self.ci.split("\n  play:\n", 1)[1].split("\n  extension:\n", 1)[0]

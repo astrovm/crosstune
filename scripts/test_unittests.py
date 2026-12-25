@@ -91,6 +91,8 @@ class UnittestsTest(unittest.TestCase):
         with mock.patch.object(unittests, "AT_ONCE", 2):
             code, output, errors = self.run_main(*self.made_up(a=waits("a", "b"), b=waits("b", "a")))
         self.assertEqual((0, ""), (code, errors))
+        # One that hangs is named before it prints anything.
+        self.assertRegex(output, r"^-- .*/[ab] starts\n-- .*/[ab] starts\n== ")
         for own in "ab":
             self.assertRegex(output, rf"(?m)^== .*/{own}, \d+ s\n{own} starts\n{own} ends\n\.\n-+\nRan 1 test")
 

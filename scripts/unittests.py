@@ -7,7 +7,8 @@
 
 Each folder runs in a process of its own, as `python3 -m unittest discover -s FOLDER -p "test_*.py"` from the
 checkout, so its tests import the folder's own modules, and two folders' modules of the same name never meet. A few
-run at once, and what each prints comes whole once it's done. Every folder runs, and then it names the ones that failed.
+run at once: a line says when each starts, so one that hangs is known, and what it prints comes whole once it's done.
+Every folder runs, and then it names the ones that failed.
 """
 import os
 import subprocess
@@ -66,8 +67,14 @@ def run_part(number: int, count: int, folder: str) -> int:
     return 0 if result.testsRun and result.wasSuccessful() else 1
 
 
-def run(command: list[str]) -> tuple[int, str, float]:
-    """The exit code of [command], all it printed and its seconds."""
+def say(text: str) -> None:
+    """Prints [text] in one write, so lines of folders that run at once never mix."""
+    print(f"{text}\n", end="", flush=True)
+
+
+def run(folder: Path, command: list[str]) -> tuple[int, str, float]:
+    """The exit code of [command], one that runs tests of [folder], all it printed and its seconds."""
+    say(f"-- {folder} starts")
     start = time.monotonic()
     done = subprocess.run(command, cwd=ROOT, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     return done.returncode, done.stdout, time.monotonic() - start
@@ -81,10 +88,10 @@ def main(named: list[str]) -> int:
     # The biggest first, so a long one isn't left to run alone at the end.
     chosen = sorted([named_folder(name) for name in named] or folders(), key=size, reverse=True)
     with ThreadPoolExecutor(AT_ONCE) as pool:
-        running = {pool.submit(run, command): folder for folder in chosen for command in commands(folder)}
+        running = {pool.submit(run, folder, command): folder for folder in chosen for command in commands(folder)}
         for done in as_completed(running):
             code, output, seconds = done.result()
-            print(f"== {running[done]}, {seconds:.0f} s\n{output}", flush=True)
+            say(f"== {running[done]}, {seconds:.0f} s\n{output}")
             if code:
                 failed.add(str(running[done]))
     if failed:
