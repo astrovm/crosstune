@@ -8,6 +8,8 @@ on:
       - app/src/main/java/**
       - scripts/mutants.py
       - scripts/mutants-part/**
+      - scripts/mutants-merge/**
+      - scripts/test-shards/**
       - tools/pitest-changed-lines/**
       - .github/workflows/mutants.yml
 
@@ -25,14 +27,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  mutants:
+  # PIT first runs every test once, on its own, to see which lines each reaches. On a small pull request that was 29 of
+  # its 33 minutes, so the tests are split, not the changes: each job makes every change, and runs a third of the test
+  # classes (scripts/test-shards/shards.py) on it.
+  part:
+    name: mutants ${{ matrix.part }} of 3
     runs-on: ubuntu-26.04
     timeout-minutes: 120
+    strategy:
+      # Without one part's tests, what only they catch would be listed as lived: there's no comment then.
+      fail-fast: true
+      matrix:
+        part: [1, 2, 3]
     env:
       CROSSTUNE_MAVEN_MIRROR: "true"
-    permissions:
-      contents: read
-      pull-requests: write
     steps:
       # The whole history, so mutants.py finds where the branch left main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,13 +53,51 @@ jobs:
           gradle: read-only
 
       # mutants.py exits 1 when a change lived too, so only a run that never got to its tally fails.
+      # What it lists as lived is what this part's tests don't catch: the comment has what none of the parts' do.
       - name: Mutation testing
+        env:
+          PART: ${{ matrix.part }}
         run: |
+          tests=$(python3 scripts/test-shards/shards.py own "$PART/3" --forks 1)
+          mkdir -p app/build/mutants
           set +e
-          python3 scripts/mutants.py --gradle "./gradlew --build-cache --configuration-cache" | tee "$RUNNER_TEMP/mutants.txt"
+          python3 scripts/mutants.py --gradle "./gradlew --build-cache --configuration-cache -PmutateTests=$tests" | tee app/build/mutants/tally.txt
           status=${PIPESTATUS[0]}
           set -e
-          grep -qE '^(No lines of code changed in the app\.|[0-9]+ of [0-9]+ changes caught by a test\.)$' "$RUNNER_TEMP/mutants.txt" || exit "$status"
+          grep -qE '^(No lines of code changed in the app\.|[0-9]+ of [0-9]+ changes caught by a test\.)$' app/build/mutants/tally.txt || exit "$status"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-report-${{ matrix.part }}
+          path: |
+            app/build/reports/pitest/debug/
+            app/build/mutants/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  mutants:
+    needs: part
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutants-report-*
+          path: parts
+
+      - name: Put the parts together
+        run: |
+          python3 scripts/mutants-merge/mutants_merge.py parts 3 > "$RUNNER_TEMP/mutants.txt"
+          cat "$RUNNER_TEMP/mutants.txt"
 
       # One comment per pull request, kept up to date, and gone once every change is caught.
       - name: Comment what lived
@@ -88,12 +134,3 @@ jobs:
           else
             gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
           fi
-
-      - name: Upload the report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mutants-report
-          path: app/build/reports/pitest/debug/
-          retention-days: 14
-          if-no-files-found: ignore

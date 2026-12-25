@@ -166,7 +166,13 @@ if (providers.gradleProperty("composeReports").isPresent) {
     }
 }
 
+// CI runs the unit tests in a few jobs at once, and judges their coverage together in one more: -PkoverOfJobs names the
+// folder with each job's results, whose coverage is read in place of running the tests here. Kover says nothing of one
+// that's missing, so scripts/test-shards/shards.py checks that each job's is there first.
+val koverOfJobs = providers.gradleProperty("koverOfJobs").orNull?.let { fileTree(rootProject.file(it)) { include("**/*.ic") }.files }
+
 kover {
+    if (koverOfJobs != null) currentProject { instrumentation { disabledForTestTasks.add("testDebugUnitTest") } }
     reports {
         filters {
             excludes {
@@ -190,6 +196,7 @@ kover {
             }
         }
         variant("debug") {
+            if (koverOfJobs != null) additionalBinaryReports.addAll(koverOfJobs)
             verify {
                 rule {
                     minBound(100)
@@ -710,6 +717,14 @@ tasks.withType<Test>().configureEach {
     doLast {
         if (threadsDied.isNotEmpty()) throw GradleException("A thread died on an exception during ${threadsDied.sorted().joinToString()}")
     }
+}
+
+// The classes CI's other test jobs run, one a line, in the file -PskipTests names (scripts/test-shards/shards.py). They're
+// left out by their files, before Gradle deals the classes to its test processes, which the jobs are split evenly by.
+// A class the file doesn't name runs, so one the script misses runs in every job, not in none, and fails its check.
+providers.gradleProperty("skipTests").orNull?.let { file ->
+    val others = rootProject.file(file).readLines().filter { it.isNotEmpty() }.map { it.replace('.', '/') + ".class" }
+    tasks.withType<Test>().matching { it.name == "testDebugUnitTest" }.configureEach { exclude(others) }
 }
 
 pitest {
