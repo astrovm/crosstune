@@ -12,6 +12,7 @@ CodeQL scans a pull request in every language or in none, by the files it change
 here on some.
 """
 
+import fnmatch
 import json
 import os
 import re
@@ -208,9 +209,12 @@ class DependencyCacheTest(unittest.TestCase):
     def test_the_key_changes_with_the_workflows_that_save_the_cache_and_no_others(self):
         # What a workflow saves depends on the tasks it runs first. One that only restores changes nothing in it.
         action = (ROOT / ".github" / "actions" / "jdk" / "action.yml").read_text(encoding="utf-8")
-        hashed = re.findall(r"'\.github/workflows/([^']+)'", re.search(r"^ +key: gradle-.*dependencies-v.*$", action, re.MULTILINE).group())
-        savers = [path.name for path in sorted(WORKFLOWS.glob("*.yml")) if "outputs.dependencies-key" in path.read_text(encoding="utf-8")]
-        self.assertEqual(savers, sorted(hashed))
+        key = re.search(r"^ +key: gradle-.*dependencies-v.*hashFiles\((.*?)\)", action, re.MULTILINE).group(1)
+        patterns = re.findall(r"'([^']+)'", key)
+        workflows = sorted(WORKFLOWS.glob("*.yml"))
+        hashed = [path.name for path in workflows if any(fnmatch.fnmatchcase(f".github/workflows/{path.name}", pattern) for pattern in patterns)]
+        savers = [path.name for path in workflows if re.search(r"outputs\.dependencies-key|caches/modules-2", path.read_text(encoding="utf-8"))]
+        self.assertEqual(savers, hashed)
 
 
 LANGUAGES = ["actions", "c-cpp", "java-kotlin", "javascript-typescript", "python"]
