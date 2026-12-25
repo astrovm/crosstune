@@ -134,3 +134,42 @@ jobs:
           else
             gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
           fi
+
+  whole:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    env:
+      CROSSTUNE_MAVEN_MIRROR: "true"
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # The whole history, so mutants.py finds where the branch left main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: ./.github/actions/jdk
+        with:
+          gradle: read-only
+
+      # mutants.py exits 1 when a change lived too, so only a run that never got to its tally fails.
+      - name: Mutation testing
+        run: |
+          set +e
+          python3 scripts/mutants.py --gradle "./gradlew --build-cache --configuration-cache" | tee "$RUNNER_TEMP/mutants.txt"
+          status=${PIPESTATUS[0]}
+          set -e
+          grep -qE '^(No lines of code changed in the app\.|[0-9]+ of [0-9]+ changes caught by a test\.)$' "$RUNNER_TEMP/mutants.txt" || exit "$status"
+
+      - run: cp "$RUNNER_TEMP/mutants.txt" app/build/reports/pitest/debug/
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: whole-mutants-report
+          path: app/build/reports/pitest/debug/
+          retention-days: 14
+          if-no-files-found: ignore

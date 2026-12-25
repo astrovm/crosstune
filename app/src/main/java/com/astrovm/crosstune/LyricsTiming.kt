@@ -932,44 +932,44 @@ internal class LyricsTiming(
     private fun leadTaken(app: Following): Following {
         if (appLeadMs == null) {
             if (app.streamClock) return app.copy(timingKnown = false)
-            if (!app.video) return app
-        }
-        val known = shownPoints.isNotEmpty() || singingSync.sungWhereTimed
-        val lead = leadNow ?: return if (calibrationAttempted || known) app.copy(timingKnown = known)
-            else uiState.lyricsFor?.let(::heardFollowing) ?: app.copy(timingKnown = false)
-        val speed = leadSpeed
-        val position = leadFromMs - lead + ((app.clock.positionMs - leadFromMs) * speed).toLong()
-        return app.copy(clock = app.clock.copy(positionMs = position, speed = app.clock.speed * speed), reportedPositionMs = app.clock.positionMs)
-    }
+            if (!app.video) return app 
+        } 
+        val known = shownPoints.isNotEmpty() || singingSync.sungWhereTimed 
+        val lead = leadNow ?: return if (calibrationAttempted || known) app.copy(timingKnown = known) 
+            else uiState.lyricsFor?.let(::heardFollowing) ?: app.copy(timingKnown = false) 
+        val speed = leadSpeed 
+        val position = leadFromMs - lead + ((app.clock.positionMs - leadFromMs) * speed).toLong() 
+        return app.copy(clock = app.clock.copy(positionMs = position, speed = app.clock.speed * speed), reportedPositionMs = app.clock.positionMs) 
+    } 
 
-    /** [positionMs] in the song, where the app playing it has it: later, in a video ahead of it. */
-    fun inApp(positionMs: Long): Long {
-        val lead = leadNow?.takeIf { appFollowing != null } ?: return positionMs
-        return leadFromMs + ((positionMs - leadFromMs + lead) / leadSpeed).toLong()
-    }
+    /** [positionMs] in the song, where the app playing it has it: later, in a video ahead of it. */ 
+    fun inApp(positionMs: Long): Long { 
+        val lead = leadNow?.takeIf { appFollowing != null } ?: return positionMs 
+        return leadFromMs + ((positionMs - leadFromMs + lead) / leadSpeed).toLong() 
+    } 
 
-    /** Middle heard speed, or the value in the middle pair closest to normal speed when hearings are even. */
-    private fun medianSpeed(): Float {
-        val sorted = leadSpeeds.sorted()
-        val mid = sorted.size / 2
-        return if (sorted.size % 2 == 1) sorted[mid] else 1f.coerceIn(sorted[mid - 1], sorted[mid])
-    }
+    /** Middle heard speed, or the value in the middle pair closest to normal speed when hearings are even. */ 
+    private fun medianSpeed(): Float { 
+        val sorted = leadSpeeds.sorted() 
+        val mid = sorted.size / 2 
+        return if (sorted.size % 2 == 1) sorted[mid] else 1f.coerceIn(sorted[mid - 1], sorted[mid]) 
+    } 
 
-    /** How fast the video goes by the song, as most hearings of it say, once enough have: one's speed is well off at times, so it's their middle one. */
-    private val leadSpeed: Float
-        get() {
-            if (leadSpeeds.size < MainViewModel.LEAD_SPEED_HEARINGS) return 1f
-            return medianSpeed().takeIf { it in LEAD_SPEEDS } ?: 1f
-        }
+    /** How fast the video goes by the song, as most hearings of it say, once enough have: one's speed is well off at times, so it's their middle one. */ 
+    private val leadSpeed: Float 
+        get() { 
+            if (leadSpeeds.size < MainViewModel.LEAD_SPEED_HEARINGS) return 1f 
+            return medianSpeed().takeIf { it in LEAD_SPEEDS } ?: 1f 
+        } 
 
-    /** Whether [leadTaken] takes the speed off [appFollowing]'s clock, which it does once it has a lead and enough hearings to tell the speed. */
-    private val leadSpeedTaken: Boolean
-        get() = leadNow != null && leadSpeed != 1f && appFollowing?.let { it.video || appLeadMs != null } == true
+    /** Whether [leadTaken] takes the speed off [appFollowing]'s clock, which it does once it has a lead and enough hearings to tell the speed. */ 
+    private val leadSpeedTaken: Boolean 
+        get() = leadNow != null && leadSpeed != 1f && appFollowing?.let { it.video || appLeadMs != null } == true 
 
-    /** How far the video is ahead: as lined up, or else as last heard. */
-    private val leadNow get() = appLeadMs ?: guessedLeadMs
+    /** How far the video is ahead: as lined up, or else as last heard. */ 
+    private val leadNow get() = appLeadMs ?: guessedLeadMs 
 
-    fun stopListeningAlong() {
+    fun stopListeningAlong() { 
         autoCalibrating = false
         pauseListeningAlong()
         // Not lined up by ear after all, the words may be put in time by hand.

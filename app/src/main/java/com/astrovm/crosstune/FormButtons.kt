@@ -58,116 +58,116 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-/** The main action's icon, which has nothing to say to a screen reader, for tests to find it by. */
-internal const val FORM_BUTTON_ICON_TAG = "form-button-icon"
+/** The main action's icon, which has nothing to say to a screen reader, for tests to find it by. */ 
+internal const val FORM_BUTTON_ICON_TAG = "form-button-icon" 
 
-/**
- * The buttons under a form in settings: Cancel, and the form's main action, filled, with its [icon] and
- * one word, [label]. Laid out by [SideBySideOrStacked], so at the biggest font in a narrow window neither
- * is pushed out of the card or squeezed to nothing, with no word to see or for the screen reader to say.
- * The icon goes over the word where the word wouldn't fit beside it on one line, and a word wider than its
- * whole button is broken with a hyphen, its lines centred.
- */
-@Composable
-internal fun FormButtons(@DrawableRes icon: Int, label: String, onClick: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
-    val main = remember { FocusRequester() }
-    SideBySideOrStacked(
-        first = { TextButton(onClick = onCancel) { LabelText(stringResource(R.string.cancel_button), LocalTextStyle.current.copy(textAlign = TextAlign.Center)) } },
-        modifier = modifier
-            .focusProperties {
-                // A remote coming down from the form's fields lands on what the form is for, though Cancel is under them too.
-                onEnter = { if (requestedFocusDirection == FocusDirection.Down) main.requestFocus() }
-                // Left and right stay with the buttons, rather than jumping the remote up the page.
-                onExit = { if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange() }
-            }
-            .focusGroup()
-    ) {
-        Button(onClick = onClick, contentPadding = FORM_BUTTON_PADDING, modifier = Modifier.focusRequester(main)) {
-            LeadAndWords(lead = { AppIcon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize).testTag(FORM_BUTTON_ICON_TAG)) }, gap = ButtonDefaults.IconSpacing, whole = true) {
-                LabelText(label, LocalTextStyle.current.copy(textAlign = TextAlign.Center))
-            }
-        }
-    }
-}
+/** 
+ * The buttons under a form in settings: Cancel, and the form's main action, filled, with its [icon] and 
+ * one word, [label]. Laid out by [SideBySideOrStacked], so at the biggest font in a narrow window neither 
+ * is pushed out of the card or squeezed to nothing, with no word to see or for the screen reader to say. 
+ * The icon goes over the word where the word wouldn't fit beside it on one line, and a word wider than its 
+ * whole button is broken with a hyphen, its lines centred. 
+ */ 
+@Composable 
+internal fun FormButtons(@DrawableRes icon: Int, label: String, onClick: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) { 
+    val main = remember { FocusRequester() } 
+    SideBySideOrStacked( 
+        first = { TextButton(onClick = onCancel) { LabelText(stringResource(R.string.cancel_button), LocalTextStyle.current.copy(textAlign = TextAlign.Center)) } }, 
+        modifier = modifier 
+            .focusProperties { 
+                // A remote coming down from the form's fields lands on what the form is for, though Cancel is under them too. 
+                onEnter = { if (requestedFocusDirection == FocusDirection.Down) main.requestFocus() } 
+                // Left and right stay with the buttons, rather than jumping the remote up the page. 
+                onExit = { if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange() } 
+            } 
+            .focusGroup() 
+    ) { 
+        Button(onClick = onClick, contentPadding = FORM_BUTTON_PADDING, modifier = Modifier.focusRequester(main)) { 
+            LeadAndWords(lead = { AppIcon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize).testTag(FORM_BUTTON_ICON_TAG)) }, gap = ButtonDefaults.IconSpacing, whole = true) { 
+                LabelText(label, LocalTextStyle.current.copy(textAlign = TextAlign.Center)) 
+            } 
+        } 
+    } 
+} 
 
-/**
- * [first] and then [second] side by side at the end of the row, while both fit at the width they ask for;
- * where they don't, [second], the main one, over [first], each the row's whole width. Asked for no width
- * in particular, they're side by side.
- */
-@Composable
-internal fun SideBySideOrStacked(first: @Composable () -> Unit, modifier: Modifier = Modifier, gap: Dp = FORM_BUTTONS_GAP, second: @Composable () -> Unit) {
-    Layout(contents = listOf(first, second), modifier = modifier.fillMaxWidth(), measurePolicy = SideBySideOrStackedPolicy(gap))
-}
+/** 
+ * [first] and then [second] side by side at the end of the row, while both fit at the width they ask for; 
+ * where they don't, [second], the main one, over [first], each the row's whole width. Asked for no width 
+ * in particular, they're side by side. 
+ */ 
+@Composable 
+internal fun SideBySideOrStacked(first: @Composable () -> Unit, modifier: Modifier = Modifier, gap: Dp = FORM_BUTTONS_GAP, second: @Composable () -> Unit) { 
+    Layout(contents = listOf(first, second), modifier = modifier.fillMaxWidth(), measurePolicy = SideBySideOrStackedPolicy(gap)) 
+} 
 
-private class SideBySideOrStackedPolicy(private val gap: Dp) : MultiContentMeasurePolicy {
-    override fun MeasureScope.measure(measurables: List<List<Measurable>>, constraints: Constraints): MeasureResult {
-        val first = measurables[0].single()
-        val second = measurables[1].single()
-        val space = gap.roundToPx()
-        val firstWide = first.maxIntrinsicWidth(Constraints.Infinity)
-        val secondWide = second.maxIntrinsicWidth(Constraints.Infinity)
-        if (firstWide + space + secondWide <= constraints.maxWidth) {
-            val start = first.measure(Constraints(maxWidth = firstWide))
-            val end = second.measure(Constraints(maxWidth = secondWide))
-            val width = constraints.constrainWidth(start.width + space + end.width)
-            val height = constraints.constrainHeight(maxOf(start.height, end.height))
-            // Placed in the order they're seen, as that's the order a screen reader reads them in.
-            return layout(width, height) {
-                start.placeRelative(width - end.width - space - start.width, (height - start.height) / 2)
-                end.placeRelative(width - end.width, (height - end.height) / 2)
-            }
-        }
-        val width = constraints.maxWidth
-        val top = second.measure(Constraints.fixedWidth(width))
-        val under = first.measure(Constraints.fixedWidth(width))
-        return layout(width, constraints.constrainHeight(top.height + space + under.height)) {
-            top.placeRelative(0, 0)
-            under.placeRelative(0, top.height + space)
-        }
-    }
-}
+private class SideBySideOrStackedPolicy(private val gap: Dp) : MultiContentMeasurePolicy { 
+    override fun MeasureScope.measure(measurables: List<List<Measurable>>, constraints: Constraints): MeasureResult { 
+        val first = measurables[0].single() 
+        val second = measurables[1].single() 
+        val space = gap.roundToPx() 
+        val firstWide = first.maxIntrinsicWidth(Constraints.Infinity) 
+        val secondWide = second.maxIntrinsicWidth(Constraints.Infinity) 
+        if (firstWide + space + secondWide <= constraints.maxWidth) { 
+            val start = first.measure(Constraints(maxWidth = firstWide)) 
+            val end = second.measure(Constraints(maxWidth = secondWide)) 
+            val width = constraints.constrainWidth(start.width + space + end.width) 
+            val height = constraints.constrainHeight(maxOf(start.height, end.height)) 
+            // Placed in the order they're seen, as that's the order a screen reader reads them in. 
+            return layout(width, height) { 
+                start.placeRelative(width - end.width - space - start.width, (height - start.height) / 2) 
+                end.placeRelative(width - end.width, (height - end.height) / 2) 
+            } 
+        } 
+        val width = constraints.maxWidth 
+        val top = second.measure(Constraints.fixedWidth(width)) 
+        val under = first.measure(Constraints.fixedWidth(width)) 
+        return layout(width, constraints.constrainHeight(top.height + space + under.height)) { 
+            top.placeRelative(0, 0) 
+            under.placeRelative(0, top.height + space) 
+        } 
+    } 
+} 
 
-/**
- * Around the main action's icon and word: as much on each side, so an icon over the word is in the button's
- * middle, and as much in all as Material's for a button with an icon, 16 and 24, so it's as wide.
- */
-private val FORM_BUTTON_PADDING = PaddingValues(horizontal = 20.dp, vertical = ButtonDefaults.ButtonWithIconContentPadding.calculateTopPadding())
+/** 
+ * Around the main action's icon and word: as much on each side, so an icon over the word is in the button's 
+ * middle, and as much in all as Material's for a button with an icon, 16 and 24, so it's as wide. 
+ */ 
+private val FORM_BUTTON_PADDING = PaddingValues(horizontal = 20.dp, vertical = ButtonDefaults.ButtonWithIconContentPadding.calculateTopPadding()) 
 
-/** Between a form's buttons, side by side or one over the other. */
-private val FORM_BUTTONS_GAP = 4.dp
+/** Between a form's buttons, side by side or one over the other. */ 
+private val FORM_BUTTONS_GAP = 4.dp 
 
-/**
- * A form in settings: its fields, and its [FormButtons] under them. While one of its fields is typed in,
- * the page shows that field and all under it over the keyboard, rather than the field alone, with its
- * buttons under the keyboard; again as the keyboard changes, and as the form grows, as when an error
- * shows under a field. An error that shows with nothing typed in shows too, as it can push the buttons
- * off the page; but then the keyboard changing leaves the page where it's scrolled to.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun Form(content: @Composable FormInView.() -> Unit) {
-    val inView = remember { FormInView() }
-    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
-    // A TV keyboard can take room on the page without changing its reported height.
-    LaunchedEffect(inView.typedIn, keyboard, WindowInsets.isImeVisible, inView.tall) { inView.show() }
-    FormColumn(
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp).then(inView.frame),
-        verticalArrangement = Arrangement.Top
-    ) {
-        inView.content()
-    }
-}
+/** 
+ * A form in settings: its fields, and its [FormButtons] under them. While one of its fields is typed in, 
+ * the page shows that field and all under it over the keyboard, rather than the field alone, with its 
+ * buttons under the keyboard; again as the keyboard changes, and as the form grows, as when an error 
+ * shows under a field. An error that shows with nothing typed in shows too, as it can push the buttons 
+ * off the page; but then the keyboard changing leaves the page where it's scrolled to. 
+ */ 
+@OptIn(ExperimentalLayoutApi::class) 
+@Composable 
+internal fun Form(content: @Composable FormInView.() -> Unit) { 
+    val inView = remember { FormInView() } 
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) 
+    // A TV keyboard can take room on the page without changing its reported height. 
+    LaunchedEffect(inView.typedIn, keyboard, WindowInsets.isImeVisible, inView.tall) { inView.show() } 
+    FormColumn( 
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp).then(inView.frame), 
+        verticalArrangement = Arrangement.Top 
+    ) { 
+        inView.content() 
+    } 
+} 
 
-/** Where a [Form] is, and which of its fields is typed in and where. */
-@Stable
-internal class FormInView {
-    private val requester = BringIntoViewRequester()
-    private var form: LayoutCoordinates? = null
-    private val fields = mutableMapOf<Int, LayoutCoordinates>()
-    private val problems = mutableMapOf<Int, LayoutCoordinates>()
+/** Where a [Form] is, and which of its fields is typed in and where. */ 
+@Stable 
+internal class FormInView { 
+    private val requester = BringIntoViewRequester() 
+    private var form: LayoutCoordinates? = null 
+    private val fields = mutableMapOf<Int, LayoutCoordinates>() 
+    private val problems = mutableMapOf<Int, LayoutCoordinates>() 
 
-    /** How tall the form was when a show last finished, so an error shown with nothing typed in shows once, as it appears. */
+    /** How tall the form was when a show last finished, so an error shown with nothing typed in shows once, as it appears. */ 
     private var shownAt = 0
 
     /** The field typed in, by its place in the form. */
