@@ -44,7 +44,7 @@
       "allowedVersions": "/^(25|29|33|37|41|45|49)(-jdk)?$/"
     },
     {
-      "description": "Hold Kotlin below 2.4.30, in a PR of its own: a Kotlin update also needs scripts/kotlinc/kotlinc.lock and the PIT tool fixtures remade (PR #1638), so it must not block the grouped update. GitHub code scanning (CodeQL, check 'Analyze (java-kotlin)') fails the build on newer Kotlin: 'Kotlin version 2.5.0 is too recent. CodeQL currently supports versions below 2.4.30' (CodeQL 2.27.6). Before you remove or raise this rule, check that a released CodeQL supports the new Kotlin version: https://github.com/github/codeql/issues/23167 and the Kotlin row in https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/",
+      "description": "Hold Kotlin below 2.4.30, in a PR of its own: a Kotlin update also needs scripts/kotlinc/kotlinc.lock and the PIT tool fixtures remade (PR #1638), so it must not block the grouped update. GitHub code scanning (CodeQL, check 'CodeQL / Analyze (java-kotlin)') fails the build on newer Kotlin: 'Kotlin version 2.5.0 is too recent. CodeQL currently supports versions below 2.4.30' (CodeQL 2.27.6). Before you remove or raise this rule, check that a released CodeQL supports the new Kotlin version: https://github.com/github/codeql/issues/23167 and the Kotlin row in https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/",
       "matchPackageNames": [
         "/^org\\.jetbrains\\.kotlin[.:]/"
       ],
