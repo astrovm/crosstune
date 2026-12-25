@@ -322,60 +322,6 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-  # Unit tests with the 100% line coverage gate. They draw no visuals, so projectM isn't built.
-  test-whole:
-    needs: changes
-    if: needs.changes.outputs.app == 'true'
-    runs-on: ubuntu-26.04
-    # Main also warms lint, release builds and PIT on a shared-cache miss.
-    timeout-minutes: 45
-    env:
-      CROSSTUNE_MAVEN_MIRROR: "true"
-    steps:
-      # A shallow clone keeps the Git-derived version constant, so task outputs are reused across commits.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/jdk
-        id: jdk
-
-      # The build cache is enabled here rather than in gradle.properties: CodeQL's autobuild restores
-      # Gradle's caches too, and a compile served from the cache leaves it no code to analyze.
-      - name: Test
-        run: ./gradlew :app:checkTestForks :app:testDebugUnitTest :pitest-changed-lines:test :app:koverLogDebug :app:koverXmlReportDebug :app:koverVerifyDebug --build-cache --configuration-cache
-
-      # Lint, release builds and PIT resolve artifacts the unit tests do not. Run the real tasks so
-      # every job starts from their dependencies too; a dry run would not download them.
-      - name: Resolve the other jobs' dependencies
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.jdk.outputs.dependencies-hit != 'true'
-        run: ./gradlew :app:lintDebug :app:detekt :app:assembleDebug :app:assembleRelease :app:bundleRelease :app:cachePitestDependencies --build-cache --configuration-cache
-
-      # The cache is immutable. An exact hit needs no save; a new build-file hash gets a new key.
-      - name: Save Gradle dependencies
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.jdk.outputs.dependencies-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches/modules-2
-            !~/.gradle/caches/modules-2/modules-2.lock
-            !~/.gradle/caches/modules-2/gc.properties
-          key: ${{ steps.jdk.outputs.dependencies-key }}
-
-      - name: Upload test and coverage reports
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: whole-test-reports
-          # The results' XML too: it has when each class started, so how the classes were split between the test
-          # processes, and which one ran longest, can be read from a run.
-          path: |
-            app/build/reports/tests/
-            app/build/test-results/testDebugUnitTest/
-            app/build/reports/kover/
-          retention-days: 14
-          if-no-files-found: warn
-
   # The tests that count how the work of reading grows (Growth.kt). A count is the same on any runner. They run
   # apart from the test job, which they'd otherwise add minutes to, as counting runs the JVM without its fast compiler.
   growth:
@@ -638,7 +584,6 @@ jobs:
       - site
       - extension
       - test-shard
-      - test-whole
       - test
       - growth
       - fuzz
