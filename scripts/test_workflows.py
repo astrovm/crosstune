@@ -8,7 +8,8 @@ every folder's with scripts/unittests.py.
 
 CI / Required waits on every other job in ci.yml, so a job added there can't fail and still let a pull request merge.
 
-CodeQL scans a pull request's languages by the files it changed, so the step that picks them is run here on some.
+CodeQL scans a pull request in every language or in none, by the files it changed, so the step that decides is run
+here on some.
 """
 
 import json
@@ -208,7 +209,7 @@ LANGUAGES = ["actions", "c-cpp", "java-kotlin", "javascript-typescript", "python
 
 class CodeqlTest(unittest.TestCase):
     def picked(self, *files):
-        """The languages codeql.yml's plan job picks when a pull request changed [files], or for main with none."""
+        """The languages codeql.yml's plan job picks when a pull request changed [files], or for main with none given."""
         workflow = (WORKFLOWS / "codeql.yml").read_text(encoding="utf-8")
         step = workflow.split("        id: plan\n", 1)[1].split("\n\n", 1)[0]
         patterns = textwrap.dedent(step.split("          LANGUAGES: |\n", 1)[1].split("        run: |\n", 1)[0])
@@ -223,41 +224,49 @@ class CodeqlTest(unittest.TestCase):
             subprocess.run(["bash", "-eo", "pipefail", "-c", script], check=True, env=env, stdout=subprocess.DEVNULL)
             return json.loads(output.read_text().removeprefix("languages="))
 
-    def test_a_pull_request_scans_the_languages_it_changed(self):
-        for file, languages in {
-            "app/src/main/java/com/astrovm/crosstune/Lyrics.kt": ["java-kotlin"],
-            "app/src/main/AndroidManifest.xml": ["java-kotlin"],
-            "app/src/debug/res/xml/network_security_config.xml": ["java-kotlin"],
-            "app/src/debug/java/com/astrovm/crosstune/Debug.kt": ["java-kotlin"],
-            "newmodule/src/main/kotlin/com/astrovm/crosstune/New.kt": ["java-kotlin"],
-            "baselineprofile/src/main/java/com/astrovm/crosstune/baselineprofile/StartupBenchmark.kt": ["java-kotlin"],
-            "tools/work-count/src/main/java/com/astrovm/crosstune/workcount/Work.java": ["java-kotlin"],
-            "build.gradle.kts": ["java-kotlin"],
-            "gradle/wrapper/gradle-wrapper.properties": ["java-kotlin"],
-            ".github/actions/jdk/action.yml": ["actions", "java-kotlin"],
-            ".github/workflows/ci.yml": ["actions"],
-            "app/src/main/cpp/CMakeLists.txt": ["c-cpp"],
-            "scripts/syncreplay/heard.cpp": ["c-cpp"],
-            "extension/src/popup.ts": ["javascript-typescript"],
-            "docs/es/index.html": ["javascript-typescript"],
-            "scripts/mutants.py": ["python"],
-            "scripts/test-shards/shards.py": ["python"],
-            ".github/workflows/codeql.yml": LANGUAGES,
-            # Tests, which a pull request's scan leaves out, and what no language reads.
-            "app/src/test/java/com/astrovm/crosstune/LyricsTest.kt": [],
-            "app/src/sharedTest/kotlin/com/astrovm/crosstune/Shared.kt": [],
-            "tools/work-count/src/test/java/com/astrovm/crosstune/workcount/AgentTest.java": [],
-            "extension/test/panel.test.ts": [],
-            "report/worker.test.mjs": [],
-            "scripts/test-site-media.cjs": [],
-            "scripts/test_mutants.py": [],
-            "scripts/test-shards/test_shards.py": [],
-            "README.md": [],
-            "third_party/projectm": [],
-        }.items():
+    def test_a_pull_request_that_changes_code_is_scanned_in_every_language(self):
+        # GitHub compares it with main only when it has results for all the languages main has.
+        for file in (
+            "app/src/main/java/com/astrovm/crosstune/Lyrics.kt",
+            "app/src/main/AndroidManifest.xml",
+            "app/src/debug/res/xml/network_security_config.xml",
+            "app/src/debug/java/com/astrovm/crosstune/Debug.kt",
+            "newmodule/src/main/kotlin/com/astrovm/crosstune/New.kt",
+            "baselineprofile/src/main/java/com/astrovm/crosstune/baselineprofile/StartupBenchmark.kt",
+            "tools/work-count/src/main/java/com/astrovm/crosstune/workcount/Work.java",
+            "build.gradle.kts",
+            "gradle/wrapper/gradle-wrapper.properties",
+            ".github/actions/jdk/action.yml",
+            ".github/workflows/ci.yml",
+            "app/src/main/cpp/CMakeLists.txt",
+            "scripts/syncreplay/heard.cpp",
+            "extension/src/popup.ts",
+            "docs/es/index.html",
+            "scripts/mutants.py",
+            "scripts/test-shards/shards.py",
+            ".github/workflows/codeql.yml",
+        ):
             with self.subTest(file=file):
-                self.assertEqual(self.picked(file), languages)
-        self.assertEqual(self.picked("README.md", "scripts/test_mutants.py", "scripts/mutants.py", "report/worker.js"), ["javascript-typescript", "python"])
+                self.assertEqual(self.picked(file), LANGUAGES)
+        self.assertEqual(self.picked("README.md", "scripts/test_mutants.py", "scripts/mutants.py", "report/worker.js"), LANGUAGES)
+
+    def test_a_pull_request_that_changes_no_code_is_not_scanned(self):
+        # Tests, which a pull request's scan leaves out, and what no language reads.
+        for file in (
+            "app/src/test/java/com/astrovm/crosstune/LyricsTest.kt",
+            "app/src/sharedTest/kotlin/com/astrovm/crosstune/Shared.kt",
+            "tools/work-count/src/test/java/com/astrovm/crosstune/workcount/AgentTest.java",
+            "extension/test/panel.test.ts",
+            "report/worker.test.mjs",
+            "scripts/test-site-media.cjs",
+            "scripts/test_mutants.py",
+            "scripts/test-shards/test_shards.py",
+            "README.md",
+            "third_party/projectm",
+        ):
+            with self.subTest(file=file):
+                self.assertEqual(self.picked(file), [])
+        self.assertEqual(self.picked("README.md", "scripts/test_mutants.py", "report/worker.test.mjs"), [])
 
     def test_main_is_scanned_in_full(self):
         self.assertEqual(self.picked(), LANGUAGES)

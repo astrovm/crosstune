@@ -2,8 +2,8 @@ name: CodeQL
 
 # Code scanning, in place of GitHub's default setup, which scans all five languages on every push. For the app's Kotlin
 # it builds every variant, minified: 9 of its 11 minutes, for the same files that one compile reads.
-# - A pull request scans the languages it changed, without tests, once it's ready for review and on each push after
-#   that. A draft waits.
+# - A pull request that changes code gets a scan of every language, without tests, once it's ready for review and on
+#   each push after that. A draft waits.
 # - Every day main gets the full scan, tests included.
 on:
   pull_request:
@@ -37,22 +37,23 @@ jobs:
     outputs:
       languages: ${{ steps.plan.outputs.languages }}
     steps:
-      # test_workflows.py runs this step.
+      # Every language or none: GitHub compares a pull request with main only when it has results for all the languages
+      # main has (https://github.com/github/codeql-action/issues/4330). test_workflows.py runs this step.
       - name: Pick the languages to scan
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          # Each language and the changed files that call for its scan. Tests don't, as a pull request's scan leaves
+          # Each language and the changed files that call for a scan. Tests don't, as a pull request's scan leaves
           # them out, and the scan of the Kotlin and Java never has them. Their build files do: a new Kotlin may be
           # one CodeQL can't read.
           LANGUAGES: |
             {
               "actions": "^\\.github/(workflows|actions)/|(^|/)action\\.ya?ml$",
-              "c-cpp": "\\.(c|cc|cpp|h|hpp)$|(^|/)CMakeLists\\.txt$|^\\.github/workflows/codeql\\.yml$",
-              "java-kotlin": "^([^/]+/)+src/(?!test/|androidTest/|sharedTest/).*\\.(kt|java|xml|properties)$|\\.gradle(\\.kts)?$|^gradle(/|\\.properties$)|^gradlew$|^\\.github/(actions/jdk/|workflows/codeql\\.yml$)",
-              "javascript-typescript": "^(?!extension/test/|.*\\.test\\.mjs$|scripts/test-[^/]*\\.cjs$).*\\.([cm]?[jt]s|[jt]sx|html)$|^\\.github/workflows/codeql\\.yml$",
-              "python": "^(?!(.*/)?test_[^/]*$).*\\.py$|^\\.github/workflows/codeql\\.yml$"
+              "c-cpp": "\\.(c|cc|cpp|h|hpp)$|(^|/)CMakeLists\\.txt$",
+              "java-kotlin": "^([^/]+/)+src/(?!test/|androidTest/|sharedTest/).*\\.(kt|java|xml|properties)$|\\.gradle(\\.kts)?$|^gradle(/|\\.properties$)|^gradlew$",
+              "javascript-typescript": "^(?!extension/test/|.*\\.test\\.mjs$|scripts/test-[^/]*\\.cjs$).*\\.([cm]?[jt]s|[jt]sx|html)$",
+              "python": "^(?!(.*/)?test_[^/]*$).*\\.py$"
             }
         run: |
           if [[ -z $PR ]]; then
@@ -60,7 +61,7 @@ jobs:
           else
             files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
             languages=$(jq -c --arg files "$files" '($files | split("\n")) as $files
-              | to_entries | map(.value as $pattern | select(any($files[]; test($pattern))) | .key)' <<<"$LANGUAGES")
+              | if any(.[]; . as $pattern | any($files[]; test($pattern))) then keys else [] end' <<<"$LANGUAGES")
           fi
           echo "Scanning: $languages"
           echo "languages=$languages" >> "$GITHUB_OUTPUT"
