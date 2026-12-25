@@ -87,7 +87,9 @@ runs:
           !~/.gradle/caches/modules-2/gc.properties
         # A changed build file or gradle.properties gets a fresh key. Bump v3 if a repository
         # changes an artifact without changing those files, since an exact hit cannot be updated.
-        key: gradle-${{ inputs.gradle == 'central' && 'central' || 'mirror' }}-dependencies-v3-${{ runner.os }}-${{ steps.cache-period.outputs.month }}-${{ hashFiles('**/*.gradle*', '**/gradle.properties', '**/gradle-wrapper.properties', 'gradle/*.versions.toml', '**/versions.properties', '.github/workflows/*.yml', '.github/actions/jdk/action.yml') }}
+        # Of the workflows only ci.yml counts, as its steps decide what main saves. With all of them, a
+        # change to any other made main resolve everything again, half an hour, and save 3.7 GB more.
+        key: gradle-${{ inputs.gradle == 'central' && 'central' || 'mirror' }}-dependencies-v3-${{ runner.os }}-${{ steps.cache-period.outputs.month }}-${{ hashFiles('**/*.gradle*', '**/gradle.properties', '**/gradle-wrapper.properties', 'gradle/*.versions.toml', '**/versions.properties', '.github/workflows/ci.yml', '.github/actions/jdk/action.yml') }}
         # A pull request saves nothing, so it may start from last month's until main has saved this month's.
         restore-keys: |
           gradle-${{ inputs.gradle == 'central' && 'central' || 'mirror' }}-dependencies-v3-${{ runner.os }}-${{ steps.cache-period.outputs.month }}-

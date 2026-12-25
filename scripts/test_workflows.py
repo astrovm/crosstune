@@ -204,6 +204,15 @@ class WorkflowsTest(unittest.TestCase):
         self.assertEqual([("plain", 6), ("other", 17), ("named", 23)], checkouts_with_token(text))
 
 
+class DependencyCacheTest(unittest.TestCase):
+    def test_the_key_changes_with_the_workflows_that_save_the_cache_and_no_others(self):
+        # What a workflow saves depends on the tasks it runs first. One that only restores changes nothing in it.
+        action = (ROOT / ".github" / "actions" / "jdk" / "action.yml").read_text(encoding="utf-8")
+        hashed = re.findall(r"'\.github/workflows/([^']+)'", re.search(r"^ +key: gradle-.*dependencies-v.*$", action, re.MULTILINE).group())
+        savers = [path.name for path in sorted(WORKFLOWS.glob("*.yml")) if "outputs.dependencies-key" in path.read_text(encoding="utf-8")]
+        self.assertEqual(savers, sorted(hashed))
+
+
 LANGUAGES = ["actions", "c-cpp", "java-kotlin", "javascript-typescript", "python"]
 
 
