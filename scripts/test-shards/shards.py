@@ -95,7 +95,7 @@ def split(classes, seconds, count, forks):
 def better(jobs, costs, seconds, forks):
     """The slowest job and another with a class moved or swapped so both take less than the slowest did, or None."""
     worst = costs.index(max(costs))
-    for index in sorted(range(len(jobs)), key=costs.__getitem__):
+    for index in range(len(jobs)):
         if index == worst:
             continue
         for name in jobs[worst]:

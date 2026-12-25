@@ -1,9 +1,12 @@
 import contextlib
 import io
+import runpy
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest import mock
 
 import mutants_merge
 
@@ -74,12 +77,31 @@ class Main(unittest.TestCase):
 
     def test_a_compose_shape_is_named_as_in_one_run(self):
         shapes = "com.astrovm.crosstune.Fit\tread\t()V\tNegate\t1\tREMEMBER\tsong\n"
-        out = self.run_main([self.job(change("SURVIVED"), shapes=shapes), self.job(change("NO_COVERAGE"), shapes=shapes)])
-        self.assertIn("(Compose remember keys song: change one key alone", out)
+        for jobs in ([self.job(change("SURVIVED"), shapes=shapes), self.job(change("NO_COVERAGE"))], [self.job(change("SURVIVED"), shapes=shapes)]):
+            self.assertIn("(Compose remember keys song: change one key alone", self.run_main(jobs))
+        self.assertNotIn("Compose", self.run_main([self.job(change("SURVIVED"))]))
 
     def test_a_pull_request_with_no_lines_of_code_says_so(self):
         nothing = {"tally.txt": "No lines of code changed in the app.\n"}
         self.assertEqual(self.run_main([nothing, nothing]), "No lines of code changed in the app.\n")
+
+    def test_the_command_line_names_the_folder(self):
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "mutants-report-1").mkdir()
+            (Path(root) / "mutants-report-1/tally.txt").write_text(f"{mutants_merge.NOTHING}\n")
+            out = io.StringIO()
+            with mock.patch.object(sys, "argv", ["mutants_merge.py", root, "1"]), contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as done:
+                runpy.run_path(mutants_merge.__file__, run_name="__main__")
+        self.assertEqual((done.exception.code, out.getvalue()), (0, f"{mutants_merge.NOTHING}\n"))
+
+    def test_its_help_says_what_it_takes(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            mutants_merge.main(["--help"])
+        lines = [line.strip() for line in out.getvalue().splitlines()]
+        self.assertIn("One tally of a pull request's changes from CI's jobs of the Mutants workflow.", lines)
+        self.assertIn("results     a folder with one for each job", lines)
+        self.assertIn("count       how many jobs there were", lines)
 
     def test_a_job_whose_results_are_lost_stops_it(self):
         caught = self.job(change("KILLED"))
