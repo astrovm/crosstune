@@ -209,11 +209,11 @@ dependencies {
     testImplementation(composeBom)
     androidTestImplementation(composeBom)
 
-    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
@@ -238,7 +238,7 @@ dependencies {
 
     // A music app's shuffle, which Android's own media sessions have no word for; most apps' sessions
     // are the support library's, which has, and Media3 speaks it.
-    implementation("androidx.media3:media3-session:1.11.1")
+    implementation("androidx.media3:media3-session:1.11.2")
     // Media3's own is older, with a known flaw (GHSA-xxph-c9ww-hj94).
     implementation("com.google.guava:guava:33.7.2-jre")
 

@@ -7,7 +7,7 @@
 # The image by digest and each font package by version, so a rebuild measures the same fonts.
 # Playwright as the Windows workflow pins it, with the Chromium that release ships, as Windows installs it.
 # The image's own browsers follow its tag, which Renovate moves, and Playwright 1.64.1 cannot start them.
-FROM mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0
+FROM mcr.microsoft.com/playwright/python:v1.66.1-noble@sha256:1d5f6a9023d01cfbde83df74ac04bd7993bdde2ca3533ae78d1d06db8a2bc9f2
 RUN pip install --no-cache-dir playwright==1.64.1 && python3 -m playwright install chromium
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-noto-cjk=1:20230817+repack1-3 fonts-noto-core=20201225-2 fonts-noto-mono=20201225-2 fonts-dejavu-core=2.37-8 fonts-dejavu-mono=2.37-8 && rm -rf /var/lib/apt/lists/*
 RUN printf '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>\n<alias binding="same"><family>MS Gothic</family><prefer><family>Noto Sans Mono CJK JP</family></prefer></alias>\n<alias binding="same"><family>Hiragino Kaku Gothic</family><prefer><family>Noto Sans Mono CJK JP</family></prefer></alias>\n<alias binding="same"><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias>\n<alias binding="same"><family>monospace</family><prefer><family>Noto Sans Mono CJK JP</family></prefer></alias>\n</fontconfig>\n' > /etc/fonts/local.conf && fc-cache -f
