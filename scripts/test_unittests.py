@@ -2,6 +2,7 @@
 import io
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -94,10 +95,16 @@ class UnittestsTest(unittest.TestCase):
             self.assertRegex(output, rf"(?m)^== .*/{own}, \d+ s\n{own} starts\n{own} ends\n\.\n-+\nRan 1 test")
 
     def test_the_biggest_folder_starts_first(self):
-        small, big, middle = self.made_up(small=["pass"], big=["pass"] * 100, middle=["pass"] * 50)
+        # Neither as given nor by name.
+        small, big, middle = self.made_up(a=["pass"], b=["pass"] * 100, c=["pass"] * 50)
         with mock.patch.object(unittests, "AT_ONCE", 1):
             _, output, _ = self.run_main(small, big, middle)
         self.assertEqual([str(big), str(middle), str(small)], re.findall(r"(?m)^== (.*), \d+ s$", output))
+
+    def test_as_many_run_as_there_are_cpus_and_four_at_most(self):
+        for cpus, at_once in ((None, 1), (1, 1), (3, 3), (4, 4), (12, 4)):
+            with mock.patch.object(os, "cpu_count", return_value=cpus):
+                self.assertEqual(at_once, runpy.run_path(unittests.__file__)["AT_ONCE"], cpus)
 
     def test_a_folders_parts_run_each_of_its_tests_once(self):
         (folder,) = self.made_up(long=["pass"])

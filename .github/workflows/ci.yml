@@ -51,9 +51,7 @@ jobs:
           MATCHER: ${{ inputs.matcher }}
         run: |
           if [ -z "$PR" ]; then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-            echo "extension=true" >> "$GITHUB_OUTPUT"
-            echo "play=true" >> "$GITHUB_OUTPUT"
+            printf '%s\n' app=true extension=true play=true >> "$GITHUB_OUTPUT"
             # A push to main ran it in its pull request already, and the weekly mutants workflow runs it too.
             # The cache prune's start is only there to save the Gradle dependencies, and asks for no matcher test.
             if [ "$EVENT" = workflow_dispatch ] && [ "$MATCHER" != false ]; then
