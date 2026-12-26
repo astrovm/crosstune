@@ -1,6 +1,7 @@
 //! How the core asks the web: each app brings its own way to send a request.
 
-use std::pin::Pin;
+use futures_util::future::{Either, select};
+use std::pin::{Pin, pin};
 
 /// Pages and answers are far smaller; anything bigger isn't what Crosstune asked for.
 pub const MAX_ANSWER_BYTES: u64 = 8 * 1024 * 1024;
@@ -11,6 +12,8 @@ pub struct Request {
     pub headers: Vec<(String, String)>,
     /// JSON to send, which makes it a POST; none makes it a GET.
     pub json: Option<String>,
+    /// Whether to go where a redirect leads, or answer the redirect itself.
+    pub follows: bool,
     /// An answer with more than this is none.
     pub max_bytes: u64,
 }
@@ -18,7 +21,7 @@ pub struct Request {
 impl Request {
     #[must_use]
     pub fn get(url: impl Into<String>) -> Self {
-        Self { url: url.into(), headers: Vec::new(), json: None, max_bytes: MAX_ANSWER_BYTES }
+        Self { url: url.into(), headers: Vec::new(), json: None, follows: true, max_bytes: MAX_ANSWER_BYTES }
     }
 
     #[must_use]
@@ -30,6 +33,21 @@ impl Request {
     pub fn with(mut self, name: &str, value: &str) -> Self {
         self.headers.push((name.to_string(), value.to_string()));
         self
+    }
+
+    /// As a phone's browser asks: Qobuz and Letras answer no other.
+    pub(crate) fn like_a_phone(self) -> Self {
+        [
+            ("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"),
+            ("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"),
+            ("Accept-Language", "es-AR,es;q=0.9,en;q=0.8"),
+            ("Upgrade-Insecure-Requests", "1"),
+            ("Sec-Fetch-Mode", "navigate"),
+            ("Sec-Fetch-Dest", "document"),
+            ("Sec-Fetch-Site", "none"),
+        ]
+        .into_iter()
+        .fold(self, |request, (name, value)| request.with(name, value))
     }
 }
 
@@ -48,6 +66,12 @@ impl Answer {
     pub fn is_success(&self) -> bool {
         matches!(self.status, 200..=299)
     }
+
+    /// A header's value, whatever case its name is in.
+    #[must_use]
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(known, _)| known.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
+    }
 }
 
 /// Why a question has no answer.
@@ -57,6 +81,8 @@ pub enum Trouble {
     Network,
     /// The service turned it down, with this status.
     Refused(u16),
+    /// The service answered with an error of its own, by this number, or 0 when it didn't say.
+    Said(i64),
     /// What came back isn't what it should be.
     Unreadable,
 }
@@ -66,9 +92,18 @@ pub type Waiting<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 #[cfg(target_arch = "wasm32")]
 pub type Waiting<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 
-/// What the core asks of the app around it: the web, a clock and a die. Dropping what `send` or `sleep` returns cancels it.
+/// Something every thread can use, where there are threads.
 #[cfg(not(target_arch = "wasm32"))]
-pub trait Outside: Send + Sync {
+pub trait Shared: Send + Sync {}
+#[cfg(not(target_arch = "wasm32"))]
+impl<T: Send + Sync + ?Sized> Shared for T {}
+#[cfg(target_arch = "wasm32")]
+pub trait Shared {}
+#[cfg(target_arch = "wasm32")]
+impl<T: ?Sized> Shared for T {}
+
+/// What the core asks of the app around it: the web, a clock and a die. Dropping what `send` or `sleep` returns cancels it.
+pub trait Outside: Shared {
     fn send(&self, request: Request) -> Waiting<'_, Result<Answer, Trouble>>;
     fn sleep(&self, ms: u64) -> Waiting<'_, ()>;
     /// Milliseconds since 1970.
@@ -76,12 +111,11 @@ pub trait Outside: Send + Sync {
     /// A string no one else has, of 32 letters and digits.
     fn nonce(&self) -> String;
 }
-#[cfg(target_arch = "wasm32")]
-pub trait Outside {
-    fn send(&self, request: Request) -> Waiting<'_, Result<Answer, Trouble>>;
-    fn sleep(&self, ms: u64) -> Waiting<'_, ()>;
-    /// Milliseconds since 1970.
-    fn now_ms(&self) -> u64;
-    /// A string no one else has, of 32 letters and digits.
-    fn nonce(&self) -> String;
+
+/// What `asked` answers within `ms`, or none.
+pub(crate) async fn within<T>(outside: &dyn Outside, ms: u64, asked: impl Future<Output = T>) -> Option<T> {
+    match select(pin!(asked), outside.sleep(ms)).await {
+        Either::Left((answer, _)) => Some(answer),
+        Either::Right(_) => None,
+    }
 }

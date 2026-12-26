@@ -24,12 +24,14 @@ use crate::videos;
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-pub(crate) use artists::{artist_names, is_one_of};
+pub(crate) use artists::{
+    artist_names, artists, artists_of, band_name, first_artist, is_one_of, lookup_artists, narrow_name, whole_artist, without_article,
+};
 pub use artists::{compatible_artists, could_match_part, lead_inside, same_artist};
 pub use china::as_china_writes;
 pub use covers::{Covered, cover_of};
-pub(crate) use editions::without_video_tags;
 pub use editions::{bare_title, without_edition_tag, without_featuring};
+pub(crate) use editions::{without_guests, without_video_tags};
 pub use evidence::whole_title;
 pub use instrumentals::{album_of_instrumentals, says_instrumental, sung_along};
 pub use stores::{home_store, stores_writing, title_names, with_guests};
@@ -82,7 +84,7 @@ pub fn names(title: &str, artist: &str, song: &Song) -> bool {
     }) {
         return true;
     }
-    let lead = word_set(&artists::first_artist(&song.artist).unwrap_or_default());
+    let lead = word_set(&first_artist(&song.artist).unwrap_or_default());
     !lead.is_empty() && word_set(title).is_superset(&lead)
 }
 

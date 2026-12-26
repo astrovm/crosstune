@@ -74,7 +74,7 @@ const BORROWED: [(&str, &str); 23] = [
     ("ゔぉ", "vo"),
 ];
 
-fn is_kana(letter: char) -> bool {
+pub(crate) fn is_kana(letter: char) -> bool {
     matches!(letter, 'ぁ'..='ゟ' | '゠'..='ヿ' | 'ｦ'..='ﾝ')
 }
 
@@ -125,7 +125,7 @@ fn joined(line: &str) -> String {
 }
 
 /// Katakana as hiragana.
-fn hiragana(katakana: &str) -> String {
+pub(crate) fn hiragana(katakana: &str) -> String {
     joined(katakana)
         .chars()
         .map(|letter| if matches!(letter, 'ァ'..='ヶ') { shifted(letter, -(KATAKANA_TO_HIRAGANA as i32)) } else { letter })

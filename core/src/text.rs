@@ -17,6 +17,11 @@ pub(crate) fn is_blank(letter: char) -> bool {
     matches!(letter, '\u{9}'..='\u{d}' | '\u{1c}'..='\u{1f}' | '\u{2028}' | '\u{2029}') || phone::SPACE_SEPARATOR.contains(letter)
 }
 
+/// A text with something in it.
+pub(crate) fn filled(text: String) -> Option<String> {
+    (!text.chars().all(is_blank)).then_some(text)
+}
+
 pub(crate) fn is_letter(letter: char) -> bool {
     phone::LETTER.contains(letter)
 }

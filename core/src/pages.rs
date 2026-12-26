@@ -5,7 +5,7 @@ use crate::json::{self, Json};
 use crate::page_parts::PageParts;
 use crate::pattern::{Pattern, caseless, pattern};
 use crate::services::ItemType;
-use crate::text::{is_blank, trim};
+use crate::text::{filled, is_blank, trim};
 use crate::videos::video;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -49,11 +49,6 @@ static APPLE_DATA: LazyLock<PageParts> =
     LazyLock::new(|| PageParts::between(pattern(r#"<script type="application/json" id="serialized-server-data">"#), pattern("</script>")));
 static BANDCAMP_DATA: LazyLock<PageParts> =
     LazyLock::new(|| PageParts::of_tag(pattern(r#"<script type="application/ld\+json""#), pattern("</script>")));
-
-/// A text with something in it.
-fn filled(text: String) -> Option<String> {
-    (!text.chars().all(is_blank)).then_some(text)
-}
 
 /// The letters a page writes as "&amp;" and the like.
 #[must_use]

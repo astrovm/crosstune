@@ -62,7 +62,7 @@ enum Search {
 }
 
 /// A "/" and the spaces around it.
-static SLASHES: LazyLock<Pattern> = LazyLock::new(|| pattern(&format!(r"{SPACES_START}\s*+/\s*+")));
+pub(crate) static SLASHES: LazyLock<Pattern> = LazyLock::new(|| pattern(&format!(r"{SPACES_START}\s*+/\s*+")));
 
 impl Service {
     pub const ALL: [Self; 12] = [

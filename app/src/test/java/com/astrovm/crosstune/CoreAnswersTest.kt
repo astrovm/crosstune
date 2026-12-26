@@ -27,6 +27,11 @@ class CoreAnswersTest {
     @Test
     fun `the app reads each service's answer as the shared core does`() = compare("pages", ::pages)
 
+    @Test
+    fun `the app types each Japanese text as the shared core's lookups are told`() = compare("readings") { text, _ ->
+        "${escaped(text)}\t${cell(Readings.of(listOf(text), Script.JAPANESE).single().typed, text)}"
+    }
+
     /** Reads each text of a file with the one after it, and holds what's read to what the file keeps. */
     private fun compare(name: String, answers: (String, String) -> String) {
         val recorded = GZIPInputStream(File("../core/tests/answers/$name.tsv.gz").inputStream()).bufferedReader().use { it.readText() }

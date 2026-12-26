@@ -8,7 +8,7 @@ use crate::pages::{SpotifyTrack, spotify_track, spotify_track_list};
 use crate::pattern::{Pattern, pattern};
 use crate::presto;
 use crate::services::ItemType;
-use crate::text::is_blank;
+use crate::text::{filled, is_blank};
 use crate::web::asking;
 use crate::web_access::{Answer, MAX_ANSWER_BYTES, Outside, Request, Trouble};
 use base64::Engine;
@@ -42,11 +42,6 @@ static SOUNDCLOUD_ID: LazyLock<Pattern> = LazyLock::new(|| pattern(r#"client_id:
 /// What OAuth 1.0 leaves as it is.
 const OAUTH: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
 
-/// A text with something in it.
-fn filled(text: String) -> Option<String> {
-    (!text.chars().all(is_blank)).then_some(text)
-}
-
 pub(crate) struct Apis {
     outside: Arc<dyn Outside>,
     /// The user's country, two letters.
@@ -61,7 +56,7 @@ impl Apis {
         Self { outside, country: country.to_string(), soundcloud_id: Mutex::default() }
     }
 
-    async fn page(&self, request: Request) -> Result<Answer, Trouble> {
+    pub(crate) async fn page(&self, request: Request) -> Result<Answer, Trouble> {
         let answer = self.outside.send(request).await?;
         if answer.is_success() { Ok(answer) } else { Err(Trouble::Refused(answer.status)) }
     }
@@ -71,7 +66,7 @@ impl Apis {
     }
 
     /// An answer as the object it should be; anything else, such as an error page, is none.
-    async fn object(&self, request: Request) -> Result<Value, Trouble> {
+    pub(crate) async fn object(&self, request: Request) -> Result<Value, Trouble> {
         self.read(request).await.and_then(|answer| if answer.is_object() { Ok(answer) } else { Err(Trouble::Unreadable) })
     }
 

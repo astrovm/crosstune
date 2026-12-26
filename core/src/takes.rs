@@ -94,7 +94,13 @@ pub fn in_tags_by(name: &str, artists: &[&str], include_unclear_live: bool) -> B
 /// When a caller needs one label, a non-live take takes precedence over live.
 #[must_use]
 pub fn says_another(name: &str) -> Option<Take> {
-    in_order(name, &[], true).into_iter().next()
+    says_another_by(name, &[])
+}
+
+/// The same, but a tag that is one of the `artists`' own names says nothing.
+#[must_use]
+pub fn says_another_by(name: &str, artists: &[&str]) -> Option<Take> {
+    in_order(name, artists, true).into_iter().next()
 }
 
 /// The takes in the order the tags say them, and then live.
@@ -153,6 +159,11 @@ fn pair_of(words: &[String]) -> String {
 
 fn letters_of(tag: &str) -> String {
     normalize(tag).trim_start_matches(is_digit).to_string()
+}
+
+/// Whether a tag is a live note.
+pub(crate) fn is_live_tag(tag: &str) -> bool {
+    is_live(tag, false)
 }
 
 fn is_live(tag: &str, include_unclear: bool) -> bool {

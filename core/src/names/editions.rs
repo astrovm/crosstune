@@ -48,7 +48,7 @@ pub fn without_featuring(title: &str) -> String {
 }
 
 /// `credit` without its guests.
-pub(super) fn without_guests(credit: &str) -> String {
+pub(crate) fn without_guests(credit: &str) -> String {
     without_guests_in(credit, GuestIn::Credit)
 }
 

@@ -9,7 +9,7 @@ pub(crate) fn escaped(text: &str) -> String {
     text.replace('\\', r"\\").replace('\t', r"\t").replace('\n', r"\n").replace('\r', r"\r")
 }
 
-fn unescaped(written: &str) -> String {
+pub(crate) fn unescaped(written: &str) -> String {
     let mut letters = written.chars();
     let mut text = String::new();
     while let Some(letter) = letters.next() {
@@ -56,10 +56,16 @@ pub(crate) fn flags(answers: &[bool]) -> String {
     answers.iter().map(|&answer| flag(answer)).collect()
 }
 
-/// Holds what `answers` reads in each text of a file, given the one after it, to what the file keeps.
-pub(crate) fn compare(name: &str, answers: fn(&str, &str) -> Vec<String>) -> std::io::Result<()> {
+/// A file as it's written.
+pub(crate) fn read(name: &str) -> std::io::Result<String> {
     let mut file = String::new();
     GzDecoder::new(File::open(format!("{}/tests/answers/{name}.tsv.gz", env!("CARGO_MANIFEST_DIR")))?).read_to_string(&mut file)?;
+    Ok(file)
+}
+
+/// Holds what `answers` reads in each text of a file, given the one after it, to what the file keeps.
+pub(crate) fn compare(name: &str, answers: fn(&str, &str) -> Vec<String>) -> std::io::Result<()> {
+    let file = read(name)?;
     let mut lines = file.split_terminator('\n');
     let columns: Vec<&str> = lines.next().unwrap_or_default().split('\t').collect();
     let rows: Vec<Vec<&str>> = lines.map(|line| line.split('\t').collect()).collect();

@@ -35,7 +35,7 @@ pub struct Unresolved {
 impl From<Trouble> for Failure {
     fn from(trouble: Trouble) -> Self {
         match trouble {
-            Trouble::Network | Trouble::Refused(_) => Self::Network,
+            Trouble::Network | Trouble::Refused(_) | Trouble::Said(_) => Self::Network,
             Trouble::Unreadable => Self::MetadataUnavailable,
         }
     }

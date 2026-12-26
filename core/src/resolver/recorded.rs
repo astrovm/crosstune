@@ -31,8 +31,8 @@ fn failure(failure: Failure) -> &'static str {
 #[test]
 fn every_link_resolves_as_in_the_android_app() -> std::io::Result<()> {
     compare("resolver", |scene, web| {
-        let input = input(&scene["given"]).filter(|_| scene["ask"] == "resolve")?;
-        Some(match web.run(Resolver::new(web.clone(), "US").resolve(&input)) {
+        let Some(input) = input(&scene["given"]) else { return "not a link".into() };
+        match web.run(Resolver::new(web.clone(), "US").resolve(&input)) {
             Ok(found) => {
                 // The app keeps a song known by name as a link to a search for it, of no service.
                 let by_name = json!({"item": "TRACK", "id": found.url, "url": found.url});
@@ -40,6 +40,6 @@ fn every_link_resolves_as_in_the_android_app() -> std::io::Result<()> {
             }
             Err(Unresolved { failure: why, link: Some(link) }) => json!({"failed": failure(why), "link": write_link(&link)}),
             Err(Unresolved { failure: why, link: None }) => json!({"failed": failure(why)}),
-        })
+        }
     })
 }

@@ -5,6 +5,25 @@ use crate::pattern::Pattern;
 use crate::text::is_line_break;
 use std::ops::Range;
 
+/// A page's text with each tag, from a "<" to the first ">" after it with something between, put as `with`. Read in time in
+/// step with the page, also with no ">" after a "<".
+pub(crate) fn without_tags(text: &str, with: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let (mut from, mut at) = (0, 0);
+    while let Some(open) = text[at..].find('<').map(|found| at + found) {
+        let Some(close) = text[open..].find('>').map(|found| open + found) else { break };
+        if close == open + 1 {
+            at = close;
+            continue;
+        }
+        kept.push_str(&text[from..open]);
+        kept.push_str(with);
+        from = close + 1;
+        at = from;
+    }
+    kept + &text[from..]
+}
+
 pub(crate) struct PageParts {
     /// Where a part starts.
     open: Pattern,

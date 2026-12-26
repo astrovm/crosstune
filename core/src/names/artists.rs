@@ -46,18 +46,27 @@ fn narrow_name_with(text: &str, sign: char) -> String {
     narrow(&text.chars().map(|letter| if is_sign(letter) { sign } else { letter }).collect::<String>())
 }
 
-pub(super) fn narrow_name(text: &str) -> String {
+pub(crate) fn narrow_name(text: &str) -> String {
     narrow_name_with(text, ' ')
 }
 
 /// One name as [`artists`] reads it: "The" only counts as an article when it's a word of its own.
 fn artist_name(name: &str) -> String {
-    normalize(&LEADING_ARTICLE.replaced(name, ""))
+    normalize(&without_article(name))
+}
+
+/// All of a credit as one name, as [`artists`] reads the whole credit, whatever width, accents, case or spaces write it.
+pub(crate) fn whole_artist(credit: &str) -> String {
+    artist_name(&narrow_name(credit))
+}
+
+pub(crate) fn without_article(name: &str) -> String {
+    LEADING_ARTICLE.replaced(name, "")
 }
 
 /// "A & B feat. C" is credited as just "A" on some services, so each name counts on its own, and "The" doesn't count. The
 /// whole credit counts too, for a name that holds a separator: "125, Rue Montmartre" is one artist.
-pub(super) fn artists(credit: &str) -> BTreeSet<String> {
+pub(crate) fn artists(credit: &str) -> BTreeSet<String> {
     let narrow = narrow_name(credit);
     let list = if KNOWN_BAND.is_in(&narrow) { as_list(&narrow) } else { narrow.clone() };
     let mut names = names_in(&list);
@@ -70,10 +79,15 @@ fn names_in(narrow: &str) -> Vec<String> {
     artist_names(narrow).iter().flat_map(|name| CONJUNCTION.split(name)).map(artist_name).collect()
 }
 
+/// The same, with `whole`, when a service is known to credit it so, as one name.
+pub(crate) fn artists_of(credit: &str, whole: Option<&str>) -> BTreeSet<String> {
+    whole.map_or_else(|| artists(credit), |whole| artists_with(credit, whole))
+}
+
 /// The same, but `whole`, where `credit` holds it, is one name, separators and all: "AC / DC & Guest" is an "AC/DC" and a
 /// "Guest". It's found only from one name's start to another's end: "MAC/DC" holds no "AC/DC".
 fn artists_with(credit: &str, whole: &str) -> BTreeSet<String> {
-    let name = artist_name(&narrow_name(whole));
+    let name = whole_artist(whole);
     if name.is_empty() {
         return artists(credit);
     }
@@ -99,13 +113,13 @@ fn artists_with(credit: &str, whole: &str) -> BTreeSet<String> {
 }
 
 /// The band a credit leads with, if it's one of those named with a separator.
-fn band_name(credit: &str) -> Option<String> {
+pub(crate) fn band_name(credit: &str) -> Option<String> {
     if !credit.contains(['/', '&', '／', '＆']) {
         return None;
     }
     let guestless = without_guests(credit);
     let lead = trim(&guestless);
-    KNOWN_BAND.is_all(&LEADING_ARTICLE.replaced(&narrow_name(lead), "")).then(|| lead.to_string())
+    KNOWN_BAND.is_all(&without_article(&narrow_name(lead))).then(|| lead.to_string())
 }
 
 /// Hide the separator only while finding cuts. Their places still point into the credit as written.
@@ -118,10 +132,15 @@ fn keep_bands(read: &str) -> String {
     kept
 }
 
-/// What to ask for where a service indexes the first artist only: the band itself, never a piece of its name.
-pub(super) fn first_artist(credit: &str) -> Option<String> {
+/// The names to look an artist up by: the band itself, never a piece of its name.
+pub(crate) fn lookup_artists(credit: &str) -> Vec<String> {
     let band = band_name(credit).or_else(|| lead_artist(credit).and_then(|lead| band_name(&lead)));
-    band.or_else(|| artist_names(credit).into_iter().next())
+    band.map_or_else(|| artist_names(credit), |band| vec![band])
+}
+
+/// What to ask for where a service indexes the first artist only.
+pub(crate) fn first_artist(credit: &str) -> Option<String> {
+    lookup_artists(credit).into_iter().next()
 }
 
 /// Each name in a credit, split on the separators services use between them, wide ones too, as "＆" or "ｆｅａｔ．".

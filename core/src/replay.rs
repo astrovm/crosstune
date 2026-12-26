@@ -26,10 +26,17 @@ pub(crate) fn scenes(name: &str) -> std::io::Result<Vec<Value>> {
     BufReader::new(GzDecoder::new(file)).lines().map(|line| Ok(serde_json::from_str(&line?)?)).collect()
 }
 
-/// The web as one scene has it.
+type Answers = Box<dyn Fn(&Request) -> Result<Answer, Trouble> + Send + Sync>;
+
+/// The web as one scene, or one test, has it.
 #[derive(Default)]
 pub(crate) struct Replay {
     web: Mutex<HashMap<String, VecDeque<Value>>>,
+    /// Answers for a test, rather than a scene's.
+    answers: Option<Answers>,
+    is_silent: bool,
+    /// What was asked for a test, and when.
+    asked: Mutex<Vec<(u64, Request)>>,
     now: AtomicU64,
     sleeping: Mutex<Vec<(u64, Waker)>>,
     /// What was asked that the app didn't ask.
@@ -59,12 +66,27 @@ fn sorted(value: &Value) -> Value {
 
 impl Replay {
     pub(crate) fn of(scene: &Value) -> Arc<Self> {
-        let replay = Self::default();
+        let replay = Self { now: scene["given"]["now_ms"].as_u64().unwrap_or(0).into(), ..Self::default() };
         for heard in scene.objects("web") {
             let key = key(&heard.text("url"), heard["body"].as_str());
             locked(&replay.web).entry(key).or_default().push_back(heard.clone());
         }
         Arc::new(replay)
+    }
+
+    /// The web at a time since 1970, with one answer to all.
+    pub(crate) fn answering(now: u64, answers: impl Fn(&Request) -> Result<Answer, Trouble> + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self { now: now.into(), answers: Some(Box::new(answers)), ..Self::default() })
+    }
+
+    /// A web that never answers.
+    pub(crate) fn silent() -> Arc<Self> {
+        Arc::new(Self { is_silent: true, ..Self::default() })
+    }
+
+    /// What was asked since the last time this was, and when.
+    pub(crate) fn asked(&self) -> Vec<(u64, Request)> {
+        std::mem::take(&mut locked(&self.asked))
     }
 
     pub(crate) fn unheard(&self) -> Vec<String> {
@@ -104,6 +126,14 @@ impl Replay {
 
 impl Outside for Replay {
     fn send(&self, request: Request) -> Waiting<'_, Result<Answer, Trouble>> {
+        if self.is_silent {
+            return Box::pin(std::future::pending());
+        }
+        if let Some(answers) = &self.answers {
+            let answer = answers(&request);
+            locked(&self.asked).push((self.now_ms(), request));
+            return Box::pin(std::future::ready(answer));
+        }
         let key = key(&request.url, request.json.as_deref());
         let mut web = locked(&self.web);
         // The last answer stays, for a question asked again.
@@ -142,6 +172,12 @@ impl Outside for Replay {
     fn nonce(&self) -> String {
         "0123456789abcdef0123456789abcdef".to_string()
     }
+}
+
+/// An answer with these headers.
+pub(crate) fn answer(status: u16, body: &str, headers: &[(&str, &str)]) -> Result<Answer, Trouble> {
+    let headers = headers.iter().map(|(name, value)| ((*name).to_string(), (*value).to_string())).collect();
+    Ok(Answer { status, url: String::new(), headers, body: body.to_string() })
 }
 
 fn some_text(value: &Value, key: &str) -> Option<String> {
@@ -222,29 +258,30 @@ pub(crate) fn write_link(link: &Link) -> Value {
     }))
 }
 
-/// Holds what comes of each scene to what came of it in the app: `play` says it, or none for a scene that isn't its own.
-pub(crate) fn compare(name: &str, play: impl Fn(&Value, &Arc<Replay>) -> Option<Value>) -> std::io::Result<()> {
-    let mut wrong = Vec::new();
-    let mut played = 0;
-    for scene in scenes(name)? {
-        let web = Replay::of(&scene);
-        let Some(ours) = play(&scene, &web) else { continue };
-        played += 1;
-        if ours != scene["said"] {
-            wrong.push(format!(
-                "{}\n  given {}\n  core  {ours}\n  app   {}\n  unheard {:?}",
-                scene["test"],
-                scene["given"],
-                scene["said"],
-                web.unheard()
-            ));
-        }
+/// Holds what comes of each scene to what came of it in the app: `play` says it.
+pub(crate) fn compare(name: &str, play: impl Fn(&Value, &Arc<Replay>) -> Value + Sync) -> std::io::Result<()> {
+    let scenes = scenes(name)?;
+    let played = scenes.len();
+    let differs = |scene: &Value| {
+        let web = Replay::of(scene);
+        let ours = play(scene, &web);
+        (ours != scene["said"]).then(|| {
+            let (test, given, app) = (&scene["test"], &scene["given"], &scene["said"]);
+            format!("{test}\n  given {given}\n  core  {ours}\n  app   {app}\n  unheard {:?}", web.unheard())
+        })
+    };
+    let at_once = std::thread::available_parallelism()?.get().min(6);
+    let wrong: Vec<String> = std::thread::scope(|threads| {
+        let parts: Vec<_> = scenes
+            .chunks(played.div_ceil(at_once).max(1))
+            .map(|part| threads.spawn(|| part.iter().filter_map(differs).collect::<Vec<_>>()))
+            .collect();
+        parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|_| vec!["a lookup panicked".to_string()])).collect()
+    });
+    // Only the first are shown, so a file named here gets them all.
+    if let Ok(to) = std::env::var("DIFFERENCES") {
+        std::fs::write(to, wrong.join("\n\n"))?;
     }
-    assert!(
-        played > 0 && wrong.is_empty(),
-        "{} of {played} differ:\n{}",
-        wrong.len(),
-        wrong.iter().take(20).cloned().collect::<Vec<_>>().join("\n")
-    );
+    assert!(played > 0 && wrong.is_empty(), "{} of {played} differ:\n{}", wrong.len(), wrong[..wrong.len().min(20)].join("\n"));
     Ok(())
 }
