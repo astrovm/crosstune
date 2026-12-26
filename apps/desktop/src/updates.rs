@@ -22,14 +22,28 @@ pub async fn newer(outside: &dyn Outside, shelf: &dyn Shelf, installed: &str) ->
     let newest = match kept {
         Some(looked) if now.checked_sub(looked.at_ms).is_some_and(|gone| gone < DAY_MS) => looked.newest,
         kept => {
-            let answer = outside.send(Request::get(TAGS).with("Accept", "application/vnd.github+json")).await;
-            // With no answer it isn't asked again before a day either, as it may have been reached all the same.
-            let newest = answer.ok().and_then(|answer| newest_in(&answer)).unwrap_or_else(|| kept.and_then(|looked| looked.newest));
-            let _ = serde_json::to_string(&Looked { at_ms: now, newest: newest.clone() }).map(|text| shelf.write(&text));
-            newest
+            let before = kept.and_then(|looked| looked.newest);
+            // Kept before it's asked, so one closed meanwhile doesn't ask again the same day, nor one that got no answer. Where it
+            // can't be kept, every start would ask, so none does.
+            if is_kept(shelf, now, &before) {
+                let answer = outside.send(Request::get(TAGS).with("Accept", "application/vnd.github+json")).await;
+                let newest = answer.ok().and_then(|answer| newest_in(&answer)).unwrap_or(before);
+                is_kept(shelf, now, &newest);
+                newest
+            } else {
+                before
+            }
         }
     };
     newest.filter(|newest| numbers(newest) > numbers(installed))
+}
+
+/// Keeps when it was asked, and the newest there was then, and says whether it could.
+fn is_kept(shelf: &dyn Shelf, at_ms: u64, newest: &Option<String>) -> bool {
+    serde_json::to_string(&Looked { at_ms, newest: newest.clone() }).is_ok_and(|text| {
+        shelf.write(&text);
+        shelf.read() == Some(text)
+    })
 }
 
 /// The page to get it from.
@@ -55,6 +69,7 @@ mod tests {
     use super::*;
     use crate::pretend::Paper;
     use crosstune_core::web_access::{Trouble, Waiting};
+    use futures_util::FutureExt;
     use std::sync::Mutex;
 
     /// GitHub, with its clock, and how often it was asked.
@@ -84,6 +99,27 @@ mod tests {
         }
     }
 
+    /// GitHub, before it answers.
+    struct Silent(GitHub);
+
+    impl Outside for Silent {
+        fn send(&self, _: Request) -> Waiting<'_, Result<Answer, Trouble>> {
+            Box::pin(std::future::pending())
+        }
+
+        fn sleep(&self, ms: u64) -> Waiting<'_, ()> {
+            self.0.sleep(ms)
+        }
+
+        fn now_ms(&self) -> u64 {
+            self.0.now_ms()
+        }
+
+        fn nonce(&self) -> String {
+            self.0.nonce()
+        }
+    }
+
     fn github(status: u16, body: &str) -> GitHub {
         let says = Ok(Answer { status, url: TAGS.to_string(), headers: Vec::new(), body: body.to_string() });
         GitHub { says, now: 1_800_000_000_000, asked: Mutex::default() }
@@ -109,6 +145,24 @@ mod tests {
         github.now -= 2 * 86_400_000;
         assert_eq!(looked(&github, &paper, "0.9.9").1, 3);
         assert_eq!(page("0.10.1"), "https://github.com/astrovm/crosstune/releases/tag/desktop-0.10.1");
+    }
+
+    #[test]
+    fn one_closed_before_the_answer_asks_no_more_that_day() {
+        let (github, paper) = (github(200, OUT), Paper::default());
+        let silent = Silent(github);
+        assert!(newer(&silent, &paper, "0.1.0").now_or_never().is_none());
+        assert_eq!(looked(&silent.0, &paper, "0.1.0"), (None, 0));
+        // And where nothing can be kept, none is asked at all.
+        struct Full;
+        impl Shelf for Full {
+            fn read(&self) -> Option<String> {
+                None
+            }
+            fn write(&self, _: &str) {}
+        }
+        assert_eq!(newer(&silent.0, &Full, "0.1.0").now_or_never(), Some(None));
+        assert_eq!(looked(&silent.0, &Paper::default(), "0.1.0"), (Some("0.10.1".to_string()), 1));
     }
 
     #[test]

@@ -1,5 +1,7 @@
 //! What the app says, in the person's language.
 
+use crosstune_core::languages::target_for;
+
 include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 
 /// A language the app can speak.
@@ -32,7 +34,8 @@ impl Language {
         LANGUAGES.iter().position(|(known, _)| known.eq_ignore_ascii_case(tag)).map(Self)
     }
 
-    fn of(tag: &str) -> Option<Self> {
+    /// The one a tag says, or none when the app doesn't speak it.
+    pub fn of(tag: &str) -> Option<Self> {
         // "es_AR.UTF-8@euro"
         let tag = tag.split(['.', '@']).next().unwrap_or_default().replace('_', "-");
         let mut parts = tag.split('-');
@@ -40,12 +43,10 @@ impl Language {
             "in" => "id".to_string(),
             language => language.to_string(),
         };
-        let rest: Vec<&str> = parts.collect();
-        let region = rest.iter().find(|part| part.len() == 2).copied();
         if language == "zh" {
-            let is_traditional = rest.iter().any(|part| part.eq_ignore_ascii_case("hant")) || matches!(region, Some("TW" | "HK" | "MO"));
-            return Self::exactly(if is_traditional { "zh-TW" } else { "zh-CN" });
+            return Self::exactly(&target_for(&tag));
         }
+        let region = parts.find(|part| part.len() == 2);
         region.and_then(|region| Self::exactly(&format!("{language}-{region}"))).or_else(|| Self::exactly(&language))
     }
 
@@ -114,6 +115,7 @@ mod tests {
             ("zh-Hans-SG", "zh-CN"),
             ("zh-Hant", "zh-TW"),
             ("zh-Hant-SG", "zh-TW"),
+            ("zh-Hans-HK", "zh-CN"),
             ("zh_MO", "zh-TW"),
             ("sv-SE", "en"),
             ("C", "en"),

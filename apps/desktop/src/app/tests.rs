@@ -40,6 +40,11 @@ struct App {
 
 impl App {
     fn open(name: &str, settings: &str, cx: &mut TestAppContext) -> Self {
+        Self::open_where(&["en-US", "es-AR"], name, settings, cx)
+    }
+
+    /// On a computer in these languages.
+    fn open_where(locales: &[&str], name: &str, settings: &str, cx: &mut TestAppContext) -> Self {
         cx.update(gpui_kit::init);
         let search = format!(r#"{{"data":[{SONG}]}}"#);
         let web = Pretend::answering(
@@ -70,7 +75,7 @@ impl App {
             outside: web.clone(),
             updates: Arc::new(Paper::default()),
             folder: folder.path().to_path_buf(),
-            locales: vec!["en-US".to_string(), "es-AR".to_string()],
+            locales: locales.iter().map(ToString::to_string).collect(),
         };
         let mut app = None;
         let window = cx.open_window(size(px(440.), px(760.)), |window, cx| {
@@ -290,11 +295,19 @@ fn a_link_opened_with_the_app_plays_where_its_chosen(cx: &mut TestAppContext) {
     app.app.update(cx, |this, cx| this.find(LINK, true, cx));
     app.settle(cx);
     assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+    // Tried again, it still goes there.
+    const OTHER: &str = "https://www.deezer.com/album/7";
+    app.web.go_offline(true);
+    app.app.update(cx, |this, cx| this.find(OTHER, true, cx));
+    app.settle(cx);
+    app.web.go_offline(false);
+    app.click("retry", cx);
+    assert_eq!(cx.opened_url().as_deref(), Some(OTHER));
     let shows = App::open("outside-shows", r#"{"service":"DEEZER","link_opens":"Here"}"#, cx);
     shows.app.update(cx, |this, cx| this.find("https://www.deezer.com/album/7", true, cx));
     shows.settle(cx);
     assert_eq!(shows.song(cx).as_deref(), Some("Album"));
-    assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+    assert_eq!(cx.opened_url().as_deref(), Some(OTHER));
 }
 
 #[gpui_kit::test]
@@ -396,6 +409,7 @@ fn what_goes_wrong_is_said_and_tried_again(cx: &mut TestAppContext) {
     app.web.go_offline(false);
     app.click("retry", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Song"));
+    assert_eq!(cx.opened_url(), None);
     app.type_in(" ", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Song"));
     for (status, said) in [
@@ -787,6 +801,24 @@ fn words_someone_reads_have_nothing_to_translate_into_their_language(cx: &mut Te
 }
 
 #[gpui_kit::test]
+fn words_are_translated_into_the_apps_language_as_its_spoken_there(cx: &mut TestAppContext) {
+    for (at, (locales, settings, target)) in [
+        (&["en-US", "es-AR"][..], "{}", "en-US"),
+        (&["zh-Hant-HK"], "{}", "zh-TW"),
+        // One the app doesn't speak says nothing of the one it shows instead.
+        (&["sv-SE", "en-GB"], r#"{"language":"en"}"#, "en-GB"),
+        (&["sv-SE"], "{}", "en-US"),
+        (&["sv-SE", "es-AR"], r#"{"language":"de"}"#, "de"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let app = App::open_where(locales, &format!("target-{at}"), settings, cx);
+        assert_eq!(app.app.read_with(cx, |app, _| app.own_target()), target, "{locales:?}");
+    }
+}
+
+#[gpui_kit::test]
 fn a_song_with_no_words_says_so(cx: &mut TestAppContext) {
     let app = App::open("instrumental", r#"{"shows_translation":true}"#, cx);
     app.web.answer(
@@ -926,6 +958,22 @@ fn a_heard_songs_words_follow_it(cx: &mut TestAppContext) {
     // It plays on something else, which can't be moved from here.
     app.click(("line", 0_usize), cx);
     assert_eq!((app.lit(cx), app.desk.pressed()), (Some(1), Vec::new()));
+}
+
+#[gpui_kit::test]
+fn a_song_heard_while_the_player_has_it_paused_is_followed_as_heard(cx: &mut TestAppContext) {
+    for (name, playing) in [("heard-paused", false), ("heard-playing", true)] {
+        let app = App::open(name, "", cx);
+        app.desk.plays(vec![Session { title: "Heard".to_string(), position_ms: Some(0), ..session(playing) }]);
+        app.look(cx);
+        app.desk.hears(Ok(tone()));
+        app.click("listen", cx);
+        assert_eq!(app.song(cx).as_deref(), Some("Heard"), "{name}");
+        app.click("words", cx);
+        app.pass(Duration::from_secs(10), cx);
+        // The player is at the start of it, and what was heard was well into it.
+        assert_eq!(app.lit(cx).is_some(), !playing, "{name}");
+    }
 }
 
 #[gpui_kit::test]

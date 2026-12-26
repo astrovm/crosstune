@@ -86,7 +86,7 @@ enum Finding {
 /// What may turn out otherwise when it's done again.
 #[derive(Clone, Debug)]
 enum Retry {
-    Find(String),
+    Find { typed: String, from_outside: bool },
     Listen,
 }
 
@@ -291,7 +291,7 @@ impl Crosstune {
     /// What words are translated into unless something else is chosen: the app's language, as it's spoken where the person is.
     fn own_target(&self) -> String {
         let language = self.language();
-        let system = self.tools.locales.iter().find(|locale| Language::closest([locale.as_str()]) == language);
+        let system = self.tools.locales.iter().find(|locale| Language::of(locale) == Some(language));
         target_for(system.map_or(language.tag(), String::as_str))
     }
 
@@ -319,8 +319,11 @@ impl Crosstune {
     /// Shows the words of the card's song, those already there when it's the one that plays.
     fn show_words(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((song, heard)) = self.card().map(|card| (card.item.song.clone(), card.heard)) else { return };
-        let plays = self.playing.as_ref().is_some_and(|playing| (&playing.song.title, &playing.song.artist) == (&song.title, &song.artist));
-        if plays {
+        // One heard while the player has it paused plays somewhere else.
+        let is_it = |playing: &Playing| {
+            (&playing.song.title, &playing.song.artist) == (&song.title, &song.artist) && (heard.is_none() || playing.session.playing)
+        };
+        if self.playing.as_ref().is_some_and(is_it) {
             return self.show_nothing(cx);
         }
         let sheet = self.words_of(song, window, cx);
@@ -375,7 +378,7 @@ impl Crosstune {
                     }
                     Ok(Found::Songs(songs)) => this.shown.push(Finding::Songs { typed, songs }),
                     Ok(Found::Problem(failure)) => {
-                        let retry = can_change(failure).then_some(Retry::Find(typed));
+                        let retry = can_change(failure).then_some(Retry::Find { typed, from_outside });
                         this.shown.push(Finding::Problem { said: said_of(failure), retry });
                     }
                 }

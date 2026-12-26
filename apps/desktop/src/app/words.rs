@@ -26,7 +26,7 @@ impl Crosstune {
                 let again = retry.clone().map(|retry| {
                     Button::new("retry").primary().label(self.text(Phrase::RetryButton)).on_click(cx.listener(move |this, _, _, cx| {
                         match &retry {
-                            Retry::Find(typed) => this.find(typed, false, cx),
+                            Retry::Find { typed, from_outside } => this.find(typed, *from_outside, cx),
                             Retry::Listen => this.listen(cx),
                         }
                     }))
