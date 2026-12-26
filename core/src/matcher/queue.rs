@@ -57,7 +57,7 @@ impl Matcher {
         {
             return Some(own);
         }
-        let single = self.memory().saved(&key("find", Some(target), song, None), self.search.now());
+        let single = self.memory().saved(&key("find", Some(target), song, None), self.search.date());
         if let Some(url) = single.as_ref().filter(|single| single.retry.is_none()).and_then(|single| single.url.clone()) {
             return Some(url);
         }

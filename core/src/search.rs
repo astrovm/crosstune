@@ -79,7 +79,7 @@ impl Searcher {
 
     /// A Chinese song typed as it's said, "qing tian jay chou", which only Hong Kong's store looks up by.
     async fn spoken(&self, typed: &str) -> Vec<Song> {
-        if !typed.is_ascii() {
+        if !typed.is_ascii() || !self.guide.reads_chinese() {
             return Vec::new();
         }
         let letters = normalize(typed);

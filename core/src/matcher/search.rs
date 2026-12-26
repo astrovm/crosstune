@@ -71,8 +71,14 @@ pub(super) struct Search {
 }
 
 impl Search {
+    /// What a lookup is timed by. It can start with the app, so it says nothing to the next one.
     pub(super) fn now(&self) -> u64 {
         self.outside.steady_ms()
+    }
+
+    /// The time of day, for what's remembered longer than the app runs.
+    pub(super) fn date(&self) -> u64 {
+        self.outside.now_ms()
     }
 
     /// When a lookup makes its last call: a tenth of its time before its limit.

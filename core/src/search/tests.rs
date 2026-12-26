@@ -11,6 +11,10 @@ impl Guide for Speaker {
         Box::pin(std::future::ready(None))
     }
 
+    fn reads_chinese(&self) -> bool {
+        true
+    }
+
     fn pinyin(&self, text: &str) -> Option<String> {
         match text {
             "晴天" => Some("qíng tiān".to_string()),
@@ -18,6 +22,15 @@ impl Guide for Speaker {
             "…" => Some("…".to_string()),
             _ => None,
         }
+    }
+}
+
+/// Someone who knows no Chinese.
+struct Foreigner;
+
+impl Guide for Foreigner {
+    fn pick<'a>(&'a self, _: &'a Song, _: &'a [String], _: bool) -> Waiting<'a, Option<usize>> {
+        Box::pin(std::future::ready(None))
     }
 }
 
@@ -95,6 +108,13 @@ fn a_song_is_found_with_its_own_link_and_cover() {
     let web = stores(NOTHING, NOTHING);
     assert_eq!(found_by(&web, "", "Song"), []);
     assert!(web.asked().iter().any(|(_, asked)| asked.url == "https://itunes.apple.com/search?term=Song&entity=song&limit=20"));
+}
+
+#[test]
+fn hong_kong_is_only_asked_when_what_it_says_can_be_read() {
+    let web = stores(NOTHING, NOTHING);
+    assert_eq!(web.run(Searcher::new(web.clone(), Arc::new(Foreigner), "AR").search("qing tian")), []);
+    assert!(web.asked().iter().all(|(_, asked)| !asked.url.ends_with("country=HK")));
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use super::memory::key;
 use super::*;
-use crate::kept::tests::Paper;
+use crate::kept::{DAY_MS, tests::Paper};
 use crate::replay::{Replay, answer};
 use crate::web::{address, query};
 use crate::web_access::{Answer as Page, Request};
@@ -208,6 +208,35 @@ fn a_store_thats_down_isnt_asked_again_at_once() {
     assert!(asked(&web) > 0);
     assert_eq!(look().found, Match::Failed);
     assert_eq!(asked(&web), 0);
+}
+
+#[test]
+fn whats_kept_is_dated_by_the_time_of_day_as_the_apps_own_clock_starts_with_it() {
+    const HELD: u64 = 1_800_000_000_000;
+    let started = |now: u64, value: &str| {
+        let kept = |name: &str| json!([key("find", Some(Service::YoutubeMusic), &song(name), None), value, 1, HELD / DAY_MS]);
+        let paper = Paper::saying(&json!([kept("Song"), kept("Queued")]).to_string());
+        let web = Replay::answering(700, |_| Err(Trouble::Network));
+        web.set_clock(0, now);
+        let matcher = matcher(&web).remembering(Some(paper.clone()), 0);
+        let found = web.run(matcher.lookup(Service::YoutubeMusic, &song("Song"), None, None)).found;
+        let count = asked(&web);
+        web.run(matcher.youtube_queue(Service::YoutubeMusic, &[song("Queued")], |_| ()));
+        web.run(matcher.lookup(Service::YoutubeMusic, &song("Song"), None, None));
+        let kept: Value = paper.take().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        let days: Vec<Value> = kept.as_array().into_iter().flatten().map(|entry| json!([entry[2], entry[3]])).collect();
+        (found, count > 0, days)
+    };
+    // The wait for a store that was down goes on after a restart, and ends when it would have.
+    let wait = json!({"heldAtMs": HELD}).to_string();
+    assert_eq!(started(HELD + 29_000, &wait).0, Match::WaitingForNames);
+    assert!(!started(HELD + 29_000, &wait).1);
+    assert!(started(HELD + 30_000, &wait).1);
+    // Used on another day, which counts toward being kept.
+    let next = HELD / DAY_MS + 1;
+    let (used, _, days) = started(HELD + DAY_MS, "https://music.youtube.com/watch?v=dQw4w9WgXcQ");
+    assert_eq!(used, found("https://music.youtube.com/watch?v=dQw4w9WgXcQ"));
+    assert_eq!(days, [json!([2, next]), json!([2, next])]);
 }
 
 #[test]

@@ -72,6 +72,11 @@ pub trait Guide: Shared {
         crate::kana::romaji(text)
     }
 
+    /// Whether it can tell how Chinese is said.
+    fn reads_chinese(&self) -> bool {
+        false
+    }
+
     /// How a text's Chinese is said, "晴天" as "qing tian", or none when it has none or that can't be told.
     fn pinyin(&self, _text: &str) -> Option<String> {
         None
@@ -214,7 +219,7 @@ impl Matcher {
     /// Remembers what's found on a shelf, and for so long what isn't.
     #[must_use]
     pub fn remembering(mut self, shelf: Option<Arc<dyn Shelf>>, missing_for_ms: u64) -> Self {
-        self.memory = Mutex::new(Memory::on(shelf, self.search.now()));
+        self.memory = Mutex::new(Memory::on(shelf, self.search.date()));
         self.missing_for_ms = missing_for_ms;
         self
     }
@@ -265,12 +270,12 @@ impl Matcher {
 
     /// What was found before, or `look_up`'s answer, which is kept when it found something, and for a while when it didn't.
     async fn remembered(&self, key: &str, previous: Option<Saved>, look_up: impl Future<Output = Looked>) -> Lookup {
-        let before = match self.memory().before(key, previous, self.missing_for_ms, self.search.now()) {
+        let before = match self.memory().before(key, previous, self.missing_for_ms, self.search.date()) {
             Ok(lookup) => return lookup,
             Err(before) => before,
         };
         let looked = look_up.await;
-        self.memory().after(key, before, looked, self.search.now())
+        self.memory().after(key, before, looked, self.search.date())
     }
 
     async fn look_up(&self, target: Service, song: &Song, how: How<'_>) -> Looked {
