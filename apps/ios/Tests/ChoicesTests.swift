@@ -50,6 +50,33 @@ final class ChoicesTests: XCTestCase {
     XCTAssertEqual(choices.target, "ja")
   }
 
+  func testAFileLongerThanSettingsEverAreIsNone() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let shelf = FileShelf(file: file)
+    var kept = Data(#"{"look":"Dark"}"#.utf8)
+    kept.append(Data(repeating: UInt8(ascii: " "), count: 65_536 - kept.count))
+    try kept.write(to: file)
+    XCTAssertEqual(shelf.read(), kept)
+    XCTAssertEqual(Choices(shelf: shelf, reader: "en-US").now, Settings(look: .dark))
+    kept.append(UInt8(ascii: " "))
+    try kept.write(to: file)
+    XCTAssertNil(shelf.read())
+    XCTAssertEqual(Choices(shelf: shelf, reader: "en-US").now, Settings())
+    // Only as much of a gigabyte is read as it takes to tell.
+    try FileHandle(forWritingTo: file).truncate(atOffset: 1 << 30)
+    let before = mostMemory()
+    XCTAssertNil(shelf.read())
+    XCTAssertLessThan(mostMemory() - before, 1 << 28)
+  }
+
+  /// The most memory taken so far, in bytes.
+  private func mostMemory() -> Int {
+    var usage = rusage()
+    getrusage(RUSAGE_SELF, &usage)
+    return usage.ru_maxrss
+  }
+
   func testAFileKeepsWhatItsGiven() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

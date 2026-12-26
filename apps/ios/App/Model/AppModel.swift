@@ -19,7 +19,7 @@ final class AppModel: ObservableObject {
 
   /// What can be done about a problem.
   enum WayOut: Equatable {
-    case find(String)
+    case find(String, fromOutside: Bool)
     case listen
     case openSettings
   }
@@ -97,7 +97,7 @@ final class AppModel: ObservableObject {
       case .songs(let songs):
         finding = .songs(typed: typed, songs)
       case .problem(let failure):
-        finding = .problem(failure.said, failure.canChange ? .find(typed) : nil)
+        finding = .problem(failure.said, failure.canChange ? .find(typed, fromOutside: fromOutside) : nil)
       }
     }
   }
@@ -133,7 +133,7 @@ final class AppModel: ObservableObject {
 
   func leave(by way: WayOut) {
     switch way {
-    case .find(let typed): find(typed)
+    case .find(let typed, let fromOutside): find(typed, fromOutside: fromOutside)
     case .listen: listen()
     case .openSettings: openSettings()
     }
@@ -158,11 +158,16 @@ final class AppModel: ObservableObject {
     show(song)
   }
 
-  /// Shows the words of a card's song, those already there when it's the one that plays.
+  /// Shows the words of a card's song, those already there when it's the player's. One heard while the player is paused plays
+  /// on something else.
   func showWords(of card: Card) {
     let song = card.item.song
-    if let playing = player.playing?.song, (playing.title, playing.artist) == (song.title, song.artist) { return showNothing() }
-    // It plays on something else, which can't be moved from here.
+    if let playing = player.playing, (playing.song.title, playing.song.artist) == (song.title, song.artist),
+      card.heard == nil || playing.session.isPlaying
+    {
+      return showNothing()
+    }
+    // What it plays on can't be moved from here.
     let following = card.heard.map { SongWords.Following(place: $0, canSeek: false) }
     pages.append(.words(SongWords(song: song, tools: tools, following: following) { _ in }))
   }
