@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # open.sh APP PICTURE: opens the app on this screen as a person does, checks its window, and saves a picture of it.
-# It needs a window manager, xdotool, xprop, xwininfo and ImageMagick's import.
+# It needs openbox, xdotool, xprop, xwininfo and ImageMagick's import.
 set -euo pipefail
 app=$1 picture=$2
 fail() { echo "open.sh: $1" >&2; exit 1; }
@@ -8,10 +8,18 @@ fail() { echo "open.sh: $1" >&2; exit 1; }
 XDG_DATA_HOME=$(mktemp -d)
 export XDG_DATA_HOME
 
+# The screen may still be starting, and a window is only put away by whoever manages them.
+soon() { for _ in $(seq 60); do "$@" > /dev/null 2>&1 && return; sleep 0.5; done; return 1; }
+managed() { xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id'; }
+soon xprop -root || fail "there's no screen"
+openbox & manager=$!
+trap 'kill "$manager" 2>/dev/null || true' EXIT
+soon managed || fail "nobody manages the windows"
+
 "$app" & opened=$!
-trap 'kill "$opened" 2>/dev/null || true' EXIT
+trap 'kill "$opened" "$manager" 2>/dev/null || true' EXIT
 window() { xdotool search --onlyvisible --class '^cc\.crosstune\.Crosstune$'; }
-seen() { for _ in $(seq 30); do window > /dev/null && return; sleep 1; done; fail "$1"; }
+seen() { soon window || fail "$1"; }
 seen "no window came up"
 id=$(window)
 [ "$(wc -l <<< "$id")" = 1 ] || fail "more than one window: $id"
