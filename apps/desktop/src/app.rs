@@ -174,8 +174,10 @@ impl Crosstune {
                 this.slides = this.slides.take().or(playing);
             }
             SliderEvent::Release(to) => {
-                let slid = this.slides.take();
-                let Some(playing) = this.playing.as_ref().filter(|playing| slid.as_ref() == Some(&playing.song)) else { return };
+                let Some((slid, playing)) = this.slides.take().zip(this.playing.as_ref()) else { return };
+                if !is_same_recording(&slid, &playing.song) {
+                    return;
+                }
                 let length = playing.session.duration_ms.unwrap_or_default();
                 this.press(Action::Seek((f64::from(to.start()) * length as f64) as u64), cx);
             }
@@ -541,7 +543,9 @@ impl Crosstune {
             self.sheet = song.clone().map(|song| self.words_of(song, window, cx));
             self.waits.cover = song.map(|song| {
                 let finder = self.tools.finder.clone();
-                let looked = cx.background_spawn(async move { finder.cover(&song).await });
+                // By its name alone: with its link, Spotify would be told what plays, which no one asked for.
+                let named = Song { url: None, ..song };
+                let looked = cx.background_spawn(async move { finder.cover(&named).await });
                 cx.spawn(async move |this, cx| {
                     let cover = looked.await;
                     let _ = this.update(cx, |this, cx| {

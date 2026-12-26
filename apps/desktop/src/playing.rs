@@ -1,8 +1,8 @@
 //! What this computer's players play, followed from one look at them to the next.
 
 use crosstune_core::Song;
-use crosstune_core::links::{link_for, service_for};
-use crosstune_core::lyrics::is_same_length;
+use crosstune_core::links::{Input, parse, service_for};
+use crosstune_core::lyrics::{is_same_length, is_same_recording};
 use crosstune_core::players::{music_video, names_no_song, page_song, session_song};
 use crosstune_core::services::{ItemType, Service};
 use crosstune_device::Session;
@@ -64,10 +64,10 @@ impl Playing {
         Some(Self { session, song, place: going.or(said) })
     }
 
-    /// Whether its player plays it still, by what the players say.
+    /// Whether its player plays it still, by what the players say. One can say a song's album or its length a little later.
     pub fn is_in(&self, sessions: &[Session]) -> bool {
         let its_own = sessions.iter().find(|session| session.id == self.session.id);
-        its_own.and_then(song_of).is_some_and(|song| song == self.song || is_still(&self.song, &song))
+        its_own.and_then(song_of).is_some_and(|song| is_same_recording(&self.song, &song))
     }
 
     /// The same song, moved to a place in it, until the player says so itself.
@@ -104,14 +104,14 @@ pub fn song_of(session: &Session) -> Option<Song> {
     Some(Song { album: song.album.clone().or(album), length_ms: session.duration_ms, url: address_of(session), ..song })
 }
 
-/// The address of the song a player plays. A page's is one only on YouTube, where the page is what plays: elsewhere someone can look
-/// at one song while another plays, and an album's or a playlist's is no song's anywhere.
+/// The address of the song a player plays, on its service's site: Spotify's app only says "spotify:track:...". A page's is one only on
+/// YouTube, where the page is what plays: elsewhere someone can look at one song while another plays, and an album's or a playlist's is
+/// no song's anywhere.
 fn address_of(session: &Session) -> Option<String> {
     let url = session.url.as_ref()?;
-    let is_the_songs = link_for(url).map_or(!session.browser, |link| {
-        link.item == ItemType::Track && (!session.browser || matches!(link.service, Service::Youtube | Service::YoutubeMusic))
-    });
-    is_the_songs.then(|| url.clone())
+    let Some(Input::Link(link)) = parse(url) else { return (!session.browser).then(|| url.clone()) };
+    let is_what_plays = !session.browser || matches!(link.service, Service::Youtube | Service::YoutubeMusic);
+    (link.item == ItemType::Track && is_what_plays).then_some(link.url)
 }
 
 /// Whether `now` is the song `before` was, but for a length that's off by no more than two sites' are, or no longer said.
@@ -155,11 +155,13 @@ mod tests {
 
     #[test]
     fn a_player_says_its_song() {
-        let playing = Session { album: " Album ".to_string(), url: Some("spotify:track:1".to_string()), ..session("a", true) };
+        let uri = "spotify:track:4aawyAB9vmqN3uQ7FjRGTy";
+        let playing = Session { album: " Album ".to_string(), url: Some(uri.to_string()), ..session("a", true) };
         let named = song_of(&playing);
         assert_eq!(named.as_ref().map(|song| (song.title.as_str(), song.artist.as_str())), Some(("Song a", "Band")));
         assert_eq!(named.as_ref().and_then(|song| song.album.as_deref()), Some("Album"));
-        assert_eq!(named.map(|song| (song.length_ms, song.url)), Some((Some(200_000), Some("spotify:track:1".to_string()))));
+        let page = "https://open.spotify.com/track/4aawyAB9vmqN3uQ7FjRGTy".to_string();
+        assert_eq!(named.map(|song| (song.length_ms, song.url)), Some((Some(200_000), Some(page))));
         assert_eq!(song_of(&Session { ad: true, ..session("a", true) }), None);
         // A file with no artist, or a radio.
         assert_eq!(song_of(&Session { title: "AUD-20240101-WA0003".to_string(), artist: String::new(), ..session("a", true) }), None);
@@ -326,6 +328,7 @@ mod tests {
         for (sessions, is_there) in [
             (vec![now("b", "Song a", 200_000), now("a", "Song a", 200_000)], true),
             (vec![now("a", "Song a", 203_000)], true),
+            (vec![Session { album: "Hits".to_string(), ..now("a", "Song a", 200_000) }], true),
             (vec![now("a", "Song a", 203_001)], false),
             (vec![now("a", "Other", 200_000)], false),
             (vec![now("b", "Song a", 200_000)], false),

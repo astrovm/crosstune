@@ -272,7 +272,7 @@ fn a_song_can_be_opened_before_its_known_where(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn one_asked_to_open_does_so_when_its_found_and_no_later(cx: &mut TestAppContext) {
-    let app = App::open("later", r#"{"service":"DEEZER"}"#, cx);
+    let app = App::open("soon", r#"{"service":"DEEZER"}"#, cx);
     let opened_before = |link: &str, then: ElementId, cx: &mut TestAppContext| {
         cx.update(|cx| cx.open_url("about:blank"));
         app.type_in(link, cx);
@@ -615,8 +615,14 @@ fn the_slider_moves_only_the_song_its_held_in(cx: &mut TestAppContext) {
     app.desk.refuses(false);
     app.look(cx);
     slides(SliderEvent::Change(to(0.5)), cx);
+    // Its album comes late.
+    app.desk.plays(vec![Session { album: "Album".to_string(), ..session(true) }]);
+    app.look(cx);
     slides(SliderEvent::Release(to(0.5)), cx);
     assert_eq!(app.desk.pressed(), [Action::Seek(100_000)]);
+    // Let go of where it wasn't held.
+    slides(SliderEvent::Release(to(0.6)), cx);
+    assert_eq!(app.desk.pressed().len(), 1);
 }
 
 #[gpui_kit::test]
@@ -668,6 +674,22 @@ fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
     app.desk.plays(Vec::new());
     app.look(cx);
     assert_eq!(app.says("playing", cx), None);
+}
+
+#[gpui_kit::test]
+fn a_song_on_spotify_has_its_link_and_a_cover_spotify_isnt_asked_for(cx: &mut TestAppContext) {
+    let app = App::open("uri", "", cx);
+    app.web.answer("open.spotify.com/oembed", 200, r#"{"thumbnail_url":"https://covers.example/told.jpg"}"#);
+    let uri = Some("spotify:track:4aawyAB9vmqN3uQ7FjRGTy".to_string());
+    app.desk.plays(vec![Session { title: "Song".to_string(), artist: "Band".to_string(), url: uri, ..session(true) }]);
+    app.look(cx);
+    assert_eq!(app.app.read_with(cx, |this, _| this.cover.clone()).as_deref(), Some("https://covers.example/1.jpg"));
+    app.click("playing", cx);
+    app.click("copy", cx);
+    let page = Some("https://open.spotify.com/track/4aawyAB9vmqN3uQ7FjRGTy");
+    assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), page);
+    app.app.update(cx, |this, cx| this.open_original(cx));
+    assert_eq!(cx.opened_url().as_deref(), page);
 }
 
 #[gpui_kit::test]
