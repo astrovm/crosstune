@@ -38,16 +38,12 @@ impl Language {
     pub fn of(tag: &str) -> Option<Self> {
         // "es_AR.UTF-8@euro"
         let tag = tag.split(['.', '@']).next().unwrap_or_default().replace('_', "-");
-        let mut parts = tag.split('-');
-        let language = match parts.next()?.to_lowercase().as_str() {
-            "in" => "id".to_string(),
-            language => language.to_string(),
-        };
-        if language == "zh" {
-            return Self::exactly(&target_for(&tag));
+        match tag.split('-').next()?.to_lowercase().as_str() {
+            "in" => Self::exactly("id"),
+            // The only one it speaks in more than one way.
+            "zh" => Self::exactly(&target_for(&tag)),
+            language => Self::exactly(language),
         }
-        let region = parts.find(|part| part.len() == 2);
-        region.and_then(|region| Self::exactly(&format!("{language}-{region}"))).or_else(|| Self::exactly(&language))
     }
 
     /// A text in this language, or in English when it's said the same in all, as the app's name.
