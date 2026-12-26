@@ -453,10 +453,14 @@ fn a_video_that_is_no_music_opens_in_the_browser(cx: &mut TestAppContext) {
     let kind = r#"{"contents":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_UGC"}}}"#;
     app.web.answer("youtubei/v1/next", 200, kind);
     app.web.answer("youtubei/v1/player", 200, r#"{"microformat":{"playerMicroformatRenderer":{"category":"Education"}}}"#);
-    app.app.update(cx, |this, cx| this.find("https://www.youtube.com/watch?v=dQw4w9WgXcQ", true, cx));
-    app.settle(cx);
-    assert_eq!(cx.opened_url().as_deref(), Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
-    assert_eq!(app.song(cx), None);
+    for id in ["dQw4w9WgXcQ", "dQw4w9WgXcR"] {
+        // Whatever is around it.
+        let around = if id.ends_with('R') { "https://example.com/news " } else { "" };
+        app.app.update(cx, |this, cx| this.find(&format!("{around}https://youtu.be/{id}"), true, cx));
+        app.settle(cx);
+        assert_eq!(cx.opened_url(), Some(format!("https://www.youtube.com/watch?v={id}")));
+        assert_eq!(app.song(cx), None);
+    }
 }
 
 #[gpui_kit::test]
@@ -973,6 +977,20 @@ fn a_song_heard_while_the_player_has_it_paused_is_followed_as_heard(cx: &mut Tes
         app.pass(Duration::from_secs(10), cx);
         // The player is at the start of it, and what was heard was well into it.
         assert_eq!(app.lit(cx).is_some(), !playing, "{name}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_words_of_another_recording_are_its_own(cx: &mut TestAppContext) {
+    // The link's song lasts 200 seconds.
+    for (name, playing_ms, is_shown) in [("take-longer", 300_000, true), ("take-same", 201_000, false)] {
+        let app = App::open(name, "", cx);
+        let player = Session { title: "Song".to_string(), artist: "Band".to_string(), duration_ms: Some(playing_ms), ..session(false) };
+        app.desk.plays(vec![player]);
+        app.look(cx);
+        app.type_in(LINK, cx);
+        app.click("words", cx);
+        app.app.update(cx, |this, _| assert_eq!(matches!(this.shown.last(), Some(Finding::Words(_))), is_shown, "{name}"));
     }
 }
 

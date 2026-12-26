@@ -76,6 +76,13 @@ pub fn is_same_length(one: Option<u64>, other: Option<u64>) -> bool {
     one.zip(other).is_none_or(|(one, other)| one.abs_diff(other) <= SAME_LENGTH_MS)
 }
 
+/// Whether two songs can be one recording, whose words are sung at the same times: of one name, by the same artist, and as long as
+/// far as that's known.
+#[must_use]
+pub fn is_same_recording(one: &Song, other: &Song) -> bool {
+    (&one.title, &one.artist) == (&other.title, &other.artist) && is_same_length(one.length_ms, other.length_ms)
+}
+
 /// How many songs' words are kept, as each is big.
 const MOST_KEPT: usize = 300;
 

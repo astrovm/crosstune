@@ -156,12 +156,14 @@ final class SongWordsTests: XCTestCase {
 
   func testWordsAlreadyReadableNeedNoTranslation() async {
     let world = World(answers: [("lrclib.net/api/search", Self.english)])
+    world.phone.reads("en")
     world.tools.choices.change { $0.showsTranslation = true }
     let words = SongWords(song: songNamed(title: "Tune", artist: "Singer"), tools: world.tools, following: nil) { _ in }
     await until("its words") { !words.lines.isEmpty }
     XCTAssertNil(words.latin)
-    await until("it's over") { words.layer != .asking }
-    XCTAssertEqual(words.layer, .failed)
+    await until("it's over") { words.layer != .none && words.layer != .asking }
+    XCTAssertEqual(words.layer, .notNeeded)
+    XCTAssertFalse(world.phone.wasAsked("translate"))
   }
 
   private static let english = """

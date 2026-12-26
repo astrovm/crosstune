@@ -9,7 +9,8 @@ final class PretendPhone: Phone {
   private struct State: Sendable {
     var unreachable: [String] = []
     var slow: (part: String, ms: UInt64)?
-    var count = 0
+    var asked: [String] = []
+    var language: String?
   }
 
   private let answers: [(at: String, says: String)]
@@ -35,11 +36,21 @@ final class PretendPhone: Phone {
   }
 
   /// How many times something was asked of it.
-  var asked: Int { state.withLock { $0.count } }
+  var asked: Int { state.withLock { $0.asked.count } }
+
+  /// Whether an address with this in it was asked for.
+  func wasAsked(_ part: String) -> Bool {
+    state.withLock { $0.asked.contains { $0.contains(part) } }
+  }
+
+  /// What it takes every text to be in. It can't tell until it's told.
+  func reads(_ language: String) {
+    state.withLock { $0.language = language }
+  }
 
   func send(request: WebRequest) async throws -> WebAnswer {
     let slow = state.withLock {
-      $0.count += 1
+      $0.asked.append(request.url)
       return $0.slow
     }
     if let slow, request.url.contains(slow.part) { await clock.sleep(ms: slow.ms) }
@@ -54,7 +65,9 @@ final class PretendPhone: Phone {
     await clock.sleep(ms: ms)
   }
 
-  func languageOf(text: String) -> Told? { nil }
+  func languageOf(text: String) -> Told? {
+    state.withLock { $0.language }.map { Told(tag: $0, confidence: 1) }
+  }
 }
 
 enum PretendWeb {

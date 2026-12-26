@@ -13,8 +13,8 @@ use crosstune_core::Song;
 use crosstune_core::destination::{Missing, Opening, named};
 use crosstune_core::finder::{Device, Finder, Found as Item};
 use crosstune_core::languages::{TRANSLATED_INTO, target_for};
-use crosstune_core::links::{Input, parse};
-use crosstune_core::lyrics::{FirstLook, Lyrics};
+use crosstune_core::links::parse;
+use crosstune_core::lyrics::{self, FirstLook, Lyrics};
 use crosstune_core::pages::Failure;
 use crosstune_core::players::{names_no_song, session_song};
 use crosstune_core::resolver::Resolved;
@@ -79,11 +79,9 @@ impl Crosstune {
         self.finder.opening(service, &item, before.as_ref()).await
     }
 
-    /// Where a link to a YouTube video that isn't music leads, or none for anything else. It's the link `find` takes, whatever is
-    /// around it.
+    /// Where a link to a YouTube video that isn't music leads, or none for anything else.
     pub async fn other_video(&self, text: String) -> Option<String> {
-        let Some(Input::Link(link)) = parse(&text) else { return None };
-        self.finder.other_video(&link.frontend_url.unwrap_or(link.url)).await
+        self.finder.other_video(&text).await
     }
 
     /// Its cover's address, looked up when nothing says it.
@@ -180,6 +178,12 @@ pub fn address_of(item: &Resolved, opening: &Opening, missing: Missing) -> Optio
 #[uniffi::export]
 pub fn song_named(title: &str, artist: &str) -> Song {
     Song::new(title, artist)
+}
+
+/// Whether two songs can be one recording, as the one a card shows and the one a player plays.
+#[uniffi::export]
+pub fn is_same_recording(one: &Song, other: &Song) -> bool {
+    lyrics::is_same_recording(one, other)
 }
 
 /// The song a player says it plays, or none for anything else, as an ad or a radio's name.

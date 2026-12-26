@@ -162,7 +162,7 @@ final class AppModel: ObservableObject {
   /// on something else.
   func showWords(of card: Card) {
     let song = card.item.song
-    if let playing = player.playing, (playing.song.title, playing.song.artist) == (song.title, song.artist),
+    if let playing = player.playing, isSameRecording(one: playing.song, other: song),
       card.heard == nil || playing.session.isPlaying
     {
       return showNothing()

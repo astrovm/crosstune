@@ -167,7 +167,15 @@ where
         answer.ok_or(zbus::Error::InvalidReply)
     })
     .await?
-    .map_err(failed)
+    .map_err(refused)
+}
+
+/// Why a player didn't answer, by its error's name alone: what it says of it can have the name of someone's file.
+fn refused(error: zbus::Error) -> Error {
+    match error {
+        zbus::Error::MethodError(name, ..) => Error::Failed(name.to_string()),
+        error => failed(error),
+    }
 }
 
 /// What's in [kept], also after a panic elsewhere: both are whole between any two changes.
@@ -481,7 +489,7 @@ mod tests {
         assert_eq!(mpv.pressed(), ["Seek 47654322"]);
         assert_eq!(
             press("vlc", Action::Previous),
-            Err(Error::Failed("org.mpris.Error: no song before".into()))
+            Err(Error::Failed("org.mpris.Error".into()))
         );
     }
 

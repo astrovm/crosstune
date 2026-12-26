@@ -143,6 +143,15 @@ fn of_several_links_the_first_that_is_music_is_taken() {
 }
 
 #[test]
+fn a_song_is_the_one_that_plays_by_its_names_and_its_length() {
+    let song = |title: &str, length_ms: Option<u64>| Song { length_ms, ..song_named(title, "Band") };
+    let linked = song("Song", Some(200_000));
+    assert!(is_same_recording(&linked, &song("Song", Some(203_000))) && is_same_recording(&linked, &song("Song", None)));
+    assert!(!is_same_recording(&linked, &song("Song", Some(203_001))) && !is_same_recording(&linked, &song("Other", Some(200_000))));
+    assert!(!is_same_recording(&linked, &Song { artist: "Singer".to_string(), ..linked.clone() }));
+}
+
+#[test]
 fn an_answer_is_read_as_far_as_the_cores_own() {
     assert_eq!(most_bytes(), crosstune_core::web_access::Request::get("https://example.com").max_bytes);
 }

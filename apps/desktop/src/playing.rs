@@ -1,9 +1,10 @@
 //! What this computer's players play, followed from one look at them to the next.
 
 use crosstune_core::Song;
-use crosstune_core::links::service_for;
+use crosstune_core::links::{link_for, service_for};
 use crosstune_core::lyrics::is_same_length;
 use crosstune_core::players::{music_video, names_no_song, page_song, session_song};
+use crosstune_core::services::{ItemType, Service};
 use crosstune_device::Session;
 use std::time::{Duration, Instant};
 
@@ -94,7 +95,17 @@ pub fn song_of(session: &Session) -> Option<Song> {
         named(title, artist)
     }?;
     let album = Some(session.album.trim()).filter(|album| !album.is_empty()).map(str::to_string);
-    Some(Song { album: song.album.clone().or(album), length_ms: session.duration_ms, url: session.url.clone(), ..song })
+    Some(Song { album: song.album.clone().or(album), length_ms: session.duration_ms, url: address_of(session), ..song })
+}
+
+/// The address of the song a player plays. A page's is one only on YouTube, where the page is what plays: elsewhere someone can look
+/// at one song while another plays, and an album's or a playlist's is no song's anywhere.
+fn address_of(session: &Session) -> Option<String> {
+    let url = session.url.as_ref()?;
+    let is_the_songs = link_for(url).map_or(!session.browser, |link| {
+        link.item == ItemType::Track && (!session.browser || matches!(link.service, Service::Youtube | Service::YoutubeMusic))
+    });
+    is_the_songs.then(|| url.clone())
 }
 
 /// Whether `now` is the song `before` was, but for a length that's off by no more than two sites' are, or no longer said.
@@ -211,6 +222,32 @@ mod tests {
 
     fn position(playing: &Option<Playing>, now: Instant) -> Option<u64> {
         playing.as_ref().and_then(|playing| playing.position_ms(now))
+    }
+
+    #[test]
+    fn a_pages_address_is_the_songs_only_where_the_page_plays_it() {
+        let address = |browser: bool, url: &str| {
+            song_of(&Session { browser, ..page("Song", "Band - Topic", "Album", Some(url)) }).map(|song| song.url)
+        };
+        let video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+        let track = "https://www.deezer.com/track/3135556";
+        for own in [video, "https://music.youtube.com/watch?v=dQw4w9WgXcQ"] {
+            assert_eq!(address(true, own), Some(Some(own.to_string())));
+        }
+        // What's looked at while something plays, which can be another song.
+        for other in [
+            track,
+            "https://www.deezer.com/album/7",
+            "https://music.youtube.com/playlist?list=PL12345678901234567",
+            "https://band.example/song",
+        ] {
+            assert_eq!(address(true, other), Some(None), "{other}");
+        }
+        // A player says its song's own, but for one that says its album's.
+        for own in [track, video, "file:///song.flac"] {
+            assert_eq!(address(false, own), Some(Some(own.to_string())));
+        }
+        assert_eq!(address(false, "https://www.deezer.com/album/7"), Some(None));
     }
 
     #[test]

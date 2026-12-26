@@ -27,8 +27,8 @@ pub struct Clock {
     said: Said,
     /// When it was asked.
     asked: Duration,
-    /// When it first said this position, None when that was before the first look at it.
-    since: Option<Duration>,
+    /// How far it went since it first said this position, at the speeds it had, None when that was before the first look at it.
+    gone: Option<f64>,
     /// Whether its position was ever seen to move with time. One that then stands still is waiting for the network.
     live: bool,
 }
@@ -43,7 +43,7 @@ impl Clock {
         let mut clock = Clock {
             said,
             asked: now,
-            since: before.map(|_| now),
+            gone: before.map(|_| 0.0),
             live: before.is_some_and(|before| before.live),
         };
         let position = clock.position(before);
@@ -69,14 +69,14 @@ impl Clock {
         if let Some(before) =
             before.filter(|before| before.said.playing && before.said.track == said.track)
         {
+            let time = millis(self.asked.saturating_sub(before.asked)) * said.rate;
             if before.said.position_ms == said.position_ms {
-                self.since = before.since;
+                self.gone = before.gone.map(|gone| gone + time);
                 if !self.live {
-                    told += millis(self.asked.saturating_sub(self.since?)) * said.rate;
+                    told += self.gone?;
                 }
             } else {
                 let moved = position - before.said.position_ms.unwrap_or(0.0);
-                let time = millis(self.asked.saturating_sub(before.asked)) * said.rate;
                 self.live |= (moved - time).abs() < LIVE_WITHIN;
             }
         }
@@ -215,6 +215,30 @@ mod tests {
                 (2000, fast(12_010.0))
             ]),
             [Some(10_010), Some(12_010), Some(12_010)]
+        );
+    }
+
+    #[test]
+    fn another_speed_changes_only_what_comes_after() {
+        let slow = Said {
+            rate: 0.5,
+            ..at(60_010.0)
+        };
+        assert_eq!(
+            told([
+                (0, at(10_010.0)),
+                (1000, at(60_010.0)),
+                (11_000, at(60_010.0)),
+                (12_000, slow.clone()),
+                (14_000, slow)
+            ]),
+            [
+                Some(10_010),
+                Some(60_010),
+                Some(70_010),
+                Some(70_510),
+                Some(71_510)
+            ]
         );
     }
 

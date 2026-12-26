@@ -4,7 +4,7 @@ use crate::Song;
 use crate::destination::{Opening, opening, redirect};
 use crate::kept::Shelf;
 use crate::languages::{Linguist, as_sung, song_language};
-use crate::links::{link_for, looks_like_a_link, parse};
+use crate::links::{Input, looks_like_a_link, parse};
 use crate::lyrics;
 use crate::matcher::{Guide, Matcher};
 use crate::musicbrainz::MusicBrainz;
@@ -120,9 +120,13 @@ impl Finder {
         }
     }
 
-    /// Where a link to a YouTube video that isn't music leads, as a tutorial, or none for anything else.
+    /// Where a link to a YouTube video that isn't music leads, as a tutorial, or none for anything else. It's the link `find` takes,
+    /// whatever is around it.
     pub async fn other_video(&self, text: &str) -> Option<String> {
-        let link = link_for(text).filter(|link| link.service == Service::Youtube && link.item == ItemType::Track)?;
+        let Some(Input::Link(link)) = parse(text) else { return None };
+        if link.service != Service::Youtube || link.item != ItemType::Track {
+            return None;
+        }
         let is_music = self.matcher.is_music_video(&link.id).await;
         (is_music == Some(false)).then(|| link.frontend_url.unwrap_or(link.url))
     }
@@ -223,7 +227,10 @@ mod tests {
         let other = |web: &Arc<Replay>, url: &str| web.run(finder(web).other_video(url));
         let lesson = of("MUSIC_VIDEO_TYPE_UGC");
         assert_eq!(other(&lesson, video).as_deref(), Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+        assert_eq!(other(&lesson, &format!("More at https://example.com/news {video}")), other(&lesson, video));
+        assert_eq!(other(&lesson, &format!("https://www.deezer.com/track/1 {video}")), None);
         assert_eq!(other(&lesson, "https://www.deezer.com/track/1"), None);
+        assert_eq!(other(&lesson, "a lesson"), None);
         assert_eq!(other(&lesson, "https://www.youtube.com/playlist?list=PL12345678901234567"), None);
         assert_eq!(other(&lesson, "https://music.youtube.com/watch?v=dQw4w9WgXcQ"), None);
         assert_eq!(other(&of("MUSIC_VIDEO_TYPE_OMV"), video), None);

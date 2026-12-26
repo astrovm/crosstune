@@ -22,6 +22,7 @@ use crosstune_core::finder::{Finder, Found};
 use crosstune_core::kept::Shelf;
 use crosstune_core::languages::target_for;
 use crosstune_core::links::{link_for, parse};
+use crosstune_core::lyrics::is_same_recording;
 use crosstune_core::pages::Failure;
 use crosstune_core::resolver::Resolved;
 use crosstune_core::services::{ItemType, Service};
@@ -320,9 +321,7 @@ impl Crosstune {
     fn show_words(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((song, heard)) = self.card().map(|card| (card.item.song.clone(), card.heard)) else { return };
         // One heard while the player has it paused plays somewhere else.
-        let is_it = |playing: &Playing| {
-            (&playing.song.title, &playing.song.artist) == (&song.title, &song.artist) && (heard.is_none() || playing.session.playing)
-        };
+        let is_it = |playing: &Playing| is_same_recording(&playing.song, &song) && (heard.is_none() || playing.session.playing);
         if self.playing.as_ref().is_some_and(is_it) {
             return self.show_nothing(cx);
         }

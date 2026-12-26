@@ -149,6 +149,21 @@ fn words(lyrics: &Lyrics) -> Option<&str> {
 }
 
 #[test]
+fn a_recording_is_told_by_its_names_and_its_length() {
+    let song = |title: &str, artist: &str, length_ms: Option<u64>| Song { length_ms, ..Song::new(title, artist) };
+    let one = song("Song", "Band", Some(200_000));
+    for (other, is_same) in [
+        (song("Song", "Band", Some(203_000)), true),
+        (song("Song", "Band", Some(203_001)), false),
+        (song("Song", "Band", None), true),
+        (song("Song", "Singer", Some(200_000)), false),
+        (song("Other", "Band", Some(200_000)), false),
+    ] {
+        assert_eq!(is_same_recording(&one, &other), is_same, "{other:?}");
+    }
+}
+
+#[test]
 fn a_lookup_can_move_between_threads() {
     fn moves<T: Send>(one: T) -> T {
         one

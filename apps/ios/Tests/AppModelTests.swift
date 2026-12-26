@@ -326,6 +326,21 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.app.pages, [])
   }
 
+  func testTheWordsOfAnotherRecordingAreItsOwn() async throws {
+    let world = World()
+    await world.find(PretendWeb.link)
+    let card = try XCTUnwrap(world.card)
+    XCTAssertEqual(card.item.song.lengthMs, 200_000)
+    world.player.track = Track(title: "Song", artist: "Band", album: "Live", duration: 300)
+    world.app.player.look()
+    world.app.showWords(of: card)
+    XCTAssertEqual(world.words?.song.title, "Song")
+    world.player.track = Track(title: "Song", artist: "Band", album: "Album", duration: 202)
+    world.app.player.look()
+    world.app.showWords(of: card)
+    XCTAssertEqual(world.app.pages, [])
+  }
+
   func testNothingPlaysToShow() {
     let world = World()
     world.app.showPlaying()
