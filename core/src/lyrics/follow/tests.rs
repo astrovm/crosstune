@@ -71,6 +71,10 @@ fn a_clock_goes_on_only_while_the_song_does() {
     assert_eq!((paused.position_at(1_002_000), paused.until_next(1_002_000, &[8_000])), (5_000, None));
     let stuck = Clock { speed: 0.0, ..clock };
     assert_eq!((stuck.position_at(1_002_000), stuck.until_next(1_002_000, &[8_000])), (5_000, None));
+    // A speed or a place no song has leads past either end.
+    let hurried = Clock { speed: f64::MAX, ..clock };
+    assert_eq!((hurried.position_at(1_000_001), hurried.until_next(1_000_001, &[8_000])), (i64::MAX, None));
+    assert_eq!((hurried.position_at(i64::MIN), hurried.until_next(999_999, &[i64::MAX])), (i64::MIN + 5_000, Some(1)));
 }
 
 #[test]

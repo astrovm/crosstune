@@ -191,8 +191,10 @@ fn same_playback(extension: &Playback, own: &Playback) -> bool {
         return false;
     }
     if own.pid.is_some() && own.pid == extension.speaks_for {
-        // One of the two can have the page's title in it, or none yet.
-        return theirs.title.contains(&its.title) || its.title.contains(&theirs.title);
+        // One of the two can have the page's title in it, or none yet. Two tabs' songs can have such names too, "Home" and "Home Again".
+        let is_named = theirs.title.contains(&its.title) || its.title.contains(&theirs.title);
+        let is_anyones = theirs.artist.is_empty() || its.artist.is_empty();
+        return is_named && (is_anyones || theirs.artist == its.artist);
     }
     // A browser in a sandbox has another process on the bus.
     theirs.title == its.title && theirs.artist == its.artist
@@ -924,6 +926,10 @@ pub mod tests {
         assert_eq!(left(own("Song"), plasma("Song - YouTube")).len(), 1);
         // Two tabs, each said by one of them.
         assert_eq!(left(own("Song"), plasma("Another")), both);
+        let by = |title, artist| move || browser(title, artist, None, Some(7), None);
+        assert_eq!(left(by("Song Again", "Someone"), plasma("Song")), both);
+        assert_eq!(left(by("Song Again", "Artist"), plasma("Song")).len(), 1);
+        assert_eq!(left(own("Song Again"), plasma("Song")).len(), 1);
     }
 
     #[test]

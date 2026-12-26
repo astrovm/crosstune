@@ -29,8 +29,8 @@ pub struct Session {
     pub can: Can,
 }
 
-/// A length that's off by no more than this is the same one: a player can say it a little otherwise later on.
-const SAME_LENGTH_MS: u64 = 3_000;
+/// How much a player can take off or add to a length by saying it in whole seconds at one time and not at another.
+const ROUNDED_MS: u64 = 1_000;
 
 impl Session {
     /// Whether this, what a player says now, is of the song it said [before]. It can say only later what it left out at first, but
@@ -51,7 +51,7 @@ impl Session {
             && can_be_same(album(self), album(before))
             && can_be_same(self.track.as_ref(), before.track.as_ref())
             && can_be_same(self.url.as_ref(), before.url.as_ref())
-            && lengths.is_none_or(|(now, before)| now.abs_diff(before) <= SAME_LENGTH_MS)
+            && lengths.is_none_or(|(now, before)| now.abs_diff(before) <= ROUNDED_MS)
     }
 
     /// An error unless this, what its player says now, is of the song it said [before], as a place in one song is no other's.
@@ -154,8 +154,8 @@ mod tests {
         };
         let same = [
             song.clone(),
-            but(|now| now.duration_ms = Some(203_000)),
-            but(|now| now.duration_ms = Some(197_000)),
+            but(|now| now.duration_ms = Some(201_000)),
+            but(|now| now.duration_ms = Some(199_000)),
             // It hasn't said all yet.
             but(|now| now.duration_ms = None),
             but(|now| now.album.clear()),
@@ -179,8 +179,8 @@ mod tests {
             but(|now| now.album = "Other".into()),
             but(|now| now.url = Some("https://a.b/2".into())),
             but(|now| now.track = Some("/2".into())),
-            but(|now| now.duration_ms = Some(203_001)),
-            but(|now| now.duration_ms = Some(196_999)),
+            but(|now| now.duration_ms = Some(201_001)),
+            but(|now| now.duration_ms = Some(198_999)),
             but(|now| now.ad = true),
         ];
         for now in &others {

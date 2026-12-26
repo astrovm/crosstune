@@ -475,11 +475,13 @@ impl Crosstune {
             let opening = looked.await;
             let _ = this.update(cx, |this, cx| {
                 this.waits.opening = None;
-                if let Some(card) = this.card() {
+                // A card that goes takes its wait with it, so it's still there.
+                let opens = this.card().is_some_and(|card| {
                     card.opening = Some(opening);
-                    if std::mem::take(&mut card.opens) {
-                        this.open(cx);
-                    }
+                    std::mem::take(&mut card.opens)
+                });
+                if opens {
+                    this.open(cx);
                 }
                 cx.notify();
             });

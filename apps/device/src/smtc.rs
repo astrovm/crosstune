@@ -129,11 +129,8 @@ impl<P: Clone + PartialEq> Ids<P> {
     fn next(&mut self, app: &str) -> String {
         let given = self.given.entry(app.into()).or_default();
         *given += 1;
-        if *given == 1 {
-            app.into()
-        } else {
-            format!("{app}#{given}")
-        }
+        // Always numbered, as an app can be named "Player#2" itself.
+        format!("{app}#{given}")
     }
 }
 
@@ -298,17 +295,17 @@ mod tests {
         };
         assert_eq!(
             told(&[("Chrome", 1), ("Spotify", 2), ("Chrome", 3)]),
-            ["Chrome", "Spotify", "Chrome#2"]
+            ["Chrome#1", "Spotify#1", "Chrome#2"]
         );
         // In any order.
         assert_eq!(
             told(&[("Chrome", 3), ("Chrome", 1), ("Spotify", 2)]),
-            ["Chrome#2", "Chrome", "Spotify"]
+            ["Chrome#2", "Chrome#1", "Spotify#1"]
         );
         // One closed.
         assert_eq!(
             told(&[("Chrome", 3), ("Spotify", 2)]),
-            ["Chrome#2", "Spotify"]
+            ["Chrome#2", "Spotify#1"]
         );
         // Another opened, and then both are said anew.
         assert_eq!(
@@ -324,22 +321,27 @@ mod tests {
         assert_eq!(told(&[("Chrome", 7)]), ["Chrome#4"]);
         assert!(told(&[]).is_empty());
         assert_eq!(told(&[("Chrome", 7)]), ["Chrome#6"]);
+        // An app can have a name like such an id.
+        assert_eq!(
+            told(&[("Player", 1), ("Player", 2), ("Player#2", 3)]),
+            ["Player#1", "Player#2", "Player#2#1"]
+        );
     }
 
     #[test]
     fn a_session_is_found_by_its_id_for_one_look_after_its_gone() {
         let mut ids = Ids::default();
         let of = |player: u8| ("Chrome".to_string(), player);
-        assert_eq!(ids.player("Chrome"), None);
+        assert_eq!(ids.player("Chrome#1"), None);
         ids.tell(vec![of(1), of(2)]);
         assert_eq!(
-            (ids.player("Chrome"), ids.player("Chrome#2")),
+            (ids.player("Chrome#1"), ids.player("Chrome#2")),
             (Some(1), Some(2))
         );
         for gone in [Some(1), None] {
             ids.tell(vec![of(2)]);
             assert_eq!(
-                (ids.player("Chrome"), ids.player("Chrome#2")),
+                (ids.player("Chrome#1"), ids.player("Chrome#2")),
                 (gone, Some(2))
             );
         }

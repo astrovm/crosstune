@@ -51,7 +51,8 @@ pub struct Clock {
 impl Clock {
     #[must_use]
     pub fn position_at(&self, now_ms: i64) -> i64 {
-        if self.playing { self.position_ms + ((now_ms - self.at_ms) as f64 * self.speed) as i64 } else { self.position_ms }
+        let gone = if self.playing { now_ms.saturating_sub(self.at_ms) as f64 * self.speed } else { 0.0 };
+        self.position_ms.saturating_add(gone as i64)
     }
 
     /// How long from `now_ms` until the song is at the next of `times`, or none when nothing changes again, or the song isn't
@@ -63,7 +64,7 @@ impl Clock {
         }
         let position = self.position_at(now_ms);
         let next = next_after(times, position)?;
-        Some((((next - position) as f64 / self.speed).ceil() as u64).max(1))
+        Some(((next.saturating_sub(position) as f64 / self.speed).ceil() as u64).max(1))
     }
 }
 
