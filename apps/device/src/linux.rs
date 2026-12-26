@@ -239,11 +239,15 @@ mod tests {
         }
 
         fn join(&self, name: &str, player: Option<Properties>) -> Fake {
-            let bus = block_on(async {
-                zbus::connection::Builder::address(self.address.as_str())
-                    .name(format!("org.mpris.MediaPlayer2.{name}"))
+            // It listens before it has its name: a call in between would never be answered.
+            let (bus, mut calls) = block_on(async {
+                let bus = zbus::connection::Builder::address(self.address.as_str())
                     .build()
-                    .await
+                    .await?;
+                let calls = MessageStream::from(&bus);
+                bus.request_name(format!("org.mpris.MediaPlayer2.{name}"))
+                    .await?;
+                Ok::<_, zbus::Error>((bus, calls))
             })
             .unwrap();
             let fake = Fake {
@@ -253,7 +257,6 @@ mod tests {
             let (name, pressed) = (name.to_string(), Arc::clone(&fake.pressed));
             thread::spawn(move || {
                 block_on(async {
-                    let mut calls = MessageStream::from(&bus);
                     while let Some(Ok(call)) = calls.next().await {
                         let header = call.header();
                         let (Some(method), Some(player)) = (header.member(), &player) else {
