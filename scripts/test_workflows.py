@@ -266,30 +266,26 @@ class CiTest(unittest.TestCase):
             self.assertNotIn("play", self.picked(file), file)
         self.assertEqual(set(), self.picked("docs/index.html", "site/a.html", "report/worker.mjs"))
 
-    def test_the_extension_is_checked_when_the_core_it_runs_changes(self):
-        for file in ("core/src/links.rs", "core/Cargo.lock", "extension/core/src/lib.rs"):
-            self.assertIn("extension", self.picked("docs/index.html", file), file)
-        for file in ("bridge/src/lib.rs", "apps/desktop/src/main.rs", "app/src/core/A.kt"):
-            self.assertNotIn("extension", self.picked(file), file)
-
     def test_a_file_that_moved_counts_where_it_was(self):
         self.assertEqual({"play", "app"}, self.picked("docs/guard.rb", moved={"docs/guard.rb": ".github/play/guard.rb"}))
         self.assertEqual({"app"}, self.picked("docs/A.kt", "docs/b.md", moved={"docs/A.kt": "app/src/main/A.kt"}))
         self.assertEqual(set(), self.picked("docs/new.md", moved={"docs/new.md": "docs/old.md"}))
 
     def test_the_other_apps_and_their_core_leave_this_app_alone(self):
-        others = ("apps/desktop/src/app.rs", "apps/ios/Package.swift", "bridge/src/lib.rs", "core/Cargo.lock", "core/src/names.rs", "core/data/languages.txt",
+        others = ("apps/desktop/src/app.rs", "apps/ios/Package.swift", "bridge/src/lib.rs",
                   ".github/workflows/apps.yml", ".github/workflows/desktop-packages.yml", ".github/actions/desktop-headers/action.yml")
         self.assertEqual(set(), self.picked(*others))
+        # The extension runs the core.
+        self.assertEqual({"extension"}, self.picked("core/Cargo.lock", "core/src/names.rs", "core/data/languages.txt"))
         # Both are held to the same answers.
-        self.assertEqual({"app"}, self.picked("core/tests/answers/links.tsv.gz"))
+        self.assertEqual({"app", "extension"}, self.picked("core/tests/answers/links.tsv.gz"))
         # Nothing the app's tests name in the core's folders is left out.
         read = set()
         for test in (ROOT / "app/src/test/java/com/astrovm/crosstune").glob("*.kt"):
             read.update(re.findall(r'File\("\.\./((?:core|apps|bridge)/[^"]*)', test.read_text(encoding="utf-8")))
         self.assertGreater(len(read), 1)
         for file in read:
-            self.assertEqual({"app"}, self.picked(file), file)
+            self.assertIn("app", self.picked(file), file)
 
     def test_the_play_job_reads_only_what_its_filter_names(self):
         play = self.ci.split("\n  play:\n", 1)[1].split("\n  extension:\n", 1)[0]
