@@ -84,14 +84,20 @@ fn record(tell: Sender<Heard>, heard: &Receiver<Heard>, long: Duration) -> Resul
     let rate = config.sample_rate();
     let stream = open(&device, &config, tell)?;
     stream.play().map_err(why)?;
-    let sound = gather(
-        heard,
-        (long.as_secs_f64() * f64::from(rate)) as usize,
-        long + PATIENCE,
-    );
+    let (wanted, patience) = limits(long, rate);
+    let sound = gather(heard, wanted, patience);
     // Let go of before the work on the sound, which takes a moment.
     drop(stream);
     Ok(to_i16(&resample(&sound?, rate)))
+}
+
+/// How many samples a listen so [long] takes at [rate] a second, and how long it waits for them.
+fn limits(long: Duration, rate: u32) -> (usize, Duration) {
+    let long = long.min(LONGEST);
+    (
+        (long.as_secs_f64() * f64::from(rate)) as usize,
+        long + PATIENCE,
+    )
 }
 
 /// Opens [device], which says what it hears to [tell].
@@ -127,14 +133,17 @@ where
                 let sound: Vec<f32> = sound.iter().map(|sample| sample.to_sample()).collect();
                 let _ = tell.send(Heard::Sound(mono(&sound, channels)));
             },
-            move |error| {
-                if ends(error.kind()) {
-                    let _ = broke.send(Heard::Broke(why(error)));
-                }
-            },
+            move |error| fail(&broke, error),
             None,
         )
         .map_err(why)
+}
+
+/// Tells a listen of an [error] its microphone doesn't go on after.
+fn fail(listening: &Sender<Heard>, error: cpal::Error) {
+    if ends(error.kind()) {
+        let _ = listening.send(Heard::Broke(why(error)));
+    }
 }
 
 /// Whether the microphone stops at an error of this [kind], and doesn't go on after a gap or on another device.
@@ -155,5 +164,254 @@ fn why(error: cpal::Error) -> Error {
         Error::MicrophoneDenied
     } else {
         Error::MicrophoneUnavailable
+    }
+}
+
+/// Against microphones made up by ALSA's own configuration: the computer's isn't opened.
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use async_io::{Timer, block_on};
+    use futures_util::future::{join, select};
+    use std::f64::consts::PI;
+    use std::path::PathBuf;
+    use std::pin::pin;
+    use std::process::Command;
+    use std::time::Instant;
+    use std::{env, fs, process, thread};
+
+    const NONE: &str = "";
+    /// Plays the file TONE, as fast as it's read.
+    const TONE: &str = r#"pcm.!default { type file slave.pcm { type null } file "/dev/null" infile "TONE" format raw }"#;
+
+    /// Runs [test], of the name [name], in a process of its own whose microphone is [microphone]: ALSA reads what
+    /// there is once.
+    fn with_microphone(name: &str, microphone: &str, test: impl FnOnce()) {
+        const INSIDE: &str = "CROSSTUNE_TEST_MICROPHONE";
+        if env::var_os(INSIDE).is_some() {
+            return test();
+        }
+        let folder = Folder(env::temp_dir().join(format!("crosstune-{}-{name}", process::id())));
+        fs::create_dir(&folder.0).unwrap();
+        let tone: Vec<u8> = (0..48_000 * 3)
+            .map(|sample| (2.0 * PI * 440.0 * f64::from(sample) / 48_000.0).sin() as f32 / 2.0)
+            .flat_map(|sample| [sample, sample])
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        fs::write(folder.0.join("tone"), tone).unwrap();
+        fs::write(
+            folder.0.join("alsa.conf"),
+            microphone.replace("TONE", folder.0.join("tone").to_str().unwrap()),
+        )
+        .unwrap();
+        let ran = Command::new(env::current_exe().unwrap())
+            .args(["--exact", &format!("microphone::tests::{name}")])
+            .env(INSIDE, "")
+            .env("ALSA_CONFIG_PATH", folder.0.join("alsa.conf"))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(
+            ran.status.success() && said.contains("1 passed"),
+            "{said}{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+    }
+
+    struct Folder(PathBuf);
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Whether a thread of this process still has the microphone.
+    fn held() -> bool {
+        fs::read_dir("/proc/self/task")
+            .unwrap()
+            .filter_map(|thread| fs::read_to_string(thread.unwrap().path().join("comm")).ok())
+            .any(|name| name.trim() == "microphone")
+    }
+
+    const LONG: Duration = Duration::from_secs(50);
+
+    /// How many samples 50 seconds come to: one that ended early has fewer.
+    const ALL: usize = 50 * SAMPLE_RATE as usize;
+
+    #[test]
+    fn hears_a_tone() {
+        with_microphone("hears_a_tone", TONE, || {
+            let sound = block_on(Microphone::default().listen(Duration::from_secs(1))).unwrap();
+            assert!(!held());
+            assert_eq!(sound.len(), SAMPLE_RATE as usize);
+            // Up through nought 440 times a second.
+            let rises = sound
+                .windows(2)
+                .filter(|two| two[0] < 0 && two[1] >= 0)
+                .count();
+            assert!((438..=441).contains(&rises), "{rises}");
+            let loudest = sound
+                .iter()
+                .map(|sample| sample.unsigned_abs())
+                .max()
+                .unwrap();
+            assert!((16_300..16_450).contains(&loudest), "{loudest}");
+        });
+    }
+
+    #[test]
+    fn no_microphone_is_an_error() {
+        with_microphone("no_microphone_is_an_error", NONE, || {
+            assert_eq!(
+                block_on(Microphone::default().listen(LONG)),
+                Err(Error::MicrophoneUnavailable)
+            );
+            assert!(!held());
+        });
+    }
+
+    #[test]
+    fn stopped_it_answers_with_what_it_has() {
+        with_microphone("stopped_it_answers_with_what_it_has", TONE, || {
+            let microphone = Microphone::default();
+            microphone.stop();
+            let stop = async {
+                Timer::after(Duration::from_millis(300)).await;
+                assert!(held());
+                microphone.stop();
+            };
+            let (sound, ()) = block_on(join(microphone.listen(LONG), stop));
+            assert!((1..ALL).contains(&sound.unwrap().len()));
+            assert!(!held());
+        });
+    }
+
+    #[test]
+    fn a_new_listen_ends_the_one_before() {
+        with_microphone("a_new_listen_ends_the_one_before", TONE, || {
+            let microphone = Microphone::default();
+            let next = async {
+                Timer::after(Duration::from_millis(300)).await;
+                microphone.listen(Duration::from_millis(100)).await
+            };
+            let (first, next) = block_on(join(microphone.listen(LONG), next));
+            assert!(first.unwrap().len() < ALL);
+            assert_eq!(next.unwrap().len(), 1_600);
+        });
+    }
+
+    #[test]
+    fn one_nobody_waits_for_lets_go_of_the_microphone() {
+        with_microphone(
+            "one_nobody_waits_for_lets_go_of_the_microphone",
+            TONE,
+            || {
+                let microphone = Microphone::default();
+                block_on(select(
+                    pin!(microphone.listen(LONG)),
+                    Timer::after(Duration::from_millis(300)),
+                ));
+                let dropped = Instant::now();
+                while held() {
+                    assert!(dropped.elapsed() < Duration::from_secs(2));
+                    thread::sleep(Duration::from_millis(5));
+                }
+            },
+        );
+    }
+
+    #[test]
+    fn stopped_before_it_opens_it_never_does() {
+        with_microphone("stopped_before_it_opens_it_never_does", NONE, || {
+            let (tell, heard) = channel();
+            stop(&tell);
+            // With no microphone, opening it would be an error.
+            assert_eq!(record(tell, &heard, LONG), Ok(vec![]));
+        });
+    }
+
+    #[test]
+    fn opens_with_any_kind_of_sample_it_knows() {
+        with_microphone("opens_with_any_kind_of_sample_it_knows", TONE, || {
+            let device = cpal::default_host().default_input_device().unwrap();
+            let opened = |format| {
+                let config = SupportedStreamConfig::new(
+                    2,
+                    48_000,
+                    cpal::SupportedBufferSize::Unknown,
+                    format,
+                );
+                open(&device, &config, channel().0).err()
+            };
+            for format in [
+                SampleFormat::F32,
+                SampleFormat::I16,
+                SampleFormat::I24,
+                SampleFormat::I32,
+                SampleFormat::U8,
+            ] {
+                assert_eq!(opened(format), None, "{format}");
+            }
+            assert_eq!(
+                opened(SampleFormat::F64),
+                Some(Error::MicrophoneUnavailable)
+            );
+        });
+    }
+
+    #[test]
+    fn a_minute_is_the_longest() {
+        assert_eq!(
+            limits(Duration::from_millis(1_500), 48_000),
+            (72_000, Duration::from_millis(3_500))
+        );
+        assert_eq!(
+            limits(Duration::from_secs(3_600), 44_100),
+            (2_646_000, Duration::from_secs(62))
+        );
+    }
+
+    #[test]
+    fn a_gap_or_another_device_does_not_end_it() {
+        let told = |kind: ErrorKind| {
+            let (tell, heard) = channel();
+            fail(&tell, kind.into());
+            heard.try_recv().ok()
+        };
+        for kind in [
+            ErrorKind::DeviceChanged,
+            ErrorKind::Xrun,
+            ErrorKind::RealtimeDenied,
+        ] {
+            assert!(told(kind).is_none(), "{kind}");
+        }
+        assert!(matches!(
+            told(ErrorKind::DeviceNotAvailable),
+            Some(Heard::Broke(Error::MicrophoneUnavailable))
+        ));
+        assert!(matches!(
+            told(ErrorKind::PermissionDenied),
+            Some(Heard::Broke(Error::MicrophoneDenied))
+        ));
+    }
+
+    #[test]
+    fn windows_no_is_a_no_too() {
+        let other = |message: &'static str| {
+            why(cpal::Error::with_message(ErrorKind::BackendError, message))
+        };
+        assert_eq!(
+            other("Access is denied. (os error -2147024891)"),
+            Error::MicrophoneDenied
+        );
+        assert_eq!(
+            other("Element not found. (os error -2147023728)"),
+            Error::MicrophoneUnavailable
+        );
+        assert_eq!(
+            why(ErrorKind::BackendError.into()),
+            Error::MicrophoneUnavailable
+        );
     }
 }

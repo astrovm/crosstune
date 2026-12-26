@@ -223,3 +223,128 @@ fn failed(error: windows::core::Error) -> Error {
 fn lock<T>(kept: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     kept.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+/// Against a player of the test's own, which Windows lists with the others.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::{Receiver, channel};
+    use std::thread;
+    use std::time::{Duration, Instant};
+    use windows::Foundation::{TimeSpan, TypedEventHandler};
+    use windows::Media::Playback::MediaPlayer;
+    use windows::Media::{
+        MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControlsTimelineProperties,
+    };
+    use windows::core::h;
+
+    const SECOND: i64 = 10_000_000;
+
+    /// Has Windows list a song 30 seconds in, and says which of its buttons are pressed.
+    fn play() -> windows::core::Result<(MediaPlayer, Receiver<String>)> {
+        let player = MediaPlayer::new()?;
+        // Its own buttons are off, as it has nothing to play.
+        player.CommandManager()?.SetIsEnabled(false)?;
+        let controls = player.SystemMediaTransportControls()?;
+        let (tell, pressed) = channel();
+        let tell_place = tell.clone();
+        controls.ButtonPressed(&TypedEventHandler::new(
+            move |_,
+                  press: windows::core::Ref<
+                '_,
+                windows::Media::SystemMediaTransportControlsButtonPressedEventArgs,
+            >| {
+                let _ = tell.send(format!("{:?}", press.ok()?.Button()?));
+                Ok(())
+            },
+        ))?;
+        controls.PlaybackPositionChangeRequested(&TypedEventHandler::new(
+            move |_,
+                  press: windows::core::Ref<
+                '_,
+                windows::Media::PlaybackPositionChangeRequestedEventArgs,
+            >| {
+                let _ = tell_place.send(format!(
+                    "to {}",
+                    press.ok()?.RequestedPlaybackPosition()?.Duration
+                ));
+                Ok(())
+            },
+        ))?;
+        controls.SetIsEnabled(true)?;
+        controls.SetIsPlayEnabled(true)?;
+        controls.SetIsPauseEnabled(true)?;
+        controls.SetIsNextEnabled(true)?;
+        controls.SetPlaybackStatus(MediaPlaybackStatus::Playing)?;
+        let song = controls.DisplayUpdater()?;
+        song.SetType(MediaPlaybackType::Music)?;
+        song.MusicProperties()?.SetTitle(h!("Crosstune's own"))?;
+        song.MusicProperties()?.SetArtist(h!("Artist"))?;
+        song.MusicProperties()?.SetAlbumTitle(h!("Album"))?;
+        song.Update()?;
+        let place = SystemMediaTransportControlsTimelineProperties::new()?;
+        place.SetEndTime(TimeSpan {
+            Duration: 200 * SECOND,
+        })?;
+        place.SetMaxSeekTime(TimeSpan {
+            Duration: 200 * SECOND,
+        })?;
+        place.SetPosition(TimeSpan {
+            Duration: 30 * SECOND,
+        })?;
+        controls.UpdateTimelineProperties(&place)?;
+        Ok((player, pressed))
+    }
+
+    /// The song above as Windows lists it, which takes a moment.
+    fn listed(players: &Players) -> Session {
+        let started = Instant::now();
+        loop {
+            let sessions = async_io::block_on(players.sessions());
+            let own = sessions.iter().flatten().find(|session| {
+                session.title == "Crosstune's own" && session.position_ms.is_some()
+            });
+            if let Some(own) = own {
+                return own.clone();
+            }
+            assert!(started.elapsed() < Duration::from_secs(20), "{sessions:?}");
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    #[test]
+    fn reads_a_player_and_presses_its_buttons() {
+        let (_player, pressed) = play().unwrap();
+        let players = Players::default();
+        let first = listed(&players);
+        assert_eq!(
+            (first.artist.as_str(), first.album.as_str(), first.playing),
+            ("Artist", "Album", true)
+        );
+        assert_eq!(
+            (first.duration_ms, first.browser, first.app.is_empty()),
+            (Some(200_000), false, false)
+        );
+        assert_eq!(
+            (first.can.play, first.can.next, first.can.previous),
+            (true, true, false)
+        );
+        thread::sleep(Duration::from_secs(1));
+        let moved = listed(&players).position_ms.unwrap() - first.position_ms.unwrap();
+        assert!((900..2_500).contains(&moved), "{moved}");
+
+        let press = |action| {
+            async_io::block_on(players.control(&first.id, action)).unwrap();
+            pressed.recv_timeout(Duration::from_secs(5)).unwrap()
+        };
+        assert_eq!(
+            press(Action::Toggle),
+            "SystemMediaTransportControlsButton(1)"
+        );
+        assert_eq!(press(Action::Next), "SystemMediaTransportControlsButton(6)");
+        assert_eq!(press(Action::Seek(60_000)), format!("to {}", 60 * SECOND));
+
+        let gone = async_io::block_on(players.control("nobody", Action::Next));
+        assert_eq!(gone, Err(Error::Failed("nobody isn't a player".into())));
+    }
+}

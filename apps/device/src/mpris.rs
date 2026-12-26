@@ -769,7 +769,7 @@ pub mod tests {
     fn a_player_that_left_is_forgotten() {
         let mut memory = Memory::default();
         look(&mut memory, vec![("a", Some(answer("A", spotify())))], 0);
-        assert_eq!(memory.worth_asking(vec![]), [String::new(); 0]);
+        assert!(memory.worth_asking(vec![]).is_empty());
         assert_eq!(look(&mut memory, vec![], 1_000), []);
     }
 
