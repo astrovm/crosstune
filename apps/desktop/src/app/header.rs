@@ -12,15 +12,13 @@ use gpui_kit::*;
 
 impl Crosstune {
     pub(super) fn header(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        // Some Linux desktops give every window a title bar of their own.
-        let has_own_bar = !cfg!(target_os = "linux") || matches!(window.window_decorations(), Decorations::Client { .. });
         let goes_back = self.page == Page::Settings || !self.shown.is_empty();
         let is_listening = self.is_listening();
         div()
             .flex()
             .flex_col()
             .flex_none()
-            .when(has_own_bar, |top| {
+            .when(has_own_bar(std::env::consts::OS, window.window_decorations()), |top| {
                 top.child(TitleBar::new().child(div().text_sm().text_color(cx.theme().muted_foreground).child(self.text(Phrase::AppName))))
             })
             .child(
@@ -37,7 +35,9 @@ impl Crosstune {
                         )
                     })
                     .when(self.page == Page::Settings, |row| {
-                        row.child(div().px_2().text_lg().font_weight(FontWeight::SEMIBOLD).child(self.text(Phrase::SettingsTitle)))
+                        let says = self.text(Phrase::SettingsTitle);
+                        let title = div().id("title").test_support().role(Role::Heading).aria_label(says);
+                        row.child(title.px_2().text_lg().font_weight(FontWeight::SEMIBOLD).child(says))
                     })
                     .when(self.page == Page::Songs, |row| {
                         row.child(
@@ -123,4 +123,22 @@ pub(super) fn passing_word(says: &'static str, cx: &App) -> impl IntoElement {
             .text_sm()
             .child(says),
     )
+}
+
+/// Whether the app draws the window's title bar on this system. Some Linux desktops give every window one of their own.
+fn has_own_bar(system: &str, decorations: Decorations) -> bool {
+    system != "linux" || matches!(decorations, Decorations::Client { .. })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_own_bar;
+    use gpui_kit::{Decorations, Tiling};
+
+    #[test]
+    fn a_window_has_one_title_bar() {
+        let own = Decorations::Client { tiling: Tiling::default() };
+        assert!(has_own_bar("linux", own) && !has_own_bar("linux", Decorations::Server));
+        assert!(has_own_bar("macos", Decorations::Server) && has_own_bar("windows", Decorations::Server));
+    }
 }

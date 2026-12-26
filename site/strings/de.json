@@ -62,7 +62,7 @@
   "privacy_link": "Datenschutzerklärung",
   "language_label": "Sprache",
   "privacy_title": "Datenschutzerklärung von Crosstune",
-  "updated": "Zuletzt aktualisiert: 14. Dezember 2026",
+  "updated": "Zuletzt aktualisiert: 26. Dezember 2026",
   "short_h2": "Kurz gesagt",
   "short_items": [
     "Kein Konto, keine Werbung, keine Analysen.",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "Crosstune ist eine Android-App von astrovm, die Musik-Links in der App deiner Wahl öffnet und die Songtexte dessen zeigt, was du hörst. Diese Seite sagt, was die App nutzt und wohin es geht."
+      "Crosstune ist eine App von astrovm für Android, Computer und iPhone, die Musik-Links in der App deiner Wahl öffnet und die Songtexte dessen zeigt, was du hörst. Diese Seite sagt, was die App nutzt und wohin es geht."
     ],
     [
       "h2",
@@ -177,6 +177,14 @@
     [
       "p",
       "Crosstune nutzt das Internet und den Netzwerkstatus, um zu erkennen, wann du offline bist. Es fragt beim ersten Erkennen eines Songs oder Öffnen von Songtexten nach dem Mikrofon. Der Benachrichtigungszugriff lässt Songtexte deiner Musik folgen. Schwebende Songtexte fragen nach der Einblendung über anderen Apps und nach einer Benachrichtigung. Übungserinnerungen fragen nach Benachrichtigungen und stellen ihren täglichen Wecker nach einem Neustart neu. Crosstune fragt nicht nach Standort, Kamera, Kontakten oder Werbe-ID. Mit Shizuku oder Root ändert es nur diese Einstellungen für Crosstune und lässt Songtexte hören, was Musik-Apps abspielen. Integrierte Anfragen nutzen HTTPS, wähle also für ein eigenes Ziel eine HTTPS-Adresse."
+    ],
+    [
+      "h2",
+      "Auf einem Computer oder iPhone"
+    ],
+    [
+      "p",
+      "Crosstune für Computer und für das iPhone lesen Links, finden Songs und Songtexte, übersetzen Zeilen und erkennen Songs mit den oben genannten Diensten und senden ihnen dasselbe. Sie haben keine Akkorde, Übungskarten, kein ChatGPT und keine Problemberichte, dafür geht also nichts hinaus. Deine Einstellungen und was gefunden wurde bleiben auf dem Gerät. Auf einem Computer sieht die App über die Mediensteuerung des Systems, welcher Song läuft, auf einem Mac in Spotify und Musik. Auf einem iPhone sieht sie, was die App Musik spielt, wenn du es erlaubst. Titel und Künstler des Songs gehen wie oben an die Songtextdienste. Einmal am Tag fragt die Computer-App außerdem GitHub nach der Nummer ihrer neuesten Version."
     ],
     [
       "h2",

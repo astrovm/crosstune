@@ -14,7 +14,7 @@ use gpui_kit::*;
 use std::rc::Rc;
 
 /// The licences of all in the app, or nothing in one that isn't packed.
-const LICENSES: &str = include_str!(concat!(env!("OUT_DIR"), "/licenses.html"));
+pub(super) const LICENSES: &str = include_str!(concat!(env!("OUT_DIR"), "/licenses.html"));
 const PRIVACY: &str = "https://crosstune.cc/privacy/";
 const CODE: &str = "https://github.com/astrovm/crosstune";
 
@@ -70,10 +70,8 @@ impl Crosstune {
             let is_now = now.translate_into.as_deref() == Some(one);
             choice(own_name(one), is_now, move |settings| settings.translate_into = Some(one.to_string()))
         }));
-        let sizes = WORDS_SCALES.map(|one| {
-            let is_now = (now.words_scale - one).abs() < 0.01;
-            choice(format!("{:.0}%", one * 100.), is_now, move |settings| settings.words_scale = one)
-        });
+        let sizes = WORDS_SCALES
+            .map(|one| choice(format!("{:.0}%", one * 100.), now.words_scale == one, move |settings| settings.words_scale = one));
         div()
             .id("settings-page")
             .flex_1()

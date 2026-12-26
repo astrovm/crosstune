@@ -62,7 +62,7 @@
   "privacy_link": "Informativa sulla privacy",
   "language_label": "Lingua",
   "privacy_title": "Informativa sulla privacy di Crosstune",
-  "updated": "Ultimo aggiornamento: 14 dicembre 2026",
+  "updated": "Ultimo aggiornamento: 26 dicembre 2026",
   "short_h2": "In breve",
   "short_items": [
     "Nessun account, pubblicità o analisi.",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "Crosstune è un'app Android di astrovm che apre i link musicali nell'app che scegli e mostra il testo di ciò che ascolti. Questa pagina dice cosa usa l'app e dove va."
+      "Crosstune è un'app di astrovm per Android, computer e iPhone che apre i link musicali nell'app che scegli e mostra il testo di ciò che ascolti. Questa pagina dice cosa usa l'app e dove va."
     ],
     [
       "h2",
@@ -177,6 +177,14 @@
     [
       "p",
       "Crosstune usa internet e lo stato della rete, per sapere quando sei offline. Chiede il microfono la prima volta che dai un nome a un brano o apri il testo. L'accesso alle notifiche lascia che il testo segua la tua musica. Il testo fluttuante chiede di mostrarsi sopra le altre app e di mostrare una notifica. I promemoria degli esercizi chiedono di mostrare notifiche e reimpostano la sveglia quotidiana dopo un riavvio. Crosstune non chiede posizione, fotocamera, contatti o ID pubblicità. Con Shizuku o root, cambia solo queste impostazioni per Crosstune, e lascia che i testi sentano ciò che riproducono le app di musica. Le richieste integrate usano HTTPS, quindi scegli un indirizzo HTTPS per una destinazione personalizzata."
+    ],
+    [
+      "h2",
+      "Su un computer o un iPhone"
+    ],
+    [
+      "p",
+      "Crosstune per computer e per iPhone leggono i link, trovano brani e testi, traducono i versi e riconoscono i brani con i servizi indicati sopra, e inviano loro le stesse cose. Non hanno accordi, schede di esercizio, ChatGPT o segnalazioni di problemi, quindi per questi non parte nulla. Le tue impostazioni e ciò che è stato trovato restano sul dispositivo. Su un computer l'app vede quale brano è in riproduzione dai controlli multimediali del sistema, o in Spotify e Musica su un Mac. Su un iPhone vede ciò che riproduce l'app Musica, se lo permetti. Il titolo e l'artista del brano vanno ai servizi dei testi, come sopra. Una volta al giorno l'app per computer chiede anche a GitHub il numero della sua versione più recente."
     ],
     [
       "h2",

@@ -131,6 +131,7 @@ impl Finder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::destination::named;
     use crate::kept::tests::Paper;
     use crate::languages::Told;
     use crate::replay::{Replay, answer};
@@ -174,6 +175,20 @@ mod tests {
         assert_eq!(songs.iter().map(|song| song.title.as_str()).collect::<Vec<_>>(), ["Typed"]);
         assert_eq!(web.run(finder.find("https://example.com/page")), Found::Problem(Failure::InvalidUrl));
         assert_eq!(web.run(finder.find("https://www.deezer.com/track/9")), Found::Problem(Failure::NotFound));
+    }
+
+    #[test]
+    fn a_song_that_wasnt_there_is_looked_for_again_after_half_an_hour() {
+        let web = web(&[("api.deezer.com", json!({"data": []}))]);
+        let finder = finder(&web);
+        let item = named(Song { length_ms: Some(200_000), ..Song::new("Song", "Band") });
+        let asks = |after_minutes: u64| {
+            web.run(web.sleep(after_minutes * 60_000));
+            let before = web.asked().len();
+            assert!(web.run(finder.opening(Service::Deezer, &item, None)).is_missing);
+            web.asked().len() > before
+        };
+        assert_eq!([0, 0, 29, 2, 1].map(asks), [true, false, false, true, false]);
     }
 
     #[test]

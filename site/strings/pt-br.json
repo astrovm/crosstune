@@ -62,7 +62,7 @@
   "privacy_link": "Política de privacidade",
   "language_label": "Idioma",
   "privacy_title": "Política de privacidade do Crosstune",
-  "updated": "Última atualização: 14 de dezembro de 2026",
+  "updated": "Última atualização: 26 de dezembro de 2026",
   "short_h2": "Em resumo",
   "short_items": [
     "Sem conta, anúncios ou análises.",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "O Crosstune é um app para Android desenvolvido por astrovm que abre links de música no app que você escolher e mostra a letra do que você toca. Esta página diz o que o app usa e para onde isso vai."
+      "O Crosstune é um app para Android, computador e iPhone desenvolvido por astrovm que abre links de música no app que você escolher e mostra a letra do que você toca. Esta página diz o que o app usa e para onde isso vai."
     ],
     [
       "h2",
@@ -177,6 +177,14 @@
     [
       "p",
       "O Crosstune usa a internet e o estado da rede, para saber quando você está offline. Ele pede o microfone na primeira vez que você reconhece uma música ou abre a letra. O acesso a notificações deixa a letra acompanhar sua música. A letra flutuante pede para aparecer sobre outros apps e para mostrar uma notificação. Os lembretes de prática pedem para mostrar notificações e definem de novo o alarme diário depois de uma reinicialização. O Crosstune não pede sua localização, câmera, contatos nem ID de publicidade. Com Shizuku ou root, ele só muda essas configurações para o Crosstune e deixa a letra ouvir o que os apps de música tocam. As solicitações embutidas usam HTTPS, então escolha um endereço HTTPS para um destino personalizado."
+    ],
+    [
+      "h2",
+      "No computador ou no iPhone"
+    ],
+    [
+      "p",
+      "O Crosstune para computador e o para iPhone leem links, buscam músicas e letras, traduzem versos e reconhecem músicas com os serviços acima, e enviam a eles as mesmas coisas. Eles não têm cifras, cartões de prática, ChatGPT nem relatos de problemas, então nada sai por causa disso. Suas configurações e o que foi encontrado ficam no aparelho. No computador, o app vê qual música toca pelos controles de mídia do sistema, ou no Spotify e no Música em um Mac. No iPhone, ele vê o que o app Música toca, se você permitir. O título e o artista da música vão para os serviços de letras, como acima. Uma vez por dia, o app para computador também pergunta ao GitHub o número da sua versão mais nova."
     ],
     [
       "h2",

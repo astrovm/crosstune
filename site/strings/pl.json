@@ -62,7 +62,7 @@
   "privacy_link": "Polityka prywatności",
   "language_label": "Język",
   "privacy_title": "Polityka prywatności Crosstune",
-  "updated": "Ostatnia aktualizacja: 14 grudnia 2026",
+  "updated": "Ostatnia aktualizacja: 26 grudnia 2026",
   "short_h2": "W skrócie",
   "short_items": [
     "Bez konta, reklam i analityki.",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "Crosstune to aplikacja na Androida od astrovm. Otwiera linki muzyczne w wybranej przez Ciebie aplikacji i pokazuje tekst tego, co grasz. Ta strona mówi, z czego korzysta aplikacja i dokąd to trafia."
+      "Crosstune to aplikacja od astrovm na Androida, komputery i iPhone'a. Otwiera linki muzyczne w wybranej przez Ciebie aplikacji i pokazuje tekst tego, co grasz. Ta strona mówi, z czego korzysta aplikacja i dokąd to trafia."
     ],
     [
       "h2",
@@ -177,6 +177,14 @@
     [
       "p",
       "Crosstune używa internetu i stanu sieci, by wiedzieć, kiedy jesteś offline. Prosi o mikrofon przy pierwszym rozpoznawaniu utworu lub otwarciu tekstu. Dostęp do powiadomień pozwala tekstowi podążać za Twoją muzyką. Pływający tekst prosi o wyświetlanie nad innymi aplikacjami i o powiadomienie. Przypomnienia o ćwiczeniach proszą o pokazywanie powiadomień i ustawiają codzienny alarm ponownie po restarcie. Crosstune nie prosi o Twoją lokalizację, aparat, kontakty ani identyfikator reklamowy. Z Shizuku lub rootem tylko zmienia te ustawienia dla Crosstune i pozwala tekstowi słyszeć, co grają aplikacje muzyczne. Wbudowane zapytania używają HTTPS, więc dla własnego miejsca docelowego wybierz adres HTTPS."
+    ],
+    [
+      "h2",
+      "Na komputerze lub iPhonie"
+    ],
+    [
+      "p",
+      "Crosstune na komputery i na iPhone'a odczytuje linki, znajduje utwory i teksty, tłumaczy wersy i rozpoznaje utwory za pomocą usług wymienionych powyżej i wysyła im to samo. Nie ma tam akordów, kart do ćwiczeń, ChatGPT ani zgłoszeń problemów, więc nic w związku z nimi nie wychodzi. Ustawienia i to, co znaleziono, zostają na urządzeniu. Na komputerze aplikacja widzi, który utwór gra, przez systemowe sterowanie multimediami, a na Macu w Spotify i Muzyce. Na iPhonie widzi, co odtwarza aplikacja Muzyka, jeśli na to pozwolisz. Tytuł i wykonawca utworu trafiają do usług z tekstami, jak wyżej. Raz dziennie aplikacja na komputery pyta też GitHub o numer swojej najnowszej wersji."
     ],
     [
       "h2",

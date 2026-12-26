@@ -147,15 +147,10 @@ jobs:
       - name: Open it on Linux
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y -q ./target/package/crosstune_*.deb imagemagick xvfb mesa-vulkan-drivers
-          cat > "$RUNNER_TEMP/open.sh" <<'EOF'
-          "$1" & app=$!
-          sleep 10
-          import -window root "$2"
-          kill "$app"
-          EOF
-          xvfb-run -a dbus-run-session -- bash -e "$RUNNER_TEMP/open.sh" crosstune "$RUNNER_TEMP/open-deb.png"
-          xvfb-run -a dbus-run-session -- bash -e "$RUNNER_TEMP/open.sh" "$(ls target/package/*.AppImage)" "$RUNNER_TEMP/open-appimage.png"
+          sudo apt-get install -y -q ./target/package/crosstune_*.deb imagemagick mesa-vulkan-drivers openbox x11-utils xdotool xvfb
+          open() { xvfb-run -a dbus-run-session -- bash -c 'openbox & exec package/linux/open.sh "$@"' open "$@"; }
+          open crosstune "$RUNNER_TEMP/open-deb.png"
+          open "$(ls target/package/*.AppImage)" "$RUNNER_TEMP/open-appimage.png"
 
       - name: Open it on Windows
         if: runner.os == 'Windows'

@@ -1,5 +1,6 @@
 //! The window as it's used: typed in, clicked, and read by what each part says it is.
 
+use super::settings_page::LICENSES;
 use super::*;
 use crate::finder::finder;
 use crate::pretend::{Desk, Folder, Paper, Pretend};
@@ -67,7 +68,7 @@ impl App {
             outside: web.clone(),
             updates: Arc::new(Paper::default()),
             folder: folder.path().to_path_buf(),
-            locales: vec!["en-US".to_string()],
+            locales: vec!["en-US".to_string(), "es-AR".to_string()],
         };
         let mut app = None;
         let window = cx.open_window(size(px(440.), px(760.)), |window, cx| {
@@ -127,6 +128,17 @@ impl App {
 
     fn says(&self, id: impl Into<ElementId>, cx: &mut TestAppContext) -> Option<String> {
         self.on(cx, |window, _| window.try_find(id).and_then(|part| part.label().map(str::to_string)))
+    }
+
+    /// What the field asks for while it's empty.
+    fn asks(&self, cx: &mut TestAppContext) -> Option<String> {
+        self.on(cx, |window, _| window.find("find").placeholder().map(str::to_string))
+    }
+
+    /// Those marked as chosen in the menu that's open.
+    fn marked(&self, among: &[&str], cx: &mut TestAppContext) -> Vec<String> {
+        let is_marked = |says: &&&str| self.on(cx, |window, _| window.within("popup-menu").find_by_label(says).checked() == Some(true));
+        among.iter().filter(is_marked).map(ToString::to_string).collect()
     }
 
     fn song(&self, cx: &mut TestAppContext) -> Option<String> {
@@ -202,15 +214,6 @@ fn a_song_is_searched_and_opened(cx: &mut TestAppContext) {
     cx.executor().advance_clock(SAID_FOR);
     app.settle(cx);
     assert_eq!(app.says("said", cx), None);
-    // One that's found opens at once, whatever's chosen for those that aren't.
-    for chosen in [NotFound::Ask, NotFound::Original, NotFound::Search] {
-        cx.update(|cx| cx.open_url("about:blank"));
-        app.app.update(cx, |this, cx| {
-            this.settings.not_found = chosen;
-            this.open(cx);
-        });
-        assert_eq!(cx.opened_url().as_deref(), Some(LINK), "{chosen:?}");
-    }
     // Back to the songs, then to the words.
     app.click("back", cx);
     assert_eq!(app.says(("song", 0_usize), cx).as_deref(), Some("Song, Band"));
@@ -221,6 +224,7 @@ fn a_song_is_searched_and_opened(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_link_shows_what_it_is_to(cx: &mut TestAppContext) {
     let app = App::open("link", "", cx);
+    assert_eq!(app.asks(cx).as_deref(), Some("Link or song"));
     app.type_in(LINK, cx);
     assert_eq!(app.song(cx).as_deref(), Some("Song"));
     assert_eq!(cx.opened_url(), None);
@@ -229,6 +233,25 @@ fn a_link_shows_what_it_is_to(cx: &mut TestAppContext) {
     app.pick("Deezer", cx);
     assert!(app.kept().contains(r#""service": "DEEZER""#), "{}", app.kept());
     app.click("open", cx);
+    assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+}
+
+#[gpui_kit::test]
+fn a_song_can_be_opened_before_its_known_where(cx: &mut TestAppContext) {
+    let app = App::open("early", r#"{"service":"DEEZER"}"#, cx);
+    app.type_in(LINK, cx);
+    app.app.update(cx, |this, cx| {
+        if let Some(card) = this.card() {
+            card.opening = None;
+        }
+        this.look_for_opening(cx);
+    });
+    app.on(cx, |window, cx| {
+        window.render_frame(cx);
+        window.click("open", cx);
+    });
+    assert_eq!(cx.opened_url(), None);
+    app.settle(cx);
     assert_eq!(cx.opened_url().as_deref(), Some(LINK));
 }
 
@@ -242,6 +265,10 @@ fn an_albums_songs_open_on_their_own(cx: &mut TestAppContext) {
     app.click("back", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Album"));
     // It's known where it opens, so nothing's looked for again.
+    app.app.update(cx, |this, cx| {
+        this.look_for_opening(cx);
+        assert!(this.waits.opening.is_none());
+    });
     app.web.go_offline(true);
     app.click("open", cx);
     assert_eq!(cx.opened_url().as_deref(), Some("https://www.deezer.com/album/7"));
@@ -274,6 +301,22 @@ fn a_service_without_it_offers_the_rest(cx: &mut TestAppContext) {
         });
         app.settle(cx);
     };
+    app.app.update(cx, |this, _| {
+        if let Some(card) = this.card() {
+            let url = "https://tidal.com/album/9".to_string();
+            card.opening = Some(Opening { url, how: How::Matched, is_unsure: false, is_missing: false, retry: None });
+        }
+    });
+    app.click("copy", cx);
+    assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("https://tidal.com/album/9"));
+    for chosen in [NotFound::Ask, NotFound::Original, NotFound::Search] {
+        cx.update(|cx| cx.open_url("about:blank"));
+        app.app.update(cx, |this, cx| {
+            this.settings.not_found = chosen;
+            this.open(cx);
+        });
+        assert_eq!(cx.opened_url().as_deref(), Some("https://tidal.com/album/9"), "{chosen:?}");
+    }
     missing(&app, cx);
     assert_eq!(app.says("missing", cx).as_deref(), Some("Not on TIDAL"));
     app.click("original", cx);
@@ -286,8 +329,9 @@ fn a_service_without_it_offers_the_rest(cx: &mut TestAppContext) {
     for (chosen, opened) in [
         (NotFound::Original, "https://www.deezer.com/album/7"),
         (NotFound::Search, "https://listen.tidal.com/search?q=album"),
-        (NotFound::Ask, "https://listen.tidal.com/search?q=album"),
+        (NotFound::Ask, "about:blank"),
     ] {
+        cx.update(|cx| cx.open_url("about:blank"));
         app.app.update(cx, |this, cx| {
             this.settings.not_found = chosen;
             this.open(cx);
@@ -465,6 +509,7 @@ fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
     app.desk.plays(vec![session(true)]);
     app.look(cx);
     assert_eq!(app.says("playing", cx).as_deref(), Some("Tune, Singer"));
+    assert_eq!(app.app.read_with(cx, |this, cx| this.slider.read(cx).value()), SliderValue::Single(0.25));
     assert_eq!(app.says("play", cx).as_deref(), Some("Pause"));
     app.click("play", cx);
     // It shows before the player says so.
@@ -483,15 +528,24 @@ fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
     });
     app.settle(cx);
     assert_eq!(app.desk.pressed().last(), Some(&Action::Seek(100_000)));
+    app.app.update(cx, |this, _| this.cover = Some("https://covers.example/2.jpg".to_string()));
     app.click("playing", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Tune"));
+    let cover = app.app.update(cx, |this, _| this.card().and_then(|card| card.item.song.artwork.clone()));
+    assert_eq!(cover.as_deref(), Some("https://covers.example/2.jpg"));
     // A player that's gone or can't be moved changes nothing here.
     app.desk.gets_stuck();
     app.click("next", cx);
     assert_eq!(app.desk.pressed().last(), Some(&Action::Next));
-    app.desk.plays(vec![Session { can: Can::default(), ..session(true) }]);
+    let far = |app: &App, cx: &mut TestAppContext| app.on(cx, |window, _| window.try_find("progress").and_then(|bar| bar.numeric_value()));
+    assert_eq!(far(&app, cx), None);
+    app.desk.plays(vec![Session { can: Can::default(), ..session(false) }]);
     app.look(cx);
     assert_eq!(app.says("playing", cx).as_deref(), Some("Tune, Singer"));
+    assert_eq!(far(&app, cx), Some(25.));
+    app.desk.plays(vec![Session { can: Can::default(), duration_ms: Some(0), ..session(false) }]);
+    app.look(cx);
+    assert_eq!(far(&app, cx), None);
     app.desk.plays(Vec::new());
     app.look(cx);
     assert_eq!(app.says("playing", cx), None);
@@ -543,7 +597,12 @@ fn settings_are_chosen_and_kept(cx: &mut TestAppContext) {
     app.click("settings", cx);
     assert_eq!(app.says("service", cx).as_deref(), Some("Music app: Choose app"));
     assert_eq!(app.says("link-opens", cx), None);
+    assert_eq!(app.says("title", cx).as_deref(), Some("Settings"));
     app.click("service", cx);
+    assert!(app.marked(&["Deezer", "Qobuz"], cx).is_empty());
+    app.pick("Qobuz", cx);
+    app.click("service", cx);
+    assert_eq!(app.marked(&["Deezer", "Qobuz"], cx), ["Qobuz"]);
     app.pick("Qobuz", cx);
     assert_eq!(app.says("link-opens", cx).as_deref(), Some("When I open a link: Play it in Qobuz"));
     for (setting, picked, said) in [
@@ -569,6 +628,8 @@ fn settings_are_chosen_and_kept(cx: &mut TestAppContext) {
     assert_eq!(chosen, (Some(Service::Qobuz), LinkOpens::Here, NotFound::Search, Some("es")));
     app.click("privacy", cx);
     assert_eq!(cx.opened_url().as_deref(), Some("https://crosstune.cc/privacy/"));
+    // Only a release has them.
+    assert_eq!(app.says("licenses", cx).is_none(), LICENSES.is_empty());
     let page = app.folder.path().join("licenses.html");
     app.app.update(cx, |this, cx| this.show_licenses(cx));
     assert!(page.is_file() && cx.opened_path() == Some(page.clone()));
@@ -577,7 +638,14 @@ fn settings_are_chosen_and_kept(cx: &mut TestAppContext) {
     app.app.update(cx, |this, cx| this.show_licenses(cx));
     assert!(!page.exists() && std::fs::remove_file(app.folder.path()).is_ok());
     app.click("back", cx);
-    assert!(app.says("find", cx).is_some());
+    assert_eq!((app.asks(cx).as_deref(), app.says("title", cx)), (Some("Link o canción"), None));
+    // Its own language is the one spoken where the person is.
+    app.app.update(cx, |this, _| {
+        for (language, into) in [("es", "es-AR"), ("en", "en-US"), ("de", "de")] {
+            (this.settings.language, this.settings.translate_into) = (Some(language.to_string()), None);
+            assert_eq!(this.reading().into, into);
+        }
+    });
 }
 
 #[gpui_kit::test]
@@ -639,6 +707,10 @@ fn the_words_are_read_in_latin_letters_and_translated(cx: &mut TestAppContext) {
     }
     app.click("back", cx);
     assert_eq!(says(&app, cx), "Привет, мир\nHola, mundo");
+    // It's there already, so it stays while the lines change around it.
+    app.on(cx, |window, cx| window.click("latin", cx));
+    app.on(cx, |window, cx| window.render_frame(cx));
+    assert_eq!(says(&app, cx), "Привет, мир\nPrivet, mir\nHola, mundo");
 }
 
 #[gpui_kit::test]
@@ -737,9 +809,11 @@ fn a_heard_songs_words_follow_it(cx: &mut TestAppContext) {
     let app = App::open("heard-words", "", cx);
     app.desk.hears(Ok(tone()));
     app.click("listen", cx);
+    // The song goes on until they're asked for.
+    app.pass(Duration::from_millis(1500), cx);
     app.click("words", cx);
     assert_eq!(app.line(0, cx), Some(("One line".to_string(), true)));
-    app.pass(Duration::from_secs(2), cx);
+    app.pass(Duration::from_secs(1), cx);
     assert_eq!(app.lit(cx), Some(1));
     // It plays on something else, which can't be moved from here.
     app.click(("line", 0_usize), cx);

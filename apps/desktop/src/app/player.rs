@@ -7,11 +7,11 @@ use crate::playing::Playing;
 use crate::texts::Phrase;
 use crosstune_device::Action;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::progress::Progress;
 use gpui_kit::component::slider::Slider;
-use gpui_kit::component::{ActiveTheme, Disableable};
+use gpui_kit::component::{ActiveTheme, Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use std::time::Instant;
 
 impl Crosstune {
     pub(super) fn player_bar(&self, _: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
@@ -64,7 +64,7 @@ impl Crosstune {
                                 .gap_3()
                                 .cursor_pointer()
                                 .tab_index(0)
-                                .child(cover(self.cover.as_deref(), 44., cx))
+                                .child(cover(self.cover.as_deref(), 44., 6., cx))
                                 .child(names(&song.title, &song.artist, cx))
                                 .on_click(cx.listener(|this, _, _, cx| this.show_playing(cx))),
                         )
@@ -75,12 +75,16 @@ impl Crosstune {
 
     /// How far into the song it is, which can be moved when the player lets it.
     fn progress(&self, playing: &Playing, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let known = playing.position_ms(Instant::now()).zip(playing.session.duration_ms).filter(|(_, length)| *length > 0);
+        let now = cx.background_executor().now();
+        let known = playing.position_ms(now).zip(playing.session.duration_ms).filter(|(_, length)| *length > 0);
         div().h(px(if playing.session.can.seek { 16. } else { 3. })).flex().items_center().when_some(known, |row, (position, length)| {
+            let says = self.text(Phrase::LyricsPlay);
             if playing.session.can.seek {
-                row.px_3().child(Slider::new(&self.slider).accessibility_label(self.text(Phrase::LyricsPlay)))
+                row.px_3().child(Slider::new(&self.slider).accessibility_label(says))
             } else {
-                row.child(div().h_full().w(relative(position as f32 / length as f32)).bg(cx.theme().primary))
+                row.child(
+                    Progress::new("progress").with_size(px(3.)).value(position as f32 * 100. / length as f32).accessibility_label(says),
+                )
             }
         })
     }

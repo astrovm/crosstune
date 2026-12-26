@@ -9,7 +9,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -34,7 +34,7 @@ impl Crosstune {
                 .rounded(cx.theme().radius)
                 .cursor_pointer()
                 .hover(|row| row.bg(cx.theme().accent))
-                .child(cover(song.artwork.as_deref(), 44., cx))
+                .child(cover(song.artwork.as_deref(), 44., 6., cx))
                 .child(names(&song.title, &song.artist, cx))
                 .tab_index(0)
                 .on_click(cx.listener(move |this, _, _, cx| this.show_song(picked.clone(), None, cx)))
@@ -61,7 +61,7 @@ impl Crosstune {
                     .items_center()
                     .gap_4()
                     .py_4()
-                    .child(cover(song.artwork.as_deref(), 200., cx))
+                    .child(cover(song.artwork.as_deref(), 200., 16., cx))
                     .child(
                         div()
                             .id("item")
@@ -172,10 +172,10 @@ pub(super) fn names(title: &str, artist: &str, cx: &App) -> Div {
         .child(div().truncate().text_sm().text_color(cx.theme().muted_foreground).child(artist.to_string()))
 }
 
-/// A cover of this size, or a note where there's none.
-pub(super) fn cover(address: Option<&str>, size: f32, cx: &App) -> Div {
-    let note = move || Icon::new(IconName::Music).with_size(px(size * 0.4));
-    let radius = px((size * 0.12).clamp(6., 16.));
+/// A cover of this size, its corners this round, or a note where there's none.
+pub(super) fn cover(address: Option<&str>, size: f32, radius: f32, cx: &App) -> Div {
+    let note = || Icon::new(IconName::Music).size_2_5();
+    let radius = px(radius);
     let (ground, faint) = (cx.theme().secondary, cx.theme().muted_foreground);
     let square = div()
         .flex()
