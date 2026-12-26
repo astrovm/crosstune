@@ -707,6 +707,10 @@ fn the_words_are_read_in_latin_letters_and_translated(cx: &mut TestAppContext) {
     }
     app.click("back", cx);
     assert_eq!(says(&app, cx), "Привет, мир\nHola, mundo");
+    // It's there already, so it stays while the lines change around it.
+    app.on(cx, |window, cx| window.click("latin", cx));
+    app.on(cx, |window, cx| window.render_frame(cx));
+    assert_eq!(says(&app, cx), "Привет, мир\nPrivet, mir\nHola, mundo");
 }
 
 #[gpui_kit::test]
