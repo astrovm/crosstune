@@ -2456,4 +2456,10 @@ Singing to the morning light</div>"""
         // Trimmed, every other way of writing it is empty: no page to open and no search for the singer alone.
         assertEquals(urls.toString(), 1, urls.size)
     }
+
+    @Test
+    fun aSpaceAPageWritesByNameStaysBetweenItsWords() {
+        assertEquals("one two\u2002three\u2003four\u2009five\tsix seven", ChordFinder.unescape("one two&ensp;three&emsp;four&thinsp;five&Tab;six&NewLine;seven"))
+        assertEquals("\u00A0 &none; „weiß“", ChordFinder.unescape("&nbsp; &none; &bdquo;wei&szlig;&ldquo;"))
+    }
 }

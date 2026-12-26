@@ -4,7 +4,7 @@ use super::{Directory, Guide, LinkedArtist, Lookup, Match, Matcher, Retry, Waits
 use crate::Song;
 use crate::json::Json;
 use crate::links::Link;
-use crate::recorded::{read, unescaped};
+use crate::recorded::readings;
 use crate::replay::{Replay, compare, read_link, read_song, write_song};
 use crate::services::Service;
 use crate::web_access::{Trouble, Waiting};
@@ -110,11 +110,7 @@ fn target(scene: &Value) -> Option<Service> {
 
 #[test]
 fn lookups_find_what_the_app_finds() -> std::io::Result<()> {
-    let file = read("readings")?;
-    let read = file.lines().skip(1).filter_map(|line| line.split_once('\t'));
-    let known: HashMap<_, _> =
-        read.map(|(text, typed)| (unescaped(text), if typed == "=" { unescaped(text) } else { unescaped(typed) })).collect();
-    let readings = Arc::new(known);
+    let readings = Arc::new(readings("typed")?);
     let found =
         |scene: &Value, web: &Arc<Replay>, told: &Arc<Told>| {
             let given = &scene["given"];

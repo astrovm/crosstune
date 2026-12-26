@@ -3,6 +3,9 @@
 mod apis;
 mod cut_title;
 pub mod destination;
+mod entities;
+mod gbk;
+mod hangul;
 mod json;
 mod kana;
 pub mod kept;
@@ -10,6 +13,7 @@ pub mod labels;
 pub mod languages;
 pub mod latin;
 pub mod links;
+pub mod lyrics;
 pub mod matcher;
 pub mod musicbrainz;
 pub mod names;

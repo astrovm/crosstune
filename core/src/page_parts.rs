@@ -89,6 +89,16 @@ impl PageParts {
         Self { tag_end: None, ..Self::of_tag(open, close) }
     }
 
+    /// An opening tag alone, from `open` to its ">", with `holds` in it.
+    pub(crate) fn tag_with(open: Pattern, holds: &'static str) -> Self {
+        Self { open, close: None, tag_end: Some(">"), holds: Some(holds), without: None, one_line: false }
+    }
+
+    /// Its opening tag has to end with `tag_end`, at the first of its first letter.
+    pub(crate) fn whose_tag_ends(self, tag_end: &'static str) -> Self {
+        Self { tag_end: Some(tag_end), ..self }
+    }
+
     pub(crate) fn without(self, letter: char) -> Self {
         Self { without: Some(letter), ..self }
     }
@@ -125,9 +135,9 @@ impl PageParts {
     /// Where what's between starts, for an open that ends at `end`: past its opening tag.
     fn start_of(&self, page: &str, end: usize, marks: &mut Marks) -> Found<usize> {
         let Some(tag_end) = self.tag_end else { return Found::Here(end) };
-        let Some(first) = tag_end.chars().next() else { return Found::Here(end) };
+        let ends = |letter| tag_end.starts_with(letter);
         // A tag nothing closes, nor any after it.
-        let Some(closed) = marks.tag_end.from(end, |at| page[at..].find(first).map(|found| at + found)) else { return Found::NoMore };
+        let Some(closed) = marks.tag_end.from(end, |at| page[at..].find(ends).map(|found| at + found)) else { return Found::NoMore };
         if !page[closed..].starts_with(tag_end) {
             return Found::NotHere;
         }
@@ -151,5 +161,27 @@ impl PageParts {
         let stopped = self.without.is_some_and(|stop| is_cut(marks.stop.from(start, |at| page[at..].find(stop).map(|found| at + found))));
         let broken = self.one_line && is_cut(marks.line_break.from(start, |at| page[at..].find(is_line_break).map(|found| at + found)));
         if stopped || broken { Found::NotHere } else { Found::Here(close) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pattern::pattern;
+
+    #[test]
+    fn tags_go_and_other_signs_stay() {
+        assert_eq!(without_tags("a <b>c</b> <> 1 < 2", "|"), "a |c| <> 1 < 2");
+        assert_eq!(without_tags("<><i>x</i>", ""), "<>x");
+    }
+
+    #[test]
+    fn a_tag_ends_as_asked_or_is_another() {
+        let parts = PageParts::of_tag(pattern("<p class=\"a"), pattern("</p>")).whose_tag_ends("\">");
+        assert_eq!(parts.first_in(r#"<p class="a" id="x">no</p><p class="abc">yes</p>"#), Some("yes"));
+        assert_eq!(parts.first_in(r#"<p class="a"#), None);
+        let marked = PageParts::tag_with(pattern("<p"), "sung");
+        let whole: Vec<Part> = marked.all_in("<p>sung</p><p class=sung>words</p>").collect();
+        assert_eq!(whole, [Part { whole: 11..25, between: 25..25 }]);
     }
 }

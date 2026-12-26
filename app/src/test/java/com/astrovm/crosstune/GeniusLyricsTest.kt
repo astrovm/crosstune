@@ -58,6 +58,16 @@ class GeniusLyricsTest {
     }
 
     @Test
+    fun aSongWithNoPageOfItsOwnHasNoWords() {
+        for (path in listOf(JSONObject.NULL, "", " ", "The-walkers-river-road-lyrics", "https://genius.com/x")) {
+            val hit = hit()
+            hit.getJSONObject("result").put("path", path)
+            respond(search(hit))
+            assertEquals("$path", Lyrics.None, lookup())
+        }
+    }
+
+    @Test
     fun aGuestCreditInTheTitleCanBeThePrimaryArtistOnGenius() {
         val title = "River Road (feat. Guest)"
         respond(search(hit(title = title, artists = "", primary = "Guest")))

@@ -79,6 +79,13 @@ impl Answers {
         self.trim();
     }
 
+    /// All that's kept, the longest unused first, without counting as used.
+    pub(crate) fn entries(&self) -> Vec<(&str, &str)> {
+        let mut kept: Vec<(&str, &Entry)> = self.entries.iter().map(|(key, entry)| (key.as_str(), entry)).collect();
+        kept.sort_unstable_by_key(|(_, entry)| entry.used);
+        kept.into_iter().map(|(key, entry)| (key, entry.value.as_str())).collect()
+    }
+
     pub(crate) fn discard(&mut self, key: &str) {
         self.changed |= self.entries.remove(key).is_some();
     }
@@ -157,6 +164,7 @@ pub(crate) mod tests {
         assert_eq!(answers.get("a", 1), Some("1"));
         answers.put("c", "3".to_string(), 1);
         assert_eq!(keys(&answers), ["a", "c"]);
+        assert_eq!(answers.entries(), [("a", "1"), ("c", "3")]);
         assert_eq!(answers.get("b", 1), None);
         answers.save();
         let mut restarted = Answers::on(paper, 2, 1);

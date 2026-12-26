@@ -29,8 +29,10 @@ class CoreAnswersTest {
     fun `the app reads each service's answer as the shared core does`() = compare("pages", ::pages)
 
     @Test
-    fun `the app types each Japanese text as the shared core's lookups are told`() = compare("readings") { text, _ ->
-        "${escaped(text)}\t${cell(Readings.of(listOf(text), Script.JAPANESE).single().typed, text)}"
+    fun `the app reads each text as the shared core's lookups are told`() = compare("readings") { text, _ ->
+        val japanese = Readings.of(listOf(text), Script.JAPANESE).single()
+        val pinyin = Readings.of(listOf(text), Script.CHINESE).single().romanized
+        (listOf(escaped(text)) + listOf(japanese.typed, japanese.romanized, pinyin).map { cell(it, text) }).joinToString("\t")
     }
 
     @Test
@@ -47,6 +49,9 @@ class CoreAnswersTest {
         val target = Translator.languageOf(Locale.forLanguageTag(tag))
         "$tag\t$target\t${AppLanguage.untranslatedTag(target)}"
     }
+
+    @Test
+    fun `the app reads each sheet of words as the shared core does`() = compare("sheets", ::sheets)
 
     /** Reads each text of a file with the one after it, and holds what's read to what the file keeps. */
     private fun compare(name: String, answers: (String, String) -> String) {
@@ -284,6 +289,76 @@ class CoreAnswersTest {
             song.upc, song.releaseType, song.instrumentalAlbum
         )
         return known.joinToString("|") { it?.toString() ?: "-" } + song.tracks.joinToString("") { "\u001e${song(it)}" }
+    }
+
+    /**
+     * What's read in a song's words as the places that have them send them, timed or not, or in the page that has them, and
+     * what they become timed by themselves, two lines sung as one, and with the words after them.
+     */
+    private fun sheets(text: String, next: String): String {
+        val timed = SyncedLyrics.parse(text)
+        val byWord = SyncedLyrics.parseWordByWord(text)
+        val other = SyncedLyrics.parse(next)
+        val best = byWord.ifEmpty { timed }
+        val lines = best.map { it.text }.ifEmpty { text.lines() }
+        val pairs = lines.chunked(2).map { it.joinToString(" ") }
+        val song = MusicMetadata(lines.first(), lines.getOrElse(1) { "" }, lengthMs = best.lastOrNull()?.timeMs, album = "${lines.last()} (Instrumentals)", url = text)
+        fun cleaned(words: String, source: String, vararg copies: String): String = LyricsFinder.cleaned(
+            LyricsFinder.Lyrics.Found(words, best, source = source), song, copies.map { LyricsFinder.Lyrics.Found(it) }
+        ).let { list(listOf(it.words) + sheet(it.lines)) }
+        fun capitals(words: String) = words.map(Char::uppercaseChar).joinToString("")
+        fun sounds(lines: List<String>) = lines.map(BorrowedTimings::sound)
+        val shouted = LyricsFinder.Lyrics.Found(capitals(lines.joinToString("\n")), best.map { line -> line.copy(text = capitals(line.text), words = line.words.map { it.copy(text = capitals(it.text)) }) })
+        val spaceless = lines.mapIndexed { index, line -> if (index % 2 == 0) line.replace(" ", "") else line }.joinToString("\n")
+        val points = best.zip(other).fold(emptyList<SyncPoint>()) { points, (line, heard) -> LyricsSync.with(points, SyncPoint(line.timeMs, heard.timeMs)) }
+        val places = best.flatMap { line -> listOf(line.timeMs, line.endMs ?: line.timeMs, line.timeMs + 700) }
+        val changes = SyncedLyrics.changes(best, byEar = false)
+        val last = other.lastOrNull()?.timeMs
+        val said = listOf(
+            SyncedLyrics.rushed(best), TimingEvidence.usable(best, null), TimingEvidence.usable(best, last), inCapitals(text), needsSentenceCase(text),
+            readAsGbk(text), RecordingKey.localFile(song), RecordingKey.localFile(MusicMetadata("", "", recordingId = "app:$text")),
+            RecordingKey.sameAlbum(text, next), BorrowedTimings.agrees(best, other), BorrowedTimings.agrees(best, other, 1_500)
+        )
+        return listOf(
+            escaped(text),
+            list(sheet(timed)),
+            list(sheet(byWord)),
+            list(sheet(SyncedLyrics.withPauses(best))),
+            said.joinToString("", transform = ::flag),
+            cell(romanizedScript(text)?.name, text),
+            cell(Readings.scriptOf(text.lines())?.name, text),
+            cell(Readings.romaja(text), text),
+            cell(text.lines().joinToString("\n", transform = Readings::asJapanWrites), text),
+            cell(BorrowedTimings.sound(text), text),
+            cell(text.lines().joinToString("\n", transform = ::mended), text),
+            cell(text.lines().joinToString("\n", transform = ::inSentenceCase), text),
+            cell(caseEvidence(text), text),
+            cell(LyricCase(listOf(text, next)).apply(text.map(Char::lowercaseChar).joinToString("")), text),
+            cell(LyricSpacing(listOf(text, "$text\n", spaceless)).apply(spaceless), text),
+            cleaned(lines.joinToString("\n"), "lrclib", next),
+            cleaned(lines.joinToString("\n"), "netease"),
+            LyricsFinder.cleaned(shouted, song, listOf(LyricsFinder.Lyrics.Found(text))).let { list(listOf(it.words) + sheet(it.lines)) },
+            list(sheet(BorrowedTimings.retime(pairs, sounds(pairs), best, sounds(lines)).orEmpty())),
+            list(sheet(BorrowedTimings.retime(lines, sounds(lines), other, sounds(other.map { it.text })).orEmpty())),
+            list(sheet(BorrowedTimings.matchingLines(lines.flatMap { line -> line.split(", ") }, best).orEmpty())),
+            cell(wordsFingerprint(best), text),
+            list(points.map { "${it.lineMs} ${it.songMs}" }),
+            list(sheet(LyricsSync.adjust(best, points))),
+            list(sheet(LyricsSync.adjust(best, points, 1.02, last, best.lastOrNull()?.timeMs?.plus(9_000)))),
+            list(changes.map { "$it" }),
+            list(places.map { "${SyncedLyrics.indexAt(best, it, byEar = false)} ${SyncedLyrics.nextAfter(changes, it)} ${best.sumOf { line -> SyncedLyrics.wordsSungBy(line.words, it) }}" }),
+            cell(RecordingKey.of(song), text),
+            cell(RecordingKey.youTubeId(song), text),
+            cell(ChordFinder.unescape(text), text),
+            cell(LyricsFinder.letrasOriginal(text), text),
+            cell(LyricsFinder.withoutLetrasAds(text), text),
+            cell(LyricsFinder.withoutGeniusNotWords(text), text),
+            list(LyricsFinder.geniusBoxes(text).toList())
+        ).joinToString("\t")
+    }
+
+    private fun sheet(lines: List<LyricLine>) = lines.map { line ->
+        listOf(line.timeMs, line.endMs ?: "-", line.text, line.words.joinToString("|") { "${it.timeMs} ${it.text}" }).joinToString("|")
     }
 
     private fun flag(answer: Boolean) = if (answer) "1" else "0"
