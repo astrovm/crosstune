@@ -101,11 +101,11 @@ impl Finder {
     /// answer of "none" is final. When a credit of many artists has no well-timed copy fitting the recording under the full credit,
     /// LRCLIB is also asked under the lead artist while still checking every answer against the full song. `asked` is the song as it
     /// was asked about, under its whole title. `look` sees words as soon as they're found, as the time of the whole lookup can run out
-    /// while the lead artist's are asked for.
+    /// while the store or the lead artist's are asked for.
     pub(super) async fn words_on_lrclib(&self, song: &Song, asked: &Song, marks: &Marks, look: &Look) -> Lyrics {
         let mut kept = None;
         let looked = async {
-            let first = self.tried_on_lrclib(song, song, marks).await;
+            let first = self.tried_on_lrclib(song, song, marks, look).await;
             if let Lyrics::Found(found) = &first {
                 look.saw(found);
                 kept = Some(found.clone());
@@ -115,7 +115,7 @@ impl Finder {
             let names_another = asked.title != song.title && names_take(&asked.title, &song.title);
             let take = if names_another { asked } else { song };
             let lead_marks = Marks::default();
-            let by_lead = self.tried_on_lrclib(&Song { artist: lead, ..song.clone() }, take, &lead_marks).await;
+            let by_lead = self.tried_on_lrclib(&Song { artist: lead, ..song.clone() }, take, &lead_marks, look).await;
             if !is_better_by_lead(&first, &by_lead, song) {
                 return first;
             }
@@ -127,12 +127,21 @@ impl Finder {
             }
             by_lead
         };
-        let looked = within(&*self.outside, TOTAL_MS, looked).await;
-        looked.unwrap_or_else(|| kept.map_or(Lyrics::Unavailable, Lyrics::Found))
+        if let Some(looked) = within(&*self.outside, TOTAL_MS, looked).await {
+            return looked;
+        }
+        let first = kept.map_or(Lyrics::Unavailable, Lyrics::Found);
+        // The store never said which copy is the song's, so it's the one LRCLIB puts first.
+        let unsure = look.unsure().map(Lyrics::Found).filter(|words| is_better_by_lead(&first, words, song));
+        look.is_unsure_of(None);
+        if let Some(Lyrics::Found(found)) = &unsure {
+            look.saw(found);
+        }
+        unsure.unwrap_or(first)
     }
 
     /// LRCLIB's answer for `query`, checked against `song`, or unavailable when it was busy for every try.
-    async fn tried_on_lrclib(&self, query: &Song, song: &Song, marks: &Marks) -> Lyrics {
+    async fn tried_on_lrclib(&self, query: &Song, song: &Song, marks: &Marks, look: &Look) -> Lyrics {
         for earlier_tries in 0..TRIES {
             if earlier_tries > 0 {
                 self.outside.sleep(self.waits.busy_ms).await;
@@ -140,15 +149,22 @@ impl Finder {
             // No list at all means it wouldn't answer, which is not a song without words.
             if let Some(copies) = self.in_time(self.copies_of(query)).await.and_then(Result::ok).flatten() {
                 // The store gets a time of its own to say how long the song is, so it being slow loses no copy.
-                return self.words_among(&copies, song, query.artist != song.artist, true, marks).await.unwrap_or(Lyrics::None);
+                return self.words_among(&copies, song, query.artist != song.artist, Some(look), marks).await.unwrap_or(Lyrics::None);
             }
         }
         Lyrics::Unavailable
     }
 
-    /// The song's words among `copies`, or that it's an instrumental; none for neither. `asks_store` is whether the store may be asked
-    /// how long the song is, where nothing else says and its copies are of different takes.
-    pub(super) async fn words_among(&self, copies: &[Copy], song: &Song, is_lead: bool, asks_store: bool, marks: &Marks) -> Option<Lyrics> {
+    /// The song's words among `copies`, or that it's an instrumental; none for neither. Where nothing says how long the song is, and
+    /// its copies are of different takes, the store is asked, unless there's no `look` to keep the first ones meanwhile.
+    pub(super) async fn words_among(
+        &self,
+        copies: &[Copy],
+        song: &Song,
+        is_lead: bool,
+        look: Option<&Look>,
+        marks: &Marks,
+    ) -> Option<Lyrics> {
         // Instrumental tags are counted before choosing words. An album can name a track with or without that tag.
         if no_one_sings(copies, song) {
             marks.mark();
@@ -157,8 +173,10 @@ impl Finder {
         let mut length_ms = song.length_ms;
         if length_ms.is_none() && are_takes(&copies) {
             length_ms = song.heard_length_ms;
-            if length_ms.is_none() && asks_store {
+            if let Some(look) = look.filter(|_| length_ms.is_none()) {
+                look.is_unsure_of(words_in(copies.clone(), None));
                 length_ms = self.in_time(self.in_store(song, None)).await.flatten().and_then(|recording| recording.length_ms);
+                look.is_unsure_of(None);
             }
         }
         words_in(copies, length_ms)

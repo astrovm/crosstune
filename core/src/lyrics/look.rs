@@ -46,6 +46,8 @@ struct Names {
 pub(super) struct Look {
     /// The words found, wherever they were.
     copies: Mutex<Vec<Found>>,
+    /// The words LRCLIB has while the store is asked which of its copies is the song's.
+    unsure: Mutex<Option<Found>>,
     names: Mutex<Names>,
     /// The cover whose original's words are being looked for, as it has none of its own.
     cover: Mutex<Option<Song>>,
@@ -60,11 +62,25 @@ fn locked<T>(kept: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Look {
     /// Keeps words for a song in capitals to take its names from, as they've been fetched anyway.
     pub(super) fn saw(&self, found: &Found) {
-        let found = match &*locked(&self.cover) {
-            Some(cover) => found.clone().of_the_original(cover),
-            None => found.clone(),
-        };
+        let found = self.told(found.clone());
         locked(&self.copies).push(found);
+    }
+
+    /// The same, saying so when they're of the song the cover covers.
+    fn told(&self, found: Found) -> Found {
+        match &*locked(&self.cover) {
+            Some(cover) => found.of_the_original(cover),
+            None => found,
+        }
+    }
+
+    /// Keeps words to show only if the time runs out before it's known whether they're the best, and none once it is.
+    pub(super) fn is_unsure_of(&self, words: Option<Lyrics>) {
+        *locked(&self.unsure) = words.and_then(Lyrics::found);
+    }
+
+    pub(super) fn unsure(&self) -> Option<Found> {
+        locked(&self.unsure).clone()
     }
 
     /// Whether the words found from now on are of the song `cover` covers, so they say so if the time runs out.
@@ -79,7 +95,8 @@ impl Look {
     /// The best timed of the words found so far, any for a recording as long as the song first.
     pub(super) fn best_seen(&self, song: &Song) -> Lyrics {
         let rank = |found: &Found| (found.is_timed_for(song.length_ms), found.timing());
-        let best = self.copies().into_iter().reduce(|best, next| if rank(&next) > rank(&best) { next } else { best });
+        let seen = self.copies().into_iter().chain(self.unsure().map(|words| self.told(words)));
+        let best = seen.reduce(|best, next| if rank(&next) > rank(&best) { next } else { best });
         best.map_or(Lyrics::Unavailable, Lyrics::Found)
     }
 

@@ -117,7 +117,8 @@ internal object SyncedLyrics {
             val length = millis(lengthText) ?: return@mapNotNull null
             val words = timedWords(rest, netEaseWord) { millis(it.groupValues[1]) ?: return@mapNotNull null }
             LyricLine(start, words.joinToString("") { it.text }.trim(), words, (start + length).takeIf { length > 0 })
-        }.filter { it.text.isNotEmpty() }.sortedBy { it.timeMs }.toList()
+            // The line before a mark says when it ends itself, so there's no need of a pause.
+        }.filter { it.text.isNotEmpty() && !isMusicMark(it.text) }.sortedBy { it.timeMs }.toList()
 
     /**
      * The words in [text], each after the stamp that times it, found by [stamps] and read by [timeOf]; none

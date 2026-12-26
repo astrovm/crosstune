@@ -308,12 +308,27 @@ fn a_store_slow_to_say_how_long_a_song_is_loses_no_words() {
         json!({"trackName": "Song", "artistName": "Band", "duration": seconds, "syncedLyrics": timed})
     }));
     let copies = copies.to_string();
-    let web = Replay::answering_after(0, move |request| {
-        let is_store = request.url.contains("itunes.apple.com");
-        (!is_store).then(|| (100, nowhere_else(request, || answer(200, &copies, &[]))))
-    });
-    let lyrics = web.run(finder(&web).lyrics_of(&Song::new("Song", "Band")));
-    assert_eq!(words(&lyrics), Some("Sung for 200\nSecond line of it"));
+    let looked = |after_ms: u64, busy: usize, total_ms: u64| {
+        let (copies, tries) = (copies.clone(), Mutex::new(0));
+        let web = Replay::answering_after(0, move |request| {
+            if request.url.contains("itunes.apple.com") {
+                return None;
+            }
+            if !is_lrclib(request) {
+                return Some((after_ms, nowhere_else(request, || answer(200, "[]", &[]))));
+            }
+            let mut tries = tries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            *tries += 1;
+            Some((after_ms, if *tries <= busy { answer(503, "", &[]) } else { answer(200, &copies, &[]) }))
+        });
+        let finder = finder(&web).waiting(Waits { total_ms, ..Waits::default() });
+        web.run(finder.lyrics_of(&Song::new("Song", "Band")))
+    };
+    const FIRST: Option<&str> = Some("Sung for 200\nSecond line of it");
+    assert_eq!(words(&looked(100, 0, 30_000)), FIRST);
+    // LRCLIB was busy first, so its own time runs out before the store's, and so does the whole lookup's here.
+    assert_eq!(words(&looked(4_000, 1, 30_000)), FIRST);
+    assert_eq!(words(&looked(4_000, 1, 10_000)), FIRST);
 }
 
 #[test]
@@ -423,10 +438,11 @@ fn words_kept_by_an_app_are_the_ones_shown() {
     assert_eq!(web.now_ms(), 0);
     // With nothing else reachable, another recording of the song shows them too, timed for one as long as this one's app said.
     let finder = finder(&web).remembering(paper);
-    let lent = Lyrics::Found(Found { length_ms: Some(200_000), ..mine.clone() });
-    for length_ms in [Some(300_000), None] {
+    // They're only read by one that doesn't say how long it is.
+    for (length_ms, lines) in [(Some(300_000), mine.lines.clone()), (None, Vec::new())] {
         let look = web.run(finder.first_look(&Song { length_ms, ..song() }));
-        assert_eq!(look, FirstLook { lyrics: lent.clone(), is_final: true, is_fallback: true });
+        let lent = Lyrics::Found(Found { length_ms: Some(200_000), lines, ..mine.clone() });
+        assert_eq!(look, FirstLook { lyrics: lent, is_final: true, is_fallback: true });
     }
 }
 
@@ -435,12 +451,16 @@ fn offline_a_recording_as_long_lends_its_words_first() {
     let web = Replay::silent();
     let finder = finder(&web).remembering(Arc::new(Paper::default()));
     let kept = |words: &str, length_ms: Option<u64>, said_ms: Option<u64>| {
-        let found = Found { words: words.to_string(), length_ms: said_ms, ..Found::from(LRCLIB) };
+        let lines = vec![Line::new(1_000, words)];
+        let found = Found { words: words.to_string(), lines, length_ms: said_ms, ..Found::from(LRCLIB) };
         finder.keep(&Song { length_ms, ..song() }, &Lyrics::Found(found));
     };
     let shown = |length_ms: Option<u64>| {
         let look = web.run(finder.first_look(&Song { length_ms, ..song() }));
         assert!(look.is_fallback, "{length_ms:?}");
+        // They say when they're sung only where it's known how long both are.
+        let is_told = length_ms.is_some() && words(&look.lyrics) != Some("Unknown");
+        assert!(matches!(&look.lyrics, Lyrics::Found(found) if found.lines.is_empty() != is_told), "{length_ms:?}");
         words(&look.lyrics).map(str::to_string)
     };
     kept("Studio, before", Some(202_000), None);

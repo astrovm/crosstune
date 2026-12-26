@@ -207,7 +207,9 @@ fn under_name(song: &Song, entries: &[(&str, &str)]) -> Option<Found> {
     // instrumental album: then the mark is the album's, whatever each app says the length is.
     let is_its_own = *of == recording;
     let is_marked = is_its_own || song.instrumental_album().is_some() || says_instrumental(&song.title, &song.artist);
-    // Nor do its times, unless it's as long: where the words don't say how long theirs is, its app did.
+    // Nor do its times, unless it's as long: where the words don't say how long theirs is, its app did, and with no telling
+    // they're only read.
     let length_ms = words.length_ms.or_else(|| length_in(of).filter(|_| !is_its_own));
-    Some(Found { marked_instrumental: words.marked_instrumental && is_marked, length_ms, ..words })
+    let lines = if is_its_own || length_ms.zip(song.length_ms).is_some() { words.lines } else { Vec::new() };
+    Some(Found { marked_instrumental: words.marked_instrumental && is_marked, length_ms, lines, ..words })
 }

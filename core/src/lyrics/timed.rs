@@ -123,7 +123,9 @@ pub(super) fn parse(lrc: &str) -> Vec<Line> {
 /// The lines NetEase times word by word, "[12340,2000](12340,500,0)Hello (12840,600,0)world", in the order they're sung. The
 /// credits it opens with are written another way, and left out, as is a line with a time no number holds.
 pub(super) fn parse_word_by_word(yrc: &str) -> Vec<Line> {
-    let mut lines: Vec<Line> = lines_of(yrc).filter_map(word_by_word_line).filter(|line| !line.text.is_empty()).collect();
+    // The line before a mark says when it ends itself, so there's no need of a pause.
+    let is_sung = |line: &Line| !line.text.is_empty() && !is_music_mark(&line.text);
+    let mut lines: Vec<Line> = lines_of(yrc).filter_map(word_by_word_line).filter(is_sung).collect();
     lines.sort_by_key(|line| line.ms);
     lines
 }
@@ -254,6 +256,15 @@ mod tests {
         for words in ["Music", "♪ Music takes me", "♪ La la ♪", "♨", "♭"] {
             assert_eq!(sung(words), words);
         }
+    }
+
+    #[test]
+    fn neteases_marks_are_no_words() {
+        let sung = |line: &str| parse_word_by_word(&format!("[1000,1000](1000,1000,0)One\n{line}\n[9000,1000](9000,1000,0)Two")).len();
+        for mark in ["[3000,1000](3000,1000,0)♪", "[3000,1000](3000,500,0)♪ (3500,500,0)Music", "[3000,1000](3000,1000,0) "] {
+            assert_eq!(sung(mark), 2, "{mark}");
+        }
+        assert_eq!(sung("[3000,1000](3000,500,0)♪ (3500,500,0)La"), 3);
     }
 
     #[test]

@@ -362,9 +362,14 @@ class LyricsFinderTest {
             fake.handler = { throw IOException("offline") }
             suspend fun keep(words: String, lengthMs: Long?, saidMs: Long? = null) {
                 val said = saidMs?.let { ""","length":$it""" }.orEmpty()
-                cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(song.copy(lengthMs = lengthMs))}", """{"words":"$words","lines":[]$said}""")
+                cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(song.copy(lengthMs = lengthMs))}", """{"words":"$words","lines":[[1000,"$words"]]$said}""")
             }
-            suspend fun shown(lengthMs: Long?) = (finder.lyricsOf(song.copy(lengthMs = lengthMs)) as? Lyrics.Found)?.words
+            suspend fun shown(lengthMs: Long?): String? {
+                val found = finder.lyricsOf(song.copy(lengthMs = lengthMs)) as? Lyrics.Found ?: return null
+                // They say when they're sung only where it's known how long both are.
+                assertEquals("${found.words} for $lengthMs", lengthMs != null && found.words != "Unknown", found.lines.isNotEmpty())
+                return found.words
+            }
             runBlocking {
                 keep("Studio, before", 202_000)
                 keep("Studio", 200_000)
@@ -1640,6 +1645,8 @@ class LyricsFinderTest {
         assertEquals(words, cleaned("Hatsukoi (Remastered)", "Hatsukoi", "Hiroko Mita"))
         // The site's word for words, and a guest under it.
         assertEquals(words, cleaned("Hatsukoi", "Hiroko Mita - Hatsukoi lyrics", "（feat. Someone）"))
+        // A name in Chinese with a rare character, which is two of Kotlin's.
+        assertEquals(words, cleaned("Hatsukoi", "Hatsukoi - Hiroko Mita（𠮷田）"))
         // Names in Chinese whose brackets never close, with the guest and "Explicit", unspaced.
         assertEquals(words, cleaned("Hatsukoi (feat. Someone)", "Hatsukoi（feat.Someone（初恋（Explicit-HirokoMita（三田寛子"))
         // A sung line with both names in it is sung, and a guest without a heading isn't one.
@@ -1690,7 +1697,6 @@ class LyricsFinderTest {
     private val namedLines = "We walk\nWith Mira through the night\nWe wait by the river until dawn"
     private val recasedLines = "We walk with Mira through the night\nWe wait by the river until dawn"
 
-    /** NetEase has the song, as [lyric] says; elsewhere [others] answers. */
     @Test
     fun wordsNetEaseAnswersWithNullAreNoWords() {
         onNetEase("""{"lrc":{"lyric":null},"yrc":{"lyric":null}}""") { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""") }
@@ -1704,6 +1710,7 @@ class LyricsFinderTest {
         assertEquals("First line", words(song))
     }
 
+    /** NetEase has the song, as [lyric] says; elsewhere [others] answers. */
     private fun onNetEase(lyric: String, others: (Request) -> Response) {
         fake.handler = { request ->
             when {
@@ -5485,7 +5492,9 @@ class LyricsFinderTest {
 
     /** What's found for [song] in [totalTimeoutMs] when [waitMs] go by before a request [answers] has none for is given up on, and NetEase has no words. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private fun foundWhenSomeNeverAnswer(song: MusicMetadata, waitMs: Long, totalTimeoutMs: Long, answers: (HttpUrl) -> String?): Lyrics {
+    private fun foundWhenSomeNeverAnswer(
+        song: MusicMetadata, waitMs: Long, totalTimeoutMs: Long, busyPauseMs: Long = 0, answers: (HttpUrl) -> String?
+    ): Lyrics {
         var look: Lyrics? = null
         kotlinx.coroutines.test.runTest {
             fake.handler = { request ->
@@ -5495,7 +5504,7 @@ class LyricsFinderTest {
                 FakeSpotify.html(request, answer.orEmpty())
             }
             val clock = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
-            look = LyricsFinder(fake.inlineClient(), "test", clock, busyPauseMs = 0, matching = clock, totalTimeoutMs = totalTimeoutMs).firstLook(song).lyrics
+            look = LyricsFinder(fake.inlineClient(), "test", clock, busyPauseMs = busyPauseMs, matching = clock, totalTimeoutMs = totalTimeoutMs).firstLook(song).lyrics
         }
         return checkNotNull(look)
     }
@@ -5505,8 +5514,14 @@ class LyricsFinderTest {
         val copies = listOf(200, 260).joinToString(",", "[", "]") {
             lasting(answer("Song", "Band", "", synced = "[00:10.00]Sung for $it\n[00:20.00]Second line of it"), it.toDouble())
         }
-        val look = foundWhenSomeNeverAnswer(song.copy(lengthMs = null), 5_000, 30_000) { if (it.host == "lrclib.net") copies else null }
-        assertEquals("Sung for 200\nSecond line of it", (look as? Lyrics.Found)?.words)
+        // LRCLIB can be busy first too, so its own time runs out before the store's, or the whole lookup's does.
+        for ((busy, totalMs) in listOf(0 to 30_000L, 1 to 30_000L, 1 to 10_000L)) {
+            var tries = 0
+            val look = foundWhenSomeNeverAnswer(song.copy(lengthMs = null), 5_000, totalMs, busyPauseMs = if (busy == 0) 0 else 8_000) {
+                if (it.host != "lrclib.net") null else if (tries++ < busy) """{"message":"The server is busy","statusCode":503}""" else copies
+            }
+            assertEquals("$busy, $totalMs", "Sung for 200\nSecond line of it", (look as? Lyrics.Found)?.words)
+        }
     }
 
     @Test

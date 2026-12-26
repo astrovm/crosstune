@@ -110,6 +110,9 @@ class GeniusLyricsTest {
         assertEquals(LyricsFinder.GENIUS, (lookup() as Lyrics.Found).source)
         respond(search(hit(title = "별빛 (River Rood)", artists = "걷는 사람 (The Walkers)")))
         assertEquals(LyricsFinder.GENIUS, (lookup() as Lyrics.Found).source)
+        // A name in Japan's script can be one rare character, which is two of Kotlin's.
+        respond(search(hit(title = "𠮷 (River Road)", artists = "걷는 사람 (The Walkers)")))
+        assertEquals(LyricsFinder.GENIUS, (lookup() as Lyrics.Found).source)
         respond(search(hit(title = "별빛 (River Rood)", artists = "Someone Else")))
         assertEquals(Lyrics.None, lookup())
         respond(search(hit(title = "별빛 (River Road) (Live)", artists = "걷는 사람 (The Walkers)")))

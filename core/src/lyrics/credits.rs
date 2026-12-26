@@ -286,7 +286,7 @@ impl Finder {
         let looked = async {
             let mut copies = self.copies_of(song).await.ok().flatten()?;
             copies.retain(|copy| copy.is_full_credit(song));
-            self.words_among(&copies, song, false, false, &Marks::default()).await?.found()
+            self.words_among(&copies, song, false, None, &Marks::default()).await?.found()
         };
         self.in_time(looked).await.flatten()
     }
