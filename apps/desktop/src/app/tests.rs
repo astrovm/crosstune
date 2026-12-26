@@ -555,6 +555,7 @@ fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
     app.desk.plays(vec![Session { can: Can::default(), duration_ms: Some(0), ..session(false) }]);
     app.look(cx);
     assert_eq!(far(&app, cx), None);
+    assert_eq!(app.app.read_with(cx, |this, cx| this.slider.read(cx).value()), SliderValue::Single(0.25));
     app.desk.plays(Vec::new());
     app.look(cx);
     assert_eq!(app.says("playing", cx), None);

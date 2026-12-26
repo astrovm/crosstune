@@ -96,6 +96,8 @@ pub fn own_name(tag: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crosstune_core::languages::TRANSLATED_INTO;
+    use std::collections::HashSet;
 
     fn tag(wanted: &str) -> &'static str {
         Language::closest([wanted]).tag()
@@ -135,6 +137,14 @@ mod tests {
                 assert!(!own.contains('\\'), "{own}");
             }
         }
+    }
+
+    #[test]
+    fn no_two_languages_share_a_name() {
+        let own: HashSet<_> = Language::all().map(Language::own_name).collect();
+        let targets: HashSet<_> = TRANSLATED_INTO.into_iter().map(own_name).collect();
+        assert_eq!((own.len(), targets.len()), (Language::all().count(), TRANSLATED_INTO.len()));
+        assert_eq!((Language::closest([]).own_name(), own_name("es-AR")), ("English", "Español (Argentina)"));
     }
 
     #[test]

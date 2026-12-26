@@ -53,7 +53,7 @@ impl Crosstune {
     /// What it finds is kept in `folder`. `country` is the person's, two letters, or blank when unknown.
     #[uniffi::constructor]
     pub fn new(phone: Arc<dyn Phone>, folder: String, country: String, version: String) -> Self {
-        let phone = Arc::new(ThisPhone(phone));
+        let phone = Arc::new(ThisPhone::new(phone));
         let folder = PathBuf::from(folder);
         let device = Device { outside: phone.clone(), linguist: phone, country, version };
         Self { finder: Arc::new(Finder::new(device, |name| Arc::new(FileShelf::new(&folder, name)))) }

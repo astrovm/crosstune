@@ -83,9 +83,12 @@ fn a_lesson_on_youtube_leads_to_its_page() {
 #[test]
 fn the_time_is_the_phones_and_no_nonce_comes_twice() {
     use crosstune_core::web_access::Outside;
-    let phone = phone::ThisPhone(Arc::new(Pretend::default()));
+    let phone = phone::ThisPhone::new(Arc::new(Pretend::default()));
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     assert!(u128::from(phone.now_ms()).abs_diff(since.as_millis()) < 60_000);
+    let started = phone.steady_ms();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    assert!(started < 5_000 && (started + 5..5_000).contains(&phone.steady_ms()));
     let (one, other) = (phone.nonce(), phone.nonce());
     assert!(one != other && one.len() == 32 && one.chars().all(|digit| digit.is_ascii_hexdigit()), "{one} {other}");
 }

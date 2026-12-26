@@ -4,7 +4,7 @@ use crosstune_core::languages::{Linguist, Told};
 use crosstune_core::web_access::{Answer, Outside, Request, Trouble, Waiting};
 use std::fmt;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct Header {
@@ -65,7 +65,17 @@ pub trait Phone: Send + Sync {
     fn language_of(&self, text: String) -> Option<Told>;
 }
 
-pub(crate) struct ThisPhone(pub(crate) Arc<dyn Phone>);
+pub(crate) struct ThisPhone {
+    phone: Arc<dyn Phone>,
+    /// What the steady clock counts from.
+    since: Instant,
+}
+
+impl ThisPhone {
+    pub(crate) fn new(phone: Arc<dyn Phone>) -> Self {
+        Self { phone, since: Instant::now() }
+    }
+}
 
 fn asked(request: Request) -> WebRequest {
     let mut headers: Vec<Header> = request.headers.into_iter().map(|(name, value)| Header { name, value }).collect();
@@ -82,19 +92,23 @@ fn asked(request: Request) -> WebRequest {
 impl Outside for ThisPhone {
     fn send(&self, request: Request) -> Waiting<'_, Result<Answer, Trouble>> {
         Box::pin(async move {
-            let WebAnswer { status, url, headers, body } = self.0.send(asked(request)).await.map_err(|_| Trouble::Network)?;
+            let WebAnswer { status, url, headers, body } = self.phone.send(asked(request)).await.map_err(|_| Trouble::Network)?;
             let headers = headers.into_iter().map(|header| (header.name, header.value)).collect();
             Ok(Answer { status, url, headers, body })
         })
     }
 
     fn sleep(&self, ms: u64) -> Waiting<'_, ()> {
-        self.0.sleep(ms)
+        self.phone.sleep(ms)
     }
 
     fn now_ms(&self) -> u64 {
         let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn steady_ms(&self) -> u64 {
+        u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
     fn nonce(&self) -> String {
@@ -104,6 +118,6 @@ impl Outside for ThisPhone {
 
 impl Linguist for ThisPhone {
     fn language_of<'a>(&'a self, text: &'a str) -> Waiting<'a, Option<Told>> {
-        Box::pin(std::future::ready(self.0.language_of(text.to_string())))
+        Box::pin(std::future::ready(self.phone.language_of(text.to_string())))
     }
 }

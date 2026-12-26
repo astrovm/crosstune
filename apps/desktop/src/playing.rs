@@ -2,8 +2,7 @@
 
 use crosstune_core::Song;
 use crosstune_core::links::service_for;
-use crosstune_core::players::{music_video, names_no_song, session_song};
-use crosstune_core::services::Service;
+use crosstune_core::players::{music_video, names_no_song, page_song, session_song};
 use crosstune_device::Session;
 use std::time::{Duration, Instant};
 
@@ -74,9 +73,7 @@ pub fn song_of(session: &Session) -> Option<Song> {
     let song = if session.browser {
         let service = session.url.as_deref().map(service_for);
         match service {
-            // Of a music service's own site, anything is.
-            Some(Some(service)) if service != Service::Youtube => named(title, artist),
-            Some(Some(_)) => music_video(title, artist, true),
+            Some(Some(service)) => page_song(Some(service), title, artist, &session.album),
             // Only a song has an album.
             None if !session.album.trim().is_empty() => named(title, artist),
             _ => music_video(title, artist, false),
@@ -146,6 +143,12 @@ mod tests {
         assert_eq!(title(&page("Song", "Band", "Album", None)), song("Song", "Band"));
         assert_eq!(title(&page("Song", "Band", "", Some("https://music.youtube.com/watch?v=dQw4w9WgXcQ"))), song("Song", "Band"));
         assert_eq!(title(&page("Song", "Band", "", Some("https://open.spotify.com/"))), song("Song", "Band"));
+        // Someone's upload names who plays in its title, a release is named as it is.
+        for site in ["https://music.youtube.com/watch?v=dQw4w9WgXcQ", "https://soundcloud.com/someone/song"] {
+            assert_eq!(title(&page("Band - Song (Official Video)", "Someone", "", Some(site))), song("Song", "Band"), "{site}");
+            assert_eq!(title(&page("One - Two", "Band", "Album", Some(site))), song("One - Two", "Band"), "{site}");
+            assert_eq!(title(&page("Advertisement", "", "", Some(site))), None, "{site}");
+        }
         assert_eq!(title(&page("The news", "Channel", "Today", Some("https://example.com/news"))), None);
     }
 

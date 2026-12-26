@@ -3,7 +3,7 @@
 use crosstune_core::web_access::{Answer, Outside, Request, Trouble, Waiting};
 use http_client::{AsyncBody, HttpClient};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ureq::config::Config;
 use ureq::http::{HeaderMap, HeaderValue};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
@@ -15,6 +15,8 @@ const REDIRECTS: u32 = 20;
 
 pub struct Web {
     agent: Agent,
+    /// What the steady clock counts from.
+    since: Instant,
 }
 
 impl Web {
@@ -32,7 +34,7 @@ impl Web {
             .max_redirects(REDIRECTS)
             .user_agent(concat!("Crosstune/", env!("CARGO_PKG_VERSION"), " (https://github.com/astrovm/crosstune)"))
             .build();
-        Self { agent: config.into() }
+        Self { agent: config.into(), since: Instant::now() }
     }
 }
 
@@ -87,6 +89,10 @@ impl Outside for Web {
     fn now_ms(&self) -> u64 {
         let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn steady_ms(&self) -> u64 {
+        u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
     fn nonce(&self) -> String {
@@ -211,7 +217,15 @@ mod tests {
         let web = Web::new();
         let (one, other) = (web.nonce(), web.nonce());
         assert!(one != other && one.len() == 32 && one.chars().all(|letter| letter.is_ascii_alphanumeric()));
+    }
+
+    #[test]
+    fn time_goes_on() {
+        let web = Web::new();
         assert!(web.now_ms() > 1_700_000_000_000);
-        smol::block_on(web.sleep(1));
+        let before = web.steady_ms();
+        smol::block_on(web.sleep(20));
+        // Counted from when this was made, whatever the computer's clock says.
+        assert!((before + 20..5_000).contains(&web.steady_ms()));
     }
 }
