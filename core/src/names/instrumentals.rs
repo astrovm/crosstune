@@ -24,6 +24,8 @@ const PART_WORDS: [&str; 11] = ["with", "intro", "outro", "break", "interlude", 
 /// What says a tag isn't the recording's: "(Not Instrumental)", or names who made it, "(Prod. Instrumental)".
 const NOT_SAID: [&str; 4] = ["not", "non", "prod", "produced"];
 const SAYS_VERSION: [&str; 3] = ["ver", "version", "versao"];
+/// More than any title says it has no singer in. All that's before each is read, which for thousands of them takes seconds.
+const MOST_TAGS: usize = 20;
 /// Where a singer may be named, in brackets or not: "[feat. Singer]", "with Singer", "x Singer". Each place, as it reads no
 /// letter: one after a tag names a singer after it.
 static SINGER_AFTER: LazyLock<Pattern> =
@@ -70,7 +72,12 @@ pub fn says_instrumental(title: &str, artist: &str) -> bool {
     // What follows "Artist - " is the song's name, not a tag; a video's channel is named for the artist.
     let by = CHANNEL.replaced(artist, "");
     BRACKET_TAG.all_with_group(&name).into_iter().any(|(found, tag)| says(found.start, tag))
-        || DASH_TAG.all_with_group(&name).into_iter().any(|(found, tag)| says(found.start, tag) && !is_theirs(&name[..found.start], &by))
+        || DASH_TAG
+            .all_with_group(&name)
+            .into_iter()
+            .filter(|(found, tag)| says(found.start, tag))
+            .take(MOST_TAGS)
+            .any(|(found, _)| !is_theirs(&name[..found.start], &by))
         || OFF_VOCAL_AT_END.is_in(&name)
 }
 
@@ -108,4 +115,18 @@ fn only_instrumental(tag: &str) -> bool {
     }
     // "Inst." and "MR" are short for other words too, so they say it alone, or with "Ver." only.
     !SHORT_FORM.is_all(&tag[said]) || rest.iter().all(|word| SAYS_VERSION.contains(&word.as_str()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tag_said_over_and_over_is_read_only_so_often() {
+        let says = |before: &str, times: usize| says_instrumental(&format!("Walkers{before}{}", " - inst".repeat(times)), "Walkers");
+        assert!(!says("", 1) && !says("", 5_000));
+        // The song's own name after the dash isn't the artist's, whatever is said before it.
+        assert!(says_instrumental("Walk - inst", "Walkers") && !says_instrumental("Walkers - Song", "Walkers"));
+        assert!(says_instrumental("Night - Song - inst", "Walkers"));
+    }
 }

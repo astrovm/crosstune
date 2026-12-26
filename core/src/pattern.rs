@@ -165,7 +165,8 @@ static BOUNDARY: LazyLock<Boundary> = LazyLock::new(|| {
     let word = class(&phone::WORD_EDGE);
     let past = class(&phone::LOOKED_PAST);
     let after = format!("(?:(?<={word})|(?<={past})(?<={word}{past}*))");
-    let before_a_letter = format!("(?!{after})");
+    // What's looked past is no word letter, so a run of it is looked back over once, from its end, not again from each letter in it.
+    let before_a_letter = format!("(?!{past})(?!{after})");
     let after_a_letter = format!("(?![{word}{past}])");
     Boundary { anywhere: format!("(?:(?={word}){before_a_letter}|{after_a_letter}{after})"), before_a_letter, after_a_letter }
 });
@@ -603,6 +604,15 @@ mod tests {
             }
             assert!(make(r"\bst\b").written.len() * 3 < make(r"\b(?:)st(?:)\b").written.len());
             assert!(make(r"\b(?:s|t)").written.len() * 2 < make(r"\b(?:)(?:s|t)").written.len());
+        }
+    }
+
+    /// Read again from each of its letters, a run this long would take minutes.
+    #[test]
+    fn a_run_an_edge_looks_past_is_read_once() {
+        let run = "\u{200b}\u{301}".repeat(100_000);
+        for edge in [r"\bx", r"\b(?:)x", r"\b(?:x|y)"] {
+            assert!(pattern(edge).is_in(&format!("-{run}x")) && !pattern(edge).is_in(&format!("a{run}x")), "{edge}");
         }
     }
 

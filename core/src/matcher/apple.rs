@@ -224,7 +224,7 @@ fn is_collaboration(name: &str) -> bool {
 
 /// Deezer's length of a song, in milliseconds: it gives seconds.
 pub(super) fn deezer_length(song: &Value) -> Option<u64> {
-    Some(song.positive("duration").unwrap_or(0) * 1000)
+    Some(song.seconds("duration").unwrap_or(0))
 }
 
 pub(super) fn deezer_artist(song: &Value) -> String {
@@ -476,7 +476,7 @@ impl Search {
     /// How long Deezer says the song is, when its search has it.
     fn length_on_deezer(&self, judge: Judge<'_>, results: &[Value]) -> Option<u64> {
         let song = judge.asked.song;
-        let length = |row: &Value| Some(row.positive("duration")? * 1000).filter(|&length| judge.asked.is_compatible_edit(length));
+        let length = |row: &Value| row.seconds("duration").filter(|&length| judge.asked.is_compatible_edit(length));
         let is_it = |row: &&Value| matches(song, &deezer_title(row), &deezer_artist(row), deezer_length(row));
         let named: Vec<&Value> = results.iter().filter(is_it).collect();
         by_whole_credit(song, named, |row| length(row).is_some(), |row| deezer_artist(row)).into_iter().find_map(length)
@@ -502,7 +502,7 @@ fn deezer_names(judge: Judge<'_>, results: &[Value], lengths: &[u64], first: Opt
         let name = DeezerName {
             title: deezer_title(result),
             artist: deezer_artist(result),
-            length: result.positive("duration")? * 1000,
+            length: result.seconds("duration")?,
             album: result["album"].text("title"),
         };
         let is_it = result["artist"].positive("id") == Some(id)

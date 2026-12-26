@@ -58,8 +58,15 @@ static PLAIN: LazyLock<HashMap<char, &str>> = LazyLock::new(|| {
         ("þ", "th"),
         ("ı", "i"),
     ];
-    written.into_iter().flat_map(|(letters, plain)| letters.chars().map(move |letter| (letter, plain))).collect()
+    let hangul = LOOSE_HANGUL.into_iter().flat_map(|letters| letters.split(' ')).filter_map(in_two);
+    written.into_iter().flat_map(|(letters, plain)| letters.chars().map(move |letter| (letter, plain))).chain(hangul).collect()
 });
+
+/// Korean's loose letters, as Android writes them: a laugh's ㅋㅋ as "kk". The two that aren't here it leaves.
+const LOOSE_HANGUL: [&str; 2] = [
+    "ㄱg ㄲkk ㄳgs ㄴn ㄵnj ㄶnh ㄷd ㄸtt ㄹl ㄺlg ㄻlm ㄼlb ㄽls ㄾlt ㄿlp ㅁm ㅂb ㅃpp ㅅs ㅆss ㅇ ㅈj ㅉjj ㅊch ㅋk ㅌt ㅍp ㅎh",
+    "ㅏa ㅐae ㅑya ㅒyae ㅓeo ㅔe ㅕyeo ㅖye ㅗo ㅘwa ㅙwae ㅚoe ㅛyo ㅜu ㅝwo ㅞwe ㅟwi ㅠyu ㅡeu ㅢui ㅣi",
+];
 
 const WIDE: std::ops::RangeInclusive<char> = '！'..='～';
 const WIDE_FROM_ASCII: u32 = 0xfee0;

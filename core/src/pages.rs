@@ -164,7 +164,7 @@ fn spotify_with(html: &str, item: ItemType, tags: &Tags) -> Option<Song> {
         // A song's page says how long it is, in seconds. One with no album says "Artist · Song · Year", and a music video can
         // put its own name in the album's place.
         ItemType::Track => {
-            song.length_ms = group(&SPOTIFY_SONG_LENGTH, html).and_then(|length| length.parse::<u64>().ok()).map(|length| length * 1000);
+            song.length_ms = group(&SPOTIFY_SONG_LENGTH, html).and_then(|length| length.parse::<u64>().ok()?.checked_mul(1000));
             song.album = description.get(1).filter(|_| description.get(2) == Some(&"Song")).and_then(|name| filled(trim(name).to_string()));
         }
         ItemType::Album => song.release_type = description.get(1).and_then(|kind| release_type(kind)),
@@ -515,7 +515,7 @@ pub fn deezer(answer: &Value, item: ItemType) -> Option<Song> {
         found.explicit = answer["explicit_lyrics"].as_bool();
     }
     if is_song {
-        found.length_ms = deezer_length(answer);
+        found.length_ms = answer.seconds("duration");
         found.album = album.filled("title").map(str::to_string);
         found.isrc = deezer_code(answer, "isrc");
     }
@@ -533,17 +533,12 @@ fn deezer_track(track: &Value, album_name: Option<&str>) -> Option<Song> {
         // The 250px size: sharp in a list.
         artwork: album.filled("cover_medium").map(str::to_string),
         url: track.filled("link").map(str::to_string).or_else(linked),
-        length_ms: deezer_length(track),
+        length_ms: track.seconds("duration"),
         album: album.filled("title").or(album_name).map(str::to_string),
         explicit: track["explicit_lyrics"].as_bool(),
         isrc: deezer_code(track, "isrc"),
         ..Song::new(&filled(deezer_title(track))?, &track["artist"].text("name"))
     })
-}
-
-/// Deezer says lengths in seconds.
-fn deezer_length(track: &Value) -> Option<u64> {
-    track.positive("duration").map(|length| length * 1000)
 }
 
 fn deezer_code(answer: &Value, key: &str) -> Option<String> {

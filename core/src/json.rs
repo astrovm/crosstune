@@ -19,6 +19,9 @@ pub(crate) trait Json {
     /// A number above zero, or text that says one.
     fn positive(&self, key: &str) -> Option<u64>;
 
+    /// A length above zero given in seconds, in milliseconds. One too long to count is as good as none.
+    fn seconds(&self, key: &str) -> Option<u64>;
+
     /// The objects in the list at `key`.
     fn objects(&self, key: &str) -> impl Iterator<Item = &Value>;
 
@@ -56,6 +59,10 @@ impl Json for Value {
         self.whole(key).and_then(|number| u64::try_from(number).ok()).filter(|number| *number > 0)
     }
 
+    fn seconds(&self, key: &str) -> Option<u64> {
+        self.positive(key)?.checked_mul(1000)
+    }
+
     fn objects(&self, key: &str) -> impl Iterator<Item = &Value> {
         self[key].as_array().into_iter().flatten().filter(|value| value.is_object())
     }
@@ -89,6 +96,8 @@ mod tests {
         assert_eq!(["a", "n", "f", "none", "gone", "o"].map(|key| said.text(key)), ["x", "3", "true", "", "", "{}"]);
         assert_eq!(["a", "blank", "n", "none"].map(|key| said.filled(key)), [Some("x"), None, None, None]);
         assert_eq!(["n", "said", "neg", "a", "gone"].map(|key| said.positive(key)), [Some(3), Some(12), None, None, None]);
+        let long = json!({"n": 3, "odd": i64::MAX});
+        assert_eq!(["n", "odd", "gone"].map(|key| long.seconds(key)), [Some(3000), None, None]);
         assert_eq!(["part", "n", "said", "a", "gone"].map(|key| said.number(key)), [Some(3.5), Some(3.), Some(12.), None, None]);
         assert_eq!((said.whole("part"), said.objects("list").count(), said.objects("a").count()), (Some(3), 1, 0));
         assert_eq!(json!({"t": {"runs": [{"text": "a"}, {"text": " b"}]}}).runs("t"), "a b");
