@@ -4970,6 +4970,29 @@ class LyricsFinderTest {
         assertEquals(counted, takenLines())
     }
 
+    /** So are those LRCLIB has under the names the store gives the song, and those it has under the ones it was asked for. */
+    @Test
+    fun lrclibsOwnCopiesAreToldTimedApartToo() {
+        val lines = sungWords.take(6).mapIndexed { line, text -> 10_000L + line * 4_000L to text }
+        fun sheet(lines: List<Pair<Long, String>>) = lines.joinToString("\n") { (ms, text) -> "[00:%02d.%02d]%s".format(ms / 1_000, ms % 1_000 / 10, text) }
+        fun shown(underItsOwnNames: List<Pair<Long, String>>): List<Pair<Long, String>> {
+            fake.handler = { request ->
+                val url = request.url
+                val (artist, copy) = if (url.queryParameter("artist_name") == "ILLIT") "ILLIT" to underItsOwnNames else "아일릿" to lines
+                when {
+                    url.host == "lrclib.net" -> FakeSpotify.html(request, "[${lasting(answer("Magnetic", artist, "", synced = sheet(copy)), if (artist == "ILLIT") 266.0 else 200.0)}]")
+                    url.encodedPath == "/search" -> FakeSpotify.html(request, """{"results":[{"trackId":42,"trackName":"Magnetic","artistName":"ILLIT","trackTimeMillis":266100}]}""")
+                    else -> FakeSpotify.html(request, """{"result":{"songs":[]}}""")
+                }
+            }
+            return (found(MusicMetadata("Magnetic", "아일릿", lengthMs = 266_100)) as Lyrics.Found).lines.map { it.timeMs to it.text }
+        }
+        val later = lines.map { (ms, text) -> ms + 3_000 to text }
+        assertEquals(later, shown(later))
+        val jumping = lines.mapIndexed { line, (ms, text) -> ms + (if (line % 2 == 0) 3_000 else 500) to text }
+        assertEquals(lines, shown(jumping))
+    }
+
     @Test
     fun ofTwoLinesInTheOtherOrderOnlyOneIsLinedUpTheLaterOfLrclibs() {
         // NetEase has LRCLIB's last two lines the other way around, so only one of them lines up, for six in common either
@@ -5522,6 +5545,57 @@ class LyricsFinderTest {
             }
             assertEquals("$busy, $totalMs", "Sung for 200\nSecond line of it", (look as? Lyrics.Found)?.words)
         }
+    }
+
+    /** What LRCLIB has while the store is silent counts as its words, so other places aren't asked for theirs. */
+    @Test
+    fun lrclibsCopyIsTheSongsWhenItsTimeRunsOutBeforeTheStoreSays() {
+        val copies = listOf(200, 260).joinToString(",", "[", "]") {
+            lasting(answer("Song", "Band", "", synced = "[00:10.00]Sung for $it\n[00:20.00]Second line of it"), it.toDouble())
+        }
+        var tries = 0
+        val asked = mutableSetOf<String>()
+        val look = foundWhenSomeNeverAnswer(song.copy(lengthMs = null), 5_000, 60_000, busyPauseMs = 8_000) {
+            asked += it.host
+            if (it.host == "itunes.apple.com") null else if (it.host != "lrclib.net") "{}" else if (tries++ == 0) """{"message":"The server is busy","statusCode":503}""" else copies
+        }
+        assertEquals("Sung for 200\nSecond line of it", (look as? Lyrics.Found)?.words)
+        assertEquals(asked.toString(), 2, tries)
+        assertFalse(asked.toString(), asked.any { "letras" in it || "genius" in it })
+    }
+
+    /** Timed too fast to sing, so better times are looked for. */
+    private fun tooFast(words: String) = (10..15).joinToString("\n") { "[00:01.$it]$words, in a line that goes by at once $it" }
+
+    @Test
+    fun aCopyTheStoreSaysIsAnotherTakesIsNotShownWhenTheTimeRunsOutLater() {
+        val wellTimed = lasting(answer("Song", "Band", "", synced = "[00:10.00]Another take\n[00:20.00]Second line of it"), 260.0)
+        val copies = "[$wellTimed,${lasting(answer("Song", "Band", "", synced = tooFast("This take's")), 200.0)}]"
+        val look = foundWhenSomeNeverAnswer(song.copy(lengthMs = null), 900, 900) {
+            when {
+                it.host == "lrclib.net" -> copies
+                it.host == "itunes.apple.com" && it.encodedPath == "/search" -> """{"results":[{"trackId":7,"trackName":"Song","artistName":"Band","trackTimeMillis":200000}]}"""
+                else -> null
+            }
+        }
+        assertEquals("This take's, in a line that goes by at once 10", (look as? Lyrics.Found)?.words?.lines()?.first())
+    }
+
+    @Test
+    fun theLeadArtistsBadlyTimedCopyIsNoBetterThanTheWholeCreditsWords() {
+        val song = MusicMetadata("Kite", "Lake Choir, Second, Third")
+        val byLead = listOf(200, 260).joinToString(",", "[", "]") { lasting(answer("Kite", "Lake Choir", "", synced = tooFast("Sung for $it")), it.toDouble()) }
+        var tries = 0
+        // LRCLIB's time runs out while the store is asked which of the lead artist's copies it is, and the whole lookup's later.
+        val look = foundWhenSomeNeverAnswer(song, 5_000, 15_000, busyPauseMs = 8_000) {
+            when {
+                it.host != "lrclib.net" -> null
+                it.queryParameter("artist_name") == "Lake Choir" -> byLead
+                tries++ == 0 -> """{"message":"The server is busy","statusCode":503}"""
+                else -> "[${answer("Kite", song.artist, "First line of it")}]"
+            }
+        }
+        assertEquals("First line of it", (look as? Lyrics.Found)?.words)
     }
 
     @Test

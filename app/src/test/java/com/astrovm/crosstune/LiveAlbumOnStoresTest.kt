@@ -115,6 +115,9 @@ class LiveAlbumOnStoresTest {
         fun both(id: Int?) = mapOf(MusicService.DEEZER to id, MusicService.TIDAL to id)
         val own = Kept(1, album = "Hits", seconds = 243)
         assertEquals(both(1), onDeezer(long, own))
+        // A store shows whole seconds: one off is as long.
+        assertEquals(both(1), onDeezer(live.copy(lengthMs = 244_000), own))
+        assertEquals(both(null), onDeezer(live.copy(lengthMs = 244_001), own))
         assertEquals(both(1), onDeezer(long.copy(album = "Hits (Remastered) [Live]"), own.copy(album = "Hits (Remastered 2018)")))
         // Another length, another album or another take says it's the studio's, and one not as long as the link is no better.
         assertEquals(both(1), onDeezer(long, Kept(2, "Song (Live)", "Best", seconds = 300), own))
@@ -136,6 +139,39 @@ class LiveAlbumOnStoresTest {
         // An instrumental or an acoustic album's song may be as long as the sung one.
         for (album in listOf("Hits (Instrumental)", "Hits (Acoustic)", "Hits (Unplugged)")) {
             assertEquals(album, both(null), onDeezer(long.copy(album = album), own))
+        }
+    }
+
+    @Test
+    fun appleMusicsSongAsLongAsTheLinkOpensFirst() = runBlocking {
+        // Credited to all of the link's artist, and to one of two.
+        for ((artist, credit) in listOf("Band" to "Band", "Ann/Bea" to "Bea")) {
+            val matcher = matcher()
+            fake.handler = { request ->
+                FakeSpotify.html(request, """{"results":[${listOf(1 to 240_000, 2 to 200_000).joinToString(",") { (id, ms) ->
+                    """{"trackName":"Song","artistName":"$credit","collectionName":"Hits","trackTimeMillis":$ms,"trackViewUrl":"https://music.apple.com/us/song/$id"}"""
+                }}]}""")
+            }
+            for ((lengthMs, opened) in listOf(200_000L to "2", 240_000L to "1", null to "1")) {
+                val song = studio.copy(artist = artist, lengthMs = lengthMs)
+                assertEquals("$song", opened, matcher.find(MusicService.APPLE_MUSIC, song)?.substringAfterLast('/'))
+            }
+        }
+    }
+
+    /** With a song that says it's live, one of the same length that doesn't may be the studio's, even where the live one doesn't open. */
+    @Test
+    fun aLiveSongThatDoesNotOpenGivesNoWayToOneThatDoesNotSayItsLive() = runBlocking {
+        val (own, unmarked) = Kept(1, album = "Hits (Live)", seconds = 243) to Kept(2, album = "Hits", seconds = 243)
+        for ((songs, opened) in listOf(listOf(own, unmarked) to null, listOf(unmarked) to 2)) {
+            val matcher = matcher()
+            fake.handler = { request ->
+                val body = answer(request, songs)
+                FakeSpotify.html(request, if (request.url.host == "api.tidal.com") answer(request, songs - own) else body.replace("https://www.deezer.com/track/1", ""))
+            }
+            for (store in listOf(MusicService.DEEZER, MusicService.TIDAL)) {
+                assertEquals("$store $songs", opened, matcher.find(store, live.copy(lengthMs = 243_500))?.substringAfterLast('/')?.toInt())
+            }
         }
     }
 

@@ -720,6 +720,15 @@ class MatcherEditionsTest {
         assertEquals("studio00000", opens(link, listOf(studio, live), emptyList(), editions))
     }
 
+    /** The live row as long as the link is the link's, unless its album says it's a take that isn't live. */
+    @Test
+    fun aLinksAlbumOfAnotherTakeHasNoLiveRow() {
+        for ((album, opened) in listOf("Hits" to "live0000000", "Hits (Live)" to "live0000000", "Hits (Instrumental)" to null)) {
+            val rows = listOf(row("Song", "Artist • $album • 4:00", "first000000"), row("Song (Live)", "Artist • Live at Hall • 3:20", "live0000000"))
+            assertEquals(album, opened, opens(MusicMetadata("Song", "Artist", album = album, lengthMs = 200_000), rows, emptyList(), ""))
+        }
+    }
+
     /** What YouTube Music has for [metadata], with the rows [songs] and Apple's search [appleResults], and whether it lasts. */
     private fun looksFor(metadata: MusicMetadata, songs: List<String>, appleResults: String?): ExactMatcher.Match {
         fake.requestedUrls.clear()

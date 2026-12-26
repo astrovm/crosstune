@@ -308,7 +308,6 @@ class CoreLookupsTest {
 
         /** What each request asked and not answered yet hears, from when it's asked. */
         private val heard = ConcurrentHashMap<Call, JSONObject>()
-        private val asking = ThreadLocal<Call>()
 
         /** Its client, with [later] to answer one that takes so many milliseconds. */
         fun client(later: (Long, Runnable) -> Unit = { ms, _ -> error("Nothing waits $ms ms here") }): OkHttpClient {
@@ -358,6 +357,9 @@ class CoreLookupsTest {
     }
 
     private companion object {
+        /** The request a thread is making. One for all the scenes: a scene's own would keep it in memory as long as the thread lives. */
+        val asking = ThreadLocal<Call>()
+
         /** JSON with the keys of its objects in order, so two that say the same are alike. */
         fun sorted(value: Any?): String = when (value) {
             is JSONObject -> value.keys().asSequence().sorted().joinToString(",", "{", "}") { "$it:${sorted(value.opt(it))}" }

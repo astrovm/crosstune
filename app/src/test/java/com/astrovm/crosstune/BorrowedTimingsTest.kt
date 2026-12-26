@@ -35,6 +35,14 @@ class BorrowedTimingsTest {
         }
     }
 
+    @Test
+    fun aSheetOfOneLineIsPairedWithItWhereverItIs() {
+        val line = LyricLine(0, "one here")
+        val other = LyricLine(0, "two there")
+        assertEquals(listOf(line to line), BorrowedTimings.sameLines(listOf(line), listOf(other, line)))
+        assertEquals(listOf(line to line), BorrowedTimings.sameLines(listOf(other, line), listOf(line)))
+    }
+
     /** [lines] timed a second apart from 1 s. */
     private fun timedEachSecond(lines: List<String>) = lines.mapIndexed { i, text -> LyricLine(1_000L * (i + 1), text) }
 

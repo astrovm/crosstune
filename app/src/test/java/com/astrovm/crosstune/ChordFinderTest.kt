@@ -2467,5 +2467,7 @@ Singing to the morning light</div>"""
     @Test
     fun aLetterCanBeWrittenAsTwoNumbers() {
         assertEquals("🎵 \uFFFD \uFFFDx", ChordFinder.unescape("&#55356;&#xDFB5; &#55356; &#xDFB5;x"))
+        // From the first number that's half of a letter to the last.
+        assertEquals("\uD7FF\uFFFD\uD7FF\uFFFD\uE000", ChordFinder.unescape("&#xD7FF;&#xD800;&#xD7FF;&#xDFFF;&#xE000;"))
     }
 }
