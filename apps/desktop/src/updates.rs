@@ -23,9 +23,7 @@ pub async fn newer(outside: &dyn Outside, shelf: &dyn Shelf, installed: &str) ->
         Some(looked) if now.checked_sub(looked.at_ms).is_some_and(|gone| gone < DAY_MS) => looked.newest,
         _ => {
             let newest = newest(outside).await?;
-            if let Ok(text) = serde_json::to_string(&Looked { at_ms: now, newest: newest.clone() }) {
-                shelf.write(&text);
-            }
+            let _ = serde_json::to_string(&Looked { at_ms: now, newest: newest.clone() }).map(|text| shelf.write(&text));
             newest
         }
     };

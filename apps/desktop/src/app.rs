@@ -180,9 +180,10 @@ impl Crosstune {
             }
         });
         let system = cx.observe_window_appearance(window, |this, window, cx| look::show(&this.settings, window, cx));
+        let computer = tools.computer.clone();
         let looks = cx.spawn_in(window, async move |this, cx| {
             loop {
-                let Ok(computer) = this.read_with(cx, |this, _| this.tools.computer.clone()) else { return };
+                let computer = computer.clone();
                 // One that can't be read plays nothing that can be shown.
                 let sessions = cx.background_spawn(async move { computer.sessions().await.unwrap_or_default() }).await;
                 let now = cx.background_executor().now();
@@ -625,15 +626,14 @@ async fn name_what_plays(computer: &dyn Computer, finder: &Finder) -> Result<Hea
     let along = async {
         while let Ok(sound) = told.recv().await {
             if let Some(outcome) = listen.hear(&finder.shazam, &sound, false).await {
-                return Some(outcome);
+                return outcome;
             }
         }
-        None
+        std::future::pending().await
     };
     // Both go on at once; a song named before the end needs no more of the microphone.
     let outcome = match select(Box::pin(along), listening).await {
-        Either::Left((Some(outcome), _)) => outcome,
-        Either::Left((None, rest)) => heard_all(rest.await, finder).await?,
+        Either::Left((outcome, _)) => outcome,
         Either::Right((sound, _)) => heard_all(sound, finder).await?,
     };
     match outcome {
@@ -670,12 +670,13 @@ fn can_change(failure: Failure) -> bool {
     !matches!(failure, Failure::InvalidUrl | Failure::NotFound)
 }
 
-fn kind(item: ItemType) -> Phrase {
+/// What an item is, when it's not just a song.
+fn kind(item: ItemType) -> Option<Phrase> {
     match item {
-        ItemType::Track => Phrase::TypeTrack,
-        ItemType::Album => Phrase::TypeAlbum,
-        ItemType::Artist => Phrase::TypeArtist,
-        ItemType::Playlist => Phrase::TypePlaylist,
+        ItemType::Track => None,
+        ItemType::Album => Some(Phrase::TypeAlbum),
+        ItemType::Artist => Some(Phrase::TypeArtist),
+        ItemType::Playlist => Some(Phrase::TypePlaylist),
     }
 }
 

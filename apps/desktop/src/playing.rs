@@ -200,6 +200,10 @@ mod tests {
         let back = looked(Some(10_600), true, playing.as_ref(), at(start, 1000));
         assert_eq!(position(&back, at(start, 1000)), Some(10_600));
         assert_eq!(position(&looked(None, true, playing.as_ref(), at(start, 1000)), at(start, 1000)), None);
+        // One that was paused goes on from where the player says.
+        let paused = looked(Some(10_000), false, None, start);
+        let on = looked(Some(10_300), true, paused.as_ref(), at(start, 1000));
+        assert_eq!(position(&on, at(start, 1000)), Some(10_300));
     }
 
     #[test]

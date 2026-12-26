@@ -117,6 +117,16 @@ class TitlesAgainstMainTest {
     }
 
     @Test
+    fun aRareKanjiIsReadAsTheCommonOne() {
+        val rule = BETTER.single { it.name == "a rare kanji is read as any other" }
+        fun applies(title: String, here: String) = rule.applies(reading(title, here = here, main = title, field = "youtubeVideo"))
+        val song = "Song${TitleFuzz.PART}Band"
+        assertTrue(applies("Band - Song 𠮷田 - 曲", song))
+        assertFalse(applies("Band - Song 𠮷田 - 曲", "Song 𠮷田 - 曲${TitleFuzz.PART}Band"))
+        assertFalse(applies("Band - Song 吉田 - 曲", song))
+    }
+
+    @Test
     fun aTakeInWideBracketsEndsAGuestOnlyWhereItsOwnReadingSaysSo() {
         val rule = BETTER.single { it.name == TAKE_ENDS_GUEST }
         assertTrue(rule.applies(reading("Song ft. X（Remix）", here = "Song（Remix）", main = "Song")))
@@ -185,10 +195,10 @@ class TitlesAgainstMainTest {
     }
 
     /** A reading of [title]'s featuring field: [here], [main]'s, and main's of the title with its wide guest written [plain]. */
-    private fun reading(title: String, here: String, main: String, plain: String? = null): Reading {
-        fun readings(featuring: String) = Readings(TitleFuzz.FIELDS.map { if (it == "featuring") featuring else null }, emptyList())
+    private fun reading(title: String, here: String, main: String, plain: String? = null, field: String = "featuring"): Reading {
+        fun readings(text: String) = Readings(TitleFuzz.FIELDS.map { if (it == field) text else null }, emptyList())
         val variants = listOfNotNull(plain?.let { TitleFuzz.PLAIN_GUEST to readings(it) }).toMap()
-        return Reading(TitleFuzz.Title(title, "", ""), "featuring", readings(here).whole, readings(main), variants)
+        return Reading(TitleFuzz.Title(title, "", ""), field, readings(here).whole, readings(main), variants)
     }
 
     private class Readings(val whole: List<String?>, val cuts: List<List<String?>>) {
@@ -208,6 +218,9 @@ class TitlesAgainstMainTest {
 
         /** The readings here of the title in its [mainBracketsForm]. */
         val mainBracketsForm: List<String?> by lazy { TitleFuzz.readings(source.copy(text = mainBracketsForm(title))) }
+
+        /** The readings here of the title [withCommonKanji]. */
+        val commonKanji: List<String?> by lazy { TitleFuzz.readings(source.copy(text = withCommonKanji(title))) }
     }
 
     /** A way a reading of one of [fields] differs from main's that is better: when it [applies]. */
@@ -221,6 +234,9 @@ class TitlesAgainstMainTest {
 
         /** Whether [text] has a tag in a tag, by the brackets [opens] starts, and each of those brackets closes in order, with its own kind. */
         fun nested(text: String, opens: String) = TitleFuzz.depth(text, opens) >= 2
+
+        /** [text] with 𠮷, a kanji that's two of Kotlin's characters, as 吉, which it's another way to write. */
+        fun withCommonKanji(text: String) = text.replace("𠮷", "吉")
 
         /** The song a reading names, before its artist. */
         fun song(reading: String?) = reading?.substringBefore(TitleFuzz.PART)
@@ -404,6 +420,12 @@ class TitlesAgainstMainTest {
             Better("a tag ends at its first close", setOf("coverOf")) { reading ->
                 reading.here() == null && mainBracketsForm(reading.title) != reading.title &&
                     reading.mainBracketsForm[TitleFuzz.FIELDS.indexOf("coverOf")] == null
+            },
+            // "Song 𠮷田 - 曲" is "Song", as "Song 吉田 - 曲" is: the title says it all again in Japanese, artist and all. Main
+            // read a kanji of two of Kotlin's characters as none, so it kept the whole title.
+            Better("a rare kanji is read as any other", SONGS) { reading ->
+                withCommonKanji(reading.title) != reading.title &&
+                    reading.commonKanji[TitleFuzz.FIELDS.indexOf(reading.field)] == reading.here()?.let(::withCommonKanji)
             },
             // "Band（feat. X）" is "Band", as main read "Band (feat. X)": a guest opened by a wide bracket, or marked in wide
             // letters, is cut as the plain one is (Issue #1471). Held to main's reading of the title with its wide guest

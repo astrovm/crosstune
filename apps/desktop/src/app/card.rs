@@ -45,6 +45,7 @@ impl Crosstune {
 
     pub(super) fn card_view(&self, card: &Card, cx: &mut Context<Self>) -> impl IntoElement {
         let song = &card.item.song;
+        let about = self.about(song);
         div()
             .id("card")
             .test_support()
@@ -63,10 +64,14 @@ impl Crosstune {
                     .child(cover(song.artwork.as_deref(), 200., cx))
                     .child(
                         div()
+                            .id("item")
+                            .test_support()
+                            .role(Role::Heading)
+                            .aria_label(format!("{}, {about}", song.title))
                             .w_full()
                             .text_center()
                             .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(song.title.clone()))
-                            .child(div().text_color(cx.theme().muted_foreground).child(self.about(song))),
+                            .child(div().text_color(cx.theme().muted_foreground).child(about)),
                     )
                     .child(self.where_to(card, cx)),
             )
@@ -75,7 +80,7 @@ impl Crosstune {
 
     /// "Artist", or what it is for an album, an artist or a playlist.
     fn about(&self, song: &Song) -> String {
-        let kind = (song.item != ItemType::Track).then(|| self.text(kind(song.item)));
+        let kind = kind(song.item).map(|kind| self.text(kind));
         let parts = [kind.unwrap_or_default(), song.artist.as_str(), song.album.as_deref().unwrap_or_default()];
         let parts: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
         parts.join(" · ")

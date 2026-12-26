@@ -139,7 +139,8 @@ impl Sheet {
                 async move { finder.lyrics.first_look(&song).await }
             });
             let first = first.await;
-            if this.update(cx, |this, cx| this.found(first.lyrics.clone(), cx)).is_err() || first.is_final {
+            let _ = this.update(cx, |this, cx| this.found(first.lyrics.clone(), cx));
+            if first.is_final {
                 return;
             }
             let better = cx.background_spawn(async move { finder.lyrics.retimed(&song, first.lyrics).await }).await;

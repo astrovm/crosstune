@@ -109,7 +109,7 @@ impl Crosstune {
     }
 
     /// Opens the licences in the person's browser, from a file.
-    fn show_licenses(&self, cx: &mut Context<Self>) {
+    pub(super) fn show_licenses(&self, cx: &mut Context<Self>) {
         let file = self.tools.folder.join("licenses.html");
         match std::fs::create_dir_all(&self.tools.folder).and_then(|()| std::fs::write(&file, LICENSES)) {
             Ok(()) => cx.open_with_system(&file),

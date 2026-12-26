@@ -2,6 +2,7 @@
 
 use crate::computer::Computer;
 use crosstune_core::kept::Shelf;
+use crosstune_core::shazam::STEP;
 use crosstune_core::web_access::{Answer, Outside, Request, Trouble, Waiting};
 use crosstune_device::{Action, Error, Session};
 use gpui_kit::BackgroundExecutor;
@@ -21,7 +22,8 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// A web that gives the first answer whose address is in what's asked, and has nothing else.
 pub struct Pretend {
-    answers: Vec<(String, String)>,
+    /// Each with its status.
+    answers: Mutex<Vec<(String, u16, String)>>,
     offline: Mutex<bool>,
     /// Whose clock it waits by.
     clock: BackgroundExecutor,
@@ -29,8 +31,13 @@ pub struct Pretend {
 
 impl Pretend {
     pub fn answering(clock: BackgroundExecutor, answers: &[(&str, &str)]) -> Self {
-        let answers = answers.iter().map(|(at, answer)| (at.to_string(), answer.to_string())).collect();
-        Self { answers, offline: Mutex::default(), clock }
+        let answers = answers.iter().map(|(at, answer)| (at.to_string(), 200, answer.to_string())).collect();
+        Self { answers: Mutex::new(answers), offline: Mutex::default(), clock }
+    }
+
+    /// Answers this from now on, whatever it did before.
+    pub fn answer(&self, at: &str, status: u16, body: &str) {
+        lock(&self.answers).insert(0, (at.to_string(), status, body.to_string()));
     }
 
     pub fn go_offline(&self, offline: bool) {
@@ -40,8 +47,9 @@ impl Pretend {
 
 impl Outside for Pretend {
     fn send(&self, request: Request) -> Waiting<'_, Result<Answer, Trouble>> {
-        let found = self.answers.iter().find(|(at, _)| request.url.contains(at));
-        let (status, body) = found.map_or((404, String::new()), |(_, answer)| (200, answer.clone()));
+        let answers = lock(&self.answers);
+        let found = answers.iter().find(|(at, ..)| request.url.contains(at));
+        let (status, body) = found.map_or((404, String::new()), |(_, status, answer)| (*status, answer.clone()));
         let answer = Answer { status, url: request.url, headers: Vec::new(), body };
         let is_offline = *lock(&self.offline);
         Box::pin(std::future::ready(if is_offline { Err(Trouble::Network) } else { Ok(answer) }))
@@ -86,6 +94,12 @@ pub struct Desk {
     pub pressed: Mutex<Vec<(String, Action)>>,
     /// What the microphone hears, or why it can't.
     pub sound: Mutex<Option<Result<Vec<i16>, Error>>>,
+    /// What it has heard so far, while it still listens.
+    pub so_far: Mutex<Vec<i16>>,
+    /// Whether the player does nothing it's asked.
+    pub is_stuck: Mutex<bool>,
+    /// How often it was asked what plays.
+    pub looks: Mutex<usize>,
 }
 
 impl Desk {
@@ -104,6 +118,18 @@ impl Desk {
         *lock(&self.sound) = Some(sound);
     }
 
+    pub fn hears_so_far(&self, sound: Vec<i16>) {
+        *lock(&self.so_far) = sound;
+    }
+
+    pub fn gets_stuck(&self) {
+        *lock(&self.is_stuck) = true;
+    }
+
+    pub fn looks(&self) -> usize {
+        *lock(&self.looks)
+    }
+
     pub fn pressed(&self) -> Vec<Action> {
         lock(&self.pressed).iter().map(|(_, action)| *action).collect()
     }
@@ -111,20 +137,31 @@ impl Desk {
 
 impl Computer for Desk {
     fn sessions(&self) -> Waiting<'_, Result<Vec<Session>, Error>> {
+        *lock(&self.looks) += 1;
         Box::pin(std::future::ready(Ok(lock(&self.sessions).clone())))
     }
 
     fn control<'a>(&'a self, id: &'a str, action: Action) -> Waiting<'a, Result<(), Error>> {
         lock(&self.pressed).push((id.to_string(), action));
-        Box::pin(std::future::ready(Ok(())))
+        Box::pin(std::future::ready(if *lock(&self.is_stuck) { Err(Error::Failed("it's gone".to_string())) } else { Ok(()) }))
     }
 
     /// Until told what it hears, it listens on.
-    fn listen(&self, _: crate::computer::SoFar) -> Waiting<'_, Result<Vec<i16>, Error>> {
-        match lock(&self.sound).take() {
-            Some(sound) => Box::pin(std::future::ready(sound)),
-            None => Box::pin(std::future::pending()),
-        }
+    fn listen(&self, mut tell: crate::computer::SoFar) -> Waiting<'_, Result<Vec<i16>, Error>> {
+        let (so_far, sound) = (std::mem::take(&mut *lock(&self.so_far)), lock(&self.sound).take());
+        Box::pin(async move {
+            // A step of it at a time, as it's heard.
+            for heard in (STEP..=so_far.len()).step_by(STEP) {
+                tell(so_far[..heard].to_vec());
+            }
+            match sound {
+                Some(sound) => sound,
+                None => {
+                    drop(tell);
+                    std::future::pending().await
+                }
+            }
+        })
     }
 }
 

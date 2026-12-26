@@ -201,6 +201,8 @@ mod tests {
         smol::block_on(smol::io::AsyncReadExt::read_to_end(answer.body_mut(), &mut bytes))?;
         assert_eq!(bytes, [0xff, 0xd8, 0xff]);
         assert!(smol::block_on(web.get("http://127.0.0.1:1/", AsyncBody::empty(), true)).is_err());
+        // Both are the web's own to say.
+        assert!(HttpClient::user_agent(&web).is_none() && web.proxy().is_none());
         Ok(())
     }
 
