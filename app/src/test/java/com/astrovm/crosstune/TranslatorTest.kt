@@ -254,11 +254,26 @@ class TranslatorTest {
 
     @Test
     fun wordsAlreadyInTheLanguageMyMemoryRefusesComeBackAsTheyWere() {
-        // Asked for English into English, MyMemory says so as a 403 instead of answering.
-        others = { request ->
-            FakeSpotify.html(request, """{"responseData":{"translatedText":"PLEASE SELECT TWO DISTINCT LANGUAGES"},"responseDetails":"PLEASE SELECT TWO DISTINCT LANGUAGES","responseStatus":"403"}""")
+        // Asked for English into English, MyMemory says so as a 403 instead of answering, in its answer or by its status too.
+        fun refused(status: Int, why: String) = runBlocking {
+            others = { request ->
+                FakeSpotify.html(request, """{"responseData":{"translatedText":"$why"},"responseDetails":"$why","responseStatus":"403"}""").newBuilder().code(status).build()
+            }
+            // Words of their own, as those that were read are kept.
+            translator().translate(listOf("Me and $why $status", "So you think $why $status"), "en")
         }
-        assertEquals(listOf(null, null), runBlocking { translator().translate(listOf("Me and Michael", "So you think"), "en") })
+        for (status in listOf(200, 403)) {
+            assertEquals(listOf(null, null), refused(status, "PLEASE SELECT TWO DISTINCT LANGUAGES"))
+            assertNull(refused(status, "YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY"))
+        }
+    }
+
+    @Test
+    fun anAnswerMyMemorySaysIsNoGoodIsNoTranslation() {
+        others = { request ->
+            FakeSpotify.html(request, """{"responseData":{"translatedText":"Hola"},"responseStatus":200}""").newBuilder().code(500).build()
+        }
+        assertNull(translate(listOf("Hello")))
     }
 
     @Test

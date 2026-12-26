@@ -703,10 +703,10 @@ internal class ExactMatcher(
         }, opens = { asLong(metadata, it) { song -> song.optLong("trackTimeMillis") } && it.optString(urlKey).linkTo(MusicService.APPLE_MUSIC) != null }) {
             it.optString("artistName")
         }
-        val result = asLongAs(metadata, named) { it.optLong("trackTimeMillis") } ?: return null
-        val link = result.optString(urlKey).linkTo(MusicService.APPLE_MUSIC) ?: return null
-        val length = result.optLong("trackTimeMillis").takeIf { it in 1L..Int.MAX_VALUE.toLong() }
-        return AppleMusicMatch(link, length)
+        return asLongFirst(metadata, named) { it.optLong("trackTimeMillis") }.firstNotNullOfOrNull { result ->
+            val length = result.optLong("trackTimeMillis").takeIf { it in 1L..Int.MAX_VALUE.toLong() }
+            result.optString(urlKey).linkTo(MusicService.APPLE_MUSIC)?.let { AppleMusicMatch(it, length) }
+        }
     }
 
     private suspend fun findOnDeezer(metadata: MusicMetadata, apple: MusicLink?): String? {
@@ -724,8 +724,8 @@ internal class ExactMatcher(
             appleEdition(source, metadata, playable, search, codes)?.album
         }
         // Only a confirmed removal rules out a search hit. Deezer can still open an album without a barcode.
-        val found = preferred ?: ranked.firstOrNull { codes.getOrDefault(it.optLong("id"), "") != null }
-        return found?.let { it.optString("link").linkTo(MusicService.DEEZER) }
+        val found = listOfNotNull(preferred) + ranked.filter { codes.getOrDefault(it.optLong("id"), "") != null }
+        return found.firstNotNullOfOrNull { it.optString("link").linkTo(MusicService.DEEZER) }
     }
 
     /**
@@ -855,7 +855,7 @@ internal class ExactMatcher(
 
     private suspend fun spotifyCover(url: String): String? {
         val oEmbed = "https://open.spotify.com/oembed".toHttpUrl().newBuilder().addQueryParameter("url", url).build()
-        return fetchJson(oEmbed.toString()).text("thumbnail_url").ifBlank { null }
+        return fetchJson(oEmbed.toString()).textAt("thumbnail_url").ifBlank { null }
     }
 
     /** Deezer's cover for the song, under any of its names. */
@@ -877,7 +877,7 @@ internal class ExactMatcher(
         return fetchJson(url.toString()).optJSONArray("results")?.objects()?.firstOrNull { result ->
             val name = SongNames.normalize(SongNames.withoutEditionTag(result.optString("trackName")))
             title.isNotEmpty() && name.startsWith(title) && sameArtist(metadata, result.optString("artistName"))
-        }?.let { it.text("artworkUrl100").ifBlank { null }?.replace("100x100bb", "600x600bb") }
+        }?.let { it.textAt("artworkUrl100").ifBlank { null }?.replace("100x100bb", "600x600bb") }
     }
 
     private suspend fun deezerCoverNamed(metadata: MusicMetadata): String? {
@@ -890,7 +890,7 @@ internal class ExactMatcher(
             // "Song" by "A, B" is credited to just "A" on Deezer, so any one of the names will do. Being
             // inside a longer name won't: Adele Harley isn't Adele, and has a Hello of their own.
             title.isNotEmpty() && name.startsWith(title) && sameArtist(metadata, result.optJSONObject("artist")?.optString("name").orEmpty())
-        }?.optJSONObject("album")?.let { it.text("cover_big").ifBlank { null } }
+        }?.optJSONObject("album")?.let { it.textAt("cover_big").ifBlank { null } }
     }
 
     /**
@@ -2943,15 +2943,15 @@ internal class ExactMatcher(
 
     /**
      * Whether a name or its album says the takes the link's album does, when only that says some, and its album no more: not
-     * "Hits (Acoustic) (Instrumental)" for "Hits (Acoustic)", nor the other way. A name that says one itself may be on an album
-     * of others, as "Song (Live)" on "Song (Remix)" is.
+     * "Hits (Acoustic) (Instrumental)" for "Hits (Acoustic)", nor the other way, though a concert is live and acoustic alike. A
+     * name that says one itself may be on an album of others, as "Song (Live)" on "Song (Remix)" is.
      */
     private fun isTheAlbumsTake(wanted: RequestedRecording, name: String, album: String, artist: String): Boolean {
         if (wanted.onAlbum.isEmpty()) return true
         val theirs = takesOf(album, name, artist)
         fun isSaid(take: Takes.Take) = namesTake(name, take) || take in theirs
         val (concert, others) = wanted.onAlbum.partition { it in OF_A_CONCERT }
-        val more = theirs - wanted.onAlbum - OF_A_CONCERT
+        val more = theirs - wanted.onAlbum - if (concert.isEmpty()) emptySet() else OF_A_CONCERT
         return (concert.isEmpty() || concert.any(::isSaid)) && others.all(::isSaid) &&
             (saysATake(name) || Takes.looseTakes(name).containsAll(more))
     }
@@ -3382,11 +3382,16 @@ internal class ExactMatcher(
      * The takes [album] says its songs are: live, by its name or a tag, or karaoke, a remix or another, by a tag. An
      * unplugged concert is both live and acoustic, as its rows may be tagged "(Live)", "(Unplugged)" or "(アンプラグド)".
      */
-    private fun takesOf(album: String, title: String, artist: String): Set<Takes.Take> = Takes.albumVersions(album) + setOfNotNull(
-        Takes.Take.LIVE.takeIf { liveAlbum(album, title, artist) || Takes.saysLiveOnAlbum(album) },
-        Takes.Take.ACOUSTIC.takeIf { Takes.namesUnpluggedShow(album.trim(), artist) ||
-            Takes.saysLiveOnAlbum(album) && Takes.Take.ACOUSTIC in Takes.takesInTags(album) }
-    )
+    private fun takesOf(album: String, title: String, artist: String): Set<Takes.Take> {
+        val others = Takes.albumVersions(album)
+        // One of another take too says so by a tag alone: "Hits (Live) (Instrumental)".
+        val isLiveToo = others.isNotEmpty() && Takes.Take.LIVE in Takes.takesInTags(album, includeUnclearLive = false)
+        return others + setOfNotNull(
+            Takes.Take.LIVE.takeIf { isLiveToo || liveAlbum(album, title, artist) || Takes.saysLiveOnAlbum(album) },
+            Takes.Take.ACOUSTIC.takeIf { Takes.namesUnpluggedShow(album.trim(), artist) ||
+                Takes.saysLiveOnAlbum(album) && Takes.Take.ACOUSTIC in Takes.takesInTags(album) }
+        )
+    }
 
     private fun primaryEdition(metadata: MusicMetadata, found: AppleSong?): LinkedEdition? {
         val song = found?.song ?: return null

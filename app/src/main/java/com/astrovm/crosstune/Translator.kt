@@ -167,11 +167,13 @@ internal class Translator(
             .addQueryParameter("q", text)
             .addQueryParameter("langpair", "Autodetect|$target")
             .build()
-        val json = JSONObject(call(Request.Builder().url(url).get().build()))
+        val request = Request.Builder().url(url).get().build()
+        val (answered, body) = client.newCall(request).answer(ioDispatcher) { it.isSuccessful to it.body.stringAtMost() }
+        val json = JSONObject(body)
         // Words already in [target] are refused rather than given back, so they're given back here.
         if (json.optString("responseDetails").contains(SAME_LANGUAGE, ignoreCase = true)) return text.split("\n")
         // Out of the day's translations, it says so with a status other than 200, and "translates" into that notice.
-        if (json.optInt("responseStatus") != 200 || json.opt("quotaFinished") == true) return null
+        if (!answered || json.optInt("responseStatus") != 200 || json.opt("quotaFinished") == true) return null
         val translated = json.getJSONObject("responseData").opt("translatedText") as? String ?: return null
         return translated.split("\n").map { row ->
             // A line of a song stays one, whatever tags break it.

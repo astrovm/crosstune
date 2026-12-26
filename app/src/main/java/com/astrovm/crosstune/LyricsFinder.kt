@@ -282,9 +282,6 @@ private val headingWords = listOf("lyrics", "explicit", "featuring", "feat", "ft
 /** A line that's only a guest's credit: "（feat. Dwele）", "ft. Someone". */
 private val guestCredit = phoneRegex("""(?i)^\s*+[(（\[]?\s*+(?:feat\.?|ft\.?|featuring)\s[^)）\]]++[)）\]]?\s*+""")
 
-/** A web address, as a lyrics site's ad for itself: "{more ILLIT lyrics at lyricsify.com/u/KPopLRCFiles}". */
-private val webAddress = phoneRegex("""(?i)https?://|www\.|\b[a-z0-9-]{1,63}\.[a-z]{2,6}/""")
-
 /** A line of the header some LRCLIB answers open with: "Artist: …", "Album: …", "Title: …". */
 private val namesHeader = phoneRegex("""(?:artist|album|title)\s*:.*""", RegexOption.IGNORE_CASE)
 
@@ -1882,8 +1879,8 @@ internal class LyricsFinder(
     /** [token] as a movement number. Digits must not be padded, and a Roman index must be the usual spelling, so "IIII" is not "IV". */
     private fun movementNumber(token: String): Int? {
         if (token.first().isDigit()) {
-            val number = token.toInt()
-            return number.takeIf { it in 1..MAX_MOVEMENT && token == it.toString() }
+            // One in digits of two characters after the first, as "1𝟙", is no number to read.
+            return token.toIntOrNull()?.takeIf { it in 1..MAX_MOVEMENT && token == it.toString() }
         }
         val number = romanValue(token) ?: return null
         return number.takeIf { it in 1..MAX_MOVEMENT && romanNumeral(number).equals(token, ignoreCase = true) }
@@ -2746,7 +2743,7 @@ internal class LyricsFinder(
             // Where NetEase's contributors wrote apostrophes escaped, their commas are apostrophes: "friend' and he\'s back".
             val commas = netEase && "\\'" in spaced.words
             fun mend(text: String) = mended(if (commas) text.replace(apostropheForComma, ",") else text)
-            fun <T> List<T>.clean(text: (T) -> String) = filterNot { webAddress.containsMatchIn(text(it)) }.let { if (netEase) it.withoutNetEaseExtras(song, text) else it }
+            fun <T> List<T>.clean(text: (T) -> String) = filterNot { SyncedLyrics.isSitesAd(text(it)) }.let { if (netEase) it.withoutNetEaseExtras(song, text) else it }
             val words = spaced.words.lines().map(::mend).mapNotNull { line -> withoutPerformanceNotes(line).takeUnless { it.isBlank() && line.isNotBlank() } }
                 .clean { it }.joinToString("\n").trim()
             val lines = spaced.lines.map { line -> line.copy(text = mend(line.text), words = line.words.map { it.copy(text = mend(it.text)) }) }
@@ -2766,7 +2763,7 @@ internal class LyricsFinder(
             })
         }
 
-        private fun hasAdOrBreak(found: Lyrics.Found) = (found.words.lines() + found.lines.map { it.text }).any { webAddress.containsMatchIn(it) || mended(it) != it || withoutPerformanceNotes(it) != it }
+        private fun hasAdOrBreak(found: Lyrics.Found) = (found.words.lines() + found.lines.map { it.text }).any { SyncedLyrics.isSitesAd(it) || mended(it) != it || withoutPerformanceNotes(it) != it }
 
         private fun inSentenceCase(found: Lyrics.Found): Lyrics.Found {
             val whole = inCapitals(found.words)

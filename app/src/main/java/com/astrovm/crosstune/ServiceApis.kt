@@ -283,7 +283,7 @@ internal class ServiceApis(
         private val soundCloudIdRegex = phoneRegex("""client_id:"([A-Za-z0-9]{32})${'"'}""")
 
         /** What's at [key] as text, or none when it's blank or isn't there. */
-        private fun JSONObject.filled(key: String): String? = text(key).ifBlank { null }
+        private fun JSONObject.filled(key: String): String? = textAt(key).ifBlank { null }
 
         /** A version or a cover at [key], which some answers leave out by the word "null". */
         private fun JSONObject.unlessNull(key: String): String? = filled(key)?.takeIf { it != "null" }

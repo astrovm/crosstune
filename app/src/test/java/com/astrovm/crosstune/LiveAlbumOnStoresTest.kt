@@ -139,6 +139,30 @@ class LiveAlbumOnStoresTest {
         }
     }
 
+    /** A store can list a song or an album it doesn't open, before one it does. */
+    @Test
+    fun aRowWithNoLinkHidesNoOther() = runBlocking {
+        for (item in listOf(studio.copy(lengthMs = 200_000), MusicMetadata("Hits", "Band", type = ItemType.ALBUM))) {
+            for (rows in listOf(listOf("", "2", "3"), listOf("2", ""), listOf("", ""))) {
+                fun each(row: (String) -> String) = rows.joinToString(",", transform = row)
+                val matcher = matcher()
+                fake.handler = { request ->
+                    FakeSpotify.html(request, if (request.url.host == "itunes.apple.com") """{"results":[${each { id ->
+                        val link = if (id.isEmpty()) "" else "https://music.apple.com/us/song/$id"
+                        """{"trackName":"Song","artistName":"Band","collectionName":"Hits","trackTimeMillis":220000,"trackViewUrl":"$link","collectionViewUrl":"$link"}"""
+                    }}]}""" else if ("search" in request.url.encodedPath) """{"data":[${each { id ->
+                        val link = if (id.isEmpty()) "" else "https://www.deezer.com/track/$id"
+                        """{"title":"${item.title}","artist":{"name":"Band"},"album":{"title":"Hits"},"duration":220,"link":"$link"}"""
+                    }}]}""" else "{}")
+                }
+                val opened = rows.firstOrNull { it.isNotEmpty() }
+                for (store in listOf(MusicService.APPLE_MUSIC, MusicService.DEEZER)) {
+                    assertEquals("$store ${item.type} $rows", opened, matcher.find(store, item)?.substringAfterLast('/'))
+                }
+            }
+        }
+    }
+
     @Test
     fun theSongOfAnAlbumOfTwoTakesIsBoth() {
         val acoustic = Kept(1, album = "Hits (Acoustic)")
@@ -150,6 +174,15 @@ class LiveAlbumOnStoresTest {
         assertEquals(everywhere(null), opened(unsung, acoustic))
         assertEquals(everywhere(null), opened(unsung, Kept(1, album = "Hits (Instrumental)")))
         assertEquals(everywhere(null), opened(sung, both))
+        val played = Kept(1, album = "Hits (Instrumental)")
+        assertEquals(everywhere(1), opened(studio.copy(album = played.album), both, played))
+        assertEquals(everywhere(null), opened(studio.copy(album = played.album), both))
+        val concert = Kept(1, album = "Hits (Live) (Instrumental)")
+        assertEquals(everywhere(1), opened(studio.copy(album = concert.album), played.copy(id = 2), concert))
+        assertEquals(everywhere(null), opened(studio.copy(album = concert.album), played))
+        assertEquals(everywhere(null), opened(studio.copy(album = played.album), concert))
+        // A concert's is live and acoustic alike.
+        assertEquals(everywhere(1), opened(sung, Kept(1, album = "Hits (Live) (Acoustic)")))
         // Its name can say one of them.
         assertEquals(everywhere(1), opened(unsung, Kept(1, "Song (Instrumental)", "Hits (Acoustic)")))
         // A song is what its own name says, on an album of others too, and an album's word can be the song's.

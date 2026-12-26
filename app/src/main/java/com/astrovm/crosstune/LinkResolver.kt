@@ -77,13 +77,13 @@ internal class LinkResolver(
         // It answers an unknown key with no content.
         if (body.isBlank()) return Resolution.Failed(AppError.NOT_FOUND)
         val song = JSONObject(body)
-        song.text("trackadamid").takeIf { it.isNotEmpty() }?.let { id ->
+        song.textAt("trackadamid").takeIf { it.isNotEmpty() }?.let { id ->
             return resolveLink(MusicLink(MusicService.APPLE_MUSIC, ItemType.TRACK, id, "https://music.apple.com/us/song/$id", "us"))
         }
         val metadata = MusicMetadata(
-            title = song.text("title").takeIf { it.isNotBlank() } ?: return Resolution.Failed(AppError.METADATA_UNAVAILABLE),
-            artist = song.text("subtitle"),
-            artworkUrl = song.optJSONObject("images")?.let { it.text("coverart").takeIf { cover -> cover.isNotEmpty() } }
+            title = song.textAt("title").takeIf { it.isNotBlank() } ?: return Resolution.Failed(AppError.METADATA_UNAVAILABLE),
+            artist = song.textAt("subtitle"),
+            artworkUrl = song.optJSONObject("images")?.let { it.textAt("coverart").takeIf { cover -> cover.isNotEmpty() } }
         )
         val recognized = MusicLinks.recognizedSong(metadata)
         return Resolution.Resolved(MusicLink(null, ItemType.TRACK, recognized.url, recognized.url), metadata)

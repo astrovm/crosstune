@@ -68,8 +68,18 @@ internal object SyncedLyrics {
     /** Whether [line] says when it's sung. */
     fun isTimed(line: String): Boolean = stamp.matchesAt(line, 0)
 
-    /** Whether [words] are no more than a song could have. */
-    fun couldBeSung(words: String): Boolean = words.length <= MAX_SUNG && words.lineSequence().drop(MAX_LINES).none()
+    /** A web address, as a lyrics site's ad for itself: "{more ILLIT lyrics at lyricsify.com/u/KPopLRCFiles}". */
+    private val webAddress = phoneRegex("""(?i)https?://|www\.|\b[a-z0-9-]{1,63}\.[a-z]{2,6}/""")
+
+    /** Whether [line] is a site's ad, which no one sings. */
+    fun isSitesAd(line: String): Boolean = webAddress.containsMatchIn(line)
+
+    /** Whether [line] says anything to sing. */
+    fun isSungLine(line: String): Boolean = line.isNotBlank() && !isSitesAd(line)
+
+    /** Whether [words] are a song's: more than ads, and no more than one could have. */
+    fun couldBeSung(words: String): Boolean =
+        words.length <= MAX_SUNG && words.lineSequence().drop(MAX_LINES).none() && words.lineSequence().any(::isSungLine)
 
     /** The time in ms [text] says, in any script's digits, or null for one longer than any song has. */
     fun millis(text: String): Long? = plain(text).toLongOrNull()?.takeIf { it in -MAX_MS..MAX_MS }

@@ -72,8 +72,20 @@ class SyncedLyricsTest {
         assertEquals(emptyList<LyricLine>(), SyncedLyrics.parse("[00:01.00]a\n".repeat(9_999) + "[00:02.00][00:03.00]b"))
         assertTrue(SyncedLyrics.couldBeSung("a".repeat(1_000_000)))
         assertFalse(SyncedLyrics.couldBeSung("a".repeat(1_000_001)))
-        assertTrue(SyncedLyrics.couldBeSung("\n".repeat(9_999)))
-        assertFalse(SyncedLyrics.couldBeSung("\n".repeat(10_000)))
+        assertTrue(SyncedLyrics.couldBeSung("a" + "\n".repeat(9_999)))
+        assertFalse(SyncedLyrics.couldBeSung("a" + "\n".repeat(10_000)))
+    }
+
+    @Test
+    fun noOneSingsAnAd() {
+        for (ad in listOf("More lyrics at www.lyrics.example", "HTTPS://lyrics.example", "{more at lyrics.site/u/files}", "", "\u00a0\n ")) {
+            assertFalse(ad, SyncedLyrics.couldBeSung(ad))
+            assertFalse(ad, TimingEvidence.usable(listOf(LyricLine(0, ad))))
+            assertTrue(ad, SyncedLyrics.couldBeSung("$ad\nOne line"))
+            assertTrue(ad, TimingEvidence.usable(listOf(LyricLine(0, ad), LyricLine(1, "One line"))))
+        }
+        assertTrue(SyncedLyrics.couldBeSung("Mr. Big. www"))
+        assertFalse(SyncedLyrics.isSitesAd("lyrics.example"))
     }
 
     @Test
