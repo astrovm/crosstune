@@ -110,10 +110,17 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/built" -resultBundlePath "$RUNNER_TEMP/iphone.xcresult" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300
 
-      # Its screens are the iPhone's with more room, so only those are looked at.
+      # Its screens are the iPhone's with more room, so only those are looked at. The first app a new simulator opens can take
+      # longer than a test waits for it, so ours is opened once before.
       - name: Test on an iPad
         run: |
           xcrun simctl shutdown "$IPHONE"
+          xcrun simctl bootstatus "$IPAD" -b
+          xcrun simctl install "$IPAD" "$RUNNER_TEMP/built/Build/Products/Debug-iphonesimulator/Crosstune.app"
+          for _ in 1 2 3 4 5; do
+            xcrun simctl launch "$IPAD" cc.crosstune.Crosstune && break
+            sleep 10
+          done
           xcodebuild test-without-building -quiet -project Crosstune.xcodeproj -scheme Crosstune -destination "id=$IPAD" \
             -derivedDataPath "$RUNNER_TEMP/built" -resultBundlePath "$RUNNER_TEMP/ipad.xcresult" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
