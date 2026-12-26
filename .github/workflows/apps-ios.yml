@@ -1,0 +1,80 @@
+name: iOS package
+
+# What apps/ios holds: the package's tests, in the simulator of the newest iOS the runner has. Its adapters need a
+# phone with music and a microphone, so they're only compiled here.
+on:
+  pull_request:
+    paths:
+      - apps/ios/**
+      - .github/workflows/apps-ios.yml
+
+permissions:
+  contents: read
+
+# Every checkout prints Git's hint to name the initial branch. This is what it asks for.
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+# A newer push to the same pull request makes an in-progress run pointless.
+concurrency:
+  group: apps-ios-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A new runner has no simulator ready for xcodebuild yet, which then says there is none.
+      - name: Start the newest iPhone 17
+        run: |
+          udid=$(xcrun simctl list devices available --json | jq -er '
+            [.devices | to_entries[] | select(.key | contains(".iOS-"))
+              | {os: (.key | split("iOS-")[1] | split("-") | map(tonumber)), device: .value[]} | select(.device.name == "iPhone 17")]
+            | max_by(.os).device.udid')
+          xcrun simctl boot "$udid"
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: |
+          xcodebuild test -quiet -scheme CrosstuneIOS-Package -destination "id=$UDID" \
+            -enableCodeCoverage YES -resultBundlePath "$RUNNER_TEMP/tests.xcresult" \
+            SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+
+      # The files left out are only calls to iOS that a test can't make: the microphone, the Music app, other apps and the clipboard.
+      - name: Every other line is tested
+        run: |
+          xcrun xccov view --report --json "$RUNNER_TEMP/tests.xcresult" > "$RUNNER_TEMP/coverage.json"
+          python3 - "$RUNNER_TEMP/coverage.json" <<'PY'
+          import json, sys
+          ADAPTERS = {"DeviceMicrophone.swift", "SystemHandover.swift", "SystemMusicPlayer.swift"}
+          files = {file["path"].split("/apps/ios/Sources/")[1]: file for target in json.load(open(sys.argv[1]))["targets"]
+                   for file in target["files"] if "/apps/ios/Sources/" in file["path"]}
+          missed = 0
+          for path, file in sorted(files.items()):
+              only_compiled = path.rsplit("/", 1)[1] in ADAPTERS
+              print(f"{path}: {file['coveredLines']} of {file['executableLines']} lines" + (", only compiled" if only_compiled else ""))
+              for part in file["functions"]:
+                  if not only_compiled and part["coveredLines"] < part["executableLines"]:
+                      missed += 1
+                      print(f"::error file=apps/ios/Sources/{path},line={part['lineNumber']}::No test runs all of {part['name']}")
+          sys.exit(1 if missed or not files else 0)
+          PY
+
+      - name: Upload the results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-package-tests
+          path: ${{ runner.temp }}/tests.xcresult
+          retention-days: 7
+          if-no-files-found: ignore
