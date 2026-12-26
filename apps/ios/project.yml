@@ -1,0 +1,82 @@
+# The Xcode project, which prepare.sh writes with XcodeGen, so it's these lines that are reviewed and not Xcode's own files.
+name: Crosstune
+options:
+  bundleIdPrefix: cc.crosstune
+  createIntermediateGroups: true
+  deploymentTarget: { iOS: "16.4" }
+  developmentLanguage: en
+
+settings:
+  base:
+    CURRENT_PROJECT_VERSION: 1
+    # Only for the simulator of a Mac with an Apple processor, as the core is built for no other.
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+    GCC_TREAT_WARNINGS_AS_ERRORS: true
+    MARKETING_VERSION: 0.1.0
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: true
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+
+targets:
+  Crosstune:
+    type: application
+    platform: iOS
+    sources:
+      - { path: App, excludes: [Info.plist] }
+      - Shared
+      - Generated
+      - { path: ../../bridge/target/ios/swift/crosstune_bridge.swift, group: Generated }
+    dependencies:
+      - { target: CrosstuneShare }
+      - { framework: ../../bridge/target/ios/CrosstuneBridge.xcframework, embed: false }
+    settings:
+      INFOPLIST_FILE: App/Info.plist
+      PRODUCT_BUNDLE_IDENTIFIER: cc.crosstune.Crosstune
+      # The core has a class by the app's name.
+      PRODUCT_MODULE_NAME: CrosstuneApp
+
+  CrosstuneShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - { path: Share, excludes: [Info.plist] }
+      - Shared
+      - Generated/Phrase.swift
+      - Generated/Localizable.xcstrings
+    settings:
+      APPLICATION_EXTENSION_API_ONLY: true
+      INFOPLIST_FILE: Share/Info.plist
+      PRODUCT_BUNDLE_IDENTIFIER: cc.crosstune.Crosstune.Share
+
+  CrosstuneTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+      # An extension's code can't be imported.
+      - { path: Share, includes: ["*.swift"] }
+      - Shared
+      - Generated/Phrase.swift
+    dependencies:
+      - { target: Crosstune }
+    settings:
+      GENERATE_INFOPLIST_FILE: true
+
+  CrosstuneUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    # The first whose accessibility audits a test can ask for.
+    deploymentTarget: "17.0"
+    sources: [UITests]
+    dependencies:
+      - { target: Crosstune }
+    settings:
+      GENERATE_INFOPLIST_FILE: true
+
+schemes:
+  Crosstune:
+    build:
+      targets: { Crosstune: all }
+    test:
+      gatherCoverageData: true
+      targets: [CrosstuneTests, CrosstuneUITests]

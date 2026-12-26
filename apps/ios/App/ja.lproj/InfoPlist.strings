@@ -1,2 +1,0 @@
-NSMicrophoneUsageDescription = "曲を認識するには、Crosstune にマイクへのアクセスが必要です。";
-NSAppleMusicUsageDescription = "Apple Music で再生中の曲の歌詞を Crosstune で表示し、曲を操作できるようにします。";

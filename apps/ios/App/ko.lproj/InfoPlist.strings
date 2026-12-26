@@ -1,2 +1,0 @@
-NSMicrophoneUsageDescription = "노래를 인식하려면 Crosstune에 마이크 권한이 필요해요.";
-NSAppleMusicUsageDescription = "Apple Music에서 재생 중인 노래의 가사를 Crosstune에 표시하고 노래를 제어할 수 있게 합니다.";

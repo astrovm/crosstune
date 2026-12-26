@@ -1,0 +1,81 @@
+import Combine
+import Foundation
+
+/// What Apple Music plays, followed for as long as the app is on the screen.
+@MainActor
+final class Player: ObservableObject {
+  /// How often it's asked what it plays.
+  static let lookEveryMs: UInt64 = 1_000
+
+  @Published private(set) var playing: Playing?
+  /// The words of what plays.
+  @Published private(set) var words: SongWords?
+  /// The address of its cover, once there's one.
+  @Published private(set) var cover: String?
+  @Published private(set) var access: AppleMusic.Access
+
+  private let tools: Tools
+  private var covering: Task<Void, Never>?
+
+  init(tools: Tools) {
+    self.tools = tools
+    access = tools.music.access
+  }
+
+  /// Looks at what plays again and again, until its task is cancelled.
+  func follow() async {
+    while !Task.isCancelled {
+      look()
+      await tools.clock.sleep(ms: Self.lookEveryMs)
+    }
+  }
+
+  /// Asks the person to let the app see what plays, which iOS does only once.
+  func turnOn() async {
+    await tools.music.ask()
+    look()
+  }
+
+  func look() {
+    // Only what changed is told, as each time it is, what's on the screen is made again.
+    if access != tools.music.access { access = tools.music.access }
+    let now = tools.music.session.flatMap { Playing($0, after: playing, nowMs: tools.clock.nowMs) }
+    if now?.song != playing?.song { change(to: now) }
+    if playing != now { playing = now }
+    words?.follow(following)
+  }
+
+  private func change(to now: Playing?) {
+    covering?.cancel()
+    cover = nil
+    words?.close()
+    words = now.map { now in
+      SongWords(song: now.song, tools: tools, following: nil) { [weak self] position in self?.press(.seek(toMs: position)) }
+    }
+    guard let song = now?.song else { return }
+    covering = Task {
+      let cover = await tools.core.cover(song: song)
+      if !Task.isCancelled { self.cover = cover }
+    }
+  }
+
+  private var following: SongWords.Following? {
+    playing.flatMap { playing in playing.place.map { SongWords.Following(place: $0, canSeek: playing.canSeek) } }
+  }
+
+  /// Presses a button, and shows it pressed until the player says so itself.
+  func press(_ action: Action) {
+    guard let playing else { return }
+    let now = tools.clock.nowMs
+    switch action {
+    case .toggle: self.playing = playing.toggled(nowMs: now)
+    case .seek(let position): self.playing = playing.moved(toMs: position, nowMs: now)
+    case .next, .previous: break
+    }
+    words?.follow(following)
+    tools.music.press(action)
+  }
+
+  /// Where in the song it is now.
+  var positionMs: Int64? { playing?.positionMs(nowMs: tools.clock.nowMs) }
+}

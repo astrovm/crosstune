@@ -1,0 +1,345 @@
+import XCTest
+
+@testable import CrosstuneApp
+
+/// The app as it's used, with the real core.
+@MainActor
+final class AppModelTests: XCTestCase {
+  private let deezer = #"{"service":"DEEZER"}"#
+
+  func testASongIsSearchedOpenedAndCopied() async throws {
+    let world = World(settings: deezer)
+    world.app.find(" song band ")
+    XCTAssertEqual(world.app.finding, .looking(isLink: false))
+    await until("songs") { if case .songs = world.app.finding { true } else { false } }
+    guard case .songs(let typed, let songs) = world.app.finding else { return XCTFail("no songs") }
+    XCTAssertEqual(typed, "song band")
+    XCTAssertEqual(songs.map(\.title), ["Song", "A Song for the Sea", "Song of the Woods"])
+    world.app.show(songs[0])
+    let card = try await world.openedCard()
+    XCTAssertEqual(card.item.song.title, "Song")
+    card.open(in: .deezer)
+    XCTAssertEqual(world.hands.opened, [PretendWeb.link])
+    world.app.copyLink(of: card)
+    XCTAssertEqual(world.hands.copied, [PretendWeb.link])
+    XCTAssertEqual(world.app.said, .linkCopiedToClipboard)
+    await world.clock.pass(Int64(AppModel.saidForMs) - 1)
+    XCTAssertEqual(world.app.said, .linkCopiedToClipboard)
+    await world.clock.pass(1)
+    XCTAssertNil(world.app.said)
+    // Back to the songs.
+    world.app.pages = []
+    XCTAssertEqual(world.app.finding, .songs(typed: "song band", songs))
+  }
+
+  func testASecondCopyIsSaidAsLongAsTheFirst() async throws {
+    let world = World(settings: deezer)
+    await world.find(PretendWeb.link)
+    let card = try await world.openedCard()
+    world.app.copyLink(of: card)
+    await world.clock.pass(2_000)
+    world.app.copyLink(of: card)
+    await world.clock.pass(2_000)
+    XCTAssertEqual(world.app.said, .linkCopiedToClipboard)
+  }
+
+  func testWhatsPastedIsShownInTheFieldAndFound() async {
+    let world = World()
+    world.app.paste(PretendWeb.link)
+    XCTAssertEqual(world.app.typed, PretendWeb.link)
+    await until("a card") { world.card != nil }
+  }
+
+  func testAScreenIsOnlyItself() async throws {
+    let world = World()
+    await world.find(PretendWeb.link)
+    let card = try XCTUnwrap(world.card)
+    world.app.showWords(of: card)
+    world.app.show(card.item.song)
+    XCTAssertEqual(world.app.pages.count, 3)
+    XCTAssertEqual(Set(world.app.pages + world.app.pages).count, 3)
+  }
+
+  func testALinkShowsWhatItIsTo() async throws {
+    let world = World()
+    world.app.find(PretendWeb.link)
+    XCTAssertEqual(world.app.finding, .looking(isLink: true))
+    await until("a card") { world.card != nil }
+    XCTAssertEqual(world.app.finding, .nothing)
+    let card = try XCTUnwrap(world.card)
+    XCTAssertEqual([card.item.song.title, card.item.song.artist], ["Song", "Band"])
+    XCTAssertNil(card.service)
+    XCTAssertEqual(world.hands.opened, [])
+    // With no service chosen yet, choosing one keeps it.
+    world.app.choose { $0.service = .deezer }
+    XCTAssertEqual(world.kept.service, .deezer)
+    _ = try await world.openedCard()
+    XCTAssertEqual(card.opening?.url, PretendWeb.link)
+  }
+
+  func testAnAlbumsSongsOpenOnTheirOwn() async throws {
+    let world = World()
+    await world.find(PretendWeb.album)
+    let album = try XCTUnwrap(world.card)
+    XCTAssertEqual(album.item.song.tracks.map(\.title), ["Song", "Other"])
+    world.app.show(album.item.song.tracks[1])
+    XCTAssertEqual(world.card?.item.song.title, "Other")
+    world.app.pages.removeLast()
+    XCTAssertTrue(world.card === album)
+  }
+
+  func testALinkFromOutsidePlaysWhereItsChosen() async throws {
+    let address = try XCTUnwrap(OpenLink.address(for: PretendWeb.link))
+    let world = World(settings: deezer)
+    world.app.isInSettings = true
+    world.app.open(address)
+    XCTAssertFalse(world.app.isInSettings)
+    await until("it opens") { !world.hands.opened.isEmpty }
+    XCTAssertEqual(world.hands.opened, [PretendWeb.link])
+    XCTAssertEqual(world.card?.opens, false)
+    let shows = World(settings: #"{"service":"DEEZER","link_opens":"Here"}"#)
+    shows.app.open(address)
+    _ = try await shows.openedCard()
+    XCTAssertEqual(shows.hands.opened, [])
+  }
+
+  func testALinkFromOutsideWaitsForAServiceToBeChosen() async throws {
+    let world = World()
+    world.app.open(try XCTUnwrap(OpenLink.address(for: PretendWeb.link)))
+    await until("a card") { world.card != nil }
+    world.app.choose { $0.service = .deezer }
+    await until("it opens") { !world.hands.opened.isEmpty }
+    XCTAssertEqual(world.hands.opened, [PretendWeb.link])
+  }
+
+  func testAVideoThatIsNoMusicOpensAsItIs() async throws {
+    let lesson = [
+      (
+        "youtubei/v1/next",
+        #"{"currentVideoEndpoint":{"watchEndpoint":{"watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_UGC"}}}}}"#
+      ),
+      ("youtubei/v1/player", #"{"microformat":{"playerMicroformatRenderer":{"category":"Education"}}}"#),
+    ]
+    let world = World(settings: deezer, answers: lesson)
+    world.app.open(try XCTUnwrap(OpenLink.address(for: "https://youtu.be/dQw4w9WgXcQ")))
+    await until("it opens") { !world.hands.opened.isEmpty }
+    XCTAssertEqual(world.hands.opened, ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"])
+    XCTAssertEqual(world.app.finding, .nothing)
+    XCTAssertEqual(world.app.pages, [])
+    // One that's typed is asked about, so it's answered here.
+    await world.find("https://youtu.be/dQw4w9WgXcQ")
+    XCTAssertEqual(world.hands.opened.count, 1)
+  }
+
+  func testOtherAddressesAskForNothing() throws {
+    let world = World()
+    world.app.open(try XCTUnwrap(URL(string: "crosstune://settings?link=x")))
+    XCTAssertEqual(world.app.finding, .nothing)
+  }
+
+  func testWhatGoesWrongIsSaidAndTriedAgain() async throws {
+    let world = World()
+    await world.find("https://example.com/page")
+    XCTAssertEqual(world.app.finding, .problem(.errorInvalidUrl, nil))
+    await world.find("https://www.deezer.com/track/9")
+    XCTAssertEqual(world.app.finding, .problem(.errorNotFound, nil))
+    world.phone.cutOff("deezer.com")
+    await world.find(PretendWeb.link)
+    XCTAssertEqual(world.app.finding, .problem(.errorNetwork, .find(PretendWeb.link)))
+    world.phone.cutOff()
+    world.app.leave(by: .find(PretendWeb.link))
+    await until("a card") { world.card != nil }
+    // Nothing typed asks for nothing.
+    world.app.find(" ")
+    XCTAssertNotNil(world.card)
+    XCTAssertEqual(world.app.finding, .nothing)
+  }
+
+  func testEmptyingTheFieldGoesBackToTheWords() async {
+    let world = World()
+    world.app.typed = "song band"
+    XCTAssertEqual(world.app.finding, .nothing)
+    await world.find(world.app.typed)
+    world.app.typed = ""
+    XCTAssertEqual(world.app.finding, .nothing)
+    // What's found otherwise isn't what was typed.
+    world.app.typed = "song"
+    world.app.listen()
+    XCTAssertEqual(world.app.typed, "")
+    XCTAssertEqual(world.app.finding, .listening)
+  }
+
+  func testEachFailureIsSaid() {
+    let said: [(Failure, CrosstuneApp.Phrase, Bool)] = [
+      (.invalidUrl, .errorInvalidUrl, false), (.notFound, .errorNotFound, false), (.rateLimited, .errorRateLimited, true),
+      (.serviceUnavailable, .errorServiceUnavailable, true), (.network, .errorNetwork, true),
+      (.metadataUnavailable, .errorMetadataUnavailable, true),
+    ]
+    for (failure, says, canChange) in said {
+      XCTAssertEqual(failure.said, says)
+      XCTAssertEqual(failure.canChange, canChange, "\(failure)")
+    }
+  }
+
+  func testWhatsLeftIsNotShownLater() async throws {
+    let world = World()
+    world.app.find(PretendWeb.link)
+    world.app.showNothing()
+    XCTAssertEqual(world.app.finding, .nothing)
+    world.app.open(try XCTUnwrap(OpenLink.address(for: PretendWeb.link)))
+    world.app.showNothing()
+    try await Task.sleep(for: .milliseconds(200))
+    XCTAssertEqual(world.app.pages, [])
+    XCTAssertEqual(world.app.finding, .nothing)
+  }
+
+  func testACardThatsClosedNoLongerOpens() async throws {
+    let world = World(settings: #"{"service":"TIDAL","not_found":"Search"}"#)
+    world.phone.slowDown("://", byMs: 1_000)
+    world.app.open(try XCTUnwrap(OpenLink.address(for: PretendWeb.link)))
+    // It's found some time after there's a card for it.
+    while world.card == nil {
+      await world.clock.pass(100)
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    let card = try XCTUnwrap(world.card)
+    XCTAssertTrue(card.opens)
+    // As long as another takes to be found.
+    let stays = Card(item: card.item, heard: nil, opens: false, tools: world.tools)
+    world.app.pages = []
+    while stays.opening == nil {
+      await world.clock.pass(1_000)
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    XCTAssertNil(card.opening)
+    XCTAssertEqual(world.hands.opened, [])
+  }
+
+  // MARK: Words
+
+  func testACardsWordsAreRead() async throws {
+    let world = World()
+    await world.find(PretendWeb.link)
+    let card = try XCTUnwrap(world.card)
+    world.app.showWords(of: card)
+    let words = try XCTUnwrap(world.words)
+    await until("there are none") { words.lyrics == Lyrics.none }
+    XCTAssertNil(words.following)
+    // What plays has its words already.
+    world.player.track = .tune
+    world.app.player.look()
+    world.app.showPlaying()
+    let playing = try XCTUnwrap(world.card)
+    XCTAssertEqual(playing.item.song.title, "Tune")
+    world.app.showWords(of: playing)
+    XCTAssertEqual(world.app.pages, [])
+  }
+
+  func testNothingPlaysToShow() {
+    let world = World()
+    world.app.showPlaying()
+    XCTAssertEqual(world.app.pages, [])
+  }
+
+  // MARK: Listening
+
+  func testASongIsNamedByItsSoundAlongTheWay() async throws {
+    let world = World()
+    world.app.listen()
+    XCTAssertEqual(world.app.finding, .listening)
+    await until("it's open") { world.microphone.hear != nil }
+    await world.clock.pass(20_000)
+    world.microphone.hear?(PretendMicrophone.tone)
+    await until("a card") { world.card != nil }
+    XCTAssertEqual(world.app.finding, .nothing)
+    let card = try XCTUnwrap(world.card)
+    XCTAssertEqual(card.item.song.title, "Heard")
+    // Ten seconds into the song when the microphone opened, ten seconds of sound ago.
+    XCTAssertEqual(card.heard, Place(positionMs: 10_000, atMs: 10_000, speed: 1, playing: true))
+    await until("it's closed") { world.microphone.did == ["open", "close"] }
+    world.app.showWords(of: card)
+    let words = try XCTUnwrap(world.words)
+    await until("a line is lit") { words.lit?.line == 1 }
+    // It plays on something else, which can't be moved from here.
+    words.play(from: words.lines[0])
+    XCTAssertFalse(words.canPlay(from: words.lines[0]))
+    XCTAssertEqual(world.player.pressed, [])
+  }
+
+  func testASongIsNamedByAllTheSoundThereIs() async throws {
+    let world = World()
+    // Two seconds are too few to ask about before the end.
+    guard case .samples(let tone) = PretendMicrophone.tone else { return XCTFail("no sound") }
+    world.microphone.hears = [.samples(Array(tone.prefix(100))), .samples(Array(tone[100..<32_000])), .leftScreen]
+    world.app.listen()
+    await until("it's over") { world.app.finding != .listening }
+    XCTAssertEqual(world.card?.item.song.title, "Heard")
+  }
+
+  func testListeningStopsWhenAskedAgain() async throws {
+    let world = World()
+    world.app.listen()
+    await until("it's open") { world.microphone.hear != nil }
+    world.app.listen()
+    XCTAssertEqual(world.app.finding, .nothing)
+    await until("it's closed") { world.microphone.did == ["open", "close"] }
+    try await Task.sleep(for: .milliseconds(100))
+    XCTAssertEqual(world.app.finding, .nothing)
+    XCTAssertEqual(world.app.pages, [])
+  }
+
+  func testWhyNoSongIsNamedIsSaid() async throws {
+    let world = World()
+    func listen() async -> AppModel.Finding {
+      world.app.leave(by: .listen)
+      await until("it's over") { world.app.finding != .listening }
+      return world.app.finding
+    }
+    world.microphone.isAllowed = false
+    let refused = await listen()
+    XCTAssertEqual(refused, .problem(.errorMicrophone, .openSettings))
+    world.app.leave(by: .openSettings)
+    XCTAssertEqual(world.hands.openedSettings, 1)
+    world.microphone.isAllowed = true
+    world.microphone.hears = [.lost]
+    let lost = await listen()
+    XCTAssertEqual(lost, .problem(.errorRecognitionUnavailable, .listen))
+    world.microphone.hears = [.leftScreen]
+    let silent = await listen()
+    XCTAssertEqual(silent, .problem(.errorNoMatch, .listen))
+    world.microphone.hears = [PretendMicrophone.tone, .leftScreen]
+    world.phone.cutOff("shazam")
+    let offline = await listen()
+    XCTAssertEqual(offline, .problem(.errorNetwork, .listen))
+  }
+
+  func testNamingCanBeOut() async {
+    let world = World(answers: [])
+    world.microphone.hears = [PretendMicrophone.tone]
+    world.app.listen()
+    await until("it's over") { world.app.finding != .listening }
+    XCTAssertEqual(world.app.finding, .problem(.errorRecognitionUnavailable, .listen))
+  }
+
+  // MARK: Choosing
+
+  func testChoosingChangesWhatsShown() async throws {
+    let world = World(settings: deezer, track: .tune)
+    world.app.player.look()
+    let playing = try XCTUnwrap(world.app.player.words)
+    await until("its words") { !playing.lines.isEmpty }
+    await world.find(PretendWeb.link)
+    let card = try await world.openedCard()
+    world.app.showWords(of: card)
+    let words = try XCTUnwrap(world.words)
+    world.app.choose { $0.showsTranslation = true }
+    await until("it's translated") { if case .lines = playing.layer { true } else { false } }
+    XCTAssertEqual(words.layer, .none)
+    XCTAssertEqual(card.opening?.url, PretendWeb.link)
+    world.app.choose { $0.service = nil }
+    XCTAssertNil(card.service)
+    XCTAssertNil(card.opening)
+    XCTAssertTrue(world.kept.showsTranslation)
+  }
+}

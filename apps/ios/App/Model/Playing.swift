@@ -1,0 +1,69 @@
+import Foundation
+
+/// What a player says it plays.
+struct Session: Equatable {
+  var title: String
+  var artist: String
+  var album: String
+  /// None for a live station, which has nowhere to seek to either.
+  var lengthMs: UInt64?
+  var positionMs: UInt64?
+  var isPlaying: Bool
+}
+
+/// A player's buttons.
+enum Action: Equatable {
+  case toggle, next, previous
+  case seek(toMs: UInt64)
+}
+
+/// The song a player plays, and where in it, followed from one look at the player to the next.
+struct Playing: Equatable {
+  /// A player's place that is off by less than this from where it was going is the same: they round it, each their own way.
+  private static let samePlaceMs: Int64 = 400
+
+  private(set) var session: Session
+  let song: Song
+  /// None when the player doesn't say.
+  private(set) var place: Place?
+
+  /// Nothing for what isn't a song.
+  init?(_ session: Session, after before: Playing?, nowMs: Int64) {
+    guard var song = songPlayed(title: session.title, artist: session.artist) else { return nil }
+    if song.album == nil, !session.album.isEmpty { song.album = session.album }
+    song.lengthMs = session.lengthMs
+    self.session = session
+    self.song = song
+    place = session.positionMs.map { Place(positionMs: Int64($0), atMs: nowMs, speed: 1, playing: session.isPlaying) }
+    if let before, before.song == song, before.session.isPlaying, session.isPlaying,
+      let going = before.positionMs(nowMs: nowMs), let said = place?.positionMs, abs(going - said) < Self.samePlaceMs
+    {
+      place = before.place
+    }
+  }
+
+  var canSeek: Bool { session.lengthMs != nil }
+
+  func positionMs(nowMs: Int64) -> Int64? {
+    guard let place else { return nil }
+    let position = place.positionMs + (place.playing ? max(nowMs - place.atMs, 0) : 0)
+    return session.lengthMs.map { min(position, Int64($0)) } ?? position
+  }
+
+  /// The same song from another place in it, until the player says so itself.
+  func moved(toMs position: UInt64, nowMs: Int64) -> Playing {
+    var moved = self
+    moved.place = Place(positionMs: Int64(position), atMs: nowMs, speed: 1, playing: session.isPlaying)
+    return moved
+  }
+
+  /// The same song paused or playing, until the player says so itself.
+  func toggled(nowMs: Int64) -> Playing {
+    var toggled = self
+    toggled.session.isPlaying.toggle()
+    toggled.place = positionMs(nowMs: nowMs).map {
+      Place(positionMs: $0, atMs: nowMs, speed: 1, playing: toggled.session.isPlaying)
+    }
+    return toggled
+  }
+}
