@@ -1,0 +1,31 @@
+name: Apps probe
+on:
+  push:
+    branches: [t3/apps-desktop]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          sw_vers; csrutil status || true
+          sdef /System/Applications/Music.app > music.sdef; grep -nE 'code="(hook....|pPlS|pPos|pTrk|pnam|pArt|pAlb|pDur|kPS.)"' music.sdef
+          ls -la ~/Library/Application\ Support/com.apple.TCC/ || true
+          sqlite3 ~/Library/Application\ Support/com.apple.TCC/TCC.db "select service,client,client_type,auth_value,indirect_object_identifier from access where service in ('kTCCServiceAppleEvents','kTCCServiceMicrophone')" || true
+          sqlite3 ~/Library/Application\ Support/com.apple.TCC/TCC.db ".schema access" || true
+          system_profiler SPAudioDataType || true
+      - run: |
+          curl -fsSL -o s.dmg https://download.scdn.co/SpotifyARM64.dmg && mkdir -p spotify && hdiutil attach -nobrowse -quiet -mountpoint spotify s.dmg
+          sdef spotify/Spotify.app > spotify.sdef; grep -nE 'code=' spotify.sdef
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - shell: pwsh
+        run: |
+          Get-ComputerInfo OsName,OsVersion,OsBuildNumber
+          Get-CimInstance Win32_SoundDevice | Format-List
+          Get-Service NPSMSvc*,AudioSrv,AudioEndpointBuilder,camsvc | Format-Table -Auto
+          query session

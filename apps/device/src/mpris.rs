@@ -1,0 +1,966 @@
+//! What the players on the session bus say, by MPRIS: https://specifications.freedesktop.org/mpris-spec/latest/
+//! Nothing here asks them; linux.rs does.
+
+use crate::clock::{Clock, Said};
+use crate::session::{Can, Session, is_browser, is_spotify_ad};
+use std::collections::HashMap;
+use std::time::Duration;
+use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+
+const PREFIX: &str = "org.mpris.MediaPlayer2.";
+/// It says what another player says, a second time.
+const MIRROR: &str = "org.mpris.MediaPlayer2.playerctld";
+/// Plasma's browser extension says what the browser says too, with the page's link.
+const PLASMA: &str = "org.mpris.MediaPlayer2.plasma-browser-integration";
+/// The track of a player that has none.
+const NO_TRACK: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
+
+/// A player that leaves this many questions in a row unanswered is hung.
+const HUNG: u32 = 3;
+/// A hung player is asked once in this many times, as each waits for as long as a player gets.
+const HUNG_ASKED_EVERY: u32 = 10;
+
+pub type Properties = HashMap<String, OwnedValue>;
+
+/// What a player answered.
+pub struct Answer {
+    /// Its org.mpris.MediaPlayer2, what it's called.
+    pub about: Properties,
+    /// Its org.mpris.MediaPlayer2.Player, what it plays.
+    pub player: Properties,
+    /// The process that's on the bus as it.
+    pub pid: Option<u32>,
+}
+
+/// Whether [name], on the bus, is a player's.
+pub fn is_player(name: &str) -> bool {
+    name.starts_with(PREFIX) && name != MIRROR
+}
+
+/// How to take a player to a place in its song.
+#[derive(Debug, PartialEq)]
+pub enum Jump {
+    /// To so many microseconds into this track.
+    To(OwnedObjectPath, i64),
+    /// This many microseconds on, or back.
+    By(i64),
+}
+
+/// How to take a player that says [player] to [position_ms]; None when it says neither its track nor where it is.
+pub fn jump(player: &Properties, position_ms: u64) -> Option<Jump> {
+    let to = i64::try_from(position_ms).ok()?.checked_mul(1000)?;
+    let track = metadata(player, "mpris:trackid")
+        .and_then(text)
+        .filter(|id| *id != NO_TRACK);
+    if let Some(track) = track.and_then(|id| OwnedObjectPath::try_from(id).ok()) {
+        return Some(Jump::To(track, to));
+    }
+    let at = player.get("Position").and_then(|at| number(at))?;
+    Some(Jump::By(to.saturating_sub(at as i64)))
+}
+
+/// What's remembered of a player between two looks at it.
+#[derive(Default)]
+struct Known {
+    /// What it said last, and when.
+    last: Option<(Playback, Duration)>,
+    clock: Option<Clock>,
+    /// How many looks in a row it hasn't answered.
+    missed: u32,
+}
+
+/// A session, and what tells whether another one is of the same playback.
+#[derive(Clone)]
+struct Playback {
+    session: Session,
+    pid: Option<u32>,
+    /// The process of the browser it speaks for, as Plasma's extension says it.
+    speaks_for: Option<u32>,
+}
+
+/// What's remembered of every player.
+#[derive(Default)]
+pub struct Memory {
+    players: HashMap<String, Known>,
+}
+
+impl Memory {
+    /// The players to ask, of the [names] on the bus. The ones gone from it are forgotten.
+    pub fn worth_asking(&mut self, names: Vec<String>) -> Vec<String> {
+        let mut names: Vec<String> = names.into_iter().filter(|name| is_player(name)).collect();
+        self.players.retain(|name, _| names.contains(name));
+        names.retain(|name| {
+            let known = self.players.entry(name.clone()).or_default();
+            let ask = known.missed < HUNG || known.missed.is_multiple_of(HUNG_ASKED_EVERY);
+            if !ask {
+                known.missed += 1;
+            }
+            ask
+        });
+        names
+    }
+
+    /// What plays, by the [answers] of the players asked, None from one that gave none in time. [now] is any clock's
+    /// that never goes back.
+    ///
+    /// A browser that's busy can miss a question or two. It's taken to go on as it was, so its lyrics don't blink.
+    pub fn sessions(
+        &mut self,
+        answers: Vec<(String, Option<Answer>)>,
+        now: Duration,
+    ) -> Vec<Session> {
+        for (name, answer) in answers {
+            let known = self.players.entry(name.clone()).or_default();
+            let Some(answer) = answer else {
+                known.missed += 1;
+                continue;
+            };
+            known.missed = 0;
+            let (mut playback, said) = read(name, &answer);
+            let (position, clock) = Clock::tell(known.clock.as_ref(), said, now);
+            playback.session.position_ms = position;
+            known.clock = Some(clock);
+            known.last = Some((playback, now));
+        }
+        let playing = self
+            .players
+            .values()
+            .filter(|known| known.missed < HUNG)
+            .filter_map(|known| {
+                let (playback, at) = known.last.as_ref()?;
+                let mut playback = playback.clone();
+                let session = &mut playback.session;
+                if session.playing {
+                    session.position_ms = session
+                        .position_ms
+                        .map(|position| position + now.saturating_sub(*at).as_millis() as u64);
+                }
+                (!session.title.is_empty() || session.url.is_some()).then_some(playback)
+            });
+        let mut sessions: Vec<Session> = without_doubles(playing.collect())
+            .into_iter()
+            .map(|playback| playback.session)
+            .collect();
+        sessions.sort_by(|a, b| a.id.cmp(&b.id));
+        sessions
+    }
+}
+
+/// [playing] with one of each two that Plasma's extension and the browser itself say of the same playback: the one
+/// with a link, and the extension's when both or neither have one.
+fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
+    let (extensions, others): (Vec<Playback>, Vec<Playback>) = playing
+        .drain(..)
+        .partition(|playback| playback.session.id.starts_with(PLASMA));
+    playing = others;
+    for extension in extensions {
+        let Some(own) = playing
+            .iter()
+            .position(|own| same_playback(&extension, own))
+        else {
+            playing.push(extension);
+            continue;
+        };
+        if extension.session.url.is_some() || playing[own].session.url.is_none() {
+            playing[own] = extension;
+        }
+    }
+    playing
+}
+
+/// Whether [extension], Plasma's, says what the browser [own] says itself.
+fn same_playback(extension: &Playback, own: &Playback) -> bool {
+    let (theirs, its) = (&extension.session, &own.session);
+    if !its.browser {
+        return false;
+    }
+    if own.pid.is_some() && own.pid == extension.speaks_for {
+        // One of the two can have the page's title in it, or none yet.
+        return theirs.title.contains(&its.title) || its.title.contains(&theirs.title);
+    }
+    // A browser in a sandbox has another process on the bus.
+    theirs.title == its.title && theirs.artist == its.artist
+}
+
+/// What the player [name] plays, by its [answer], but where it is, which takes what it said before.
+fn read(name: String, answer: &Answer) -> (Playback, Said) {
+    let player = &answer.player;
+    let told = |key: &str| {
+        metadata(player, key)
+            .and_then(text)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let about = |key: &str| {
+        answer
+            .about
+            .get(key)
+            .and_then(|value| text(value))
+            .unwrap_or_default()
+    };
+    let (identity, entry) = (about("Identity"), about("DesktopEntry"));
+    // An app made with Chromium is on the bus as "chromium" too, so that name only counts without another.
+    let on_the_bus = name.strip_prefix(PREFIX).unwrap_or(&name);
+    let app = [identity, entry, on_the_bus]
+        .into_iter()
+        .find(|name| !name.is_empty())
+        .unwrap_or_default();
+    let browser = name.starts_with(PLASMA)
+        || if identity.is_empty() && entry.is_empty() {
+            is_browser(&[on_the_bus])
+        } else {
+            is_browser(&[identity, entry])
+        };
+
+    let (title, artist, track) = (told("xesam:title"), artists(player), told("mpris:trackid"));
+    let url = Some(told("xesam:url")).filter(|url| !url.is_empty());
+    let status = player.get("PlaybackStatus").and_then(|status| text(status));
+    let playing = status == Some("Playing");
+    let can = |key: &str| flag(player, "CanControl", true) && flag(player, key, false);
+    let duration_ms = metadata(player, "mpris:length")
+        .and_then(number)
+        .map(|length| length / 1000.0)
+        .filter(|length| *length >= 1.0);
+    let said = Said {
+        track: format!("{track}\n{title}\n{artist}"),
+        playing,
+        rate: player
+            .get("Rate")
+            .and_then(|rate| number(rate))
+            .filter(|rate| *rate > 0.0)
+            .unwrap_or(1.0),
+        position_ms: player
+            .get("Position")
+            .and_then(|at| number(at))
+            .map(|at| at / 1000.0),
+        duration_ms,
+    };
+    let session = Session {
+        app: app.to_string(),
+        browser,
+        album: told("xesam:album"),
+        duration_ms: duration_ms.map(|length| length as u64),
+        position_ms: None,
+        playing,
+        ad: is_spotify_ad(&track) || url.as_deref().is_some_and(is_spotify_ad),
+        can: Can {
+            play: can(if playing { "CanPause" } else { "CanPlay" }),
+            next: can("CanGoNext"),
+            previous: can("CanGoPrevious"),
+            seek: can("CanSeek"),
+        },
+        id: name,
+        title,
+        artist,
+        url,
+    };
+    let speaks_for = metadata(player, "kde:pid")
+        .and_then(number)
+        .map(|pid| pid as u32);
+    (
+        Playback {
+            session,
+            pid: answer.pid,
+            speaks_for,
+        },
+        said,
+    )
+}
+
+/// The artists, a list by the specification and one name from some players.
+fn artists(player: &Properties) -> String {
+    match metadata(player, "xesam:artist") {
+        Some(Value::Array(names)) => {
+            let names: Vec<&str> = names
+                .iter()
+                .filter_map(text)
+                .filter(|name| !name.is_empty())
+                .collect();
+            names.join(", ")
+        }
+        Some(name) => text(name).unwrap_or_default().to_string(),
+        None => String::new(),
+    }
+}
+
+/// What [player] says of its track under [key].
+fn metadata<'a>(player: &'a Properties, key: &str) -> Option<&'a Value<'a>> {
+    let Value::Dict(track) = plain(player.get("Metadata")?) else {
+        return None;
+    };
+    track
+        .iter()
+        .find(|(name, _)| text(name) == Some(key))
+        .map(|(_, value)| plain(value))
+}
+
+fn flag(properties: &Properties, key: &str, unsaid: bool) -> bool {
+    match properties.get(key).map(|value| plain(value)) {
+        Some(Value::Bool(on)) => *on,
+        _ => unsaid,
+    }
+}
+
+/// A value out of the variants it's in.
+fn plain<'a>(value: &'a Value<'a>) -> &'a Value<'a> {
+    match value {
+        Value::Value(inner) => plain(inner),
+        value => value,
+    }
+}
+
+fn text<'a>(value: &'a Value<'a>) -> Option<&'a str> {
+    match plain(value) {
+        Value::Str(text) => Some(text.as_str()),
+        Value::ObjectPath(path) => Some(path.as_str()),
+        _ => None,
+    }
+}
+
+/// A number, whatever kind the player says it as: the specification's is i64, and others send u64 or f64.
+fn number(value: &Value<'_>) -> Option<f64> {
+    match plain(value) {
+        Value::I64(number) => Some(*number as f64),
+        Value::U64(number) => Some(*number as f64),
+        Value::I32(number) => Some(f64::from(*number)),
+        Value::U32(number) => Some(f64::from(*number)),
+        Value::F64(number) if number.is_finite() => Some(*number),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use zbus::zvariant::{Array, ObjectPath};
+
+    pub fn properties<const N: usize>(properties: [(&str, Value<'static>); N]) -> Properties {
+        properties
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), OwnedValue::try_from(value).unwrap()))
+            .collect()
+    }
+
+    fn with<const N: usize>(mut all: Properties, some: [(&str, Value<'static>); N]) -> Properties {
+        all.extend(properties(some));
+        all
+    }
+
+    pub fn track<const N: usize>(track: [(&'static str, Value<'static>); N]) -> Value<'static> {
+        Value::from(HashMap::from(track))
+    }
+
+    /// What Spotify says while it plays.
+    pub fn spotify() -> Properties {
+        properties([
+            ("PlaybackStatus", "Playing".into()),
+            ("Rate", 1.0.into()),
+            ("Position", 12_345_678_i64.into()),
+            ("CanControl", true.into()),
+            ("CanPlay", true.into()),
+            ("CanPause", true.into()),
+            ("CanGoNext", true.into()),
+            ("CanGoPrevious", true.into()),
+            ("CanSeek", true.into()),
+            (
+                "Metadata",
+                track([
+                    (
+                        "mpris:trackid",
+                        ObjectPath::from_static_str_unchecked("/com/spotify/track/1").into(),
+                    ),
+                    ("mpris:length", 200_000_000_u64.into()),
+                    ("xesam:title", "Song".into()),
+                    ("xesam:artist", vec!["Artist", "Guest"].into()),
+                    ("xesam:album", "Album".into()),
+                    ("xesam:url", "https://open.spotify.com/track/1".into()),
+                ]),
+            ),
+        ])
+    }
+
+    fn answer(name: &str, player: Properties) -> Answer {
+        Answer {
+            about: properties([("Identity", Value::from(name.to_string()))]),
+            player,
+            pid: None,
+        }
+    }
+
+    /// What one look finds, by what each player answers.
+    fn look(memory: &mut Memory, answers: Vec<(&str, Option<Answer>)>, now: u64) -> Vec<Session> {
+        memory.sessions(
+            answers
+                .into_iter()
+                .map(|(id, answer)| (format!("{PREFIX}{id}"), answer))
+                .collect(),
+            Duration::from_millis(now),
+        )
+    }
+
+    fn one(id: &str, answer: Answer) -> Session {
+        look(&mut Memory::default(), vec![(id, Some(answer))], 0).remove(0)
+    }
+
+    #[test]
+    fn a_player_is_told_by_its_name_on_the_bus() {
+        assert!(is_player("org.mpris.MediaPlayer2.spotify"));
+        assert!(!is_player("org.mpris.MediaPlayer2.playerctld"));
+        assert!(!is_player("org.freedesktop.Notifications"));
+        assert!(!is_player(":1.42"));
+    }
+
+    #[test]
+    fn reads_what_spotify_says() {
+        assert_eq!(
+            one("spotify", answer("Spotify", spotify())),
+            Session {
+                id: "org.mpris.MediaPlayer2.spotify".into(),
+                app: "Spotify".into(),
+                browser: false,
+                title: "Song".into(),
+                artist: "Artist, Guest".into(),
+                album: "Album".into(),
+                url: Some("https://open.spotify.com/track/1".into()),
+                duration_ms: Some(200_000),
+                position_ms: Some(12_345),
+                playing: true,
+                ad: false,
+                can: Can {
+                    play: true,
+                    next: true,
+                    previous: true,
+                    seek: true
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn marks_an_ad_by_its_track_or_its_link() {
+        for ad in [
+            track([
+                ("xesam:title", "Song".into()),
+                (
+                    "mpris:trackid",
+                    ObjectPath::from_static_str_unchecked("/com/spotify/ad/1").into(),
+                ),
+            ]),
+            track([
+                ("xesam:title", "Song".into()),
+                ("mpris:trackid", "spotify:ad:1".into()),
+            ]),
+            track([
+                ("xesam:title", "Song".into()),
+                ("xesam:url", "spotify:ad:1".into()),
+            ]),
+        ] {
+            assert!(
+                one(
+                    "spotify",
+                    answer("Spotify", with(spotify(), [("Metadata", ad)]))
+                )
+                .ad
+            );
+        }
+    }
+
+    #[test]
+    fn names_a_player_by_the_best_it_says() {
+        let about = |identity: &'static str, entry: &'static str| Answer {
+            about: properties([
+                ("Identity", identity.into()),
+                ("DesktopEntry", entry.into()),
+            ]),
+            ..answer("", spotify())
+        };
+        let named = |id, answer| {
+            let session = one(id, answer);
+            (session.app, session.browser)
+        };
+        assert_eq!(
+            named("vlc", about("VLC media player", "vlc")),
+            ("VLC media player".into(), false)
+        );
+        assert_eq!(
+            named("firefox.instance_1_2", about("", "firefox")),
+            ("firefox".into(), true)
+        );
+        assert_eq!(
+            named("chromium.instance42", about("Google Chrome", "")),
+            ("Google Chrome".into(), true)
+        );
+        // YouTube Music's app is made with Chromium, and is on the bus under its name.
+        assert_eq!(
+            named("chromium.instance42", about("YouTube Music", "")),
+            ("YouTube Music".into(), false)
+        );
+        assert_eq!(
+            named("chromium.instance42", about("", "")),
+            ("chromium.instance42".into(), true)
+        );
+        assert_eq!(
+            named(
+                "mpv",
+                Answer {
+                    about: Properties::new(),
+                    ..about("", "")
+                }
+            ),
+            ("mpv".into(), false)
+        );
+        assert_eq!(
+            named("plasma-browser-integration", about("Web", "")),
+            ("Web".into(), true)
+        );
+    }
+
+    #[test]
+    fn the_play_button_is_the_pause_one_while_it_plays() {
+        let can = |some: [(&str, Value<'static>); 3]| {
+            one("a", answer("A", with(spotify(), some))).can.play
+        };
+        assert!(can([
+            ("PlaybackStatus", "Playing".into()),
+            ("CanPlay", false.into()),
+            ("CanPause", true.into())
+        ]));
+        assert!(!can([
+            ("PlaybackStatus", "Playing".into()),
+            ("CanPlay", true.into()),
+            ("CanPause", false.into())
+        ]));
+        assert!(can([
+            ("PlaybackStatus", "Paused".into()),
+            ("CanPlay", true.into()),
+            ("CanPause", false.into())
+        ]));
+        assert!(!can([
+            ("PlaybackStatus", "Paused".into()),
+            ("CanPlay", false.into()),
+            ("CanPause", true.into())
+        ]));
+    }
+
+    #[test]
+    fn a_button_the_player_does_not_name_does_not_work() {
+        let none = Can::default();
+        assert_eq!(
+            one(
+                "a",
+                answer("A", with(spotify(), [("CanControl", false.into())]))
+            )
+            .can,
+            none
+        );
+        let mut unsaid = spotify();
+        unsaid.retain(|key, _| !key.starts_with("Can"));
+        assert_eq!(one("a", answer("A", unsaid)).can, none);
+        let mut no_control = spotify();
+        no_control.remove("CanControl");
+        assert!(one("a", answer("A", no_control)).can.next);
+    }
+
+    #[test]
+    fn reads_numbers_and_artists_of_any_kind() {
+        let of = |length: Value<'static>, position: Value<'static>, artist: Value<'static>| {
+            let song = track([
+                ("mpris:length", length),
+                ("xesam:title", "Song".into()),
+                ("xesam:artist", artist),
+            ]);
+            let session = one(
+                "a",
+                answer(
+                    "A",
+                    with(spotify(), [("Metadata", song), ("Position", position)]),
+                ),
+            );
+            (session.duration_ms, session.position_ms, session.artist)
+        };
+        assert_eq!(
+            of(9_000_000_i64.into(), 1_000_000_u64.into(), "One".into()),
+            (Some(9_000), Some(1_000), "One".into())
+        );
+        assert_eq!(
+            of(
+                9_000_000_i32.into(),
+                1_000_000_u32.into(),
+                vec!["", "One"].into()
+            ),
+            (Some(9_000), Some(1_000), "One".into())
+        );
+        assert_eq!(
+            of(9_000_000.0.into(), f64::NAN.into(), 1_i64.into()),
+            (Some(9_000), None, String::new())
+        );
+        assert_eq!(
+            of("long".into(), "far".into(), Array::from(vec![1_i64]).into()),
+            (None, None, String::new())
+        );
+        // Chrome says 0 for a song it doesn't know the length of.
+        assert_eq!(
+            of(0_i64.into(), 1_000_000_i64.into(), "One".into()),
+            (None, Some(1_000), "One".into())
+        );
+        assert_eq!(
+            of(1_000_i64.into(), 1_000_i64.into(), "One".into()),
+            (Some(1), Some(1), "One".into())
+        );
+    }
+
+    #[test]
+    fn goes_on_without_a_position_or_a_rate() {
+        let mut quiet = spotify();
+        quiet.retain(|key, _| key != "Position" && key != "Rate");
+        let session = one("a", answer("A", quiet));
+        assert_eq!(
+            (session.title.as_str(), session.position_ms),
+            ("Song", None)
+        );
+    }
+
+    #[test]
+    fn a_position_that_stands_still_gets_the_time_since_at_its_rate() {
+        for (rate, then) in [
+            (Value::from(2.0), 34_345),
+            (Value::from(0.0), 33_345),
+            (Value::from(-1.0), 33_345),
+            (Value::from("fast"), 33_345),
+        ] {
+            let mut memory = Memory::default();
+            let mut at = |position: i64, now| {
+                let player = with(
+                    spotify(),
+                    [("Position", position.into()), ("Rate", rate.clone())],
+                );
+                look(&mut memory, vec![("a", Some(answer("A", player)))], now)[0].position_ms
+            };
+            at(12_345_678, 0);
+            assert_eq!(at(32_345_678, 1_000), Some(32_345));
+            assert_eq!(at(32_345_678, 2_000), Some(then), "{rate:?}");
+        }
+    }
+
+    #[test]
+    fn any_of_the_tracks_id_title_and_artist_makes_it_another_song() {
+        let song = |id: &'static str, title: &'static str, artist: &'static str| {
+            let song = track([
+                ("mpris:trackid", id.into()),
+                ("xesam:title", title.into()),
+                ("xesam:artist", artist.into()),
+            ]);
+            with(
+                spotify(),
+                [("Metadata", song), ("Position", 32_345_678_i64.into())],
+            )
+        };
+        for (next, position) in [
+            (song("1", "a", "b"), 33_345),
+            (song("2", "a", "b"), 32_345),
+            (song("1", "c", "b"), 32_345),
+            (song("1", "a", "c"), 32_345),
+        ] {
+            let mut memory = Memory::default();
+            look(&mut memory, vec![("a", Some(answer("A", spotify())))], 0);
+            look(
+                &mut memory,
+                vec![("a", Some(answer("A", song("1", "a", "b"))))],
+                1_000,
+            );
+            assert_eq!(
+                look(&mut memory, vec![("a", Some(answer("A", next)))], 2_000)[0].position_ms,
+                Some(position)
+            );
+        }
+    }
+
+    #[test]
+    fn a_player_with_nothing_on_is_left_out() {
+        let with_song = |song| {
+            look(
+                &mut Memory::default(),
+                vec![(
+                    "a",
+                    Some(answer("A", with(spotify(), [("Metadata", song)]))),
+                )],
+                0,
+            )
+            .len()
+        };
+        assert_eq!(with_song(track([("xesam:artist", "Artist".into())])), 0);
+        assert_eq!(with_song("none".into()), 0);
+        assert_eq!(with_song(track([("xesam:title", "Song".into())])), 1);
+        assert_eq!(
+            with_song(track([("xesam:url", "file:///song.ogg".into())])),
+            1
+        );
+        assert_eq!(
+            look(
+                &mut Memory::default(),
+                vec![("a", Some(answer("A", Properties::new())))],
+                0
+            ),
+            []
+        );
+    }
+
+    #[test]
+    fn a_player_that_misses_a_question_goes_on_as_it_was() {
+        let mut memory = Memory::default();
+        let names = || {
+            vec![
+                "org.mpris.MediaPlayer2.a".to_string(),
+                "org.freedesktop.DBus".to_string(),
+            ]
+        };
+        let mut position = |answer: Option<Answer>, now| {
+            assert_eq!(memory.worth_asking(names()), ["org.mpris.MediaPlayer2.a"]);
+            look(&mut memory, vec![("a", answer)], now)
+                .first()
+                .map(|session| session.position_ms)
+        };
+        assert_eq!(
+            position(Some(answer("A", spotify())), 0),
+            Some(Some(12_345))
+        );
+        assert_eq!(position(None, 1_000), Some(Some(13_345)));
+        assert_eq!(position(None, 2_000), Some(Some(14_345)));
+        assert_eq!(position(None, 3_000), None);
+    }
+
+    #[test]
+    fn a_paused_player_that_misses_a_question_stays_where_it_was() {
+        let mut memory = Memory::default();
+        let paused = with(spotify(), [("PlaybackStatus", "Paused".into())]);
+        look(&mut memory, vec![("a", Some(answer("A", paused)))], 0);
+        assert_eq!(
+            look(&mut memory, vec![("a", None)], 1_000)[0].position_ms,
+            Some(12_345)
+        );
+    }
+
+    #[test]
+    fn a_hung_player_is_asked_once_in_ten_times() {
+        let mut memory = Memory::default();
+        let names = || vec!["org.mpris.MediaPlayer2.hung".to_string()];
+        let mut asked = Vec::new();
+        for time in 0..22 {
+            if !memory.worth_asking(names()).is_empty() {
+                asked.push(time);
+                assert_eq!(look(&mut memory, vec![("hung", None)], time * 1000), []);
+            }
+        }
+        assert_eq!(asked, [0, 1, 2, 10, 20]);
+        // One that answers again is asked each time again.
+        for time in 22..31 {
+            if !memory.worth_asking(names()).is_empty() {
+                look(
+                    &mut memory,
+                    vec![("hung", Some(answer("A", spotify())))],
+                    time * 1000,
+                );
+            }
+        }
+        assert_eq!(memory.worth_asking(names()).len(), 1);
+    }
+
+    #[test]
+    fn a_player_that_left_is_forgotten() {
+        let mut memory = Memory::default();
+        look(&mut memory, vec![("a", Some(answer("A", spotify())))], 0);
+        assert_eq!(memory.worth_asking(vec![]), [String::new(); 0]);
+        assert_eq!(look(&mut memory, vec![], 1_000), []);
+    }
+
+    #[test]
+    fn players_are_in_the_same_order_each_time() {
+        let all = ["c", "a", "b"].map(|id| (id, Some(answer(id, spotify()))));
+        let ids: Vec<String> = look(&mut Memory::default(), all.into(), 0)
+            .into_iter()
+            .map(|session| session.app)
+            .collect();
+        assert_eq!(ids, ["a", "b", "c"]);
+    }
+
+    /// A browser's answer, with what tells it from Plasma's: its [title] and [artist], [link], process, and whose it speaks for.
+    fn browser(
+        title: &'static str,
+        artist: &'static str,
+        link: Option<&'static str>,
+        pid: Option<u32>,
+        speaks_for: Option<i32>,
+    ) -> Answer {
+        let mut song = HashMap::from([
+            ("xesam:title", Value::from(title)),
+            ("xesam:artist", artist.into()),
+        ]);
+        song.extend(link.map(|link| ("xesam:url", link.into())));
+        song.extend(speaks_for.map(|pid| ("kde:pid", pid.into())));
+        Answer {
+            pid,
+            ..answer("Firefox", with(spotify(), [("Metadata", song.into())]))
+        }
+    }
+
+    /// The ids left of the browser's own answer and Plasma's, in both orders they can come in.
+    fn left(own: impl Fn() -> Answer, plasma: impl Fn() -> Answer) -> Vec<String> {
+        let ids = |sessions: Vec<Session>| {
+            sessions
+                .into_iter()
+                .map(|session| session.id[PREFIX.len()..].to_string())
+                .collect::<Vec<_>>()
+        };
+        let (own_id, plasma_id) = ("firefox.instance_1", "plasma-browser-integration");
+        let one = ids(look(
+            &mut Memory::default(),
+            vec![(own_id, Some(own())), (plasma_id, Some(plasma()))],
+            0,
+        ));
+        assert_eq!(
+            one,
+            ids(look(
+                &mut Memory::default(),
+                vec![(plasma_id, Some(plasma())), (own_id, Some(own()))],
+                0
+            ))
+        );
+        one
+    }
+
+    const PAGE: Option<&str> = Some("https://music.youtube.com/watch?v=1");
+
+    #[test]
+    fn of_a_browser_and_plasma_the_one_with_a_link_is_left() {
+        let (own, plasma) = (["firefox.instance_1"], ["plasma-browser-integration"]);
+        let says = |link, pid, speaks_for| move || browser("Song", "Artist", link, pid, speaks_for);
+        assert_eq!(
+            left(says(None, Some(7), None), says(PAGE, Some(8), Some(7))),
+            plasma
+        );
+        assert_eq!(
+            left(says(PAGE, Some(7), None), says(None, Some(8), Some(7))),
+            own
+        );
+        assert_eq!(
+            left(says(PAGE, Some(7), None), says(PAGE, Some(8), Some(7))),
+            plasma
+        );
+        assert_eq!(
+            left(says(None, Some(7), None), says(None, Some(8), Some(7))),
+            plasma
+        );
+    }
+
+    #[test]
+    fn one_browser_says_its_page_in_two_ways() {
+        let both = ["firefox.instance_1", "plasma-browser-integration"];
+        let own = |title| move || browser(title, "", PAGE, Some(7), None);
+        let plasma = |title| move || browser(title, "Artist", PAGE, Some(8), Some(7));
+        assert_eq!(left(own("Song - YouTube"), plasma("Song")).len(), 1);
+        assert_eq!(left(own("Song"), plasma("Song - YouTube")).len(), 1);
+        // Two tabs, each said by one of them.
+        assert_eq!(left(own("Song"), plasma("Another")), both);
+    }
+
+    #[test]
+    fn a_browser_in_a_sandbox_is_told_by_its_song() {
+        let both = ["firefox.instance_1", "plasma-browser-integration"];
+        for (pid, speaks_for) in [
+            (Some(2), Some(7)),
+            (None, Some(7)),
+            (Some(2), None),
+            (None, None),
+        ] {
+            let own = |title, artist| move || browser(title, artist, None, pid, None);
+            let plasma = move || browser("Song", "Artist", PAGE, Some(8), speaks_for);
+            assert_eq!(left(own("Song", "Artist"), plasma), both[1..]);
+            assert_eq!(left(own("Song", "Someone"), plasma), both);
+            assert_eq!(left(own("Song - YouTube", "Artist"), plasma), both);
+        }
+    }
+
+    #[test]
+    fn a_player_that_is_no_browser_is_no_double() {
+        let own = || Answer {
+            pid: Some(7),
+            ..answer(
+                "Spotify",
+                with(
+                    spotify(),
+                    [(
+                        "Metadata",
+                        track([
+                            ("xesam:title", "Song".into()),
+                            ("xesam:artist", "Artist".into()),
+                        ]),
+                    )],
+                ),
+            )
+        };
+        assert_eq!(
+            left(own, || browser("Song", "Artist", PAGE, Some(8), Some(7))).len(),
+            2
+        );
+    }
+
+    #[test]
+    fn plasma_alone_is_left_as_it_is() {
+        let sessions = look(
+            &mut Memory::default(),
+            vec![(
+                "plasma-browser-integration",
+                Some(browser("Song", "Artist", PAGE, Some(8), Some(7))),
+            )],
+            0,
+        );
+        assert_eq!((sessions.len(), sessions[0].url.as_deref()), (1, PAGE));
+    }
+
+    #[test]
+    fn seeks_to_a_place_in_the_track_when_it_has_an_id() {
+        let to = |us| {
+            Some(Jump::To(
+                OwnedObjectPath::try_from("/com/spotify/track/1").unwrap(),
+                us,
+            ))
+        };
+        assert_eq!(jump(&spotify(), 60_000), to(60_000_000));
+        assert_eq!(jump(&spotify(), 0), to(0));
+        assert_eq!(jump(&spotify(), u64::MAX), None);
+        assert_eq!(jump(&spotify(), i64::MAX as u64), None);
+    }
+
+    #[test]
+    fn seeks_from_where_it_is_when_it_has_none() {
+        for id in [
+            Value::from("spotify:track:1"),
+            ObjectPath::from_static_str_unchecked(NO_TRACK).into(),
+            1_i64.into(),
+        ] {
+            let player = with(spotify(), [("Metadata", track([("mpris:trackid", id)]))]);
+            assert_eq!(jump(&player, 60_000), Some(Jump::By(47_654_322)));
+            assert_eq!(jump(&player, 0), Some(Jump::By(-12_345_678)));
+            assert_eq!(jump(&with(player, [("Position", "far".into())]), 0), None);
+        }
+        assert_eq!(jump(&Properties::new(), 0), None);
+    }
+
+    #[test]
+    fn reads_a_value_in_more_than_one_variant() {
+        let wrapped = Value::Value(Box::new(Value::Value(Box::new("Paused".into()))));
+        assert!(
+            !one(
+                "a",
+                answer("A", with(spotify(), [("PlaybackStatus", wrapped)]))
+            )
+            .playing
+        );
+        let wrapped = Value::Value(Box::new(Value::Value(Box::new(false.into()))));
+        assert!(
+            !one("a", answer("A", with(spotify(), [("CanSeek", wrapped)])))
+                .can
+                .seek
+        );
+    }
+}
