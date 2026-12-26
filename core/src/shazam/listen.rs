@@ -2,6 +2,8 @@
 
 use super::signature::{SAMPLE_RATE, SAMPLES, signature};
 use super::{Heard, Shazam, Silence};
+use std::future::poll_fn;
+use std::task::Poll;
 
 /// How much more sound is worth asking again with.
 pub const STEP: usize = SAMPLE_RATE * 3;
@@ -36,6 +38,8 @@ impl Listen {
         self.tried = sound.len();
         let was_offline = self.unsent.take().is_some();
         let Some(signature) = signature(sound) else { return is_over.then_some(Outcome::Nothing) };
+        // It takes a while to make, and whoever told this to stop meanwhile drops it here, so it's never sent.
+        let_go().await;
         match shazam.name(&signature).await {
             Ok(Some(heard)) => Some(Outcome::Named(Box::new(heard))),
             Ok(None) => is_over.then_some(Outcome::Nothing),
@@ -51,11 +55,26 @@ impl Listen {
     }
 }
 
+/// Lets go of the thread once, so what waits for this can drop it before it goes on.
+async fn let_go() {
+    let mut has_let_go = false;
+    poll_fn(|context| {
+        if has_let_go {
+            return Poll::Ready(());
+        }
+        has_let_go = true;
+        context.waker().wake_by_ref();
+        Poll::Pending
+    })
+    .await;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::replay::{Replay, answer};
     use crate::web_access::Trouble;
+    use futures_util::FutureExt;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -120,6 +139,24 @@ mod tests {
         // An answer in between starts it over.
         assert_eq!(listen(&[STEP, STEP * 2, STEP * 3], false, &["gone", "none", "gone"]).0, [None, None, None]);
         assert_eq!(listen(&[STEP], false, &["busy"]), (vec![Some(Outcome::Unavailable)], 1));
+    }
+
+    #[test]
+    fn a_fingerprint_is_not_sent_when_its_listen_is_dropped_meanwhile() {
+        let web = Replay::answering(0, |_| answer(200, DEMO, &[]));
+        let shazam = Shazam::new(web.clone());
+        let sound: Vec<i16> = (0..STEP).map(|at| (at % 50) as i16).collect();
+        for (is_over, is_dropped) in [(false, true), (true, true), (false, false), (true, false)] {
+            let mut listen = Listen::default();
+            let mut hearing = Box::pin(listen.hear(&shazam, &sound, is_over));
+            assert_eq!(hearing.as_mut().now_or_never(), None);
+            if is_dropped {
+                drop(hearing);
+            } else {
+                assert!(is_named(&web.run(hearing)));
+            }
+            assert_eq!(web.asked().len(), usize::from(!is_dropped));
+        }
     }
 
     #[test]

@@ -7,18 +7,47 @@ use crosstune_core::lyrics::Line;
 use crosstune_core::services::ItemType;
 use futures_util::FutureExt;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex as Lock, PoisonError};
 
 const LINK: &str = "https://www.deezer.com/track/3135556";
 const SEARCH: &str = "https://listen.tidal.com/search?q=song";
 const SONG: &str = r#"{"id":3135556,"title":"Song","duration":200,"link":"https://www.deezer.com/track/3135556","artist":{"name":"Band"},"album":{"title":"Album"}}"#;
 
+const HEARD: &str = r#"{"matches":[{"id":"1","offset":10.0}],"track":{"title":"Heard","subtitle":"Singer"}}"#;
+
 /// A phone whose web gives the first answer whose address is in what's asked, and has nothing else.
 #[derive(Default)]
 struct Pretend {
     answers: Vec<(&'static str, String)>,
     is_offline: bool,
+    /// Never says anything.
+    is_silent: bool,
     asked: Lock<Vec<WebRequest>>,
+    /// How many requests are out.
+    out: AtomicUsize,
+}
+
+impl Pretend {
+    fn asked(&self) -> usize {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+}
+
+/// A request that's out, until it's answered or dropped.
+struct Out<'a>(&'a AtomicUsize);
+
+impl<'a> Out<'a> {
+    fn new(out: &'a AtomicUsize) -> Self {
+        out.fetch_add(1, Ordering::Relaxed);
+        Self(out)
+    }
+}
+
+impl Drop for Out<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 #[async_trait::async_trait]
@@ -29,6 +58,10 @@ impl Phone for Pretend {
         let headers = vec![Header { name: "X-Said".to_string(), value: "yes".to_string() }];
         let answer = WebAnswer { status, url: request.url.clone(), headers, body };
         self.asked.lock().unwrap_or_else(PoisonError::into_inner).push(request);
+        let _out = Out::new(&self.out);
+        if self.is_silent {
+            std::future::pending::<()>().await;
+        }
         if self.is_offline { Err(WebError::Unreachable) } else { Ok(answer) }
     }
 
@@ -52,8 +85,15 @@ fn app(phone: &Arc<Pretend>) -> Crosstune {
     Crosstune::new(phone.clone(), nowhere, "AR".to_string(), "1.0".to_string())
 }
 
+/// So many samples of a sound.
+fn sound(samples: u32) -> Vec<u8> {
+    (0..samples).flat_map(|at| (((f64::from(at) * 0.3).sin() * 8_000.) as i16).to_le_bytes()).collect()
+}
+
+/// What it comes to, when all it waits for is its next turn: a listen lets go of the thread once.
 fn now<T>(asked: impl Future<Output = T>) -> T {
-    let Some(answer) = asked.now_or_never() else { panic!("it waits for something") };
+    let mut asked = pin!(asked);
+    let Some(answer) = (0..2).find_map(|_| asked.as_mut().now_or_never()) else { panic!("it waits for something") };
     answer
 }
 
@@ -178,11 +218,8 @@ fn a_word_lights_as_its_sung() {
 
 #[test]
 fn a_song_is_named_by_its_sound() {
-    let sound =
-        |samples: u32| -> Vec<u8> { (0..samples).flat_map(|at| (((f64::from(at) * 0.3).sin() * 8_000.) as i16).to_le_bytes()).collect() };
-    let named = r#"{"matches":[{"id":"1","offset":10.0}],"track":{"title":"Heard","subtitle":"Singer"}}"#;
     let heard = |phone: Pretend, sound: Vec<u8>, is_over| now(app(&Arc::new(phone)).listening().hear(sound, is_over));
-    let Some(Naming::Named { heard: song }) = heard(phone(&[("amp.shazam.com", named)]), sound(160_000), false) else {
+    let Some(Naming::Named { heard: song }) = heard(phone(&[("amp.shazam.com", HEARD)]), sound(160_000), false) else {
         panic!("not named")
     };
     assert_eq!((song.song.title.as_str(), song.offset_ms), ("Heard", Some(10_000)));
@@ -191,6 +228,27 @@ fn a_song_is_named_by_its_sound() {
     assert_eq!(heard(Pretend { is_offline: true, ..Pretend::default() }, sound(160_000), true), Some(Naming::Offline));
     assert_eq!(heard(phone(&[]), Vec::new(), false), None);
     assert_eq!(seconds_to_hear(), 12.);
+}
+
+#[test]
+fn a_listen_told_to_stop_asks_nothing_more() {
+    // At once, while it's making a fingerprint, and once that's sent.
+    for (turns, asked) in [(0, 0), (1, 0), (2, 1)] {
+        for is_over in [false, true] {
+            let phone = Arc::new(Pretend { is_silent: true, ..Pretend::default() });
+            let listening = app(&phone).listening();
+            let mut hearing = pin!(listening.hear(sound(48_000), is_over));
+            for _ in 0..turns {
+                assert_eq!(hearing.as_mut().now_or_never(), None);
+            }
+            assert_eq!((phone.asked(), phone.out.load(Ordering::Relaxed)), (asked, asked));
+            listening.stop();
+            assert_eq!(hearing.now_or_never(), Some(None));
+            assert_eq!(phone.out.load(Ordering::Relaxed), 0);
+            assert_eq!(listening.hear(sound(160_000), true).now_or_never(), Some(None));
+            assert_eq!(phone.asked(), asked);
+        }
+    }
 }
 
 #[test]

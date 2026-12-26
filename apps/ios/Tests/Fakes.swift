@@ -5,16 +5,25 @@ import XCTest
 /// A clock that's moved by hand.
 @MainActor
 final class HandClock: AppClock {
-  private(set) var nowMs: Int64 = 0
+  /// What to do the next time the app looks at it.
+  var whenRead: () -> Void = {}
+  private var time: Int64 = 0
   private var sleepers: [Int: (untilMs: Int64, wake: CheckedContinuation<Void, Never>)] = [:]
   private var count = 0
+
+  var nowMs: Int64 {
+    let act = whenRead
+    whenRead = {}
+    act()
+    return time
+  }
 
   func sleep(ms: UInt64) async {
     count += 1
     let id = count
     await withTaskCancellationHandler {
       if Task.isCancelled { return }
-      await withCheckedContinuation { sleepers[id] = (nowMs + Int64(ms), $0) }
+      await withCheckedContinuation { sleepers[id] = (time + Int64(ms), $0) }
     } onCancel: {
       Task { @MainActor in sleepers.removeValue(forKey: id)?.wake.resume() }
     }
@@ -22,14 +31,14 @@ final class HandClock: AppClock {
 
   /// Lets a while go by, waking each sleeper at its time.
   func pass(_ ms: Int64) async {
-    let end = nowMs + ms
+    let end = time + ms
     while true {
       await settle()
       guard let next = sleepers.min(by: { $0.value.untilMs < $1.value.untilMs }), next.value.untilMs <= end else { break }
-      nowMs = max(nowMs, next.value.untilMs)
+      time = max(time, next.value.untilMs)
       sleepers.removeValue(forKey: next.key)?.wake.resume()
     }
-    nowMs = end
+    time = end
     await settle()
   }
 }

@@ -331,6 +331,44 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.phone.asked, 0)
   }
 
+  func testAFingerprintBeingMadeIsNotSentOnceItsStopped() async throws {
+    let world = World()
+    // Three seconds are enough to ask about along the way.
+    guard case .samples(let tone) = PretendMicrophone.tone else { return XCTFail("no sound") }
+    world.microphone.hears = [.samples(Array(tone.prefix(48_000)))]
+    var before: Int?
+    // It looks at the time as the first sound comes, right before it makes a fingerprint of it, which takes over 50 ms.
+    world.clock.whenRead = {
+      Task {
+        try? await Task.sleep(for: .milliseconds(10))
+        world.app.listen()
+        before = world.phone.asked
+      }
+    }
+    world.app.listen()
+    await until("it's stopped") { before != nil }
+    await world.app.listening?.value
+    XCTAssertEqual(world.phone.asked, before)
+    XCTAssertEqual(world.app.finding, .nothing)
+  }
+
+  func testWhatShazamIsStillAskedIsLetGoOfOnceItsStopped() async throws {
+    let world = World()
+    world.phone.slowDown("amp.shazam.com", byMs: 5_000)
+    world.microphone.hears = [PretendMicrophone.tone]
+    world.app.listen()
+    await until("it's asked") { world.phone.asked == 1 }
+    world.app.listen()
+    // The answer never comes, as the clock stands still.
+    var isOver = false
+    Task {
+      await world.app.listening?.value
+      isOver = true
+    }
+    await until("it's over") { isOver }
+    XCTAssertEqual(world.phone.asked, 1)
+  }
+
   func testWhyNoSongIsNamedIsSaid() async throws {
     let world = World()
     func listen() async -> AppModel.Finding {
