@@ -432,26 +432,26 @@ PracticeScreen.kt:535-546 PracticeScreenKt::Done$lambda$0	536	removed call to an
 PracticeScreen.kt:535-546 PracticeScreenKt::Done$lambda$0	546	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 PracticeScreen.kt:557-557 PracticeScreenKt::Done$lambda$1$1$0$0	557	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 RadioGarden.kt:181-181 RadioGarden::isKana	181	changed conditional boundary	1
-Readings.kt:1024-1027 Readings::okurigana	1024	changed conditional boundary	2
-Readings.kt:1024-1027 Readings::okurigana	1027	changed conditional boundary	1
-Readings.kt:1145-1145 Readings::writtenToday	1145	Replaced integer addition with subtraction	1
-Readings.kt:1172-1172 Readings::knownToday	1172	changed conditional boundary	1
-Readings.kt:1238-1238 Readings::modernPiece	1238	changed conditional boundary	2
-Readings.kt:1325-1328 Readings::spelled	1325	changed conditional boundary	1
-Readings.kt:1325-1328 Readings::spelled	1328	changed conditional boundary	1
-Readings.kt:1350-1355 Readings::mixed	1350	changed conditional boundary	2
-Readings.kt:1350-1355 Readings::mixed	1355	changed conditional boundary	1
-Readings.kt:1499-1504 Readings::withGiven	1499	Replaced integer subtraction with addition	2
-Readings.kt:1499-1504 Readings::withGiven	1504	changed conditional boundary	1
-Readings.kt:2209-2209 Readings::shiftedRead	2209	Replaced integer addition with subtraction	1
-Readings.kt:2875-2875 Readings::classical	2875	changed conditional boundary	1
-Readings.kt:3006-3006 Readings::stemOfVerb	3006	changed conditional boundary	1
-Readings.kt:3800-3800 Readings::isKana	3800	changed conditional boundary	1
-Readings.kt:3843-3843 Readings::romaji	3843	Replaced integer addition with subtraction	1
-Readings.kt:3970-3970 Readings::said$lambda$3	3970	changed conditional boundary	1
-Readings.kt:809-809 Readings::ipadicPieces	809	changed conditional boundary	1
-Readings.kt:878-878 Readings::drawnAuxiliaryHead	878	changed conditional boundary	2
-Readings.kt:922-922 Readings::longMarkLookup	922	changed conditional boundary	1
+Readings.kt:1025-1028 Readings::okurigana	1025	changed conditional boundary	2
+Readings.kt:1025-1028 Readings::okurigana	1028	changed conditional boundary	1
+Readings.kt:1146-1146 Readings::writtenToday	1146	Replaced integer addition with subtraction	1
+Readings.kt:1173-1173 Readings::knownToday	1173	changed conditional boundary	1
+Readings.kt:1239-1239 Readings::modernPiece	1239	changed conditional boundary	2
+Readings.kt:1326-1329 Readings::spelled	1326	changed conditional boundary	1
+Readings.kt:1326-1329 Readings::spelled	1329	changed conditional boundary	1
+Readings.kt:1351-1356 Readings::mixed	1351	changed conditional boundary	2
+Readings.kt:1351-1356 Readings::mixed	1356	changed conditional boundary	1
+Readings.kt:1500-1505 Readings::withGiven	1500	Replaced integer subtraction with addition	2
+Readings.kt:1500-1505 Readings::withGiven	1505	changed conditional boundary	1
+Readings.kt:2210-2210 Readings::shiftedRead	2210	Replaced integer addition with subtraction	1
+Readings.kt:2876-2876 Readings::classical	2876	changed conditional boundary	1
+Readings.kt:3007-3007 Readings::stemOfVerb	3007	changed conditional boundary	1
+Readings.kt:3805-3805 Readings::isKana	3805	changed conditional boundary	1
+Readings.kt:3848-3848 Readings::romaji	3848	Replaced integer addition with subtraction	1
+Readings.kt:3975-3975 Readings::said$lambda$3	3975	changed conditional boundary	1
+Readings.kt:810-810 Readings::ipadicPieces	810	changed conditional boundary	1
+Readings.kt:879-879 Readings::drawnAuxiliaryHead	879	changed conditional boundary	2
+Readings.kt:923-923 Readings::longMarkLookup	923	changed conditional boundary	1
 ReminderBell.kt:77-78 ReminderBellKt::ReminderBell$lambda$6	77	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 ReminderBell.kt:77-78 ReminderBellKt::ReminderBell$lambda$6	78	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 RootShell.kt:13-13 RootShell$1::invoke	13	replaced Boolean return with False for com/astrovm/crosstune/RootShell$1::invoke	1
@@ -498,8 +498,8 @@ SongNames.kt:1452-1452 SongNames$RecordingNotes::location	1452	Replaced integer 
 SongNames.kt:1452-1452 SongNames$RecordingNotes::location	1452	changed conditional boundary	1
 SongNames.kt:1457-1457 SongNames$RecordingNotes::descriptor	1457	changed conditional boundary	1
 SongNames.kt:1471-1471 SongNames$RecordingNotes::language	1471	changed conditional boundary	1
-SongNames.kt:1775-1775 SongNames::bracketedGuestEnd	1775	changed conditional boundary	1
-SongNames.kt:1795-1795 SongNames::firstListArtist	1795	changed conditional boundary	1
+SongNames.kt:1778-1778 SongNames::bracketedGuestEnd	1778	changed conditional boundary	1
+SongNames.kt:1798-1798 SongNames::firstListArtist	1798	changed conditional boundary	1
 SongNames.kt:187-187 SongNames::beginsWith	187	replaced boolean return with true for com/astrovm/crosstune/SongNames::beginsWith	1
 SongNames.kt:295-299 SongNames::mayNameEdition	295	changed conditional boundary	1
 SongNames.kt:295-299 SongNames::mayNameEdition	296	negated conditional	1
