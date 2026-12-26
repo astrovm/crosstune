@@ -233,10 +233,10 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val value = optJSONObject(key) ?: return@mapNotNull null
         val url = value.optString("url").ifBlank { return@mapNotNull null }
         val exact = value.optBoolean("exact")
-        // An old miss may be found now that a link can supply the recording code itself.
+        // An old miss may be found now, as the take only the link's album says it is.
         val service = destinationService(key)
         val matchingEnabled = value.optBoolean("matchingEnabled")
-        val songMiss = (isYouTubeSearchSong(service, type) || isTidalSong(service, type) || isSpotifySong(service, type)) && matchingEnabled
+        val songMiss = service != null && type == ItemType.TRACK && matchingEnabled
         val checkVersion = exact || foundAsAlbum(type) || isTidalArtist(service, type) || songMiss
         val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(link, service) }
         // Even offline, never reuse a Deezer song's TIDAL link from before its own edition counted. It may open the opposite one.

@@ -121,17 +121,23 @@ fn is_number(id: &str) -> bool {
 /// What a text is a link to. One with more than one link, as a post sharing a song, is about the first that's music.
 #[must_use]
 pub fn parse(text: &str) -> Option<Input> {
-    now_playing_song(text).or_else(|| {
-        let urls = URL.all_in(text);
-        if urls.is_empty() {
-            return parse_one(trim(text));
-        }
-        urls.into_iter().find_map(|url| parse_one(text[url].trim_end_matches(URL_END)))
-    })
+    // A bare ID is taken for a Spotify track's, the most commonly shared item, but only as the whole text: a line of a post can
+    // be a word as long.
+    let by_id = || spotify(ItemType::Track, trim(text)).map(Input::Link);
+    now_playing_song(text).or_else(by_id).or_else(|| text.split(['\n', '\r']).find_map(parse_line))
+}
+
+/// What a line of a text links to. One of Spotify's own addresses, or one without its scheme, is all of its line.
+fn parse_line(line: &str) -> Option<Input> {
+    let urls = URL.all_in(line);
+    if urls.is_empty() {
+        return parse_one(trim(line));
+    }
+    urls.into_iter().find_map(|url| parse_one(line[url].trim_end_matches(URL_END)))
 }
 
 fn parse_one(value: &str) -> Option<Input> {
-    if let Some(link) = spotify_uri_or_id(value) {
+    if let Some(link) = spotify_uri(value) {
         return Some(Input::Link(link));
     }
     // People sometimes copy a link without its scheme, "open.spotify.com/track/...".
@@ -148,10 +154,11 @@ fn parse_one(value: &str) -> Option<Input> {
 }
 
 /// A song as Now Playing shares it: the song in the phone's language, then a Google search for it. The search isn't encoded,
-/// only its spaces become "+", so it's compared as text. Any other search isn't a song.
+/// only its spaces become "+", so it's compared as text. Any other search isn't a song. What an app shares beside it, as the
+/// search alone, comes on the lines before.
 fn now_playing_song(text: &str) -> Option<Input> {
-    let (song, search) = text.split_once(NOW_PLAYING_SEARCH)?;
-    let (song, search) = (trim(song), trim(search));
+    let (before, search) = text.rsplit_once(NOW_PLAYING_SEARCH)?;
+    let (song, search) = (trim(before).rsplit(is_line_break).next().map(trim)?, trim(search));
     NOW_PLAYING.iter().find_map(|(shared, searched)| {
         let (title, artist) = said_as(shared, song)?;
         let asked = searched.replace("{title}", title).replace("{artist}", artist).replace(' ', "+");
@@ -161,16 +168,13 @@ fn now_playing_song(text: &str) -> Option<Input> {
 }
 
 /// The title and the artist in `song`, worded as `wording`: the first name runs to the last words between that leave the
-/// second a letter, and neither holds a line break.
+/// second a letter.
 fn said_as<'t>(wording: &str, song: &'t str) -> Option<(&'t str, &'t str)> {
     let artist_first = wording.split_once("{title}").is_some_and(|(before, _)| before.contains("{artist}"));
     let (one, other) = if artist_first { ("{artist}", "{title}") } else { ("{title}", "{artist}") };
     let (before, rest) = wording.split_once(one)?;
     let (between, after) = rest.split_once(other)?;
     let names = song.strip_prefix(before)?.strip_suffix(after)?;
-    if names.contains(is_line_break) {
-        return None;
-    }
     let (last, _) = names.char_indices().next_back()?;
     let (first, second) =
         names[..last].rfind(between).map(|at| (&names[..at], &names[at + between.len()..])).filter(|(first, _)| !first.is_empty())?;
@@ -297,7 +301,9 @@ pub fn from_url(url: &Url) -> Option<Link> {
         "youtube.com" | "www.youtube.com" | "m.youtube.com" => youtube_page(Service::Youtube, url, &parts),
         "music.apple.com" | "geo.music.apple.com" | "itunes.apple.com" => apple_music(url, &parts),
         "daily.bandcamp.com" => frontend_video(url, &parts),
-        _ if is_on(host, "spotify.com") => query(url, "uri").and_then(|uri| spotify_uri_or_id(&uri)).or_else(|| typed(&parts, spotify)),
+        _ if is_on(host, "spotify.com") => query(url, "uri")
+            .and_then(|uri| spotify_uri(&uri).or_else(|| spotify(ItemType::Track, &uri)))
+            .or_else(|| typed(&parts, spotify)),
         _ if host.ends_with(".bandcamp.com") => bandcamp(host, &parts),
         // Invidious and Piped, on any of their many sites, use YouTube's own watch links.
         _ => frontend_video(url, &parts),
@@ -309,11 +315,8 @@ fn typed(parts: &[&str], build: fn(ItemType, &str) -> Option<Link>) -> Option<Li
     parts.windows(2).find_map(|pair| build(ItemType::from_path(pair[0])?, pair[1]))
 }
 
-/// A bare ID is taken for a Spotify track's, the most commonly shared item.
-fn spotify_uri_or_id(value: &str) -> Option<Link> {
-    if is_spotify_id(value) {
-        return spotify(ItemType::Track, value);
-    }
+/// Spotify's own address for an item, "spotify:track:...".
+fn spotify_uri(value: &str) -> Option<Link> {
     let parts: Vec<&str> = value.split(':').collect();
     let [scheme, item, id] = parts.as_slice() else { return None };
     scheme.eq_ignore_ascii_case("spotify").then(|| spotify(ItemType::from_path(item)?, id)).flatten()

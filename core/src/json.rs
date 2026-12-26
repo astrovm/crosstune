@@ -1,7 +1,13 @@
 //! What services answer in JSON, read without trusting its shape.
 
+use crate::pattern::{Pattern, pattern};
 use crate::text::is_blank;
 use serde_json::Value;
+use std::sync::LazyLock;
+
+/// A letter written as its two halves, or half of one, its only group. A service that cuts a name at so many letters can cut an
+/// emoji in the middle.
+static HALVES: LazyLock<Pattern> = LazyLock::new(|| pattern(r"\\[^u]|\\u[dD][89abAB]..\\u[dD][c-fC-F]..|(\\u[dD][89a-fA-F]..)"));
 
 pub(crate) trait Json {
     /// The text at `key`, or anything else there as it's written, and nothing for none.
@@ -88,9 +94,17 @@ impl Json for Value {
     }
 }
 
-/// The JSON a page's data or an answer starts with, whatever comes after it, or none when it isn't any.
+/// The JSON a page's data or an answer starts with, whatever comes after it, or none when it isn't any. Half a letter in it is
+/// left out, so the rest of the answer isn't lost.
 pub(crate) fn read(text: &str) -> Option<Value> {
-    serde_json::Deserializer::from_str(text).into_iter().next()?.ok()
+    let read = |text: &str| serde_json::Deserializer::from_str(text).into_iter().next()?.ok();
+    read(text).or_else(|| {
+        let mut whole = text.to_string();
+        for (half, _) in HALVES.all_with_group(text).into_iter().rev() {
+            whole.replace_range(half, "");
+        }
+        read(&whole)
+    })
 }
 
 #[cfg(test)]
@@ -118,5 +132,19 @@ mod tests {
         assert_eq!(said.search(&mut |value| value["id"].as_i64()), Some(2));
         assert!(said.search(&mut |value| value["nothing"].as_i64()).is_none() && read("{").is_none() && read("").is_none());
         assert_eq!(read("[1] x"), Some(json!([1])));
+    }
+
+    #[test]
+    fn half_a_letter_loses_only_itself() {
+        for (written, said) in [
+            (r#"[{"title":"a \ud83d"},{"title":"b"}]"#, json!([{"title": "a "}, {"title": "b"}])),
+            (r#"["\uDE00a\uD83D\ud83d\ude00","\uDBFF\u0041"]"#, json!(["a😀", "A"])),
+            // A backslash written before them doesn't make them a letter.
+            (r#"["\\ud83d\n\ud83d","\\\ud83d"]"#, json!(["\\ud83d\n", "\\"])),
+            (r#"["\ud7ff\ue000\udfff"]"#, json!(["\u{d7ff}\u{e000}"])),
+        ] {
+            assert_eq!(read(written), Some(said), "{written}");
+        }
+        assert_eq!(read(r#"["\ud83d"#), None);
     }
 }

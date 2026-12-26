@@ -153,7 +153,10 @@ fn read(said: &Value) -> Option<Heard> {
     let offset = matched.number("offset").map(|seconds| seconds * 1000.0).filter(|ms| (0.0..i64::MAX as f64).contains(ms));
     let speed = matched.number("timeskew").map(|skew| (skew + 1.0) as f32).filter(|speed| speed.is_finite());
     Some(Heard {
-        song: Song { artwork: filled(track["images"].text("coverart")), ..Song::new(&title, &track.text("subtitle")) },
+        song: Song {
+            artwork: filled(track["images"].text("coverart")),
+            ..Song::new(&title, &filled(track.text("subtitle")).unwrap_or_default())
+        },
         apple_music_id: action.and_then(|action| filled(action.text("id"))),
         offset_ms: offset.map(|ms| ms as u64),
         match_id: filled(matched.text("id")),

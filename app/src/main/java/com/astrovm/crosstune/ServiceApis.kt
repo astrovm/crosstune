@@ -232,8 +232,8 @@ internal class ServiceApis(
     suspend fun audiomackTracks(type: ItemType, id: String): List<MusicMetadata> {
         val list = audiomack(if (type == ItemType.ALBUM) "music/album/$id" else "playlist/$id").optJSONObject("results") ?: return emptyList()
         // An album's songs share its cover and uploader.
-        val cover = list.optString("image").ifBlank { null }
-        val uploader = list.optJSONObject("uploader")?.optString("url_slug").orEmpty()
+        val cover = list.unlessNull("image")
+        val uploader = list.optJSONObject("uploader")?.filled("url_slug").orEmpty()
         return list.optJSONArray("tracks").objects().take(MAX_TRACKS).mapNotNull { audiomackTrack(it, uploader, cover) }
     }
 
@@ -282,18 +282,21 @@ internal class ServiceApis(
         private val soundCloudScriptRegex = phoneRegex("""<script crossorigin src="(https://a-v2\.sndcdn\.com/assets/[^"]+\.js)${'"'}""")
         private val soundCloudIdRegex = phoneRegex("""client_id:"([A-Za-z0-9]{32})${'"'}""")
 
-        /** What's at [key] as text, or none when it isn't there or is JSON's null, which Android's optString reads as "null". */
-        private fun JSONObject.filled(key: String): String? = if (isNull(key)) null else optString(key).ifBlank { null }
+        /** What's at [key] as text, or none when it's blank or isn't there. */
+        private fun JSONObject.filled(key: String): String? = text(key).ifBlank { null }
+
+        /** A version or a cover at [key], which some answers leave out by the word "null". */
+        private fun JSONObject.unlessNull(key: String): String? = filled(key)?.takeIf { it != "null" }
 
         /** A TIDAL song, with its version, e.g. "Remix", as TIDAL shows it, and its album's cover. */
         fun tidalTrack(json: JSONObject): MusicMetadata? {
             val title = json.filled("title") ?: return null
-            val version = json.filled("version")
+            val version = json.unlessNull("version")
             val artists = json.optJSONArray("artists").objects().mapNotNull { it.filled("name") }
             return MusicMetadata(
                 version?.let { "$title ($it)" } ?: title,
                 artists.joinToString(", ").ifEmpty { json.optJSONObject("artist")?.filled("name").orEmpty() },
-                artworkUrl = json.optJSONObject("album")?.filled("cover")?.let(::tidalCover),
+                artworkUrl = json.optJSONObject("album")?.unlessNull("cover")?.let(::tidalCover),
                 url = "https://tidal.com/browse/track/${json.optLong("id")}"
             )
         }
@@ -309,7 +312,7 @@ internal class ServiceApis(
                 title,
                 credited ?: json.optJSONObject("user")?.filled("username").orEmpty(),
                 // SoundCloud's covers come small; the same picture is there bigger.
-                artworkUrl = json.filled("artwork_url")?.replace("-large.", "-t500x500."),
+                artworkUrl = json.unlessNull("artwork_url")?.replace("-large.", "-t500x500."),
                 url = json.filled("permalink_url")
             )
         }
@@ -322,7 +325,7 @@ internal class ServiceApis(
             return MusicMetadata(
                 title,
                 json.filled("artist").orEmpty(),
-                artworkUrl = json.filled("image") ?: cover,
+                artworkUrl = json.unlessNull("image") ?: cover,
                 url = if (owner.isNotEmpty() && slug.isNotEmpty()) "https://audiomack.com/$owner/song/$slug" else null
             )
         }

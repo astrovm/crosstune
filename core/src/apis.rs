@@ -215,7 +215,7 @@ impl Apis {
         let list = self.audiomack(&path, &[]).await?;
         let list = &list["results"];
         // An album's songs share its cover and uploader.
-        let (cover, uploader) = (filled(list.text("image")), list["uploader"].text("url_slug"));
+        let (cover, uploader) = (unless_null(list, "image"), filled(list["uploader"].text("url_slug")).unwrap_or_default());
         let tracks = list.objects("tracks").take(MAX_TRACKS);
         Ok(tracks.filter_map(|track| audiomack_track(track, &uploader, cover.as_deref())).collect())
     }
@@ -276,14 +276,19 @@ fn signed(method: &str, url: &str, asked: &[(&str, &str)], nonce: &str, now: u64
     all
 }
 
+/// A version or a cover at `key`, which some answers leave out by the word "null".
+fn unless_null(answer: &Value, key: &str) -> Option<String> {
+    filled(answer.text(key)).filter(|said| said != "null")
+}
+
 /// A TIDAL song, with its version, such as "Remix", as TIDAL shows it, and its album's cover.
 pub(crate) fn tidal_track(answer: &Value) -> Option<Song> {
     let title = filled(answer.text("title"))?;
-    let title = answer.filled("version").map_or_else(|| title.clone(), |version| format!("{title} ({version})"));
-    let artists: Vec<&str> = answer.objects("artists").filter_map(|artist| artist.filled("name")).collect();
+    let title = unless_null(answer, "version").map_or_else(|| title.clone(), |version| format!("{title} ({version})"));
+    let artists: Vec<String> = answer.objects("artists").filter_map(|artist| filled(artist.text("name"))).collect();
     let artist = if artists.is_empty() { filled(answer["artist"].text("name")).unwrap_or_default() } else { artists.join(", ") };
     let url = Some(format!("https://tidal.com/browse/track/{}", answer.whole("id").unwrap_or(0)));
-    Some(Song { artwork: answer["album"].filled("cover").map(tidal_cover), url, ..Song::new(&title, &artist) })
+    Some(Song { artwork: unless_null(&answer["album"], "cover").as_deref().map(tidal_cover), url, ..Song::new(&title, &artist) })
 }
 
 /// TIDAL names a cover by an id, whose dashes are folders on its image server.
@@ -297,7 +302,7 @@ pub(crate) fn soundcloud_track(answer: &Value) -> Option<Song> {
     let artist =
         filled(answer["publisher_metadata"].text("artist")).or_else(|| filled(answer["user"].text("username"))).unwrap_or_default();
     // SoundCloud's covers come small; the same picture is there bigger.
-    let artwork = answer.filled("artwork_url").map(|cover| cover.replace("-large.", "-t500x500."));
+    let artwork = unless_null(answer, "artwork_url").map(|cover| cover.replace("-large.", "-t500x500."));
     Some(Song { artwork, url: filled(answer.text("permalink_url")), ..Song::new(&title, &artist) })
 }
 
@@ -305,13 +310,13 @@ pub(crate) fn audiomack_track(answer: &Value, uploader: &str, cover: Option<&str
     let title = filled(answer.text("title"))?;
     let own = &answer["uploader"];
     let owner = if own.is_object() {
-        own.text("url_slug")
+        filled(own.text("url_slug")).unwrap_or_default()
     } else {
         filled(answer.text("uploader_url_slug")).unwrap_or_else(|| uploader.to_string())
     };
-    let slug = answer.text("url_slug");
+    let slug = filled(answer.text("url_slug")).unwrap_or_default();
     let url = (!owner.is_empty() && !slug.is_empty()).then(|| format!("https://audiomack.com/{owner}/song/{slug}"));
-    let artwork = answer.filled("image").or(cover).map(str::to_string);
+    let artwork = unless_null(answer, "image").or_else(|| cover.map(str::to_string));
     Some(Song { artwork, url, ..Song::new(&title, &filled(answer.text("artist")).unwrap_or_default()) })
 }
 
@@ -319,6 +324,15 @@ pub(crate) fn audiomack_track(answer: &Value, uploader: &str, cover: Option<&str
 mod tests {
     use super::*;
     use crate::replay::{Replay, answer};
+
+    #[test]
+    fn an_uploader_and_a_cover_audiomack_leaves_out_are_not_its_songs() -> Result<(), Trouble> {
+        let list = r#"{"results":{"image":"null","uploader":{"url_slug":null},"tracks":[{"title":"One","artist":"X","url_slug":"one"}]}}"#;
+        let web = Replay::answering(0, |_| answer(200, list, &[]));
+        let songs = web.run(Apis::new(web.clone(), "US").audiomack_tracks(ItemType::Playlist, "dj/mix"))?;
+        assert_eq!(songs, [Song::new("One", "X")]);
+        Ok(())
+    }
 
     /// The recorded links can't show it: which seconds a request is signed with is no part of its address there.
     #[test]

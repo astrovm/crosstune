@@ -193,7 +193,7 @@ pub(crate) fn spotify_track(html: &str, id: &str, url: &str) -> Option<SpotifyTr
 /// What a Spotify page is about, by its "spotify:kind:ID", in the page's own data, which is JSON in base64.
 fn spotify_entities(html: &str) -> Option<Value> {
     let state = BASE64_STANDARD.decode(trim(&group(&SPOTIFY_STATE, html)?)).ok()?;
-    let mut state: Value = serde_json::from_slice(&state).ok()?;
+    let mut state = json::read(std::str::from_utf8(&state).ok()?)?;
     state.pointer_mut("/entities/items").map(Value::take).filter(Value::is_object)
 }
 

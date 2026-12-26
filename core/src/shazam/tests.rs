@@ -253,10 +253,14 @@ fn a_match_names_the_song() {
         r#"{"title":"Demo"}"#,
         r#"{"title":"Demo","images":{},"hub":{"actions":[{"type":"applemusicplay","id":""}]}}"#,
         r#"{"title":"Demo","hub":{"actions":[{"type":"uri","uri":"https://example.com"},"x"]}}"#,
+        r#"{"title":"Demo","subtitle":null,"images":{"coverart":null},"hub":{"actions":[{"type":"applemusicplay","id":null}]}}"#,
+        r#"{"title":"Demo","subtitle":" "}"#,
     ] {
         assert_eq!(named(&format!(r#"{{"matches":[{{"id":"1"}}],"track":{track}}}"#)), Ok(Some(demo.clone())));
     }
-    assert_eq!(named(r#"{"matches":[{"id":"1"}],"track":{"title":" ","subtitle":"Band"}}"#), Ok(None));
+    for title in ["\" \"", "null"] {
+        assert_eq!(named(&format!(r#"{{"matches":[{{"id":"1"}}],"track":{{"title":{title},"subtitle":"Band"}}}}"#)), Ok(None), "{title}");
+    }
 }
 
 #[test]

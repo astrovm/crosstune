@@ -236,6 +236,24 @@ fn an_artists_spotify_page_is_the_one_linked_to_the_artist_of_that_name() {
     assert_eq!(nameless.run(asker(&nameless).spotify_artist("Stella Lefty")), Err(Trouble::Unreadable));
 }
 
+/// "{}" says neither that there are none nor which they are, so nothing is made of it.
+#[test]
+fn an_answer_without_its_list_says_nothing() {
+    let search = json!({"artists": [{"id": "her", "name": "Stella Lefty"}]});
+    let recordings = json!({"recordings": [recorded(&[])]});
+    let nothing = json!({});
+    for (first, asked) in [(nothing.clone(), 1), (search, 2)] {
+        let nothing = nothing.clone();
+        let web = Replay::answering(DAY, move |request| json(if asks(request, "artist") { &first } else { &nothing }));
+        assert_eq!((web.run(asker(&web).spotify_artist("Stella Lefty")), web.asked().len()), (Err(Trouble::Unreadable), asked));
+    }
+    for (first, asked) in [(nothing.clone(), 1), (recordings, 2)] {
+        let nothing = nothing.clone();
+        let web = Replay::answering(DAY, move |request| json(if asks(request, "recording") { &first } else { &nothing }));
+        assert_eq!((web.run(asker(&web).spotify_album(&ashanti())), web.asked().len()), (Err(Trouble::Unreadable), asked));
+    }
+}
+
 #[test]
 fn an_artists_other_names_need_one_artist_who_goes_by_the_name() {
     let kenshi = json!({"id": "artist-1", "name": "米津玄師", "aliases": [

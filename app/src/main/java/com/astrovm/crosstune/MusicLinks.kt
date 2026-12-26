@@ -72,14 +72,22 @@ internal object MusicLinks {
 
     fun parse(text: String): LinkInput? {
         nowPlayingSong(text)?.let { return it }
+        // A bare ID is taken for a Spotify track's, the most commonly shared item, but only as the whole text: a line of a
+        // post can be a word as long.
+        spotify(ItemType.TRACK, text.trim())?.let { return LinkInput.Link(it) }
         // Text with more than one link, e.g. a post sharing a song, is about the first that's music.
-        val urls = urlRegex.matchesIn(text).map { it.value.trimEnd(*URL_END) }.toList()
-        if (urls.isEmpty()) return parseOne(text.trim())
+        return text.lineSequence().firstNotNullOfOrNull(::parseLine)
+    }
+
+    /** What a line of a text links to. One of Spotify's own addresses, or one without its scheme, is all of its line. */
+    private fun parseLine(line: String): LinkInput? {
+        val urls = urlRegex.matchesIn(line).map { it.value.trimEnd(*URL_END) }.toList()
+        if (urls.isEmpty()) return parseOne(line.trim())
         return urls.firstNotNullOfOrNull { parseOne(it.trim()) }
     }
 
     private fun parseOne(value: String): LinkInput? {
-        spotifyUriOrId(value)?.let { return LinkInput.Link(it) }
+        spotifyUri(value)?.let { return LinkInput.Link(it) }
 
         // People sometimes copy a link without its scheme, e.g. "open.spotify.com/track/...".
         val url = value.toHttpUrlOrNull()
@@ -97,12 +105,13 @@ internal object MusicLinks {
     /**
      * A song as Now Playing shares it: the song in the phone's language, then a Google search
      * for it. The search isn't encoded, only its spaces become "+", so it's compared as text.
-     * Any other search, like one that happens to contain " by ", isn't a song.
+     * Any other search, like one that happens to contain " by ", isn't a song. What an app shares beside it, as the search
+     * alone, comes on the lines before.
      */
     private fun nowPlayingSong(text: String): LinkInput.RecognizedSong? {
-        val start = text.indexOf(NOW_PLAYING_SEARCH)
+        val start = text.lastIndexOf(NOW_PLAYING_SEARCH)
         if (start < 0) return null
-        val song = text.substring(0, start).trim()
+        val song = text.substring(0, start).trim().takeLastWhile { !isLineBreak(it) }.trim()
         val search = text.substring(start).trim()
         return nowPlayingPatterns.firstNotNullOfOrNull { (shared, searched) ->
             val (first, second) = shared.split(song) ?: return@firstNotNullOfOrNull null
@@ -120,15 +129,13 @@ internal object MusicLinks {
 
         /**
          * The two names in [song], first and second, as the pattern `Before(.+)Between(.+)After` matched whole reads
-         * them: the first runs to the last "Between" that leaves the second a letter, and neither holds a line break.
+         * them: the first runs to the last "Between" that leaves the second a letter.
          * In code, as that pattern tried each "Between" to the end of the text, and took time squared on a long one.
          */
         fun split(song: String): Pair<String, String>? {
             val (before, between, after) = words
             val secondEnd = song.length - after.length
             if (!song.startsWith(before) || !song.endsWith(after)) return null
-            // Where the words before and after overlap, there's nothing between them, and no "Between" is found in it.
-            if (song.substring(before.length, maxOf(before.length, secondEnd)).any(::isLineBreak)) return null
             val at = song.lastIndexOf(between, secondEnd - between.length - 1).takeIf { it > before.length } ?: return null
             return song.substring(before.length, at) to song.substring(at + between.length, secondEnd)
         }
@@ -262,9 +269,7 @@ internal object MusicLinks {
         }
     }
 
-    private fun spotifyUriOrId(value: String): MusicLink? {
-        // A bare ID is assumed to be a Spotify track, the most commonly shared item.
-        if (spotifyIdRegex.matches(value)) return spotify(ItemType.TRACK, value)
+    private fun spotifyUri(value: String): MusicLink? {
         if (!value.startsWith("spotify:", ignoreCase = true)) return null
         val parts = value.split(':')
         if (parts.size != 3) return null
@@ -272,7 +277,7 @@ internal object MusicLinks {
     }
 
     private fun spotifyUrl(url: HttpUrl, segments: List<String>): MusicLink? {
-        url.queryParameter("uri")?.let(::spotifyUriOrId)?.let { return it }
+        url.queryParameter("uri")?.let { spotifyUri(it) ?: spotify(ItemType.TRACK, it) }?.let { return it }
         return typedItem(segments) { type, id -> spotify(type, id) }
     }
 

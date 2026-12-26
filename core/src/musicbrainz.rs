@@ -227,11 +227,11 @@ impl MusicBrainz {
         // The first called just that, not one with more to their name, as a tribute act has. Should it be another artist who goes
         // by it, the song isn't among their songs, so none is found.
         let wanted = normalize(name);
-        let Some(artist) = found.objects("artists").find(|artist| normalize(&artist.text("name")) == wanted) else { return Ok(None) };
+        let Some(artist) = listed(&found, "artists")?.find(|artist| normalize(&artist.text("name")) == wanted) else { return Ok(None) };
         let id = artist.filled("id").ok_or(Trouble::Unreadable)?;
         let known = self.get(&format!("artist/{id}"), &[("inc", "url-rels")]).await?;
         let page = |relation: &Value| Some(SPOTIFY_ARTIST.all_with_group(&relation["url"].text("resource")).first()?.1.to_string());
-        Ok(known.objects("relations").find_map(page))
+        Ok(listed(&known, "relations")?.find_map(page))
     }
 
     /// The artist whose own page MusicBrainz keeps any of these as.
@@ -270,7 +270,7 @@ impl MusicBrainz {
                 && same_version(&song.title, &recording.text("title"), "")
                 && !credited(recording).is_disjoint(&wanted)
         };
-        let recordings: BTreeSet<&str> = found.objects("recordings").filter(is_it).filter_map(|one| one.filled("id")).collect();
+        let recordings: BTreeSet<&str> = listed(&found, "recordings")?.filter(is_it).filter_map(|one| one.filled("id")).collect();
         let Some(recording) = recordings.first().filter(|_| recordings.len() == 1) else { return Ok(None) };
         let found = self.get("release", &[("recording", recording), ("inc", "url-rels"), ("limit", "100")]).await?;
         let is_the_album =
@@ -281,9 +281,14 @@ impl MusicBrainz {
                 .map(|link| link.id)
         };
         let albums: BTreeSet<String> =
-            found.objects("releases").filter(is_the_album).flat_map(|release| release.objects("relations")).filter_map(id).collect();
+            listed(&found, "releases")?.filter(is_the_album).flat_map(|release| release.objects("relations")).filter_map(id).collect();
         Ok(albums.first().filter(|_| albums.len() == 1).cloned())
     }
+}
+
+/// The objects in the list MusicBrainz always answers with at `key`. An answer without it says nothing.
+fn listed<'v>(answer: &'v Value, key: &str) -> Result<impl Iterator<Item = &'v Value>, Trouble> {
+    answer[key].is_array().then(|| answer.objects(key)).ok_or(Trouble::Unreadable)
 }
 
 /// The codes of these recordings, each once.

@@ -166,25 +166,27 @@ class HistoryStoreTest {
     }
 
     @Test
-    fun aYouTubeSearchMissOnAFrontendIsLookedUpAgain() {
-        // Metrolist opens YouTube Music and NewPipe YouTube: the YouTube Music search found both. NewPipe's SoundCloud didn't.
-        val music = Destination.Alternative(Frontend.METROLIST).key
-        val video = Destination.Alternative(Frontend.NEWPIPE).key
-        val other = Destination.Alternative(Frontend.NEWPIPE_SOUNDCLOUD).key
+    fun aSongMissedAnywhereIsLookedUpAgain() {
+        // A song of a live album may be found now on every service, and in the apps that play a service's music.
+        val keys = MusicService.entries.map { it.name } +
+            listOf(Frontend.METROLIST, Frontend.NEWPIPE, Frontend.NEWPIPE_SOUNDCLOUD).map { Destination.Alternative(it).key }
         val miss = PreparedLink("https://example.com/search", exact = false, matchingEnabled = true)
-        val original = entry(1).copy(destinationLinks = mapOf(music to miss, video to miss, other to miss))
-        store.add(original)
+        // One that wasn't looked for, and one of no service Crosstune knows, stay as they are.
+        val off = miss.copy(matchingEnabled = false)
+        val original = entry(1).copy(destinationLinks = keys.associateWith { miss } + ("NO_SERVICE" to miss))
+        val unlooked = entry(2).copy(destinationLinks = mapOf(MusicService.APPLE_MUSIC.name to off))
+        val artist = entry(3, type = ItemType.ARTIST).copy(destinationLinks = mapOf(MusicService.APPLE_MUSIC.name to miss))
+        store.replace(listOf(original, unlooked, artist))
         val saved = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
-        val destinations = saved.getJSONObject(0).getJSONObject("destinations")
         val previous = SONG_MATCH_VERSION - 1
-        for (key in listOf(music, video)) destinations.getJSONObject(key).put("matcher", previous)
+        for (at in 0 until saved.length()) {
+            val destinations = saved.getJSONObject(at).getJSONObject("destinations")
+            destinations.keys().forEach { destinations.getJSONObject(it).put("matcher", previous) }
+        }
         preferences.edit { putString(HistoryStore.KEY_HISTORY, saved.toString()) }
 
-        val older = miss.copy(olderMatcher = previous)
-        assertEquals(
-            original.copy(destinationLinks = mapOf(music to older, video to older, other to miss)),
-            HistoryStore(preferences).load().single()
-        )
+        val older = keys.associateWith { miss.copy(olderMatcher = previous) } + ("NO_SERVICE" to miss)
+        assertEquals(listOf(original.copy(destinationLinks = older), unlooked, artist), HistoryStore(preferences).load())
     }
 
     @Test

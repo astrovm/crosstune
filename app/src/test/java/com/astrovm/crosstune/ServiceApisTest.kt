@@ -72,8 +72,12 @@ class ServiceApisTest {
         }
         val numbered = JSONObject().put("title", "One").put("version", 2)
         assertEquals("One (2)", ServiceApis.tidalTrack(numbered)?.title)
-        // By that very name, it's a name.
-        assertEquals("null", ServiceApis.soundCloudTrack(JSONObject().put("title", "null"))?.title)
+        // By that very name, it's a name, but no version of a song and no cover.
+        val named = JSONObject().put("title", "null").put("version", "null").put("artwork_url", "null").put("image", "null")
+            .put("album", JSONObject().put("cover", "null"))
+        assertEquals(MusicMetadata("null", "", url = tidalUrl), ServiceApis.tidalTrack(named))
+        assertEquals(MusicMetadata("null", ""), ServiceApis.soundCloudTrack(named))
+        assertEquals(MusicMetadata("null", "", artworkUrl = "cover"), ServiceApis.audiomackTrack(named, "", "cover"))
     }
 
     @Test
@@ -269,6 +273,11 @@ class ServiceApisTest {
         val playlist = runBlocking { apis().audiomackTracks(ItemType.PLAYLIST, "dj/mix") }
         assertEquals(listOf("https://audiomack.com/other/song/three", null, null, null), playlist.map { it.url })
         assertEquals("/v1/playlist/dj/mix", fake.requestedUrls.last().toHttpUrl().encodedPath)
+        // An uploader and a cover left out aren't the songs'.
+        fake.handler = { request ->
+            FakeSpotify.html(request, """{"results":{"image":"null","uploader":{"url_slug":null},"tracks":[{"title":"Seven","artist":"X","url_slug":"seven"}]}}""")
+        }
+        assertEquals(listOf(MusicMetadata("Seven", "X")), runBlocking { apis().audiomackTracks(ItemType.PLAYLIST, "dj/mix") })
         // Something else than a list's answer.
         fake.handler = { request -> FakeSpotify.html(request, "[]") }
         assertTrue(runCatching { runBlocking { apis().audiomackTracks(ItemType.ALBUM, "band/record") } }.exceptionOrNull() is org.json.JSONException)

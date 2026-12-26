@@ -61,6 +61,11 @@ class LinkResolverTest {
         // No cover is none, not an empty address to load.
         respond("""{"title":"Demo","subtitle":"Band","images":{}}""")
         assertEquals(MusicMetadata("Demo", "Band"), (resolve("https://www.shazam.com/track/5/demo") as Resolution.Resolved).metadata)
+        // Nor is what it says is null: not the song "null" on Apple Music, by "null".
+        respond("""{"title":"Demo","subtitle":null,"images":{"coverart":null},"trackadamid":null}""")
+        assertEquals(MusicMetadata("Demo", ""), (resolve("https://www.shazam.com/track/6/demo") as Resolution.Resolved).metadata)
+        respond("""{"title":null,"subtitle":"Band"}""")
+        assertEquals(Resolution.Failed(AppError.METADATA_UNAVAILABLE), resolve("https://www.shazam.com/track/7/demo"))
 
         // Shazam answers an unknown key with nothing, and one with no title isn't usable.
         respond("", code = 204)
