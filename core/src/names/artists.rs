@@ -4,9 +4,7 @@ use super::MIN_PARTIAL_ARTIST;
 use super::editions::without_guests;
 use crate::pattern::{Pattern, SPACES_START, caseless};
 use crate::text::delimiters::{TAG, VERSION};
-use crate::text::{
-    Narrow, is_blank, is_digit, is_letter, is_space, length, letter_at, letter_before, narrow, normalize, starts_with_word, trim,
-};
+use crate::text::{Narrow, is_blank, is_letter, is_space, length, letter_at, letter_before, narrow, normalize, starts_with_word, trim};
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -34,7 +32,7 @@ fn is_lead_separator(letter: char) -> bool {
 /// Whether a letter is a sign: one with no letter or digit of its own that reads narrow as one, as "™" as "TM" or "℃" as
 /// "°C". A letter in a circle, as "ⓘ", is a letter written another way.
 fn is_sign(letter: char) -> bool {
-    if letter.is_ascii() || is_blank(letter) || letter.is_alphabetic() || is_digit(letter) {
+    if letter.is_ascii() || letter.is_alphabetic() {
         return false;
     }
     let alone = letter.to_string();
@@ -317,7 +315,7 @@ fn first_of(credit: &str) -> Option<String> {
 /// The first artist credited, when a credit names more than one.
 pub(super) fn lead_artist(credit: &str) -> Option<String> {
     let trimmed = credit.trim_matches(is_space);
-    if trimmed.is_empty() || guest_marker_end(&Narrow::new(trimmed).read, 0).is_some() {
+    if guest_marker_end(&Narrow::new(trimmed).read, 0).is_some() {
         return None;
     }
     let lead = first_before_join(first_listed(&without_lead_guests(trimmed))).to_string();
@@ -325,15 +323,11 @@ pub(super) fn lead_artist(credit: &str) -> Option<String> {
     (lead != trimmed && !key.is_empty() && key != normalize(credit)).then_some(lead)
 }
 
-/// Where a guest marker at `at` ends. Requires a dot or space after the word so "FTISLAND" and "Feature" never match.
+/// Where the word of a guest marker at `at` ends. Requires a dot or space after it so "FTISLAND" and "Feature" never match.
 fn guest_marker_end(read: &str, at: usize) -> Option<usize> {
     let rest = read.get(at..)?;
     let after = GUEST_MARKERS.iter().find_map(|word| starts_with_word(rest, word))?;
-    match letter_at(rest, after)? {
-        '.' => Some(at + after + 1),
-        letter if is_space(letter) => Some(at + after),
-        _ => None,
-    }
+    letter_at(rest, after).filter(|&letter| letter == '.' || is_space(letter)).map(|_| at + after)
 }
 
 /// A credit without bracketed or trailing guests that have both a lead before them and an actual guest after the marker.

@@ -532,6 +532,21 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_is_kept_with_the_days_its_used_on() {
+        let day = |day: u64| day * DAY_MS + 5;
+        let paper = Arc::new(Paper::default());
+        let mut memory = restarted(&paper, day(10));
+        look(&mut memory, None, day(10), Some(found("own", true).into()));
+        assert_eq!(paper.take().as_deref(), Some(r#"[["song","own",1,10,[]]]"#));
+        look(&mut memory, None, day(12), None);
+        assert_eq!(paper.take().as_deref(), Some(r#"[["song","own",2,12,[]]]"#));
+        // One kept before days counted was last used today.
+        let paper = Paper::saying(r#"[["song","own"]]"#);
+        look(&mut restarted(&paper, day(20)), None, day(20), None);
+        assert_eq!(paper.take().as_deref(), Some(r#"[["song","own",1,20,[]]]"#));
+    }
+
+    #[test]
     fn a_kept_answer_reads_back_as_it_was_written() {
         let url = Some("https://tidal.com/browse/track/1".to_string());
         for saved in [

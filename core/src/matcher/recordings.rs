@@ -381,3 +381,89 @@ pub(super) fn is_title_track(album: &str, song: &str) -> bool {
     let note = normalize(trim(album).strip_prefix(bare.as_str()).unwrap_or(trim(album)));
     album_key(&bare) == album_key(song) && matches!(note.as_str(), "deluxe" | "deluxeedition")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::rows::tests::row;
+    use super::*;
+
+    #[test]
+    fn a_title_says_its_live_by_its_notes_one_by_one() {
+        for (title, live) in [
+            (" Song (Live)\u{85}", Some(true)),
+            ("Song", Some(false)),
+            ("Song (Live) (Mono) - 2011 Remaster", Some(true)),
+            ("Song - Live - Mono", Some(true)),
+            ("Song (feat. Guest) [Live]", Some(true)),
+            ("Song (feat. Guest)", Some(false)),
+            ("Song (feat. Guest - Live)", None),
+            ("Song (Live) (Karaoke)", None),
+            ("Song (Live Remix)", None),
+            ("Song (Live Demo)", None),
+            ("Song (Live) (Remaster Demo)", None),
+            ("Song (Live) (2011)", None),
+            ("Song (feat. Jay-Z)", Some(false)),
+            ("Song (feat. Guest -Live)", Some(false)),
+        ] {
+            assert_eq!(title_says_live(title), live, "{title}");
+        }
+    }
+
+    #[test]
+    fn a_part_is_a_name_and_a_number_however_theyre_written() {
+        for (title, part) in [
+            ("Song: Part 02", Some(("Song", "2"))),
+            ("Song «Pt. 0»", Some(("Song", "0"))),
+            ("Song (pt 11)", Some(("Song", "11"))),
+            ("Song Ⅰ", Some(("Song", "1"))),
+            ("Song (Ⅻ)", Some(("Song", "12"))),
+            ("Song Part ⅲ", Some(("Song", "3"))),
+            ("Song ⅳ", Some(("Song", "4"))),
+            ("SongⅣ", None),
+            ("Song 2", None),
+            ("Song Part 2 [Live]", Some(("Song", "2"))),
+        ] {
+            let found = numbered_part_before_notes(title);
+            assert_eq!(found.as_ref().map(|part| (part.title.as_str(), part.number.as_str())), part, "{title}");
+        }
+    }
+
+    #[test]
+    fn two_titles_are_the_same_part_by_name_and_number() {
+        let same_part = |one, other| is_same_part(numbered_part(one).as_ref(), numbered_part(other).as_ref());
+        assert!(same_part("Song Pt. 2", "Song (Part 2)"));
+        for other in ["Song Pt. 3", "Other Pt. 2", "Song"] {
+            assert!(!same_part("Song Pt. 2", other), "{other}");
+        }
+        assert!(!same_part("Pt. 2", "Pt. 2"));
+        let Some(second) = numbered_part("Song Pt. 2") else { panic!("no part") };
+        assert!(part_said(&second, &row("Song", "Band • Song (Part 2)", None), false));
+        assert!(!part_said(&second, &row("Song", "Band • Song (Part 2)", None), true));
+        assert!(part_said(&second, &row("Band - Song Pt. 2", "Band", None), true));
+        assert!(!part_said(&second, &row("Song Pt. 3", "Band", None), false));
+    }
+
+    #[test]
+    fn a_new_performance_is_one_the_link_and_the_name_both_say() {
+        let is_it = |link, name| Recording::of(link).is_the_same_rerecording(name);
+        assert!(is_it("Song - From THE FIRST TAKE", "Song / From The First Take"));
+        assert!(!is_it("Song - From THE FIRST TAKE", "Song"));
+        assert!(!is_it("Song", "Song - From THE FIRST TAKE"));
+        assert!(!is_it("Song - From THE FIRST TAKE", "Song 重生版"));
+    }
+
+    #[test]
+    fn a_title_track_is_on_an_album_of_its_name_or_its_deluxe_edition() {
+        for (album, is_it) in [
+            ("Song", true),
+            ("Song (2019 Remaster)", true),
+            ("Song (Deluxe)", true),
+            ("Song (Deluxe Edition)", true),
+            ("Song (Live)", false),
+            ("Other", false),
+            ("Other (Deluxe)", false),
+        ] {
+            assert_eq!(is_title_track(album, "Song"), is_it, "{album}");
+        }
+    }
+}

@@ -214,7 +214,7 @@ mod tests {
         assert_eq!(runs.without(&Runs::of([(2, 6), (20, 20)])), Runs(vec![(1, 1), (7, 9)]));
         assert_eq!(Runs(vec![(0, LAST_CODE)]).others(), Runs::default());
         assert_eq!(Runs::of([(7, 7)]).single(), Some(7));
-        assert!(runs.single().is_none() && !runs.is_empty() && Runs::default().is_empty());
+        assert!(runs.single().is_none() && Runs::of([(7, 8)]).single().is_none() && !runs.is_empty() && Runs::default().is_empty());
         assert!(SPACE.contains('\u{3000}') && SPACE.contains('\u{85}') && !SPACE.contains('\u{1c}') && !SPACE.contains('\0'));
     }
 

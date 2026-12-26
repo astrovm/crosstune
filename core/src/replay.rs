@@ -24,7 +24,33 @@ fn locked<T>(kept: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The scenes in a file.
 pub(crate) fn scenes(name: &str) -> std::io::Result<Vec<Value>> {
     let file = File::open(format!("{}/tests/answers/{name}.jsonl.gz", env!("CARGO_MANIFEST_DIR")))?;
-    BufReader::new(GzDecoder::new(file)).lines().map(|line| Ok(serde_json::from_str(&line?)?)).collect()
+    let lines = BufReader::new(GzDecoder::new(file)).lines();
+    let scenes: Vec<Value> = lines.map(|line| Ok::<_, std::io::Error>(serde_json::from_str(&line?)?)).collect::<Result<_, _>>()?;
+    Ok(scenes.into_iter().flat_map(played).collect())
+}
+
+/// A scene each way it's played, or as it is with none. A play says which answers, by their place in `web` or `told`, are
+/// otherwise in it, as `{"web": {"2": {"after_ms": 700}}}` for a slow one, and how long it took is part of what came of it.
+fn played(scene: Value) -> Vec<Value> {
+    let Some(plays) = scene["plays"].as_array() else { return vec![scene] };
+    let change = |play: &Value| {
+        let mut scene = scene.clone();
+        for list in ["web", "told"] {
+            let changes = play[list].as_object().into_iter().flatten();
+            changes.for_each(|(at, changes)| at.parse::<usize>().map_or((), |at| merge(&mut scene[list][at], changes)));
+        }
+        merge(&mut scene["given"], &play["given"]);
+        scene["said"] = play["said"].clone();
+        scene["is_timed"] = true.into();
+        scene
+    };
+    plays.iter().map(change).collect()
+}
+
+fn merge(object: &mut Value, changes: &Value) {
+    for (key, value) in changes.as_object().into_iter().flatten() {
+        object[key] = value.clone();
+    }
 }
 
 type Said = Result<Answer, Trouble>;
@@ -100,6 +126,20 @@ impl Replay {
         locked(&self.unheard).clone()
     }
 
+    /// Keeps a question the app didn't ask.
+    pub(crate) fn was_not_asked(&self, question: String) {
+        locked(&self.unheard).push(question);
+    }
+
+    /// An answer that takes so long to come, or never does.
+    pub(crate) fn after<'a, T: Send + 'a>(&'a self, ms: u64, is_never: bool, answer: T) -> Waiting<'a, T> {
+        match ms {
+            _ if is_never => Box::pin(std::future::pending()),
+            0 => Box::pin(std::future::ready(answer)),
+            ms => Box::pin(self.sleep(ms).map(|()| answer)),
+        }
+    }
+
     /// Runs a lookup to its end.
     pub(crate) fn run<T>(&self, lookup: impl Future<Output = T>) -> T {
         struct Woken(AtomicBool);
@@ -136,18 +176,16 @@ impl Outside for Replay {
         if let Some(answers) = &self.answers {
             let answer = answers(&request);
             locked(&self.asked).push((self.now_ms(), request));
-            return match answer {
-                None => Box::pin(std::future::pending()),
-                Some((0, said)) => Box::pin(std::future::ready(said)),
-                Some((ms, said)) => Box::pin(self.sleep(ms).map(|()| said)),
-            };
+            return answer.map_or_else(|| Box::pin(std::future::pending()) as Waiting<'_, _>, |(ms, said)| self.after(ms, false, said));
         }
         let key = key(&request.url, request.json.as_deref().or(request.form.as_deref()));
         let mut web = locked(&self.web);
         // The last answer stays, for a question asked again.
         let heard = web.get_mut(&key).and_then(|heard| if heard.len() > 1 { heard.pop_front() } else { heard.front().cloned() });
+        drop(web);
+        let (after, is_never) = heard.as_ref().map_or((0, false), late);
         let answer = match heard {
-            Some(heard) if heard.get("status").is_some() => Ok(Answer {
+            Some(heard) if heard["status"].is_u64() => Ok(Answer {
                 status: heard.whole("status").and_then(|status| u16::try_from(status).ok()).unwrap_or_default(),
                 url: heard["landed"].as_str().map_or(request.url, str::to_string),
                 headers: heard["location"].as_str().map(|to| ("location".to_string(), to.to_string())).into_iter().collect(),
@@ -155,11 +193,11 @@ impl Outside for Replay {
             }),
             Some(_) => Err(Trouble::Network),
             None => {
-                locked(&self.unheard).push(key);
+                self.was_not_asked(key);
                 Err(Trouble::Network)
             }
         };
-        Box::pin(std::future::ready(answer))
+        self.after(after, is_never, answer)
     }
 
     fn sleep(&self, ms: u64) -> Waiting<'_, ()> {
@@ -180,6 +218,11 @@ impl Outside for Replay {
     fn nonce(&self) -> String {
         "0123456789abcdef0123456789abcdef".to_string()
     }
+}
+
+/// How long an answer of a scene takes to come, and whether it never does.
+pub(crate) fn late(answer: &Value) -> (u64, bool) {
+    (answer["after_ms"].as_u64().unwrap_or(0), answer["never"] == true)
 }
 
 /// An answer with these headers.
@@ -272,7 +315,9 @@ pub(crate) fn compare(name: &str, play: impl Fn(&Value, &Arc<Replay>) -> Value +
     let played = scenes.len();
     let differs = |scene: &Value| {
         let web = Replay::of(scene);
-        let ours = play(scene, &web);
+        let start = web.now_ms();
+        let found = play(scene, &web);
+        let ours = if scene["is_timed"] == true { json!({"found": found, "ms": web.now_ms() - start}) } else { found };
         (ours != scene["said"]).then(|| {
             let (test, given, app) = (&scene["test"], &scene["given"], &scene["said"]);
             format!("{test}\n  given {given}\n  core  {ours}\n  app   {app}\n  unheard {:?}", web.unheard())

@@ -83,10 +83,15 @@ pub(crate) fn length(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
 }
 
+/// `letter` as a capital, one letter for one: "ß" stays, as its capitals are two.
+pub(crate) fn capital(letter: char) -> char {
+    let mut upper = letter.to_uppercase();
+    upper.next().filter(|_| upper.next().is_none()).unwrap_or(letter)
+}
+
 /// `letter` with its case left out, one letter for one as Kotlin's `ignoreCase` has it: "I", "İ" and "ı" are all "i".
 pub(crate) fn anycase(letter: char) -> char {
-    let mut upper = letter.to_uppercase();
-    let one = upper.next().filter(|_| upper.next().is_none()).unwrap_or(letter);
+    let one = capital(letter);
     one.to_lowercase().next().unwrap_or(one)
 }
 
@@ -190,12 +195,8 @@ impl<'t> Narrow<'t> {
     /// go as one, are cut apart.
     pub(crate) fn breaks_at(&self, place: usize) -> bool {
         let at = self.start(place);
-        let (Some(before), Some(after)) = (letter_before(self.text, at), letter_at(self.text, at)) else { return true };
-        // Nothing below U+0300 joins the character before it, and nothing below U+0600 joins the one after it.
-        if after < '\u{300}' && before < '\u{600}' || before == '\r' {
-            return true;
-        }
-        GraphemeCursor::new(at, self.text.len(), true).is_boundary(self.text, 0).unwrap_or(true)
+        let Some(before) = letter_before(self.text, at) else { return true };
+        before == '\r' || GraphemeCursor::new(at, self.text.len(), true).is_boundary(self.text, 0).unwrap_or(true)
     }
 }
 

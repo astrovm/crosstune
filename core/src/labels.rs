@@ -5,7 +5,7 @@ use crate::names::{bare_title, says_another_version};
 use crate::pattern::{Pattern, caseless};
 use crate::takes;
 use crate::text::delimiters::{SPACED_DASHES, inside_version_brackets};
-use crate::text::{anycase, is_blank, is_digit, is_letter, letter_before, normalize, trim};
+use crate::text::{anycase, capital, is_blank, is_digit, is_letter, letter_before, normalize, trim};
 use std::sync::LazyLock;
 
 /// A label's credit list has at least three parts: the song, then two or more credits.
@@ -71,7 +71,7 @@ pub fn initials(title: &str, artist: &str) -> Option<String> {
     if takes::says_another(name).is_some() || says_another_version(name.strip_prefix(bare.as_str()).unwrap_or(name), "", "", true) {
         return None;
     }
-    let initial = |name: &str| name.chars().next().map(|letter| letter.to_uppercase().collect::<String>());
+    let initial = |name: &str| name.chars().next().map(capital);
     Some(format!("{} X {}", initial(first)?, initial(last)?))
 }
 

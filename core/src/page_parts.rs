@@ -49,15 +49,24 @@ pub(crate) struct Part {
 
 /// Where a mark is next, remembered: asked of places in order, what it found stays the answer until a place past it is asked.
 #[derive(Default)]
-struct Next(Option<Option<usize>>);
+struct Next(Option<Option<Range<usize>>>);
 
 impl Next {
-    fn from(&mut self, at: usize, find: impl FnOnce(usize) -> Option<usize>) -> Option<usize> {
-        match self.0 {
-            Some(None) => None,
-            Some(Some(found)) if found >= at => Some(found),
-            _ => *self.0.insert(find(at)),
+    fn from(&mut self, at: usize, find: impl FnOnce(usize) -> Option<Range<usize>>) -> Option<Range<usize>> {
+        let is_passed = self.0.as_ref().is_none_or(|found| found.as_ref().is_some_and(|found| found.start < at));
+        if is_passed {
+            self.0 = Some(find(at));
         }
+        self.0.clone().flatten()
+    }
+
+    /// The same for a mark of a letter, or a few, as `find` finds it in the rest of a page.
+    fn of(&mut self, page: &str, at: usize, find: impl FnOnce(&str) -> Option<usize>) -> Option<usize> {
+        let found = self.from(at, |at| {
+            let found = at + find(&page[at..])?;
+            Some(found..found)
+        });
+        found.map(|found| found.start)
     }
 }
 
@@ -67,7 +76,7 @@ struct Marks {
     held: Next,
     stop: Next,
     line_break: Next,
-    close: Option<Range<usize>>,
+    close: Next,
 }
 
 /// What a place holds that a part could start at.
@@ -127,12 +136,12 @@ impl PageParts {
         let Some(tag_end) = self.tag_end else { return Found::Here(end) };
         let Some(first) = tag_end.chars().next() else { return Found::Here(end) };
         // A tag nothing closes, nor any after it.
-        let Some(closed) = marks.tag_end.from(end, |at| page[at..].find(first).map(|found| at + found)) else { return Found::NoMore };
+        let Some(closed) = marks.tag_end.of(page, end, |rest| rest.find(first)) else { return Found::NoMore };
         if !page[closed..].starts_with(tag_end) {
             return Found::NotHere;
         }
         if let Some(holds) = self.holds {
-            let Some(held) = marks.held.from(end, |at| page[at..].find(holds).map(|found| at + found)) else { return Found::NoMore };
+            let Some(held) = marks.held.of(page, end, |rest| rest.find(holds)) else { return Found::NoMore };
             if held + holds.len() > closed {
                 return Found::NotHere;
             }
@@ -143,13 +152,96 @@ impl PageParts {
     /// The first `close` from `start` on.
     fn close_of(&self, page: &str, start: usize, marks: &mut Marks) -> Found<Range<usize>> {
         let Some(close) = &self.close else { return Found::Here(start..start) };
-        if marks.close.as_ref().is_none_or(|close| close.start < start) {
-            marks.close = close.find_from(page, start);
-        }
-        let Some(close) = marks.close.clone() else { return Found::NoMore };
+        let Some(close) = marks.close.from(start, |start| close.find_from(page, start)) else { return Found::NoMore };
         let is_cut = |stop: Option<usize>| stop.is_some_and(|stop| stop < close.start);
-        let stopped = self.without.is_some_and(|stop| is_cut(marks.stop.from(start, |at| page[at..].find(stop).map(|found| at + found))));
-        let broken = self.one_line && is_cut(marks.line_break.from(start, |at| page[at..].find(is_line_break).map(|found| at + found)));
+        let stopped = self.without.is_some_and(|stop| is_cut(marks.stop.of(page, start, |rest| rest.find(stop))));
+        let broken = self.one_line && is_cut(marks.line_break.of(page, start, |rest| rest.find(is_line_break)));
         if stopped || broken { Found::NotHere } else { Found::Here(close) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pattern::pattern;
+
+    fn found<'p>(parts: &PageParts, page: &'p str) -> Vec<(&'p str, &'p str)> {
+        parts.all_in(page).map(|part| (&page[part.whole], &page[part.between])).collect()
+    }
+
+    fn bold() -> PageParts {
+        PageParts::of_tag(pattern("<b"), pattern("</b>"))
+    }
+
+    #[test]
+    fn a_mark_is_looked_for_again_only_past_where_it_was_found() {
+        let mut mark = Next::default();
+        let mut asked = Vec::new();
+        for at in [0, 3, 4, 5, 9] {
+            mark.from(at, |at| {
+                asked.push(at);
+                [4..6, 8..9].into_iter().find(|found| found.start >= at)
+            });
+        }
+        assert_eq!(asked, [0, 5, 9]);
+        assert_eq!(mark.from(10, |_| Some(12..13)), None);
+    }
+
+    #[test]
+    fn a_text_loses_its_tags_but_not_a_loose_mark() {
+        for (text, kept) in [
+            ("no tags", "no tags"),
+            ("a<br>b <i>c</i>", "a|b |c|"),
+            // Nothing between them, or no end, is no tag.
+            ("<>a<b>c", "<>a|c"),
+            ("1 <> 2 > 3 < 4", "1 <> 2 > 3 < 4"),
+            ("a<b", "a<b"),
+            ("<<b>>", "|>"),
+        ] {
+            assert_eq!(without_tags(text, "|"), kept, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_part_runs_from_its_opening_tag_to_the_first_close() {
+        assert_eq!(
+            found(&bold(), "<b class=x>one</b> <b>two <b>three</b></b>"),
+            [("<b class=x>one</b>", "one"), ("<b>two <b>three</b>", "two <b>three")]
+        );
+        assert_eq!(bold().first_in("a <b>one</b>"), Some("one"));
+        // One that never closes, or whose tag never ends, is none.
+        assert_eq!(found(&bold(), "<b>one</b><b>two"), [("<b>one</b>", "one")]);
+        assert_eq!(found(&bold(), "<b one</b"), []);
+        // What's between can start right after it.
+        let list = PageParts::between(pattern(r"fns=\["), pattern("];"));
+        assert_eq!(found(&list, "fns=[1];fns=[];"), [("fns=[1];", "1"), ("fns=[];", "")]);
+    }
+
+    #[test]
+    fn what_an_opening_tag_has_to_have_and_end_in_is_looked_for_in_it_alone() {
+        let held = PageParts { holds: Some("data-x"), ..bold() };
+        assert_eq!(
+            found(&held, "<b>one</b><b data-x>two</b><b a data-x>three</b>"),
+            [("<b data-x>two</b>", "two"), ("<b a data-x>three</b>", "three")]
+        );
+        assert_eq!(found(&held, "<b data-x"), []);
+        assert_eq!(found(&held, "<b>one</b>"), []);
+        // Up to the very end of the tag, but not past it.
+        assert_eq!(found(&PageParts { holds: Some("x>"), ..bold() }, "<b x>one</b><b x>two</b>"), []);
+        let quoted = PageParts { tag_end: Some("\">"), ..bold() };
+        assert_eq!(found(&quoted, r#"<b="">one</b><b c">two</b>"#), [(r#"<b c">two</b>"#, "two")]);
+        assert_eq!(found(&PageParts { tag_end: Some(""), ..bold() }, "<b>one</b>"), [("<b>one</b>", ">one")]);
+        // A tag alone has nothing between.
+        assert_eq!(found(&PageParts { close: None, ..held }, "<b><b data-x></b>"), [("<b data-x>", "")]);
+    }
+
+    #[test]
+    fn what_is_between_can_be_kept_from_having_a_letter_or_a_line_break() {
+        let plain = bold().without('<');
+        assert_eq!(found(&plain, "<b>one <i>two</i></b><b>three</b>"), [("<b>three</b>", "three")]);
+        assert_eq!(found(&plain, "<b></b>"), [("<b></b>", "")]);
+        let line = PageParts { one_line: true, ..bold() };
+        assert_eq!(found(&line, "<b>one\ntwo</b><b>three</b>\n<b>four\u{2028}</b>"), [("<b>three</b>", "three")]);
+        assert_eq!(found(&line, "<b>one</b>"), [("<b>one</b>", "one")]);
     }
 }

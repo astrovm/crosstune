@@ -68,3 +68,15 @@ impl Song {
         *self == Self { artwork: self.artwork.clone(), ..other.clone() }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_song_is_the_same_whatever_its_cover() {
+        let song = Song { album: Some("Album".to_string()), ..Song::new("Song", "Band") };
+        assert!(song.is_same_as(&Song { artwork: Some("cover.jpg".to_string()), ..song.clone() }));
+        assert!(!song.is_same_as(&Song::new("Song", "Band")));
+    }
+}

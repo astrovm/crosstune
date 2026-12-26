@@ -10,7 +10,7 @@ use crate::Song;
 use crate::json::Json;
 use crate::names::{title_names, without_edition_tag};
 use crate::pages::deezer_title;
-use crate::services::{ItemType, search_query};
+use crate::services::search_query;
 use crate::text::normalize;
 use crate::web_access::Trouble;
 use futures_util::stream::iter;
@@ -59,10 +59,8 @@ impl Search {
         }
         // Searched for without its edition tag too: Deezer finds nothing for "Song (2018 Remix) (2024 Remaster)", though it has
         // "Song (2018 Remix)", whose cover is the same.
-        let named: Vec<Song> = title_names(&song.title)
-            .into_iter()
-            .map(|title| Song { title: without_edition_tag(&title), item: ItemType::Track, ..song.clone() })
-            .collect();
+        let named: Vec<Song> =
+            title_names(&song.title).into_iter().map(|title| Song { title: without_edition_tag(&title), ..song.clone() }).collect();
         for song in &named {
             if let Some(cover) = self.cover_on_deezer(song).await? {
                 return Ok(Some(cover));

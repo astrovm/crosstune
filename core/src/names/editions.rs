@@ -222,7 +222,7 @@ fn mark_in_brackets(title: &CutTitle, open: Place) -> Option<Place> {
     }
     let mark = title.spaces_end(open + 1);
     let letters = title.letters(mark, VIDEO_MARK.len());
-    if letters.chars().count() < VIDEO_MARK.len() || !letters.chars().zip(VIDEO_MARK).all(|(letter, wanted)| reads_as(letter, wanted)) {
+    if !letters.chars().zip(VIDEO_MARK).all(|(letter, wanted)| reads_as(letter, wanted)) {
         return None;
     }
     let close = title.spaces_end(title.after(mark, VIDEO_MARK.len()));
@@ -259,9 +259,6 @@ fn edition_in(title: &CutTitle) -> Look {
     }
     let start = title.spaces_start(at.max(first));
     let end = title.letters_from(start);
-    if !may_name_edition(&end) {
-        return Look { start, tag: None };
-    }
     let (read, places) = as_edition_reads(&end);
     Look { start, tag: EDITION_TAG.find(&read).map(|tag| (places[tag.start], places[tag.end - 1])) }
 }
@@ -297,16 +294,6 @@ fn as_edition_reads(letters: &[(char, Place)]) -> (String, Vec<Place>) {
         before = letter;
     }
     (read, places)
-}
-
-/// The ASCII words an edition can be start with these letters. Other writing still goes to the full pattern.
-fn may_name_edition(letters: &[(char, Place)]) -> bool {
-    let mut starts = true;
-    letters.iter().any(|&(letter, _)| {
-        let may = !letter.is_ascii() || starts && "amorst".contains(letter.to_ascii_lowercase());
-        starts = !letter.is_ascii_alphanumeric() && letter != '_';
-        may
-    })
 }
 
 /// "Song - Remastered 2012", "Song (2003 Remaster)" and "Song (feat. A)" are the song itself; "Song (Live; 2013 Remaster)"
@@ -472,10 +459,7 @@ impl<'t> TrailingMarks<'t> {
         let open = closer.and_then(|closer| self.last_bracket[end - closer.len_utf8()]).filter(opens);
         let in_brackets = open.map(|open| spaces_start(self.text, open));
         let after_dash = self.last_dash[end].filter(|&dash| dash > 0).and_then(|dash| self.dash_tag_start(dash, end, line_break));
-        match (after_dash, in_brackets) {
-            (Some(dash), bracket) if bracket.is_none_or(|bracket| dash < bracket) => Some((dash, true)),
-            (_, bracket) => bracket.map(|bracket| (bracket, false)),
-        }
+        [after_dash.map(|dash| (dash, true)), in_brackets.map(|bracket| (bracket, false))].into_iter().flatten().min()
     }
 
     fn dash_tag_start(&self, dash: usize, end: usize, line_break: &str) -> Option<usize> {

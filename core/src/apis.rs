@@ -10,7 +10,7 @@ use crate::presto;
 use crate::services::ItemType;
 use crate::text::{filled, is_blank};
 use crate::web::asking;
-use crate::web_access::{Answer, MAX_ANSWER_BYTES, Outside, Request, Trouble};
+use crate::web_access::{Answer, Outside, Request, Trouble};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use hmac::{Hmac, KeyInit, Mac};
@@ -67,7 +67,7 @@ impl Apis {
 
     /// An answer as the object it should be; anything else, such as an error page, is none.
     pub(crate) async fn object(&self, request: Request) -> Result<Value, Trouble> {
-        self.read(request).await.and_then(|answer| if answer.is_object() { Ok(answer) } else { Err(Trouble::Unreadable) })
+        self.read(request).await.and_then(only_object)
     }
 
     async fn tidal(&self, path: &str, asked: &[(&str, &str)]) -> Result<Value, Trouble> {
@@ -112,7 +112,7 @@ impl Apis {
         let page = self.outside.send(Request::get(SOUNDCLOUD_URL).with("User-Agent", BROWSER)).await?.body;
         // The key sits in one of the last scripts the page loads.
         for (_, script) in SOUNDCLOUD_SCRIPT.all_with_group(&page).into_iter().rev() {
-            let code = self.outside.send(Request { max_bytes: MAX_ANSWER_BYTES, ..Request::get(script) }).await?.body;
+            let code = self.outside.send(Request::get(script)).await?.body;
             if let Some((_, id)) = SOUNDCLOUD_ID.all_with_group(&code).first() {
                 *self.soundcloud_id.lock().unwrap_or_else(PoisonError::into_inner) = Some((*id).to_string());
                 return Ok((*id).to_string());
@@ -137,7 +137,7 @@ impl Apis {
 
     /// What SoundCloud finds for `query` among its "tracks", "albums" or "users".
     pub(crate) async fn soundcloud_search(&self, kind: &str, query: &str) -> Result<Vec<Value>, Trouble> {
-        let found = self.soundcloud(&format!("search/{kind}"), &[("q", query), ("limit", "10")]).await?;
+        let found = only_object(self.soundcloud(&format!("search/{kind}"), &[("q", query), ("limit", "10")]).await?)?;
         Ok(found.objects("collection").cloned().collect())
     }
 
@@ -240,6 +240,10 @@ impl Apis {
     }
 }
 
+fn only_object(answer: Value) -> Result<Value, Trouble> {
+    if answer.is_object() { Ok(answer) } else { Err(Trouble::Unreadable) }
+}
+
 /// What's asked, with OAuth's fields and their signature, as Audiomack checks them.
 fn signed(method: &str, url: &str, asked: &[(&str, &str)], nonce: &str, now: u64) -> Vec<(String, String)> {
     let now = now.to_string();
@@ -256,11 +260,11 @@ fn signed(method: &str, url: &str, asked: &[(&str, &str)], nonce: &str, now: u64
     let mut sorted: Vec<String> = all.iter().map(|(name, value)| format!("{}={}", encode(name), encode(value))).collect();
     sorted.sort();
     let base = [method.to_string(), encode(url), encode(&sorted.join("&"))].join("&");
-    // Any key works for HMAC, whatever its length.
-    if let Ok(mut mac) = Hmac::<Sha1>::new_from_slice(format!("{}&", encode(AUDIOMACK_SECRET)).as_bytes()) {
+    // Any key works for HMAC, whatever its length, so there's always a signature.
+    all.extend(Hmac::<Sha1>::new_from_slice(format!("{}&", encode(AUDIOMACK_SECRET)).as_bytes()).map(|mut mac| {
         mac.update(base.as_bytes());
-        all.push(("oauth_signature".to_string(), BASE64_STANDARD.encode(mac.finalize().into_bytes())));
-    }
+        ("oauth_signature".to_string(), BASE64_STANDARD.encode(mac.finalize().into_bytes()))
+    }));
     all
 }
 
@@ -300,4 +304,19 @@ pub(crate) fn audiomack_track(answer: &Value, uploader: &str, cover: Option<&str
     let url = (!owner.is_empty() && !slug.is_empty()).then(|| format!("https://audiomack.com/{owner}/song/{slug}"));
     let artwork = answer.filled("image").or(cover).map(str::to_string);
     Some(Song { artwork, url, ..Song::new(&title, &answer.text("artist")) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::replay::{Replay, answer};
+
+    /// The recorded links can't show it: which seconds a request is signed with is no part of its address there.
+    #[test]
+    fn audiomack_is_asked_with_the_time_in_seconds() -> Result<(), Trouble> {
+        let web = Replay::answering(1_700_000_000_999, |_| answer(200, "{}", &[]));
+        web.run(Apis::new(web.clone(), "US").audiomack("music/song/band/song", &[]))?;
+        assert!(web.asked().iter().all(|(_, request)| request.url.contains("oauth_timestamp=1700000000&")));
+        Ok(())
+    }
 }

@@ -228,16 +228,16 @@ pub(crate) fn bracketed_song(title: &str) -> Option<(String, String)> {
     names_one(song).then(|| (artist.to_string(), song.to_string()))
 }
 
-/// The artist and the song in the first 「 or 『 on the first line, or after only spaces past it, whose song isn't empty and
-/// closes with no line after it.
+/// The artist and the song in the first 「 or 『 on the first line, or after only spaces past it, that closes with no line
+/// after it.
 fn song_read_whole(text: &str) -> Option<(&str, &str)> {
-    let last_line = text.rfind(is_line_break).map_or(0, |at| at + letter_at(text, at).map_or(1, char::len_utf8));
+    let last_break = text.rfind(is_line_break).unwrap_or(0);
     let mut past_line = false;
     for (at, letter) in text.char_indices() {
         if matches!(letter, '「' | '『') {
             let song = at + letter.len_utf8();
             let close = song + text[song..].find(SONG_CLOSES)?;
-            if close > song && close >= last_line {
+            if close >= last_break {
                 return Some((&text[..spaces_start(text, at)], &text[song..close]));
             }
         }
@@ -317,9 +317,9 @@ fn credited(title: &str, author: &str, left: &str, right: &str) -> Song {
 /// The song, when the title says it all again in Japanese after it, artist and all: "Plastic Love 竹内まりや -
 /// プラスティック・ラブ 1984" is "Plastic Love".
 pub(crate) fn before_it_in_japanese(title: &str) -> Option<&str> {
-    let dash = spaced_separator(title).filter(|dash| dash.start > 0)?.start;
+    let dash = spaced_separator(title)?.start;
     let (first, rest) = title.split_at(dash);
-    let artist = first.find(is_japanese).filter(|&at| at > 0)?;
+    let artist = first.find(is_japanese)?;
     if !first[artist..].chars().all(|letter| is_japanese(letter) || is_blank(letter) || letter == '・') || !rest.contains(is_japanese) {
         return None;
     }
@@ -403,6 +403,16 @@ mod tests {
             assert_eq!(video(title, channel), Some(Song::new(song, artist)), "{title}");
         }
         assert_eq!(video("(Official Video)", "Band"), None);
+    }
+
+    #[test]
+    fn letters_are_counted_back_past_the_spaces_between() {
+        let title = "愛 b　c || d";
+        assert_eq!(
+            ["b　c || d", "c || d", "|| d"].map(|rest| title.len() - rest.len()),
+            [4, 3, 2].map(|count| before_letters(title, title.len() - "d".len(), count))
+        );
+        assert_eq!((before_letters(title, title.len(), 6), before_letters(title, title.len(), 7), before_letters(title, 0, 1)), (0, 0, 0));
     }
 
     #[test]

@@ -111,7 +111,36 @@ class CoreAnswersTest {
             cell(Readings.romaji(text), text),
             asked.joinToString("", transform = ::flag),
             cell(SongNames.asChinaWrites(text), text)
-        ).plus(versions(text, next, bare, lead.orEmpty(), alone)).plus(players(text, next)).plus(takes(text, next)).joinToString("\t")
+        ).plus(versions(text, next, bare, lead.orEmpty(), alone)).plus(players(text, next)).plus(takes(text, next)).plus(together(text, next))
+            .plus(cell(SongNames.withoutFeaturing(text), text)).joinToString("\t")
+    }
+
+    /** Whether the text and the next one name the same, as titles, artists and credits. */
+    private fun together(text: String, next: String): List<String> {
+        val said = listOf(
+            SongNames.same(text, next),
+            SongNames.wordsMatch(text, next),
+            SongNames.sameButSmallWords(text, next),
+            SongNames.compatibleArtists(text, next),
+            SongNames.sameVersion(text, next),
+            SongNames.sameVersion(text, next, next),
+            SongNames.wholeTitle(text, next),
+            SongNames.wholeTitle(text, next, keepNotes = true),
+            SongNames.saysAnotherVersion(text, next, "", includeLive = false),
+            SongNames.releasesOfOneSong(MusicMetadata(text, ""), MusicMetadata(next, "")),
+            SongNames.releasesOfOneSong(MusicMetadata("Song", text), MusicMetadata("Song (Live)", next)),
+            SongNames.names(text, "", MusicMetadata(next, "")),
+            SongNames.names(text, next, MusicMetadata(SongNames.bareTitle(text), next)),
+            SongNames.names("$text - $next", "", MusicMetadata(next, text)),
+            SongNames.soundsAlike(text, next),
+            SongNames.leadInside(next, text),
+            SongNames.sameVersion(text, next, text),
+            SongNames.saysInstrumental(text, next),
+            SongNames.names(text, "Other Band", MusicMetadata(SongNames.bareTitle(text), next)),
+            SongNames.names(text, next, MusicMetadata(SongNames.bareTitle(text), "Other Band")),
+            SongNames.names(text, next, MusicMetadata(SongNames.bareTitle(text), ""))
+        )
+        return listOf(said.joinToString("", transform = ::flag), cell(LabelTitles.initials(text, next), text))
     }
 
     /** What the names of a song say of its version, its cover and its stores. */

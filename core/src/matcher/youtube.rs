@@ -457,7 +457,7 @@ fn matching_video(judge: Judge<'_>, rows: &[Row], videos: &[&Row], play: &impl F
         return None;
     }
     let fans: Vec<&Row> = known.into_iter().filter(|video| !judge.could_be_unconfirmed(&video.name)).collect();
-    let Some(fan) = fans.iter().find(allows) else { return Some(Answer { is_unsure: true, is_provisional: true, ..Answer::default() }) };
+    let Some(fan) = fans.iter().find(allows) else { return Some(Answer { is_unsure: true, ..Answer::default() }) };
     // A lookup can prove a playable song in its length window, or a video that could be the artist's.
     let is_competing = |video: &&&Row| video.id != fan.id && !fans.iter().any(|fan| fan.is(video)) && judge.could_be_the_artists(video);
     let waits_for_names = !judge.names.complete && rows.iter().any(|row| row.id.is_some() && judge.is_as_long(row))
@@ -547,4 +547,16 @@ fn localized_id(disco: &Disco, proved: &[(&Localizable, Localizable)]) -> Option
     let only_id = only(ids(proved.iter().map(id)))?;
     let is_allowed = proved.iter().any(|(_, local)| disco.allows(&local.row, false)) && disco.allows(&proved[0].0.row, false);
     is_allowed.then_some(only_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_titles_notes_stay_when_its_guest_goes() {
+        assert_eq!(with_notes_after_guests("Song feat. Guest (Live)"), "Song (Live)");
+        assert_eq!(with_notes_after_guests("Song (Live)"), "Song (Live)");
+        assert_eq!(with_notes_after_guests(" Song feat. Guest "), " Song feat. Guest ");
+    }
 }

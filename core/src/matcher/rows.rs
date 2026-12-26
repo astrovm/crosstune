@@ -110,3 +110,22 @@ pub(super) fn ids<'r>(rows: impl IntoIterator<Item = &'r Row>) -> usize {
     ids.dedup();
     ids.len()
 }
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+
+    /// A row of a name with its second line, "Band • Album".
+    pub(in crate::matcher) fn row(name: &str, line: &str, length: Option<u64>) -> Row {
+        let details = line.split(BETWEEN).map(str::to_string).collect();
+        Row { id: Some(name.to_string()), name: name.to_string(), details, length, ..Row::default() }
+    }
+
+    #[test]
+    fn a_part_can_be_on_the_album_alone() {
+        let on_album = |name, album: &str| row(name, &format!("Band • {album}"), None).part_on_album().map(|part| part.number);
+        assert_eq!(on_album("Song (Live)", "Song, Pt. 2").as_deref(), Some("2"));
+        assert_eq!(on_album("Other", "Song, Pt. 2"), None);
+        assert_eq!(on_album("Song, Pt. 2", "Album"), None);
+    }
+}

@@ -3,18 +3,24 @@ package com.astrovm.crosstune
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.AbstractExecutorService
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.testTimeSource
+import okhttp3.Call
 import okhttp3.Dispatcher
+import okhttp3.EventListener
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -35,8 +41,9 @@ import org.robolectric.RobolectricTestRunner
 /**
  * Holds the app to what the shared core in `core/` finds with the same answers from the web, as [CoreAnswersTest] does for what
  * they read. Each line of `core/tests/answers/NAME.jsonl.gz` is one lookup of the app's other tests: what was asked, what the
- * web said and what came of it. Every answer comes at once here, and a wait takes no time. A failing run writes the file as
- * the app now answers to `app/build/core-answers/`.
+ * web said and what came of it. Every answer comes at once here, and a wait takes no time, but in a scene with `plays`: each
+ * says which answers come late, never or otherwise, and how long it all took. A failing run writes the file as the app now
+ * answers to `app/build/core-answers/`.
  */
 @RunWith(RobolectricTestRunner::class)
 class CoreLookupsTest {
@@ -44,24 +51,34 @@ class CoreLookupsTest {
     val folder = TemporaryFolder()
 
     @Test
-    fun `the app resolves each link as the shared core does`() = compare("resolver") { given, client, _ ->
+    fun `the app resolves each link as the shared core does`() = compare("resolver") { given, web, _ ->
+        val client = web.client()
         said(LinkResolver(client, Dispatchers.Unconfined, ServiceApis(client, "US", Dispatchers.Unconfined)).resolve(input(given)))
     }
 
     @Test
-    fun `the app finds each song as the shared core does`() = compare("matcher") { given, client, told ->
-        var found: Any? = null
-        runTest { found = found(given, client, told) }
-        found
-    }
+    fun `the app finds each song as the shared core does`() = compare("matcher", ::found)
 
     @Test
-    fun `the app translates each song as the shared core does`() = compare("translator") { given, client, _ ->
+    fun `the app waits for each answer as long as the shared core does`() = compare("matcher-late", ::found)
+
+    @Test
+    fun `the app translates each song as the shared core does`() = compare("translator") { given, web, _ ->
         val kept = folder.newFile().apply { writeText(given.getJSONArray("kept").toString()) }
         val cache = LookupCache(kept, Dispatchers.Unconfined, today = { given.getLong("now_ms") / LookupCache.DAY_MS })
-        val lines = Translator(client, cache, Dispatchers.Unconfined).translate(given.getJSONArray("lines").strings(), given.getString("target"))
+        val lines = Translator(web.client(), cache, Dispatchers.Unconfined).translate(given.getJSONArray("lines").strings(), given.getString("target"))
         cache.flush()
         JSONObject().put("lines", lines?.let { JSONArray(it.map { line -> line ?: JSONObject.NULL }) } ?: "failed").put("kept", JSONArray(kept.readText()))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun found(given: JSONObject, web: Web, told: Told): Any? {
+        var found: Any? = null
+        runTest {
+            found = found(given, web.client { ms, answer -> backgroundScope.launch { delay(ms); answer.run() } }, told)
+            if (given.optBoolean("is_timed")) found = JSONObject().put("found", found ?: JSONObject.NULL).put("ms", currentTime)
+        }
+        return found
     }
 
     private suspend fun TestScope.found(given: JSONObject, client: OkHttpClient, told: Told): Any? {
@@ -74,6 +91,8 @@ class CoreLookupsTest {
             "radio_song" -> matcher.findRadioSong(song)?.let { JSONObject().put("url", it.url).putOpt("length_ms", it.lengthMs) }
             "youtube_queue" -> matcher.youtubeQueue(checkNotNull(target), song.tracks) {}
                 ?.let { JSONObject().put("url", it.url).put("tracks", JSONArray(it.songs.map(::written))) }
+            "list" -> said(matcher.lookForList(checkNotNull(target), song))
+            "other_qobuz_link" -> matcher.otherQobuzLink(song, given.getString("id"))
             else -> said(matcher.lookup(
                 checkNotNull(target), song, given.optJSONObject("retry")?.let(ExactMatcher.Retry::fromJson), given.nonBlankString("provisional"),
                 given.optJSONObject("link")?.let(::link)
@@ -97,41 +116,67 @@ class CoreLookupsTest {
             artistAliases = { (told.known("artist_aliases", it) as? JSONArray)?.strings()?.toSet() },
             linkedArtistIsrcs = { link, _ ->
                 val asked = written(link)
-                if (told.has("linked_artist_isrcs", asked)) (told.answer("linked_artist_isrcs", asked) as? JSONArray)?.strings() else emptyList()
+                if (told.has("linked_artist_isrcs", asked)) (told.known("linked_artist_isrcs", asked) as? JSONArray)?.strings() else emptyList()
             },
             spotifyAlbum = { told.known("spotify_album", written(it)) as? String }
         )
     }
 
-    private fun said(found: ExactMatcher.Lookup): JSONObject {
-        val match: Any = when (val match = found.match) {
-            is ExactMatcher.Match.Found -> JSONObject().put("url", match.url).put("lasting", match.lasting)
-            ExactMatcher.Match.WaitingForNames -> "waiting"
-            ExactMatcher.Match.Missing -> "missing"
-            ExactMatcher.Match.Failed -> "failed"
-        }
-        return JSONObject().put("match", match).putOpt("retry", found.retry?.toJson())
+    private fun said(found: ExactMatcher.Lookup): JSONObject = JSONObject().put("match", said(found.match)).putOpt("retry", found.retry?.toJson())
+
+    private fun said(match: ExactMatcher.Match): Any = when (match) {
+        is ExactMatcher.Match.Found -> JSONObject().put("url", match.url).put("lasting", match.lasting)
+        ExactMatcher.Match.WaitingForNames -> "waiting"
+        ExactMatcher.Match.Missing -> "missing"
+        ExactMatcher.Match.Failed -> "failed"
     }
 
     /** Plays each lookup of a file, and holds what comes of it to what the file keeps. */
-    private fun compare(name: String, play: suspend (JSONObject, OkHttpClient, Told) -> Any?) {
-        val scenes = GZIPInputStream(File("../core/tests/answers/$name.jsonl.gz").inputStream()).bufferedReader().use { it.readLines() }.map(::JSONObject)
-        val played = scenes.parallelStream().map { scene ->
-            scene.put("found", runBlocking { play(scene.getJSONObject("given").put("ask", scene.getString("ask")), Web(scene).client, Told(scene)) } ?: JSONObject.NULL)
-        }.toList()
-        val differ = played.filter { sorted(it.get("found")) != sorted(it.get("said")) }
+    private fun compare(name: String, play: suspend (JSONObject, Web, Told) -> Any?) {
+        val scenes = GZIPInputStream(File("../core/tests/answers/$name.jsonl.gz").inputStream()).bufferedReader().use { it.readLines() }
+        // A scene is read from its text only while it's played, so a file of thousands fits in memory.
+        val played = scenes.parallelStream().map { answered(JSONObject(it), play) }.toList()
+        val differ = played.flatMap { it.second }
         if (differ.isNotEmpty()) {
             val now = File("build/core-answers/$name.jsonl.gz").apply { parentFile?.mkdirs() }
-            GZIPOutputStream(now.outputStream()).bufferedWriter().use { file ->
-                played.forEach { scene ->
-                    val given = scene.getJSONObject("given").apply { remove("ask") }
-                    file.write("${JSONObject(scene.toString()).put("given", given).put("said", scene.get("found")).apply { remove("found") }}\n")
+            GZIPOutputStream(now.outputStream()).bufferedWriter().use { file -> played.forEach { file.write("${it.first}\n") } }
+        }
+        assertEquals("", if (differ.isEmpty()) "" else "${differ.size} differ:\n${differ.take(20).joinToString("\n")}")
+    }
+
+    /** [scene] as the app answers it, and each play whose answer isn't the one written there. */
+    private fun answered(scene: JSONObject, play: suspend (JSONObject, Web, Told) -> Any?): Pair<String, List<String>> {
+        val written = scene.optJSONArray("plays")?.objects() ?: listOf(scene)
+        val differ = written.zip(plays(scene)).mapNotNull { (one, played) ->
+            val given = JSONObject(played.getJSONObject("given").toString())
+                .put("ask", played.getString("ask")).put("is_timed", played.optBoolean("is_timed"))
+            val found = runBlocking { play(given, Web(played), Told(played)) } ?: JSONObject.NULL
+            val said = played.get("said")
+            if (sorted(found) == sorted(said)) return@mapNotNull null
+            one.put("said", found)
+            "${played.get("test")} given ${played.get("given")}: the app finds $found, the core $said"
+        }
+        return scene.toString() to differ
+    }
+
+    /**
+     * [scene] each way it's played, or as it is with none. A play says which answers, by their place in `web` or `told`, are
+     * otherwise in it, as `{"web": {"2": {"after_ms": 700}}}` for a slow one.
+     */
+    private fun plays(scene: JSONObject): List<JSONObject> {
+        val plays = scene.optJSONArray("plays") ?: return listOf(JSONObject(scene.toString()))
+        val once = JSONObject(scene.toString()).apply { remove("plays") }.toString()
+        return plays.objects().map { play ->
+            JSONObject(once).put("said", play.get("said")).put("is_timed", true).apply {
+                for (list in listOf("web", "told")) play.optJSONObject(list)?.let { changes ->
+                    changes.keys().forEach { at -> merge(getJSONArray(list).getJSONObject(at.toInt()), changes.getJSONObject(at)) }
                 }
+                play.optJSONObject("given")?.let { merge(getJSONObject("given"), it) }
             }
         }
-        val shown = differ.take(20).joinToString("\n") { "${it.get("test")} given ${it.get("given")}: the app finds ${it.get("found")}, the core ${it.get("said")}" }
-        assertEquals("", if (differ.isEmpty()) "" else "${differ.size} of ${scenes.size} differ:\n$shown")
     }
+
+    private fun merge(into: JSONObject, changes: JSONObject) = changes.keys().forEach { into.put(it, changes.get(it)) }
 
     private fun input(given: JSONObject): LinkInput = when {
         given.has("link") -> LinkInput.Link(link(given.getJSONObject("link")))
@@ -175,28 +220,64 @@ class CoreLookupsTest {
 
         fun has(what: String, asked: Any): Boolean = what to sorted(asked) in answers
 
-        /** The answer, or null for a question the scene doesn't have too. */
-        fun known(what: String, asked: Any): Any? = if (has(what, asked)) answer(what, asked) else null
-
-        fun answer(what: String, asked: Any): Any? = synchronized(answers) {
-            val told = answers[what to sorted(asked)] ?: throw IOException("Nothing told of $what $asked")
-            (if (told.size > 1) told.removeAt(0) else told.first()).opt("answer")?.takeUnless { it == JSONObject.NULL }
+        /** The answer when it comes, or null for a question the scene doesn't have too. */
+        suspend fun known(what: String, asked: Any): Any? {
+            val heard = synchronized(answers) {
+                val told = answers[what to sorted(asked)] ?: return null
+                if (told.size > 1) told.removeAt(0) else told.first()
+            }
+            if (heard.optBoolean("never")) awaitCancellation()
+            delay(heard.optLong("after_ms"))
+            when (val failure = heard.opt("fails")) {
+                is Int -> throw ServiceApis.ServiceException(failure)
+                true -> throw IOException("No answer to $what")
+            }
+            return heard.opt("answer")?.takeUnless { it == JSONObject.NULL }
         }
     }
 
     /** The web as one scene has it, on the thread that asks. */
-    private class Web(scene: JSONObject) : Interceptor {
+    private class Web(scene: JSONObject) : Interceptor, EventListener() {
         private val answers = scene.getJSONArray("web").objects().groupByTo(HashMap()) { key(it.getString("url"), it.opt("body") as? String) }
-        val client: OkHttpClient = OkHttpClient.Builder().dispatcher(Dispatcher(Inline)).addInterceptor(this).build()
+
+        /** What each request asked and not answered yet hears, from when it's asked. */
+        private val heard = ConcurrentHashMap<Call, JSONObject>()
+        private val asking = ThreadLocal<Call>()
+
+        /** Its client, with [later] to answer one that takes so many milliseconds. */
+        fun client(later: (Long, Runnable) -> Unit = { ms, _ -> error("Nothing waits $ms ms here") }): OkHttpClient {
+            val inline = object : AbstractExecutorService() {
+                override fun execute(answer: Runnable) {
+                    val heard = asking.get()?.let(heard::get)
+                    val ms = heard?.optLong("after_ms") ?: 0
+                    if (heard?.optBoolean("never") == true) return
+                    if (ms > 0) later(ms, answer) else answer.run()
+                }
+
+                override fun shutdown() = Unit
+                override fun shutdownNow(): List<Runnable> = emptyList()
+                override fun isShutdown() = false
+                override fun isTerminated() = false
+                override fun awaitTermination(timeout: Long, unit: TimeUnit) = true
+            }
+            // Those that wait mustn't hold back others.
+            val dispatcher = Dispatcher(inline).apply { maxRequests = Int.MAX_VALUE; maxRequestsPerHost = Int.MAX_VALUE }
+            return OkHttpClient.Builder().dispatcher(dispatcher).eventListener(this).addInterceptor(this).build()
+        }
+
+        override fun callStart(call: Call) {
+            val request = call.request()
+            asking.set(call)
+            synchronized(answers) {
+                answers[key(request.url.toString(), request.body?.let { body -> Buffer().also(body::writeTo).readUtf8() })]
+                    ?.let { heard[call] = if (it.size > 1) it.removeAt(0) else it.first() }
+            }
+        }
 
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
-            val heard = synchronized(answers) {
-                val heard = answers[key(request.url.toString(), request.body?.let { body -> Buffer().also(body::writeTo).readUtf8() })]
-                    ?: throw IOException("Nothing heard from ${request.url}")
-                if (heard.size > 1) heard.removeAt(0) else heard.first()
-            }
-            if (!heard.has("status")) throw IOException("No answer from ${request.url}")
+            val heard = heard.remove(chain.call()) ?: throw IOException("Nothing heard from ${request.url}")
+            if (heard.opt("status") !is Int) throw IOException("No answer from ${request.url}")
             val landed = Request.Builder().url(heard.optString("landed").ifEmpty { request.url.toString() }).build()
             return Response.Builder().request(landed).protocol(Protocol.HTTP_1_1).code(heard.getInt("status")).message("")
                 .apply { heard.nonBlankString("location")?.let { header("Location", it) } }.body(heard.getString("body_back").toResponseBody()).build()
@@ -205,18 +286,9 @@ class CoreLookupsTest {
         /** A request by its address and what it sends, whatever the order of that. Not how it's signed, which no two are alike in. */
         private fun key(url: String, body: String?): String {
             val asked = url.substringAfter('?', "").split('&').filterNot { it.startsWith("oauth_") }.joinToString("&")
-            val sent = body?.let { try { sorted(JSONObject(it)) } catch (_: JSONException) { it } }
+            val sent = body?.let { try { sorted(if (it.startsWith("[")) JSONArray(it) else JSONObject(it)) } catch (_: JSONException) { it } }
             return "${url.substringBefore('?')}?$asked ${sent.orEmpty()}"
         }
-    }
-
-    private object Inline : AbstractExecutorService() {
-        override fun execute(command: Runnable) = command.run()
-        override fun shutdown() = Unit
-        override fun shutdownNow(): List<Runnable> = emptyList()
-        override fun isShutdown() = false
-        override fun isTerminated() = false
-        override fun awaitTermination(timeout: Long, unit: TimeUnit) = true
     }
 
     private companion object {

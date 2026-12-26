@@ -270,3 +270,33 @@ pub(super) fn outside_brackets(name: &str) -> String {
     kept.push_str(&name[from..]);
     kept
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names<const N: usize>(names: [&str; N]) -> BTreeSet<String> {
+        BTreeSet::from(names.map(str::to_string))
+    }
+
+    #[test]
+    fn a_name_is_in_the_scripts_of_its_letters() {
+        for (name, is_latin) in [("Band", true), ("112", true), ("ー", true), ("愛", false), ("१", true), ("𠮷", true)] {
+            assert_eq!(are_in_one_script(&names([name]), &names(["Artist"])), is_latin, "{name}");
+        }
+        assert!(are_in_one_script(&names(["愛", "Band"]), &names(["Artist"])));
+        assert!(are_in_one_script(&names([]), &names(["愛"])));
+    }
+
+    #[test]
+    fn a_loose_match_is_by_a_lead_or_by_an_artist_credited_alone() {
+        let is_it = |credit: &str, found: &str| matches_loosely(&Song::new("Song", credit), "Song", found, None);
+        assert!(is_it("Randy Nota Loca", "Randy"));
+        assert!(is_it("Ann feat. Randy", "Randy"));
+        assert!(is_it("Randy", "Ann feat. Randy"));
+        assert!(!is_it("Ann feat. Randy", "Bea feat. Randy"));
+        assert!(is_it("Ann feat. Randy", "愛 feat. Randy"));
+        assert!(!is_it("Ann", "Bea"));
+        assert!(!is_it("", "Bea"));
+    }
+}
