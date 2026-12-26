@@ -1065,7 +1065,7 @@ internal class LyricsFinder(
      * that's no later there than the rest was only sung quickly. Its words spread out up to the next line.
      */
     private fun rushedTimedAs(word: Lyrics.Found, other: Lyrics.Found): Lyrics.Found {
-        val same = sameLines(word.lines, other.lines)
+        val same = BorrowedTimings.sameLines(word.lines, other.lines)
         if (same.size < MIN_SAME_LINES || timedApart(word, other)) return word
         val gap = same.map { (ours, theirs) -> theirs.timeMs - ours.timeMs }.sorted()[same.size / 2]
         val back = same.filter { (ours, theirs) -> rushed(ours) && ours.timeMs - theirs.timeMs + gap > JUMP_MS }.associate { (ours, theirs) -> ours to theirs.timeMs - gap }
@@ -1638,32 +1638,9 @@ internal class LyricsFinder(
      * there, while LRCLIB's, for the album, are on time.
      */
     private fun timedApart(one: Lyrics.Found, other: Lyrics.Found): Boolean {
-        val gaps = sameLines(one.lines, other.lines).map { (ours, theirs) -> theirs.timeMs - ours.timeMs }
+        val gaps = BorrowedTimings.sameLines(one.lines, other.lines).map { (ours, theirs) -> theirs.timeMs - ours.timeMs }
         if (gaps.size < MIN_SAME_LINES) return false
         return gaps.zipWithNext().count { (a, b) -> abs(b - a) > JUMP_MS } * 2 > gaps.size - 1
-    }
-
-    /** The lines of [a] and [b] with the same words, in order, paired: as many as can be. */
-    private fun sameLines(a: List<LyricLine>, b: List<LyricLine>): List<Pair<LyricLine, LyricLine>> {
-        val ours = a.map { BorrowedTimings.sound(it.text) }
-        val theirs = b.map { BorrowedTimings.sound(it.text) }
-        // Words in other letters sound like nothing here, and nothing is the same as nothing.
-        fun same(i: Int, j: Int) = ours[i].isNotEmpty() && ours[i] == theirs[j]
-        val most = Array(a.size + 1) { IntArray(b.size + 1) }
-        for (i in a.indices.reversed()) for (j in b.indices.reversed()) {
-            most[i][j] = if (same(i, j)) most[i + 1][j + 1] + 1 else maxOf(most[i + 1][j], most[i][j + 1])
-        }
-        val pairs = mutableListOf<Pair<LyricLine, LyricLine>>()
-        var i = 0
-        var j = 0
-        while (i < a.size && j < b.size) {
-            when {
-                same(i, j) -> pairs += a[i++] to b[j++]
-                most[i + 1][j] >= most[i][j + 1] -> i++
-                else -> j++
-            }
-        }
-        return pairs
     }
 
     /**

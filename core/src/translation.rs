@@ -11,7 +11,7 @@ use crate::text::{anycase, is_blank, is_letter, nfc, trim};
 use crate::web::asking;
 use crate::web_access::{Outside, Request, Trouble};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 const GOOGLE_URL: &str = "https://clients5.google.com/translate_a/t";
@@ -217,13 +217,8 @@ struct Row {
 
 /// The lines worth translating, each once.
 fn words(lines: &[String]) -> Vec<&str> {
-    let mut words: Vec<&str> = Vec::new();
-    for line in lines.iter().map(String::as_str).filter(|line| has_words(line)) {
-        if !words.contains(&line) {
-            words.push(line);
-        }
-    }
-    words
+    let mut had = HashSet::new();
+    lines.iter().map(String::as_str).filter(|line| has_words(line) && had.insert(*line)).collect()
 }
 
 /// Each line's translation, or none of them when they're more than a song's: a line sung over and over is told each time.

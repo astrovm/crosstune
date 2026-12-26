@@ -26,6 +26,15 @@ class BorrowedTimingsTest {
         assertNull(BorrowedTimings.matchingLines(listOf(words.joinToString(" ")), timed))
     }
 
+    @Test
+    fun sheetsLongerThanAnySongsArentCompared() {
+        fun sheet(lines: Int) = List(lines) { LyricLine(0, "one here") }
+        assertEquals(2_000, BorrowedTimings.sameLines(sheet(2_000), sheet(2_000)).size)
+        for (lines in listOf(2_000 to 2_001, 1_000_000 to 1_000_000)) {
+            assertEquals(emptyList<Pair<LyricLine, LyricLine>>(), BorrowedTimings.sameLines(sheet(lines.first), sheet(lines.second)))
+        }
+    }
+
     /** [lines] timed a second apart from 1 s. */
     private fun timedEachSecond(lines: List<String>) = lines.mapIndexed { i, text -> LyricLine(1_000L * (i + 1), text) }
 

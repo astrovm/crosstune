@@ -45,18 +45,26 @@ pub enum Action {
 
 /// Words browsers are called by, in a name such as "Google Chrome", "firefox-esr" or "MSEdge".
 #[cfg(any(not(target_os = "macos"), test))]
-const BROWSERS: [&str; 14] = [
+const BROWSERS: [&str; 22] = [
+    "arc",
     "brave",
     "browser",
     "chrome",
     "chromium",
+    "duckduckgo",
     "edge",
     "epiphany",
+    "falkon",
     "firefox",
     "floorp",
+    "konqueror",
     "librewolf",
+    "midori",
     "msedge",
     "opera",
+    "qtwebengine",
+    "qutebrowser",
+    "thorium",
     "vivaldi",
     "waterfox",
     "zen",
@@ -96,6 +104,9 @@ mod tests {
             "Opera",
             "LibreWolf",
             "GNOME Web Browser",
+            "TheBrowserCompany.Arc",
+            "qutebrowser",
+            "Thorium",
         ] {
             assert!(is_browser(&["", name]), "{name}");
         }

@@ -10,8 +10,14 @@ const JUMP_MS: i64 = 1_500;
 /// How quick a line's words are, at most, to be said in a hurry; the fastest rap on the songs tried is 165 ms a word.
 const RUSHED_MS_A_WORD: i64 = 200;
 
+/// Two sheets with more lines than this, one's times the other's, aren't compared: it takes too much memory, and no song has them.
+const MAX_CELLS: usize = 4_000_000;
+
 /// The places of the lines of two sheets with the same words, in order, paired: as many as can be.
 fn same_lines(one: &[Line], other: &[Line]) -> Vec<(usize, usize)> {
+    if one.len().saturating_mul(other.len()) > MAX_CELLS {
+        return Vec::new();
+    }
     let sounds = |lines: &[Line]| lines.iter().map(|line| sound(&line.text)).collect::<Vec<String>>();
     let (ours, theirs) = (sounds(one), sounds(other));
     // Words in other letters sound like nothing here, and nothing is the same as nothing.
@@ -200,6 +206,14 @@ mod tests {
         }
         // Between two ways as good, the later line of the first sheet waits.
         assert_eq!(same_lines(&lines(&[0, 1]), &lines(&[1, 0])), [(1, 0)]);
+    }
+
+    #[test]
+    fn sheets_longer_than_any_songs_arent_compared() {
+        let sheet = |lines: usize| vec![Line::new(0, "one here"); lines];
+        assert_eq!(same_lines(&sheet(2_000), &sheet(2_000)).len(), 2_000);
+        assert_eq!(same_lines(&sheet(2_000), &sheet(2_001)), []);
+        assert_eq!(same_lines(&sheet(1_000_000), &sheet(1_000_000)), []);
     }
 
     #[test]
