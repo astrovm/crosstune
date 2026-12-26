@@ -1,11 +1,15 @@
-name: iOS package
+name: iOS app
 
-# What apps/ios holds: the package's tests, in the simulator of the newest iOS the runner has. Its adapters need a
-# phone with music and a microphone, so they're only compiled here.
+# The iOS app with the core in it: its tests in the simulator of the newest iOS the runner has, and an app for a phone
+# that isn't signed, so it can only be looked into.
 on:
   pull_request:
     paths:
       - apps/ios/**
+      - bridge/**
+      - core/**
+      - scripts/ios/**
+      - app/src/main/res/values*/strings.xml
       - .github/workflows/apps-ios.yml
 
 permissions:
@@ -23,9 +27,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  package:
+  app:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 80
     defaults:
       run:
         working-directory: apps/ios
@@ -34,47 +38,143 @@ jobs:
         with:
           persist-credentials: false
 
-      # A new runner has no simulator ready for xcodebuild yet, which then says there is none.
-      - name: Start the newest iPhone 17
+      # A new runner has no simulator ready for xcodebuild yet, which then says there is none. It starts while the rest is built.
+      - name: Start an iPhone
         run: |
-          udid=$(xcrun simctl list devices available --json | jq -er '
-            [.devices | to_entries[] | select(.key | contains(".iOS-"))
-              | {os: (.key | split("iOS-")[1] | split("-") | map(tonumber)), device: .value[]} | select(.device.name == "iPhone 17")]
-            | max_by(.os).device.udid')
-          xcrun simctl boot "$udid"
-          echo "UDID=$udid" >> "$GITHUB_ENV"
+          newest() {
+            xcrun simctl list devices available --json | jq -er --arg name "$1" '
+              [.devices | to_entries[] | select(.key | contains(".iOS-"))
+                | {os: (.key | split("iOS-")[1] | split("-") | map(tonumber)), device: .value[]}
+                | select(.device.name | startswith($name))]
+              | max_by(.os).device.udid'
+          }
+          iphone=$(newest "iPhone 17")
+          ipad=$(newest "iPad Air 11")
+          xcrun simctl boot "$iphone"
+          printf '%s\n' "IPHONE=$iphone" "IPAD=$ipad" >> "$GITHUB_ENV"
+
+      - name: Install XcodeGen and cargo-about
+        run: |
+          fetch() {
+            curl -fsSL --retry 5 --max-time 60 -o "$RUNNER_TEMP/$1" "$2"
+            echo "$3  $RUNNER_TEMP/$1" | shasum -a 256 -c
+          }
+          fetch xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip \
+            85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+          about=cargo-about-0.9.3-aarch64-apple-darwin
+          fetch about.tar.gz "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$about.tar.gz" \
+            45520df8680978a6e7c4023ace0e3f311c73efc208cd68e5a7f4ed4822fa0349
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          tar xzf "$RUNNER_TEMP/about.tar.gz" -C "$RUNNER_TEMP"
+          printf '%s\n' "$RUNNER_TEMP/xcodegen/bin" "$RUNNER_TEMP/$about" >> "$GITHUB_PATH"
+
+      # The version in rust-toolchain.toml, for phones and for their simulator.
+      - name: Install Rust
+        working-directory: bridge
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+
+      # It takes minutes, and most changes to the app leave the core as it was. It's kept before the app is tried, so a
+      # failure doesn't cost it.
+      - name: Take the core built before
+        id: core
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: bridge/target/ios
+          key: ios-core-${{ hashFiles('core/**', 'bridge/**') }}
+
+      - name: Build the core
+        if: steps.core.outputs.cache-hit != 'true'
+        run: ../../bridge/ios.sh
+
+      - name: Keep the built core
+        if: steps.core.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: bridge/target/ios
+          key: ${{ steps.core.outputs.cache-primary-key }}
+
+      - name: Write the project
+        run: ./prepare.sh
+
+      - name: Build
+        run: |
+          xcodebuild build-for-testing -quiet -project Crosstune.xcodeproj -scheme Crosstune -destination "id=$IPHONE" \
+            -derivedDataPath "$RUNNER_TEMP/built" CODE_SIGNING_ALLOWED=NO
 
       - name: Test
+        id: test
         run: |
-          xcodebuild test -quiet -scheme CrosstuneIOS-Package -destination "id=$UDID" \
-            -enableCodeCoverage YES -resultBundlePath "$RUNNER_TEMP/tests.xcresult" \
-            SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+          xcodebuild test-without-building -quiet -project Crosstune.xcodeproj -scheme Crosstune -destination "id=$IPHONE" \
+            -derivedDataPath "$RUNNER_TEMP/built" -resultBundlePath "$RUNNER_TEMP/iphone.xcresult" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300
 
-      # The files left out are only calls to iOS that a test can't make: the microphone, the Music app, other apps and the clipboard.
-      - name: Every other line is tested
+      # Its screens are the iPhone's with more room, so only those are looked at.
+      - name: Test on an iPad
         run: |
-          xcrun xccov view --report --json "$RUNNER_TEMP/tests.xcresult" > "$RUNNER_TEMP/coverage.json"
-          python3 - "$RUNNER_TEMP/coverage.json" <<'PY'
-          import json, sys
-          ADAPTERS = {"DeviceMicrophone.swift", "SystemHandover.swift", "SystemMusicPlayer.swift"}
-          files = {file["path"].split("/apps/ios/Sources/")[1]: file for target in json.load(open(sys.argv[1]))["targets"]
-                   for file in target["files"] if "/apps/ios/Sources/" in file["path"]}
-          missed = 0
-          for path, file in sorted(files.items()):
-              only_compiled = path.rsplit("/", 1)[1] in ADAPTERS
-              print(f"{path}: {file['coveredLines']} of {file['executableLines']} lines" + (", only compiled" if only_compiled else ""))
-              for part in file["functions"]:
-                  if not only_compiled and part["coveredLines"] < part["executableLines"]:
-                      missed += 1
-                      print(f"::error file=apps/ios/Sources/{path},line={part['lineNumber']}::No test runs all of {part['name']}")
-          sys.exit(1 if missed or not files else 0)
-          PY
+          xcrun simctl shutdown "$IPHONE"
+          xcodebuild test-without-building -quiet -project Crosstune.xcodeproj -scheme Crosstune -destination "id=$IPAD" \
+            -derivedDataPath "$RUNNER_TEMP/built" -resultBundlePath "$RUNNER_TEMP/ipad.xcresult" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            -only-testing CrosstuneUITests/CrosstuneUITests/testTheWordsFollowWhatPlays \
+            -only-testing CrosstuneUITests/CrosstuneUITests/testTheScreensByNight \
+            -only-testing CrosstuneUITests/CrosstuneUITests/testOnItsSide \
+            -only-testing CrosstuneUITests/CrosstuneUITests/testASongIsSearchedOpenedAndCopied
+
+      # The tests are quiet, or what they say of themselves would hide this.
+      - name: Say what failed
+        if: failure() && steps.test.outcome != 'skipped'
+        run: |
+          for device in iphone ipad; do
+            [ ! -e "$RUNNER_TEMP/$device.xcresult" ] ||
+              xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/$device.xcresult" |
+                jq -r '.testFailures[]? | "::error title=\(.testName)::\(.failureText | gsub("\n"; "%0A"))"'
+          done
+
+      - name: Every line of ours is tested
+        if: "!cancelled() && steps.test.outcome != 'skipped'"
+        run: |
+          xcrun xccov view --archive --json "$RUNNER_TEMP/iphone.xcresult" > "$RUNNER_TEMP/lines.json"
+          python3 ../../scripts/ios/coverage.py "$RUNNER_TEMP/lines.json"
+
+      - name: Build for a phone
+        run: |
+          xcodebuild build -quiet -project Crosstune.xcodeproj -scheme Crosstune -configuration Release \
+            -destination generic/platform=iOS -derivedDataPath "$RUNNER_TEMP/phone" CODE_SIGNING_ALLOWED=NO
+          mkdir "$RUNNER_TEMP/Payload"
+          cp -R "$RUNNER_TEMP/phone/Build/Products/Release-iphoneos/Crosstune.app" "$RUNNER_TEMP/Payload"
+          (cd "$RUNNER_TEMP" && zip -qry Crosstune-unsigned.ipa Payload)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Crosstune-unsigned.ipa
+          path: ${{ runner.temp }}/Crosstune-unsigned.ipa
+          archive: false
+          retention-days: 7
+
+      - name: Take the screenshots out
+        if: "!cancelled() && steps.test.outcome != 'skipped'"
+        run: |
+          for device in iphone ipad; do
+            [ ! -e "$RUNNER_TEMP/$device.xcresult" ] ||
+              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$device.xcresult" --output-path "$RUNNER_TEMP/screenshots/$device"
+          done
+
+      - name: Upload the screenshots
+        if: "!cancelled() && steps.test.outcome != 'skipped'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Upload the results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ios-package-tests
-          path: ${{ runner.temp }}/tests.xcresult
+          name: ios-tests
+          path: ${{ runner.temp }}/*.xcresult
           retention-days: 7
           if-no-files-found: ignore
