@@ -21,7 +21,7 @@ cargo test
 cargo clippy --all-targets
 ```
 
-Run the same in `apps/device` and `core` after a change there. The **Apps** workflow ([`apps.yml`](../../.github/workflows/apps.yml)) runs them all on the three systems, builds the packages, installs each one and opens it. A run keeps the packages and a picture of each opened app for a week.
+Run the same in `apps/device` and `core` after a change there. The **Core** workflow ([`core.yml`](../../.github/workflows/core.yml)) runs the core's on Linux. The **Apps** workflow ([`apps.yml`](../../.github/workflows/apps.yml)) runs both apps' on the three systems, builds the packages, installs each one and opens it. A run keeps the packages and a picture of each opened app for a week.
 
 ## Pack it
 

@@ -110,6 +110,24 @@ jobs:
       - name: Lint the shell scripts
         run: git ls-files -z '*.sh' | xargs -0 shellcheck
 
+      # The workflows, with shellcheck on their scripts. actionlint's own release, checked against the
+      # SHA-256 its checksums file gives for that version.
+      - name: Lint workflows
+        env:
+          VERSION: 1.7.12
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          # actionlint skips the scripts without a word when shellcheck is missing.
+          if ! command -v shellcheck > /dev/null; then
+            echo "::error::shellcheck isn't on this runner, so actionlint wouldn't check the workflows' scripts"
+            exit 1
+          fi
+          tarball="actionlint_${VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$tarball" "https://github.com/rhysd/actionlint/releases/download/v$VERSION/$tarball"
+          echo "$SHA256  $RUNNER_TEMP/$tarball" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+
   site:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -452,24 +470,6 @@ jobs:
             echo "$added"
             exit 1
           fi
-
-      # The workflows, with shellcheck on their scripts. actionlint's own release, checked against the
-      # SHA-256 its checksums file gives for that version.
-      - name: Lint workflows
-        env:
-          VERSION: 1.7.12
-          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-        run: |
-          # actionlint skips the scripts without a word when shellcheck is missing.
-          if ! command -v shellcheck > /dev/null; then
-            echo "::error::shellcheck isn't on this runner, so actionlint wouldn't check the workflows' scripts"
-            exit 1
-          fi
-          tarball="actionlint_${VERSION}_linux_amd64.tar.gz"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$tarball" "https://github.com/rhysd/actionlint/releases/download/v$VERSION/$tarball"
-          echo "$SHA256  $RUNNER_TEMP/$tarball" | sha256sum --check --strict
-          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint"
 
       - uses: ./.github/actions/jdk
 
