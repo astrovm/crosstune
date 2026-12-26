@@ -426,18 +426,11 @@ final class CrosstuneUITests: XCTestCase {
     try start()
     find("https://www.deezer.com/track/3135556")
     tap("share")
-    // Not what else has the app's name, as the button that goes back to its first screen.
-    let named = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Crosstune'"))
-    var ours: XCUIElement?
-    waitUntil("the app is in the sheet: \(app.debugDescription)") {
-      ours = named.allElementsBoundByIndex.first {
-        let frame = $0.frame
-        return frame.minY > app.frame.height * 0.4 && frame.width < 200 && $0.isHittable
-      }
-      return ours != nil
-    }
+    // The sheet names its apps only once their pictures are there, so ours is looked for anew each time.
+    let ours = app.cells.matching(NSPredicate(format: "identifier == 'shareCell' AND label == 'Crosstune'")).firstMatch
+    waitUntil("the app is in the sheet: \(app.debugDescription)") { ours.exists && ours.isHittable }
     shot("share")
-    try XCTUnwrap(ours).tap()
+    ours.tap()
     answer(springboard.alerts.buttons["Open"], looksLike: "share-asks") { !done.isEmpty }
     did("open https://www.deezer.com/track/3135556")
     shot("shared")
