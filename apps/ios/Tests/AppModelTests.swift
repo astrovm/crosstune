@@ -6,6 +6,14 @@ import XCTest
 @MainActor
 final class AppModelTests: XCTestCase {
   private let deezer = #"{"service":"DEEZER"}"#
+  /// What YouTube says of a video that isn't music.
+  private let lesson = [
+    (
+      "youtubei/v1/next",
+      #"{"currentVideoEndpoint":{"watchEndpoint":{"watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_UGC"}}}}}"#
+    ),
+    ("youtubei/v1/player", #"{"microformat":{"playerMicroformatRenderer":{"category":"Education"}}}"#),
+  ]
 
   func testASongIsSearchedOpenedAndCopied() async throws {
     let world = World(settings: deezer)
@@ -136,13 +144,6 @@ final class AppModelTests: XCTestCase {
   }
 
   func testAVideoThatIsNoMusicOpensAsItIs() async throws {
-    let lesson = [
-      (
-        "youtubei/v1/next",
-        #"{"currentVideoEndpoint":{"watchEndpoint":{"watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_UGC"}}}}}"#
-      ),
-      ("youtubei/v1/player", #"{"microformat":{"playerMicroformatRenderer":{"category":"Education"}}}"#),
-    ]
     let world = World(settings: deezer, answers: lesson)
     world.app.open(try XCTUnwrap(OpenLink.address(for: "https://youtu.be/dQw4w9WgXcQ")))
     await until("it opens") { !world.hands.opened.isEmpty }
@@ -156,6 +157,33 @@ final class AppModelTests: XCTestCase {
     // One that's typed is asked about, so it's answered here.
     await world.find("https://youtu.be/dQw4w9WgXcQ")
     XCTAssertEqual(world.hands.opened.count, 2)
+  }
+
+  func testALinkTriedAgainDoesWhatItWouldHaveDone() async throws {
+    /// Asks with nothing in reach, and again as the app offers once there is.
+    func triedAgain(_ world: World, _ ask: () throws -> Void) async throws {
+      world.phone.cutOff("://")
+      try ask()
+      await until("it can't be reached") { if case .problem = world.app.finding { true } else { false } }
+      guard case .problem(.errorNetwork, let way?) = world.app.finding else { return XCTFail("\(world.app.finding)") }
+      XCTAssertEqual(world.hands.opened, [])
+      world.phone.cutOff()
+      world.app.leave(by: way)
+    }
+    let shared = World(settings: deezer)
+    try await triedAgain(shared) { shared.app.open(try XCTUnwrap(OpenLink.address(for: PretendWeb.link))) }
+    _ = try await shared.openedCard()
+    XCTAssertEqual(shared.hands.opened, [PretendWeb.link])
+    // A video that isn't music goes to its own app.
+    let video = World(settings: deezer, answers: lesson)
+    try await triedAgain(video) { video.app.open(try XCTUnwrap(OpenLink.address(for: "https://youtu.be/dQw4w9WgXcQ"))) }
+    await until("it's over") { if case .looking = video.app.finding { false } else { true } }
+    XCTAssertEqual(video.hands.opened, ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"])
+    // One that's typed is only shown, as the first time.
+    let typed = World(settings: deezer)
+    try await triedAgain(typed) { typed.app.paste(PretendWeb.link) }
+    _ = try await typed.openedCard()
+    XCTAssertEqual(typed.hands.opened, [])
   }
 
   func testOtherAddressesAskForNothing() throws {
@@ -172,9 +200,9 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.app.finding, .problem(.errorNotFound, nil))
     world.phone.cutOff("deezer.com")
     await world.find(PretendWeb.link)
-    XCTAssertEqual(world.app.finding, .problem(.errorNetwork, .find(PretendWeb.link)))
+    XCTAssertEqual(world.app.finding, .problem(.errorNetwork, .find(PretendWeb.link, fromOutside: false)))
     world.phone.cutOff()
-    world.app.leave(by: .find(PretendWeb.link))
+    world.app.leave(by: .find(PretendWeb.link, fromOutside: false))
     await until("a card") { world.card != nil }
     // Nothing typed asks for nothing.
     world.app.find(" ")

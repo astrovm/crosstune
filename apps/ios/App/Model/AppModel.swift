@@ -19,7 +19,7 @@ final class AppModel: ObservableObject {
 
   /// What can be done about a problem.
   enum WayOut: Equatable {
-    case find(String)
+    case find(String, fromOutside: Bool)
     case listen
     case openSettings
   }
@@ -97,7 +97,7 @@ final class AppModel: ObservableObject {
       case .songs(let songs):
         finding = .songs(typed: typed, songs)
       case .problem(let failure):
-        finding = .problem(failure.said, failure.canChange ? .find(typed) : nil)
+        finding = .problem(failure.said, failure.canChange ? .find(typed, fromOutside: fromOutside) : nil)
       }
     }
   }
@@ -133,7 +133,7 @@ final class AppModel: ObservableObject {
 
   func leave(by way: WayOut) {
     switch way {
-    case .find(let typed): find(typed)
+    case .find(let typed, let fromOutside): find(typed, fromOutside: fromOutside)
     case .listen: listen()
     case .openSettings: openSettings()
     }
