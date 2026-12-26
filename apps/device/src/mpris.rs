@@ -131,9 +131,9 @@ impl Memory {
                 let mut playback = playback.clone();
                 let session = &mut playback.session;
                 if session.playing {
-                    session.position_ms = session
-                        .position_ms
-                        .map(|position| position + now.saturating_sub(*at).as_millis() as u64);
+                    let gone = now.saturating_sub(*at).as_millis() as f64;
+                    let gone = (gone * session.speed.unwrap_or(1.0)) as u64;
+                    session.position_ms = session.position_ms.map(|position| position + gone);
                 }
                 (!session.title.is_empty() || session.url.is_some()).then_some(playback)
             });
@@ -740,6 +740,17 @@ pub mod tests {
         assert_eq!(position(None, 1_000), Some(Some(13_345)));
         assert_eq!(position(None, 2_000), Some(Some(14_345)));
         assert_eq!(position(None, 3_000), None);
+    }
+
+    #[test]
+    fn a_player_that_misses_a_question_goes_on_at_its_speed() {
+        for (rate, then) in [(2.0, 14_345), (0.5, 12_845)] {
+            let mut memory = Memory::default();
+            let player = with(spotify(), [("Rate", rate.into())]);
+            look(&mut memory, vec![("a", Some(answer("A", player)))], 0);
+            let session = look(&mut memory, vec![("a", None)], 1_000).remove(0);
+            assert_eq!(session.position_ms, Some(then), "{rate}");
+        }
     }
 
     #[test]
