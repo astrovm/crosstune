@@ -198,6 +198,15 @@ fn spotify_entities(html: &str) -> Option<Value> {
     Some(state["entities"]["items"].take()).filter(Value::is_object)
 }
 
+/// How many songs Spotify's embed page lists at most.
+const SPOTIFY_EMBED_SONGS: usize = 100;
+
+/// How many songs an album has, by its embed page alone: as many as it lists, unless there may be more.
+pub(crate) fn spotify_embed_songs(html: &str) -> Option<u64> {
+    let listed = spotify_embed_list(html)?.len();
+    u64::try_from(listed).ok().filter(|_| listed < SPOTIFY_EMBED_SONGS)
+}
+
 /// How many songs a Spotify album's page says it has: its "music:song_count", or else the album's total in its own data, which
 /// stays when the page lists only some of them, unlike the embed page's list, which can be cut.
 pub(crate) fn spotify_album_songs(html: &str) -> Option<u64> {
@@ -229,12 +238,41 @@ fn spotify_track_url(uri: &str) -> Option<String> {
     Some(format!("https://open.spotify.com/track/{id}"))
 }
 
-fn spotify_embed_list(html: &str) -> Option<Vec<Value>> {
+/// The page Spotify has of an item for other sites to show, which names it to anyone.
+pub(crate) fn spotify_embed_url(item: ItemType, id: &str) -> String {
+    format!("https://open.spotify.com/embed/{}/{id}", item.path())
+}
+
+/// The item Spotify's embed page is about.
+fn spotify_embed_item(html: &str) -> Option<Value> {
     let mut data = json::read(SPOTIFY_DATA.first_in(html)?)?;
-    match data["props"]["pageProps"]["state"]["data"]["entity"]["trackList"].take() {
+    Some(data["props"]["pageProps"]["state"]["data"]["entity"].take()).filter(Value::is_object)
+}
+
+fn spotify_embed_list(html: &str) -> Option<Vec<Value>> {
+    match spotify_embed_item(html)?["trackList"].take() {
         Value::Array(list) => Some(list),
         _ => None,
     }
+}
+
+/// An item as Spotify's embed page has it, which a browser is shown too: a song says its artists and length, an album its artist
+/// under its name, and an artist or a playlist only its name.
+pub(crate) fn spotify_embed(html: &str, item: ItemType) -> Option<Song> {
+    spotify_embed_track(html, item).map(|track| track.song)
+}
+
+/// The same, and whether it's a music video, which the page says of songs.
+pub(crate) fn spotify_embed_track(html: &str, item: ItemType) -> Option<SpotifyTrack> {
+    let page = spotify_embed_item(html)?;
+    let artist = match item {
+        ItemType::Track => page.objects("artists").filter_map(|artist| artist.filled("name")).map(trim).collect::<Vec<_>>().join(", "),
+        ItemType::Album => trim(&page.text("subtitle")).to_string(),
+        ItemType::Artist | ItemType::Playlist => String::new(),
+    };
+    let length_ms = page.positive("duration").filter(|_| item == ItemType::Track);
+    let song = Song { length_ms, ..Song::of(item, trim(page.filled("name")?), &artist) };
+    Some(SpotifyTrack { song, video: page["isMusicVideo"].as_bool() })
 }
 
 /// Whether Spotify's embed page has data that can't be read, so it says neither what it lists nor that it lists nothing.

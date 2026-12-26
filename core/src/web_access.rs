@@ -118,8 +118,16 @@ pub trait Outside: Shared {
     fn sleep(&self, ms: u64) -> Waiting<'_, ()>;
     /// Milliseconds since 1970.
     fn now_ms(&self) -> u64;
+    /// Milliseconds on a clock no one sets, to time a lookup by. An app without one gives the time of day.
+    fn steady_ms(&self) -> u64 {
+        self.now_ms()
+    }
     /// A string no one else has, of 32 letters and digits.
     fn nonce(&self) -> String;
+    /// Whether it asks as a person's browser does. Spotify's pages name their item to anyone but a browser.
+    fn is_browser(&self) -> bool {
+        false
+    }
 }
 
 /// What `asked` answers within `ms`, or none.

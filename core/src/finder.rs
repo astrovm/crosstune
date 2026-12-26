@@ -1,9 +1,9 @@
 //! Everything an app asks about songs and their words, put together here once, so each app asks for them the same way.
 
 use crate::Song;
-use crate::destination::{Opening, opening};
+use crate::destination::{Opening, opening, redirect};
 use crate::kept::Shelf;
-use crate::languages::Linguist;
+use crate::languages::{Linguist, as_sung, song_language};
 use crate::links::{link_for, looks_like_a_link, parse};
 use crate::lyrics;
 use crate::matcher::{Guide, Matcher};
@@ -14,7 +14,7 @@ use crate::search::Searcher;
 use crate::services::{ItemType, Service};
 use crate::shazam::Shazam;
 use crate::translation::{Translation, Translator};
-use crate::web_access::{Outside, Waiting};
+use crate::web_access::{Outside, Waiting, within};
 use std::sync::Arc;
 
 /// How long a song that wasn't in a service is left there before it's looked for again.
@@ -50,6 +50,7 @@ pub struct Device {
 }
 
 pub struct Finder {
+    outside: Arc<dyn Outside>,
     resolver: Resolver,
     matcher: Arc<Matcher>,
     searcher: Searcher,
@@ -74,7 +75,8 @@ impl Finder {
             linguist,
             matcher,
             searcher: Searcher::new(outside.clone(), guide, &country),
-            shazam: Shazam::new(outside),
+            shazam: Shazam::new(outside.clone()),
+            outside,
         }
     }
 
@@ -93,6 +95,16 @@ impl Finder {
     /// The address of an item in `service`. `before` is what was found there the last time.
     pub async fn opening(&self, service: Service, item: &Resolved, before: Option<&Opening>) -> Opening {
         opening(&self.matcher, service, item, before).await
+    }
+
+    /// Where a link opened in a browser goes for someone who prefers `service`, found within `ms`, or none to leave it alone.
+    pub async fn redirect(&self, url: &str, service: Service, ms: u64) -> Option<Opening> {
+        within(&*self.outside, ms, redirect(&self.resolver, &self.matcher, url, service)).await.flatten()
+    }
+
+    /// Whether a song's lines may be in another language than `into`: they aren't sure to be in it.
+    pub async fn is_translatable(&self, lines: &[String], into: &str) -> bool {
+        song_language(lines, into, &*self.linguist).await.as_deref() != Some(as_sung(into))
     }
 
     /// A song's lines in the language `into`.
@@ -182,6 +194,44 @@ mod tests {
         assert_eq!(other(&of("MUSIC_VIDEO_TYPE_OMV"), video), None);
         // Nobody can tell.
         assert_eq!(other(&web(&[]), video), None);
+    }
+
+    #[test]
+    fn a_link_in_a_browser_goes_to_the_service_preferred_in_time_or_nowhere() {
+        let song = json!({"id": 3_135_556, "title": "Song", "duration": 200, "artist": {"name": "Band"}, "album": {"title": "Album"}});
+        let after = |ms: u64| {
+            let song = song.clone();
+            Replay::answering_after(1_800_000_000_000, move |request: &Request| {
+                let is_song = request.url.contains("api.deezer.com/track/3135556");
+                Some((ms, if is_song { answer(200, &song.to_string(), &[]) } else { answer(404, "", &[]) }))
+            })
+        };
+        let goes =
+            |web: &Arc<Replay>, url: &str| web.run(finder(web).redirect(url, Service::AmazonMusic, 8_000)).map(|opening| opening.url);
+        let link = "https://www.deezer.com/track/3135556";
+        assert_eq!(goes(&after(10), link).as_deref(), Some("https://music.amazon.com/search/Song%20Band"));
+        assert_eq!(goes(&after(9_000), link), None);
+        assert_eq!(goes(&after(10), "https://www.deezer.com/"), None);
+    }
+
+    /// One who takes everything for Spanish.
+    struct Spanish;
+
+    impl Linguist for Spanish {
+        fn language_of<'a>(&'a self, _: &'a str) -> Waiting<'a, Option<Told>> {
+            Box::pin(std::future::ready(Some(Told { tag: "es".to_string(), confidence: 1. })))
+        }
+    }
+
+    #[test]
+    fn a_song_in_the_readers_language_needs_no_translation() {
+        let web = web(&[]);
+        let device = Device { outside: web.clone(), linguist: Arc::new(Spanish), country: String::new(), version: "1.0".to_string() };
+        let spanish = Finder::new(device, |_| Arc::new(Paper::default()));
+        let lines = ["Hola".to_string()];
+        assert!(!web.run(spanish.is_translatable(&lines, "es-AR")) && web.run(spanish.is_translatable(&lines, "en-US")));
+        assert!(web.run(finder(&web).is_translatable(&lines, "es-AR")));
+        assert!(web.asked().is_empty());
     }
 
     #[test]

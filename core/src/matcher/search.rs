@@ -72,7 +72,7 @@ pub(super) struct Search {
 
 impl Search {
     pub(super) fn now(&self) -> u64 {
-        self.outside.now_ms()
+        self.outside.steady_ms()
     }
 
     /// When a lookup makes its last call: a tenth of its time before its limit.

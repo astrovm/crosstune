@@ -6,7 +6,6 @@
 
 use crate::phone::{self, FOLDS, Runs};
 use fancy_regex::Regex;
-use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::{LazyLock, OnceLock};
 
@@ -169,8 +168,12 @@ static LINE_END: LazyLock<String> = LazyLock::new(|| {
     format!(r"(?:\z|(?=\r\n\z)|(?={breaks}\z)|(?<!\r)(?=\n\z))")
 });
 
+/// As itself where it can only be a letter, which is read much sooner than its number, as each pattern has hundreds.
 fn letter(code: u32) -> String {
-    format!(r"\x{{{code:x}}}")
+    match char::from_u32(code) {
+        Some(letter) if letter.is_ascii_alphabetic() || code > 0xff => letter.to_string(),
+        _ => format!(r"\x{{{code:x}}}"),
+    }
 }
 
 /// `codes` as a class, or as the one letter they are. Half a surrogate pair is no letter here.
@@ -190,8 +193,11 @@ fn class(codes: &Runs) -> String {
 
 fn push_runs(codes: &Runs, out: &mut String) {
     for (first, last) in codes.without(&Runs::of([(0xd800, 0xdfff)])).runs() {
-        // Writing to a string doesn't fail.
-        let _ = if first == last { write!(out, r"\x{{{first:x}}}") } else { write!(out, r"\x{{{first:x}}}-\x{{{last:x}}}") };
+        out.push_str(&letter(first));
+        if first != last {
+            out.push('-');
+            out.push_str(&letter(last));
+        }
     }
 }
 
@@ -475,7 +481,7 @@ impl Writer {
                     let (set, away) = self.set()?;
                     let set = named(set, ignore_case);
                     if away {
-                        let _ = write!(sets, "[^{}]", class(set));
+                        sets.push_str(&format!("[^{}]", class(set)));
                     } else {
                         push_runs(set, &mut sets);
                     }

@@ -5,6 +5,8 @@ use crate::lyrics::{Clock, Found, Line, changes, line_at, words_sung_by};
 
 /// A line lights a moment before it's sung, so it's read by then.
 const LEAD_MS: i64 = 300;
+/// How far past a recording's end its last line may start, as lengths are said a little differently.
+const PAST_END_MS: u64 = 3_000;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sheet {
@@ -28,7 +30,12 @@ impl Sheet {
             let lines = found.words.lines().map(|line| Line::new(Line::UNMATCHED, line)).collect();
             return Self { lines, times: Vec::new() };
         }
-        let mut times = if found.is_timed_for(length_ms) { changes(&found.lines) } else { Vec::new() };
+        // Where their own length isn't known, as YouTube Music's never is, a last line past the recording's end says they're another's,
+        // as a whole song's are for the half minute of it a site plays.
+        let last = found.lines.iter().rfind(|line| line.is_timed() && !line.text.trim().is_empty()).map(|line| line.ms);
+        let ends_by = length_ms.map_or(i64::MAX, |length| i64::try_from(length.saturating_add(PAST_END_MS)).unwrap_or(i64::MAX));
+        let is_timed = found.is_timed_for(length_ms) && last.is_none_or(|last| last <= ends_by);
+        let mut times = if is_timed { changes(&found.lines) } else { Vec::new() };
         if !times.is_empty() {
             times.extend(found.lines.iter().flat_map(|line| &line.words).map(|word| word.ms));
         }
@@ -130,6 +137,17 @@ mod tests {
         assert_eq!(plain.texts(), ["One", "", "Two"]);
         assert!(!plain.is_timed() && !plain.lines[0].is_timed());
         assert!(!plain.has_same_words(&of_another) && of_another.has_same_words(&of_another.clone()));
+    }
+
+    #[test]
+    fn words_that_end_after_the_recording_are_read() {
+        let whole = Found { length_ms: None, ..found(vec![Line::new(10_000, "One"), Line::new(33_000, "Two"), Line::new(90_000, " ")]) };
+        let is_timed = |length_ms| Sheet::of(&whole, length_ms).is_timed();
+        assert!(is_timed(None) && is_timed(Some(200_000)) && is_timed(Some(30_000)));
+        assert!(!is_timed(Some(29_999)));
+        // A line whose time isn't known doesn't say when they end.
+        let unsure = Found { length_ms: None, ..found(vec![Line::new(10_000, "One"), Line::new(Line::UNMATCHED, "Two")]) };
+        assert!(Sheet::of(&unsure, Some(30_000)).is_timed());
     }
 
     #[test]

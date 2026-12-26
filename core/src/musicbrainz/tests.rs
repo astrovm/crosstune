@@ -393,6 +393,16 @@ fn two_lookups_at_once_take_turns() {
 }
 
 #[test]
+fn a_clock_set_ahead_does_not_shorten_the_gap() {
+    let web = Replay::answering(DAY, knowing(&[], ""));
+    let asker = asker(&web);
+    assert_eq!(web.run(asker.spotify_artist("Stella Lefty")), Ok(None));
+    web.set_clock(DAY, 2 * DAY);
+    assert_eq!(web.run(asker.spotify_artist("Stella Righty")), Ok(None));
+    assert_eq!(times(&web), [0, 1_100]);
+}
+
+#[test]
 fn a_lookup_given_up_on_asks_no_more_and_holds_no_one_up() -> Result<(), Trouble> {
     let web = Replay::answering(DAY, |_| busy("1"));
     let asker = asker(&web);

@@ -4,7 +4,7 @@
 
 use crate::Song;
 use crate::json::{self, Json};
-use crate::pages::{SpotifyTrack, spotify_track, spotify_track_list};
+use crate::pages::{SpotifyTrack, spotify_embed_track, spotify_embed_url, spotify_track, spotify_track_list};
 use crate::pattern::{Pattern, pattern};
 use crate::presto;
 use crate::services::ItemType;
@@ -184,12 +184,16 @@ impl Apis {
     /// A Spotify song's name, artist, length and kind, from its public page.
     pub(crate) async fn spotify_song(&self, id: &str) -> Result<Option<SpotifyTrack>, Trouble> {
         let url = format!("https://open.spotify.com/track/{id}");
-        self.spotify_page(url.clone(), |page| spotify_track(page, id, &url)).await
+        if !self.outside.is_browser() {
+            return self.spotify_page(url.clone(), |page| spotify_track(page, id, &url)).await;
+        }
+        let found = self.spotify_page(spotify_embed_url(ItemType::Track, id), |page| spotify_embed_track(page, ItemType::Track)).await?;
+        Ok(found.map(|SpotifyTrack { song, video }| SpotifyTrack { song: Song { url: Some(url), ..song }, video }))
     }
 
     /// An artist's most played songs on Spotify, or an album's, from the embed page anyone can read.
     pub(crate) async fn spotify_songs(&self, item: ItemType, id: &str) -> Result<Vec<Song>, Trouble> {
-        let page = self.spotify_page(format!("https://open.spotify.com/embed/{}/{id}", item.path()), spotify_track_list).await?;
+        let page = self.spotify_page(spotify_embed_url(item, id), spotify_track_list).await?;
         Ok(page.unwrap_or_default())
     }
 
