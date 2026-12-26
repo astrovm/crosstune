@@ -33,7 +33,7 @@ impl Timeline {
         } else {
             0
         };
-        let told = position + (since as f64 * rate) as u64;
+        let told = position.saturating_add((since as f64 * rate) as u64);
         // Never past the end, where a song that stopped without a word is.
         Some(
             self.duration_ms()
@@ -177,10 +177,12 @@ mod tests {
 
     #[test]
     fn never_goes_past_the_end() {
-        assert_eq!(
-            timeline().position_ms(true, 1.0, 5000 * SECOND),
-            Some(200_000)
-        );
+        for rate in [1.0, f64::MAX] {
+            assert_eq!(
+                timeline().position_ms(true, rate, 5000 * SECOND),
+                Some(200_000)
+            );
+        }
         assert_eq!(
             Timeline {
                 end: 0,

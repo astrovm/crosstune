@@ -137,7 +137,9 @@ impl Memory {
                 if session.playing {
                     let gone = now.saturating_sub(*at).as_millis() as f64;
                     let gone = (gone * session.speed.unwrap_or(1.0)) as u64;
-                    session.position_ms = session.position_ms.map(|position| position + gone);
+                    session.position_ms = session
+                        .position_ms
+                        .map(|position| position.saturating_add(gone));
                 }
                 (!session.title.is_empty() || session.url.is_some()).then_some(playback)
             });

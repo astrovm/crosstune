@@ -27,7 +27,7 @@ impl Playing {
     pub fn position_ms(&self, now: Instant) -> Option<u64> {
         let (position, at) = self.place?;
         let gone = if self.session.playing { now.saturating_duration_since(at).as_millis() as f64 * self.speed() } else { 0. };
-        let position = position + gone as u64;
+        let position = position.saturating_add(gone as u64);
         Some(self.session.duration_ms.map_or(position, |length| position.min(length)))
     }
 
@@ -291,6 +291,8 @@ mod tests {
         let faster = looked(11_600, Some(1.5), slow.as_ref(), at(start, 2000));
         assert_eq!(position(&faster, at(start, 4000)), Some(14_600));
         assert_eq!(looked(10_000, None, None, start).as_ref().map(Playing::speed), Some(1.));
+        // One no player has leaves it at the end.
+        assert_eq!(position(&looked(10_000, Some(f64::MAX), None, start), at(start, 2000)), Some(200_000));
     }
 
     #[test]
