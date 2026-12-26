@@ -171,7 +171,7 @@ internal class Translator(
         // Words already in [target] are refused rather than given back, so they're given back here.
         if (json.optString("responseDetails").contains(SAME_LANGUAGE, ignoreCase = true)) return text.split("\n")
         // Out of the day's translations, it says so with a status other than 200, and "translates" into that notice.
-        if (json.optInt("responseStatus") != 200 || json.optBoolean("quotaFinished")) return null
+        if (json.optInt("responseStatus") != 200 || json.opt("quotaFinished") == true) return null
         val translated = json.getJSONObject("responseData").opt("translatedText") as? String ?: return null
         return translated.split("\n").map { row ->
             // A line of a song stays one, whatever tags break it.

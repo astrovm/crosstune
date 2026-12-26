@@ -155,7 +155,8 @@ internal object Readings {
         val text = lines.joinToString("")
         val script = scriptOf(lines)
         // Loose Hangul letters, as a laugh's ㅋㅋ, don't make a song in another script Korean.
-        if (script != null && (script != Script.KOREAN || text.any { it in '가'..'힣' || isHan(it) })) return script
+        val hasOnlyLoose = script == Script.KOREAN && text.none { it in '가'..'힣' || isHan(it) }
+        if (script != null && !hasOnlyLoose) return script
         return mostlyIn(text).takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q } ?: script
     }
 

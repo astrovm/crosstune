@@ -16,7 +16,7 @@ pub enum Script {
 
 /// The script a song's lines are in, when it can be written in Latin letters here: Korean for any Hangul, though its loose
 /// letters, as a laugh's ㅋㅋ, don't make a song in Cyrillic Korean, and Cyrillic when most of the letters are, so a Russian word in
-/// an English song doesn't make it Russian. Any kana is Japanese, and any kanji with no Hangul Chinese.
+/// an English song doesn't make it Russian. As the Android app reads letters, a fancy one, 𝐋, is none. Any kana is Japanese, and any kanji with no Hangul Chinese.
 #[must_use]
 pub fn script_of(lines: &[String]) -> Option<Script> {
     let has = |is_one: fn(char) -> bool| lines.iter().any(|line| line.contains(is_one));
@@ -26,7 +26,7 @@ pub fn script_of(lines: &[String]) -> Option<Script> {
     if has(is_syllable) {
         return Some(Script::Korean);
     }
-    let letters = || lines.iter().flat_map(|line| line.chars()).filter(|letter| is_letter(*letter));
+    let letters = || lines.iter().flat_map(|line| line.chars()).filter(|letter| is_letter(*letter) && *letter <= '\u{ffff}');
     let is_mostly = letters().filter(|letter| cyrillic::is_cyrillic(*letter)).count() * 2 > letters().count();
     if is_mostly && !has(is_han) {
         return Some(Script::Cyrillic);

@@ -5,7 +5,7 @@ use crate::json::{self, Json};
 use crate::page_parts::PageParts;
 use crate::pattern::{Pattern, caseless, pattern};
 use crate::services::ItemType;
-use crate::text::{filled, is_blank, trim};
+use crate::text::{digit_value, filled, is_blank, trim};
 use crate::videos::video;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -335,11 +335,13 @@ pub(crate) fn youtube_music_video(answer: &Value, id: &str) -> Option<Song> {
     Some(Song { artwork, length_ms, ..named })
 }
 
-/// How long "3:45" or "1:02:03" is, as a clock shows a song's length.
+/// How long "3:45" or "1:02:03" is, as a clock shows a song's length, in any script's digits.
 #[must_use]
 pub fn clock_ms(text: &str) -> Option<u64> {
-    let parts: Vec<u64> = text.split(':').map(str::parse).collect::<Result<_, _>>().ok()?;
-    matches!(parts.len(), 2..=3).then(|| parts.iter().fold(0, |total, part| total * 60 + part) * 1000)
+    let plain = |letter: char| digit_value(letter).and_then(|digit| char::from_digit(digit, 10)).unwrap_or(letter);
+    let text: String = text.chars().map(plain).collect();
+    let parts: Vec<u32> = text.split(':').map(str::parse).collect::<Result<_, _>>().ok()?;
+    matches!(parts.len(), 2..=3).then(|| parts.iter().fold(0, |total, part| total * 60 + u64::from(*part)) * 1000)
 }
 
 /// An album's or an artist's page on YouTube Music, by its header: an album's title, artist and cover, and its songs below; an
@@ -624,11 +626,28 @@ mod recorded;
 
 #[cfg(test)]
 mod tests {
-    use super::without_entities;
+    use super::{clock_ms, without_entities};
 
     #[test]
     fn a_page_writes_some_letters_by_name() {
         assert_eq!(without_entities("&amp;&lt;&GT;&quot;&Apos;&nbsp;|&#233;&#XE9;"), "&<>\"' |éé");
         assert_eq!(without_entities("&eacute; &amp &;"), "&eacute; &amp &;");
+    }
+
+    #[test]
+    fn a_clock_is_read_in_any_scripts_digits() {
+        for (text, length) in [
+            ("3:45", Some(225_000)),
+            ("1:02:03", Some(3_723_000)),
+            ("٣:٤٥", Some(225_000)),
+            ("३:४५", Some(225_000)),
+            ("45", None),
+            ("1:2:3:4", None),
+            ("3:4a", None),
+            ("3:", None),
+            ("", None),
+        ] {
+            assert_eq!(clock_ms(text), length, "{text}");
+        }
     }
 }

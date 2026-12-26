@@ -119,8 +119,8 @@ fn chinese_is_told_by_how_its_written() {
     for (target, taken) in [("zh-TW", "zh-TW"), ("zh-CN", "zh-CN"), ("es-AR", "zh-CN")] {
         assert_eq!(language(&chinese, &["我想你"], target).as_deref(), Some(taken));
     }
-    // As many of each tells nothing either; one more does, whatever it's taken for otherwise.
-    assert_eq!(language(&chinese, &["们們"], "zh-TW").as_deref(), Some("zh-TW"));
+    // As many of each is simplified, whatever the reader's; one more tells which.
+    assert_eq!(language(&chinese, &["们們"], "zh-TW").as_deref(), Some("zh-CN"));
     assert_eq!(language(&chinese, &["们們们"], "zh-TW").as_deref(), Some("zh-CN"));
     assert_eq!(language(&chinese, &["我們"], "zh-CN").as_deref(), Some("zh-TW"));
 }

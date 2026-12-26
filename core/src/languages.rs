@@ -118,13 +118,14 @@ fn words_to_read<'a>(lines: impl IntoIterator<Item = &'a str>) -> String {
     words
 }
 
-/// Which Chinese a text is written in, by the characters the two write apart: none with none of them, or as many of each.
+/// Which Chinese a text is written in, by the characters the two write apart: none with none of them, and simplified with as
+/// many of each.
 fn chinese_of(text: &str) -> Option<&'static str> {
     let count = |only: &str| text.chars().filter(|letter| only.contains(*letter)).count();
-    match count(ONLY_TRADITIONAL).cmp(&count(ONLY_SIMPLIFIED)) {
-        std::cmp::Ordering::Greater => Some(TRADITIONAL),
-        std::cmp::Ordering::Less => Some(SIMPLIFIED),
-        std::cmp::Ordering::Equal => None,
+    match (count(ONLY_TRADITIONAL), count(ONLY_SIMPLIFIED)) {
+        (0, 0) => None,
+        (traditional, simplified) if traditional > simplified => Some(TRADITIONAL),
+        _ => Some(SIMPLIFIED),
     }
 }
 

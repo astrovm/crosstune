@@ -88,6 +88,8 @@ class LyricsLanguageTest {
         assertEquals("zh-TW", chinese.of(listOf("我們說過這些話")))
         // Nothing written its own way either way is taken as simplified, the more written.
         assertEquals("zh-CN", chinese.of(listOf("月亮")))
+        // So is as much of one as of the other.
+        assertEquals("zh-CN", chinese.of(listOf("们們")))
         // By the whole song, not just the start of it that Android reads.
         assertEquals("zh-TW", chinese.of(listOf("们" + "我想你".repeat(333), "我們這樣說")))
         // Told how it's written, that's how.
