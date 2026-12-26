@@ -31,7 +31,7 @@ pub struct Players {
 
 impl Players {
     /// What Apple Music and Spotify say they play, none when neither runs. [Error::MusicDenied] when the person said no.
-    /// Made to be asked once a second: it takes a few milliseconds, and never more than a third of a second.
+    /// Made to be asked once a second: it takes about a tenth of a second, and never more than a third.
     pub async fn sessions(&self) -> Result<Vec<Session>, Error> {
         let answers = join_all(
             PLAYERS

@@ -187,6 +187,19 @@ mod tests {
     }
 
     #[test]
+    fn weighs_by_a_sinc_under_a_blackman_window() {
+        // One sample away the sinc is 2 / pi, and the window, a third of the way out, is 0.63.
+        let beside = 0.63 * 2.0 / PI;
+        let sum = 1.0 + 2.0 * beside;
+        let expected = [0.0, beside / sum, 1.0 / sum, beside / sum, 0.0, 0.0];
+        let weights = weights(0.5, 3, 0.0);
+        assert_eq!(weights.len(), 6);
+        for (weight, expected) in weights.iter().zip(expected) {
+            assert!((f64::from(*weight) - expected).abs() < 1e-6, "{weights:?}");
+        }
+    }
+
+    #[test]
     fn stays_as_loud_and_as_long() {
         let sound = resample(&[0.5; 4_410], 44_100);
         assert_eq!(sound.len(), 1_600);
@@ -231,6 +244,12 @@ mod tests {
         tell.send(Heard::Broke(Error::MicrophoneUnavailable))
             .unwrap();
         assert_eq!(gather(&heard, 3, LONG), Ok(vec![0.1, 0.2, 0.3]));
+        // With just enough it doesn't look at what comes next, here that the microphone broke.
+        let (tell, heard) = channel();
+        tell.send(Heard::Sound(vec![0.1])).unwrap();
+        tell.send(Heard::Broke(Error::MicrophoneUnavailable))
+            .unwrap();
+        assert_eq!(gather(&heard, 1, LONG), Ok(vec![0.1]));
     }
 
     #[test]
