@@ -227,3 +227,47 @@ fn in_sentences(words: &str, lines: Vec<Line>, casing: &Casing) -> (String, Vec<
     });
     (casing.applied(&words), lines.collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_ends_where_the_note_after_its_words_begins() {
+        let word = |ms: i64, text: &str| Word { ms, text: text.to_string() };
+        let line = Line {
+            words: vec![word(1_000, "Oh "), word(2_000, "yeah "), word(3_000, "(x2)")],
+            end_ms: Some(4_000),
+            ..Line::new(1_000, "Oh yeah (x2)")
+        };
+        assert_eq!(end_before_note(&line, &[word(1_000, "Oh "), word(2_000, "yeah "), word(3_000, "")]), Some(3_000));
+        // Cut short, a word may have been sung up to the end.
+        assert_eq!(end_before_note(&line, &[word(1_000, "Oh "), word(2_000, "ye"), word(3_000, "")]), Some(4_000));
+        // With nothing left, there's nothing to end.
+        assert_eq!(end_before_note(&line, &[word(1_000, ""), word(2_000, ""), word(3_000, "")]), Some(4_000));
+        assert_eq!(end_before_note(&line, &line.words), Some(4_000));
+    }
+
+    #[test]
+    fn a_line_with_a_letter_windows_1252_lacks_isnt_read_as_it() {
+        assert_eq!(mended("donâ€™t"), "don’t");
+        // Latin-1 has the control character, and not the euro sign.
+        assert_eq!(mended("â€\u{85}"), "â€\u{85}");
+    }
+
+    #[test]
+    fn copies_give_back_missing_spaces_in_words_and_lines() {
+        let found = Found { words: "Iamhere now".to_string(), lines: vec![Line::new(1_000, "Iamhere now")], ..Found::default() };
+        let spaced = spaced(&found, &["I am here now", "I am here now "]);
+        assert_eq!(spaced.words, "I am here now");
+        assert_eq!(spaced.lines, [Line::new(1_000, "I am here now")]);
+    }
+
+    #[test]
+    fn a_lines_timed_words_change_only_as_the_line_does() {
+        let words = vec![Word { ms: 1_000, text: "STAY WITH ME TONIGHT MY LOVE".to_string() }];
+        let line = Line { words, ..Line::new(1_000, "stay with me tonight my love") };
+        let (_, lines) = in_sentences("stay with me tonight my love", vec![line.clone()], &Casing::new(&[]));
+        assert_eq!(lines, [line]);
+    }
+}

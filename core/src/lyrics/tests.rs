@@ -1,5 +1,6 @@
 //! What the scenes don't have: how long lookups wait, what's kept between them, and what an app is told.
 
+use super::look::Marks;
 use super::*;
 use crate::kept::tests::Paper;
 use crate::links::Link;
@@ -100,7 +101,7 @@ fn video_with(lines: &[(&str, &str)], request: &Request) -> Option<Said> {
     Some(answer(200, &answered.to_string(), &[]))
 }
 
-fn finder(web: &Arc<Replay>) -> Finder {
+pub(super) fn finder(web: &Arc<Replay>) -> Finder {
     Finder::new(web.clone(), Arc::new(NoGuide), "2.3.3")
 }
 
@@ -120,6 +121,20 @@ fn copy(words: &str, timed: &str) -> Said {
 /// Every place but LRCLIB answers with none.
 fn nowhere_else(request: &Request, lrclib: impl Fn() -> Said) -> Said {
     if is_lrclib(request) { lrclib() } else { answer(200, r#"{"results":[],"response":{"sections":[]}}"#, &[]) }
+}
+
+/// A web that has each of these answers for what asks for all the words before it, wherever they are, and nothing for the rest.
+pub(super) fn web_with(answers: impl IntoIterator<Item = (&'static str, Value)>) -> Arc<Replay> {
+    let answers: Vec<(&str, Value)> = answers.into_iter().collect();
+    Replay::answering(0, move |request| {
+        let asked = format!("{} {}", request.url, request.json.as_deref().unwrap_or_default());
+        match answers.iter().find(|(words, _)| words.split(' ').all(|word| asked.contains(word))) {
+            // A page that isn't an answer.
+            Some((_, Value::String(page))) => answer(200, page, &[]),
+            Some((_, said)) => answer(200, &said.to_string(), &[]),
+            None => nowhere_else(request, || answer(200, "[]", &[])),
+        }
+    })
 }
 
 fn found(lyrics: &Lyrics) -> Option<&Found> {
@@ -399,4 +414,83 @@ fn words_timed_better_are_still_marked_instrumental() {
     let expected =
         Found { lines: timed::parse(TIMED), times_borrowed: true, source: Some("netease, timed by lrclib".to_string()), ..marked };
     assert_eq!(timed, Lyrics::Found(expected));
+}
+
+#[test]
+fn a_line_in_the_title_is_only_looked_for_when_nothing_else_is_there() {
+    let picked = |line: &str, has_earlier: bool, others: u16| {
+        let copy = json!([{"trackName": "Kite", "artistName": "Lake Choir", "duration": 200, "plainLyrics": line}]).to_string();
+        let web = Replay::answering(0, move |request| {
+            if request.url.contains("track_name=Kite&artist_name=Lake%20Choir") {
+                answer(200, &copy, &[])
+            } else {
+                nowhere_else(request, || answer(others, "[]", &[])).and_then(|said| answer(others, &said.body, &[]))
+            }
+        });
+        let song = Song { length_ms: Some(200_000), ..Song::new(line, "Kite - Lake Choir") };
+        let (look, tie, mut before) = (Look::default(), ArtistTie::of(&song), Best::from(Lyrics::Unavailable));
+        web.run(finder(&web).pick(&song, has_earlier, &look, &tie, &mut before)).lyrics
+    };
+    let line = "Fly over the water";
+    assert_eq!(words(&picked(line, false, 200)), Some(line));
+    // Not with words kept from before, for an instrumental, or when the others wouldn't answer.
+    assert_eq!(picked(line, true, 200), Lyrics::None);
+    assert_eq!(picked("Fly over the water (Instrumental)", false, 200), Lyrics::None);
+    assert_eq!(picked(line, false, 503), Lyrics::Unavailable);
+}
+
+#[test]
+fn under_the_lead_artist_a_copy_is_chosen_by_the_name_looked_up() {
+    let song = Song { length_ms: Some(200_000), ..Song::new("Kite", "Lake Choir, Second, Third") };
+    let copy = |title: &str, words: &str| json!({"trackName": title, "artistName": "Lake Choir", "duration": 200, "plainLyrics": words});
+    let copies = json!([copy("Kite (feat. Second)", "As a guest sings it"), copy("Kite", "As it's sung")]);
+    // None under the full credit.
+    let web = web_with([("artist_name=Lake%20Choir%2C", json!([])), ("artist_name=Lake%20Choir", copies)]);
+    let sung = |whole: &str| {
+        let asked = Song { title: whole.to_string(), ..song.clone() };
+        web.run(finder(&web).words_on_lrclib(&song, &asked, &Marks::default()))
+    };
+    // A guest names no other take, so the song's bare name is still the one checked.
+    assert_eq!(words(&sung("Kite (feat. Second)")), Some("As it's sung"));
+    assert_eq!(words(&sung("Kite")), Some("As it's sung"));
+    assert_eq!(sung("Kite (Live)"), Lyrics::None);
+}
+
+#[test]
+fn well_timed_words_give_way_only_far_from_what_two_copies_agree_on() {
+    const LINES: [&str; 3] = ["The light is low beside the water", "I count the boats beyond the harbor", "And nothing here is ever lost"];
+    let timed =
+        |late: i64| -> Vec<Line> { LINES.iter().zip([10_000, 20_000, 30_000]).map(|(text, ms)| Line::new(ms + late, text)).collect() };
+    let sheet = |late: i64| {
+        let lines = timed(late).into_iter().map(|line| format!("[00:{:02}.{:02}]{}", line.ms / 1_000, line.ms % 1_000 / 10, line.text));
+        lines.collect::<Vec<String>>().join("\n")
+    };
+    let copy = |late: i64| json!({"trackName": "Kite", "artistName": "Lake Choir", "duration": 200, "syncedLyrics": sheet(late)});
+    let song = Song { length_ms: Some(200_000), ..Song::new("Kite (Live)", "Lake Choir") };
+    let starts = |late: i64| {
+        let web = web_with([("lrclib track_name=Kite& artist_name=Lake%20Choir", json!([copy(late), copy(late + 1_000)]))]);
+        let found = Found { words: LINES.join("\n"), lines: timed(0), length_ms: Some(200_000), ..Found::from(LRCLIB) };
+        let better = web.run(finder(&web).timed_better(&song, found));
+        better.lines.first().map(|line| line.ms)
+    };
+    assert_eq!(starts(5_000), Some(10_000));
+    assert_eq!(starts(5_010), Some(15_010));
+}
+
+#[test]
+fn words_timed_word_by_word_show_when_nothing_else_has_any() {
+    // With no length to go by, NetEase's first is taken; then one as long as the store says the song is, which has no words.
+    let song = Song::new("Song", "Band");
+    let recording = json!({"trackId": 7, "trackName": "Song", "artistName": "Band", "trackTimeMillis": 200_000});
+    let kept =
+        |id: i64, ms: i64| json!({"id": id, "name": "Song", "duration": ms, "artists": [{"name": "Band"}], "album": {"name": "Album"}});
+    let by_word = "[1000,2000](1000,1000,0)First (2000,1000,0)line\n[9000,2000](9000,1000,0)Second (10000,1000,0)line";
+    let web = web_with([
+        ("itunes.apple.com/search term=Song%20Band", json!({"results": [recording]})),
+        ("music.163.com/api/search", json!({"result": {"songs": [kept(1, 260_000), kept(2, 200_000)]}})),
+        ("music.163.com/api/song/lyric id=1&", json!({"yrc": {"lyric": by_word}})),
+        ("music.163.com/api/song/lyric id=2&", json!({"lrc": {"lyric": ""}})),
+    ]);
+    let looked = web.run(finder(&web).lyrics_of(&song));
+    assert_eq!(found(&looked).map(|found| (found.words.as_str(), found.timing())), Some(("First line\nSecond line", Timing::WordByWord)));
 }

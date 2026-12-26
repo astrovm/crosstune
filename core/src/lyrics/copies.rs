@@ -204,4 +204,37 @@ mod tests {
         assert_eq!(belongs("Kite", "Live at the Lake", "Someone Else"), Some(false));
         assert_eq!(belongs(" ", "Live at the Lake", "Lake Choir"), None);
     }
+
+    fn copy(title: &str, artist: &str) -> Copy {
+        Copy { title: title.to_string(), artist: artist.to_string(), said: Value::Null, words: OnceLock::new(), lines: OnceLock::new() }
+    }
+
+    #[test]
+    fn a_title_in_one_piece_names_a_copy_only_with_both_its_names() {
+        assert!(copy("Kite", "Lake Choir").is_named_in("Lake Choir - Kite"));
+        assert!(copy("Kite", "Lake Choir").is_named_in("Kite, Lake Choir"));
+        assert!(!copy("Kite", "Lake Choir").is_named_in("Kite Lake"));
+        // A name of no letters is in every title.
+        assert!(!copy("?", "Lake Choir").is_named_in("Lake Choir"));
+        assert!(!copy("Kite", "!!!").is_named_in("Kite"));
+        assert!(copy("Kite", "Lake Choir").is_named_by("Kite", "Lake Choir"));
+        assert!(copy("Kite", "Lake Choir").is_named_by("Lake Choir", "Kite"));
+        assert!(!copy("Kite", "Lake Choir").is_named_by("Kite", "Someone Else"));
+        assert!(!copy("Kite", "Lake Choir").is_named_by("Someone Else", "Kite"));
+    }
+
+    #[test]
+    fn an_instrumental_tag_after_a_dash_is_apart_from_the_title() {
+        for (title, is_tag) in [
+            ("Kite - Instrumental", true),
+            ("Kite (Instrumental)", true),
+            ("Kite -Instrumental", false),
+            ("Kite- Instrumental", false),
+            ("Kite-Instrumental", false),
+            ("Kite", false),
+            ("Boat - Instrumental", false),
+        ] {
+            assert_eq!(copy(title, "Lake Choir").adds_instrumental_tag_to("Kite"), is_tag, "{title}");
+        }
+    }
 }

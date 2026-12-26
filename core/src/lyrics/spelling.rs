@@ -25,7 +25,7 @@ const PAIR_BONUS: u64 = (MAX_WORDS as u64 / MIN_PAIRED_WORDS as u64 + 1) * WINDO
 
 /// A letter word-by-word words can lose: a Latin one past plain ASCII, as í, ñ or ß.
 fn is_lost(letter: char) -> bool {
-    letter > '\u{7f}' && is_letter(letter) && LATIN.contains(letter)
+    !letter.is_ascii() && is_letter(letter) && LATIN.contains(letter)
 }
 
 fn without_lost(word: &str) -> String {
@@ -222,7 +222,7 @@ impl Spellings {
 }
 
 /// Which column each row pairs with in every best way to pair rows and columns in order, each at most once: none for one a best
-/// way can skip or pair with another. A zero score is no pair.
+/// way can skip or pair with another. A zero score is no pair, as skipping its row does as well.
 fn aligned(scores: &[Vec<u64>], width: usize) -> Vec<Option<usize>> {
     // The best scores for what comes before each row and column, either skipping a line or pairing them in order.
     let mut before = vec![vec![0; width + 1]];
@@ -241,7 +241,7 @@ fn aligned(scores: &[Vec<u64>], width: usize) -> Vec<Option<usize>> {
     for (index, row) in scores.iter().enumerate().rev() {
         let above = &before[index];
         let can_skip = above.iter().zip(&after).any(|(before, after)| before + after == best);
-        let mut partners = (0..width).filter(|&at| row[at] > 0 && above[at] + row[at] + after[at + 1] == best);
+        let mut partners = (0..width).filter(|&at| above[at] + row[at] + after[at + 1] == best);
         pairs[index] = partners.next().filter(|_| !can_skip && partners.next().is_none());
         let mut through = vec![0; width + 1];
         for at in (0..width).rev() {
@@ -250,4 +250,23 @@ fn aligned(scores: &[Vec<u64>], width: usize) -> Vec<Option<usize>> {
         after = through;
     }
     pairs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_song_of_too_many_words_stays_as_it_is() {
+        let song = |first: &str, others: usize| format!("{first}{}", " la".repeat(others));
+        let first = |timed: usize, written: usize| {
+            let text = song("cancin", timed);
+            let line = Line { words: vec![Word { ms: 1_000, text: text.clone() }], ..Line::new(1_000, &text) };
+            let sheet = [Written { ms: Some(1_000), text: song("canción", written) }];
+            with_letters_of(vec![line], &sheet)[0].text.split(' ').next().map(str::to_string)
+        };
+        assert_eq!(first(MAX_WORDS - 1, MAX_WORDS - 1).as_deref(), Some("canción"));
+        assert_eq!(first(MAX_WORDS, 1).as_deref(), Some("cancin"));
+        assert_eq!(first(1, MAX_WORDS).as_deref(), Some("cancin"));
+    }
 }

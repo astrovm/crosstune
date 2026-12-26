@@ -156,3 +156,19 @@ fn only_a_phrase_in_capitals_needs_small_letters() {
         assert_eq!(needs_sentence_case(words), needs, "{words}");
     }
 }
+
+#[test]
+fn names_are_as_far_apart_as_the_letters_to_change() {
+    /// The same, by trying every way.
+    fn least(one: &[char], other: &[char]) -> usize {
+        let (Some((first, rest)), Some((theirs, others))) = (one.split_first(), other.split_first()) else {
+            return one.len() + other.len();
+        };
+        let changed = least(rest, others) + usize::from(first != theirs);
+        changed.min(least(rest, other) + 1).min(least(one, others) + 1)
+    }
+    let names = ["", "a", "ab", "ba", "abc", "bca", "cabab", "kitten", "sitting"].map(|name| name.chars().collect::<Vec<char>>());
+    for (one, other) in names.iter().flat_map(|one| names.iter().map(move |other| (one, other))) {
+        assert_eq!(letters_apart(one, other), least(one, other), "{one:?} {other:?}");
+    }
+}
