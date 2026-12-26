@@ -1,0 +1,155 @@
+//! The bridge from the app's side, with a phone that isn't one.
+
+use super::*;
+use crosstune_core::languages::Told;
+use crosstune_core::lyrics::Line;
+use crosstune_core::services::ItemType;
+use futures_util::FutureExt;
+use std::path::Path;
+use std::sync::{Mutex as Lock, PoisonError};
+
+const LINK: &str = "https://www.deezer.com/track/3135556";
+const SONG: &str = r#"{"id":3135556,"title":"Song","duration":200,"link":"https://www.deezer.com/track/3135556","artist":{"name":"Band"},"album":{"title":"Album"}}"#;
+
+/// A phone whose web gives the first answer whose address is in what's asked, and has nothing else.
+#[derive(Default)]
+struct Pretend {
+    answers: Vec<(&'static str, String)>,
+    is_offline: bool,
+    asked: Lock<Vec<WebRequest>>,
+}
+
+#[async_trait::async_trait]
+impl Phone for Pretend {
+    async fn send(&self, request: WebRequest) -> Result<WebAnswer, WebError> {
+        let found = self.answers.iter().find(|(at, _)| request.url.contains(at));
+        let (status, body) = found.map_or((404, String::new()), |(_, said)| (200, said.clone()));
+        let headers = vec![Header { name: "X-Said".to_string(), value: "yes".to_string() }];
+        let answer = WebAnswer { status, url: request.url.clone(), headers, body };
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner).push(request);
+        if self.is_offline { Err(WebError::Unreachable) } else { Ok(answer) }
+    }
+
+    /// Everything answers at once, so nothing is ever waited for.
+    async fn sleep(&self, _: u64) {
+        std::future::pending().await
+    }
+
+    fn language_of(&self, _: String) -> Option<Told> {
+        Some(Told { tag: "es".to_string(), confidence: 1. })
+    }
+}
+
+fn phone(answers: &[(&'static str, &str)]) -> Pretend {
+    Pretend { answers: answers.iter().map(|(at, said)| (*at, said.to_string())).collect(), ..Pretend::default() }
+}
+
+/// What the app gets with this phone. What it keeps goes where nothing can be written.
+fn app(phone: &Arc<Pretend>) -> Crosstune {
+    let nowhere = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml").display().to_string();
+    Crosstune::new(phone.clone(), nowhere, "AR".to_string(), "1.0".to_string())
+}
+
+fn now<T>(asked: impl Future<Output = T>) -> T {
+    let Some(answer) = asked.now_or_never() else { panic!("it waits for something") };
+    answer
+}
+
+#[test]
+fn a_text_is_a_link_a_song_or_neither() {
+    let songs = format!(r#"{{"data":[{SONG}]}}"#);
+    let app = app(&Arc::new(phone(&[("api.deezer.com/track/3135556", SONG), ("api.deezer.com/search", &songs)])));
+    let Found::Item { item } = now(app.find(LINK.to_string())) else { panic!("not an item") };
+    assert_eq!((item.song.title.as_str(), item.song.artist.as_str(), item.song.item), ("Song", "Band", ItemType::Track));
+    assert_eq!(now(app.opening(Service::Deezer, *item, None)).url, LINK);
+    let Found::Songs { songs } = now(app.find("song band".to_string())) else { panic!("not songs") };
+    assert_eq!(songs[0].title, "Song");
+    assert_eq!(now(app.cover(songs[0].clone())), None);
+    assert_eq!(now(app.other_video(LINK.to_string())), None);
+    assert_eq!(now(app.find("https://example.com/page".to_string())), Found::Problem { failure: Failure::InvalidUrl });
+}
+
+#[test]
+fn a_songs_words_are_found_followed_and_translated() {
+    let copy = r#"[{"trackName":"Song","artistName":"Band","duration":200,"syncedLyrics":"[00:01.00] Привет\n[00:03.00] Мир"}]"#;
+    let phone = Arc::new(phone(&[("lrclib.net/api/search", copy), ("translate_a/t", r#"[["Hi","ru"],["World","ru"]]"#)]));
+    let app = app(&phone);
+    let song = Song { length_ms: Some(200_000), ..song_named("Song", "Band") };
+    let first = now(app.first_look(song.clone()));
+    let Lyrics::Found(words) = now(app.retimed(song, first.lyrics)) else { panic!("no words") };
+    let sheet = Sheet::new(words.clone(), Some(200_000));
+    assert!(sheet.is_timed() && sheet.has_same_words(&Sheet::new(words, None)));
+    let lines: Vec<String> = sheet.lines().iter().map(|line| line.text.clone()).collect();
+    assert_eq!(lines, ["Привет", "Мир"]);
+    assert!(is_line_timed(&sheet.lines()[0]) && !is_line_timed(&Line::new(Line::UNMATCHED, "")));
+    let place = Place { position_ms: 1_500, at_ms: 0, speed: 1., playing: true };
+    assert_eq!(sheet.lit(place, 0), Some(Lit { line: 0, parts: None }));
+    assert_eq!(sheet.until_next(place, 0), Some(1_200));
+    assert_eq!(sheet.latin(), Some(vec![Some("Privet".to_string()), Some("Mir".to_string())]));
+    // Spanish by the phone, so there's something to translate only into another language.
+    assert_eq!(now(app.translate(lines.clone(), "es-AR".to_string())), Translation::NotNeeded);
+    let hello = vec![Some("Hi".to_string()), Some("World".to_string())];
+    assert_eq!(now(app.translate(lines, "en-US".to_string())), Translation::Lines(hello));
+    let asked = phone.asked.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(form) = asked.iter().find(|request| request.url.contains("translate_a/t")) else { panic!("not asked") };
+    let kind = Header { name: "Content-Type".to_string(), value: "application/x-www-form-urlencoded".to_string() };
+    assert!(form.headers.contains(&kind) && form.body.as_ref().is_some_and(|body| body.starts_with("q=")), "{form:?}");
+}
+
+#[test]
+fn a_word_lights_as_its_sung() {
+    let word = |ms, text: &str| crosstune_core::lyrics::Word { ms, text: text.to_string() };
+    let line = Line { words: vec![word(1_000, "One "), word(2_000, "two")], ..Line::new(1_000, "One two") };
+    let sheet = Sheet::new(crosstune_core::lyrics::Found { lines: vec![line], ..Default::default() }, None);
+    let place = Place { position_ms: 1_000, at_ms: 0, speed: 1., playing: false };
+    let parts = Parts { sung: "One ".to_string(), left: "two".to_string() };
+    assert_eq!(sheet.lit(place, 5_000), Some(Lit { line: 0, parts: Some(parts) }));
+    assert_eq!(sheet.until_next(place, 5_000), None);
+}
+
+#[test]
+fn a_song_is_named_by_its_sound() {
+    let sound =
+        |samples: u32| -> Vec<u8> { (0..samples).flat_map(|at| (((f64::from(at) * 0.3).sin() * 8_000.) as i16).to_le_bytes()).collect() };
+    let named = r#"{"matches":[{"id":"1","offset":10.0}],"track":{"title":"Heard","subtitle":"Singer"}}"#;
+    let heard = |phone: Pretend, sound: Vec<u8>, is_over| now(app(&Arc::new(phone)).listening().hear(sound, is_over));
+    let Some(Naming::Named { heard: song }) = heard(phone(&[("amp.shazam.com", named)]), sound(160_000), false) else {
+        panic!("not named")
+    };
+    assert_eq!((song.song.title.as_str(), song.offset_ms), ("Heard", Some(10_000)));
+    assert_eq!(heard(phone(&[("amp.shazam.com", "{}")]), sound(160_000), true), Some(Naming::Nothing));
+    assert_eq!(heard(phone(&[]), sound(160_000), true), Some(Naming::Unavailable));
+    assert_eq!(heard(Pretend { is_offline: true, ..Pretend::default() }, sound(160_000), true), Some(Naming::Offline));
+    assert_eq!(heard(phone(&[]), Vec::new(), false), None);
+}
+
+#[test]
+fn services_and_languages_are_told() {
+    assert_eq!(services().len(), 12);
+    for service in services() {
+        assert_eq!(service_from_key(&service_key(service)), Some(service));
+    }
+    assert_eq!(service_from_key("nobody"), None);
+    assert_eq!(service_label(Service::Tidal), "TIDAL");
+    assert!(translated_into().contains(&translated_for("es-419")));
+    let song = Song { url: Some(LINK.to_string()), ..song_named("Song", "Band") };
+    assert_eq!(item_of(song).link.map(|link| link.service), Some(Service::Deezer));
+}
+
+#[test]
+fn a_phone_that_breaks_is_offline() {
+    let broken = WebError::from(uniffi::UnexpectedUniFFICallbackError::new("why"));
+    assert_eq!((broken, broken.to_string().as_str()), (WebError::Unreachable, "the web couldn't be reached"));
+}
+
+/// Swift asks from threads with half a megabyte of stack, a quarter of what tests have.
+#[test]
+fn it_fits_in_a_phones_threads() {
+    let all = || {
+        a_text_is_a_link_a_song_or_neither();
+        a_song_is_named_by_its_sound();
+        a_songs_words_are_found_followed_and_translated();
+    };
+    let run = std::thread::Builder::new().stack_size(512 * 1024).spawn(all);
+    assert!(run.is_ok_and(|thread| thread.join().is_ok()));
+}
