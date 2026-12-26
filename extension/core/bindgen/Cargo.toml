@@ -1,0 +1,18 @@
+[package]
+name = "crosstune-bindgen"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-only"
+repository = "https://github.com/astrovm/crosstune"
+publish = false
+description = "Writes what joins the compiled core to TypeScript."
+
+[dependencies]
+anyhow = "1"
+wasm-bindgen-cli-support = "=0.2.131"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"

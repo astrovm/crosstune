@@ -338,10 +338,10 @@ internal object SongNames {
     /** Its two ways, when it's written in Chinese, Japanese or Korean and then in Latin letters, apart by a wide space. */
     private fun bothWays(name: String): List<String> {
         val ways = name.split(WIDE_SPACE).map(String::trim).filter(String::isNotEmpty)
-        return ways.takeIf { it.size == 2 && it.first().any(::isEastAsian) && it.last().none(::isEastAsian) && it.last().any(Char::isLetter) }.orEmpty()
+        return ways.takeIf { it.size == 2 && isEastAsian(it.first()) && !isEastAsian(it.last()) && it.last().codePoints().anyMatch(Character::isLetter) }.orEmpty()
     }
 
-    private fun isEastAsian(letter: Char) = Character.UnicodeScript.of(letter.code) in EAST_ASIAN
+    private fun isEastAsian(name: String) = scripts(name).any(EAST_ASIAN::contains)
 
     private const val WIDE_SPACE = '\u3000'
     internal val EAST_ASIAN = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.HANGUL)
@@ -677,12 +677,15 @@ internal object SongNames {
      * and most of the name the same.
      */
     fun sameButKanji(one: String, other: String): Boolean {
-        val first = normalize(withoutEditionTag(one))
-        val second = normalize(withoutEditionTag(other))
-        if (first.length != second.length) return false
+        // Some kanji take two characters, as "𠮷" does.
+        val first = normalize(withoutEditionTag(one)).codePoints().toArray()
+        val second = normalize(withoutEditionTag(other)).codePoints().toArray()
+        if (first.size != second.size) return false
         val differ = first.indices.filter { first[it] != second[it] }
-        return differ.all { Readings.isHan(first[it]) && Readings.isHan(second[it]) } && differ.size * 2 < first.length
+        return differ.all { isKanji(first[it]) && isKanji(second[it]) } && differ.size * 2 < first.size
     }
+
+    private fun isKanji(code: Int) = Character.UnicodeScript.of(code) == Character.UnicodeScript.HAN
 
     /**
      * [candidate] is the recording [title] names, also when it says what version that is other
@@ -1550,7 +1553,7 @@ internal object SongNames {
      * for Chinese characters alone. Null for names in none of those.
      */
     fun homeStore(names: String): String? {
-        val scripts = names.map { Character.UnicodeScript.of(it.code) }.toSet()
+        val scripts = scripts(names)
         return homeStores.entries.firstOrNull { it.key in scripts }?.value
     }
 
@@ -1560,9 +1563,12 @@ internal object SongNames {
      * Japanese song's name in Hangul, as Korea's store writes Japanese artists, doesn't make Korea's the only one.
      */
     fun storesWriting(names: String): Set<String> {
-        val scripts = names.map { Character.UnicodeScript.of(it.code) }.toSet()
+        val scripts = scripts(names)
         return scriptStores.filterKeys { it in scripts }.values.flatten().toSet()
     }
+
+    /** The scripts [names] are in, by whole characters: a rare kanji, 𠮷, is two of Kotlin's. */
+    private fun scripts(names: String) = names.codePoints().toArray().map(Character.UnicodeScript::of).toSet()
 
     private val scriptStores = mapOf(
         Character.UnicodeScript.HANGUL to listOf("KR"), Character.UnicodeScript.HIRAGANA to listOf("JP"),

@@ -2456,4 +2456,18 @@ Singing to the morning light</div>"""
         // Trimmed, every other way of writing it is empty: no page to open and no search for the singer alone.
         assertEquals(urls.toString(), 1, urls.size)
     }
+
+    @Test
+    fun aSpaceAPageWritesByNameStaysBetweenItsWords() {
+        assertEquals("one two\u2002three\u2003four\u2009five\tsix\nseven", ChordFinder.unescape("one two&ensp;three&emsp;four&thinsp;five&Tab;six&NewLine;seven"))
+        assertEquals("\u00A0 &none; „weiß“", ChordFinder.unescape("&nbsp; &none; &bdquo;wei&szlig;&ldquo;"))
+    }
+
+    /** Some pages write a letter as the two numbers UTF-16 has of it. Half of one alone is no letter. */
+    @Test
+    fun aLetterCanBeWrittenAsTwoNumbers() {
+        assertEquals("🎵 \uFFFD \uFFFDx", ChordFinder.unescape("&#55356;&#xDFB5; &#55356; &#xDFB5;x"))
+        // From the first number that's half of a letter to the last.
+        assertEquals("\uD7FF\uFFFD\uD7FF\uFFFD\uE000", ChordFinder.unescape("&#xD7FF;&#xD800;&#xD7FF;&#xDFFF;&#xE000;"))
+    }
 }

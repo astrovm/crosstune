@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HOST_PERMISSIONS } from "../src/hosts.ts";
+import { CORE_URL, web } from "./support.ts";
 
 const amazon = "https://music.amazon.com/*";
 
@@ -29,7 +30,7 @@ test("install and update register a single player scoped to Amazon Music", async
       storage: { session: {
         get: async () => ({ ...stored }),
         set: async (entry: typeof stored) => { Object.assign(stored, entry); },
-        remove: async (key: string) => { delete stored[key]; },
+        remove: async (keys: string | string[]) => { for (const key of [keys].flat()) delete stored[key]; },
       } },
       permissions: {
         contains: async (request: chrome.permissions.Permissions) => {
@@ -132,6 +133,41 @@ test("install and update register a single player scoped to Amazon Music", async
     removeTab(id);
   });
 
+  await t.test("a song that waited for room is kept only if its tab still plays it", async (check) => {
+    const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+    const { set, remove } = chrome.storage.session;
+    let isFull = true;
+    let makeRoom = () => {};
+    check.mock.method(chrome.storage.session, "set", async (entry: object) => {
+      if (isFull) throw new Error("Session storage quota bytes exceeded");
+      await set(entry);
+    });
+    check.mock.method(chrome.storage.session, "remove", async (keys: string | string[]) => {
+      if (Array.isArray(keys)) await new Promise<void>((resolve) => { makeRoom = () => { isFull = false; resolve(); }; });
+      await remove(keys as string);
+    });
+    const waits = async (sender: Sender, meanwhile: () => unknown) => {
+      isFull = true;
+      receive(report, sender);
+      await settle();
+      await meanwhile();
+      makeRoom();
+      await settle();
+      const kept = Object.fromEntries(Object.entries(stored).map(([key, { title }]) => [key, title]));
+      for (const { id } of [amazonTab.tab, otherTab.tab]) removeTab(id);
+      return kept;
+    };
+    const kept = { "tab:3": "North Pier" };
+    assert.deepEqual(await waits(amazonTab, () => {}), kept);
+    assert.deepEqual(await waits(amazonTab, () => revoked({ origins: [amazon] })), {});
+    assert.deepEqual(await waits(amazonTab, () => navigate({ frameId: 0, tabId: 3 })), {});
+    assert.deepEqual(await waits(otherTab, () => removeTab(4)), {});
+    // Another site's song has nothing to do with Amazon's access.
+    assert.deepEqual(await waits(otherTab, () => revoked({ origins: [amazon] })), { "tab:4": "North Pier" });
+    const next = { ...report, song: { ...player, title: "Sunset" } };
+    assert.deepEqual(await waits(otherTab, () => { isFull = false; receive(next, otherTab); }), { "tab:4": "Sunset" });
+  });
+
   await t.test("an old permission check cannot restore a closed or replaced player", async () => {
     const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
     receive(report, amazonTab);
@@ -168,8 +204,10 @@ test("install and update register a single player scoped to Amazon Music", async
 test("granting or declining Amazon Music leaves existing site access unchanged", async (t) => {
   class Control extends EventTarget {
     hidden = true;
+    value = "";
     append() {}
   }
+  web(t);
   const controls = new Map<string, Control>();
   const control = (id: string) => {
     const node = controls.get(id) ?? new Control();
@@ -177,11 +215,14 @@ test("granting or declining Amazon Music leaves existing site access unchanged",
     return node;
   };
   const requested: string[][] = [];
+  const saved: object[] = [];
   let grant = false;
   Object.assign(globalThis, {
+    Option: class {},
     document: { querySelectorAll: () => [], createElement: () => new Control(), getElementById: control },
     chrome: {
-      storage: { local: { get: async () => ({}) } },
+      runtime: { getURL: () => CORE_URL },
+      storage: { local: { get: async () => ({ service: "gone" }), set: async (change: object) => void saved.push(change) } },
       permissions: {
         contains: async ({ origins }: { origins: string[] }) => !origins.includes(amazon),
         request: async ({ origins }: { origins: string[] }) => {
@@ -194,6 +235,11 @@ test("granting or declining Amazon Music leaves existing site access unchanged",
   await import("../src/options.ts");
   await t.waitFor(() => assert.equal(control("amazon").hidden, false));
   assert.equal(controls.get("access")?.hidden, true);
+  // One that's no longer offered.
+  assert.equal(control("service").value, "youtubemusic");
+  control("service").value = "deezer";
+  control("service").dispatchEvent(new Event("change"));
+  assert.deepEqual(saved, [{ service: "deezer" }]);
   assert.equal(requested.length, 0);
   control("allow-amazon").dispatchEvent(new Event("click"));
   await Promise.resolve();

@@ -1,0 +1,87 @@
+// The release opens no console on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod computer;
+mod finder;
+mod icons;
+mod look;
+mod one;
+mod picture;
+mod playing;
+#[cfg(test)]
+mod pretend;
+mod settings;
+mod texts;
+mod updates;
+mod web;
+
+use app::{Crosstune, Tools};
+use computer::ThisComputer;
+use crosstune_core::shelf::FileShelf;
+use directories::ProjectDirs;
+use finder::{country, finder};
+use futures_util::future::ready;
+use futures_util::{StreamExt, TryStreamExt, stream};
+use gpui_kit::component::TitleBar;
+use gpui_kit::*;
+use one::{link_in, or_hand_over};
+use std::path::PathBuf;
+use std::sync::Arc;
+use web::Web;
+
+/// Where the app keeps its files, by the system's own rules.
+fn folder() -> PathBuf {
+    ProjectDirs::from("cc", "", "Crosstune").map_or_else(std::env::temp_dir, |dirs| dirs.data_dir().to_path_buf())
+}
+
+fn main() {
+    let folder = folder();
+    let link = std::env::args_os().nth(1).map(|asked| link_in(&asked.to_string_lossy())).unwrap_or_default();
+    let Some(handed) = or_hand_over(&folder, &link) else { return };
+    let web = Arc::new(Web::new());
+    let locales: Vec<String> = sys_locale::get_locales().collect();
+    let tools = Tools {
+        finder: Arc::new(finder(web.clone(), &folder, &country(locales.iter().cloned()))),
+        settings: Arc::new(FileShelf::new(&folder, "settings.json")),
+        outside: web.clone(),
+        updates: Arc::new(FileShelf::new(&folder, "updates.json")),
+        folder,
+        computer: Arc::new(ThisComputer::default()),
+        locales,
+    };
+    let app = gpui_kit::application().with_assets(icons::Icons).with_http_client(web).with_quit_mode(QuitMode::LastWindowClosed);
+    let (tell, asked) = smol::channel::unbounded();
+    // As macOS hands links over.
+    app.on_open_urls(move |urls| {
+        for url in urls {
+            let _ = tell.try_send(link_in(&url));
+        }
+    });
+    app.run(move |cx| {
+        gpui_kit::init(cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::centered(None, size(px(440.), px(760.)), cx)),
+            window_min_size: Some(size(px(340.), px(420.))),
+            app_id: Some("cc.crosstune.Crosstune".to_string()),
+            titlebar: Some(TitlebarOptions { title: Some("Crosstune".into()), ..TitleBar::title_bar_options() }),
+            // The app draws its own title bar, on Linux too.
+            window_decorations: Some(WindowDecorations::Client),
+            ..TitleBar::window_options()
+        };
+        let opened = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Crosstune::new(tools, window, cx)));
+        cx.spawn(async move |cx| {
+            let (window, app) = opened.await?;
+            app.update(cx, |app, cx| app.find(&link, true, cx));
+            let links = stream::select(handed, asked).map(|link| {
+                window.update(cx, |_, window, cx| {
+                    window.activate_window();
+                    app.update(cx, |app, cx| app.find(&link, true, cx));
+                })
+            });
+            // Until the window closes.
+            links.try_for_each(|()| ready(Ok(()))).await
+        })
+        .detach_and_log_err(cx);
+    });
+}

@@ -18,9 +18,10 @@ const icon = `data:image/png;base64,${(await readFile(join(root, "..", "fastlane
 const escape = (text) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 // Invented, as no one's words can go on a store page.
-const SONG = { title: "Paper Boats", artist: "The Lanterns", lengthMs: 200_000 };
+const SONG = { host: "open.spotify.com", title: "Paper Boats", artist: "The Lanterns", album: "" };
+const LENGTH_MS = 200_000;
 const WORDS = ["Paper boats along the river", "We sang until the morning came", "Every window holds a lantern", "And the night forgets its name", "", "Carry me across the water", "Carry me the long way round", "Every song I never finished", "Is the one that I have found", "", "Paper boats along the river", "Every window, every flame"];
-const lrclib = [{ id: 1, trackName: SONG.title, artistName: SONG.artist, duration: SONG.lengthMs / 1_000, instrumental: false, plainLyrics: WORDS.join("\n"), syncedLyrics: WORDS.map((line, at) => `[00:${String(10 + at * 4).padStart(2, "0")}.00] ${line}`).join("\n") }];
+const lrclib = [{ id: 1, trackName: SONG.title, artistName: SONG.artist, duration: LENGTH_MS / 1_000, instrumental: false, plainLyrics: WORDS.join("\n"), syncedLyrics: WORDS.map((line, at) => `[00:${String(10 + at * 4).padStart(2, "0")}.00] ${line}`).join("\n") }];
 
 function page(messages, shows) {
   return `<!doctype html><meta charset="utf-8"><style>
@@ -59,20 +60,20 @@ try {
     const messages = JSON.parse(await readFile(join(root, "_locales", locale, "messages.json"), "utf8"));
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: locale.replace("_", "-"), colorScheme: "light" });
     // The options page as the browser shows it: its words in [locale], its settings as they start.
-    await context.addInitScript(([messages, song]) => {
+    await context.addInitScript(([messages, song, lengthMs]) => {
       globalThis.chrome = {
         i18n: { getMessage: (key) => messages[key]?.message ?? "", getUILanguage: () => document.documentElement.lang },
         storage: {
           local: { get: async (defaults) => ({ ...defaults }), set: async () => {} },
-          session: { get: async () => ({ "tab:1": { ...song, tabId: 1, playing: true, at: 1 } }) },
+          session: { get: async () => ({ "tab:1": { ...song, tabId: 1, playing: true, at: 1 } }), set: async () => {} },
           onChanged: { addListener: () => {} },
         },
         permissions: { contains: async () => true, request: async () => true },
-        runtime: { openOptionsPage: async () => {} },
+        runtime: { openOptionsPage: async () => {}, getURL: (path) => new URL(path, location.href).href, getManifest: () => ({ version: "1" }) },
         // The second line of the song, a little way in.
-        tabs: { sendMessage: async () => ({ positionMs: 15_000, durationMs: song.lengthMs, playing: true }) },
+        tabs: { query: async () => [{ id: 1 }], sendMessage: async () => ({ title: song.title, artist: song.artist, positionMs: 15_000, durationMs: lengthMs, playing: true }) },
       };
-    }, [messages, SONG]);
+    }, [messages, SONG, LENGTH_MS]);
     await context.route("https://lrclib.net/**", (route) => route.fulfill({ json: lrclib, headers: { "access-control-allow-origin": "*" } }));
     const tab = await context.newPage();
     // A file next to the page it shows, as a page from elsewhere can't show it.

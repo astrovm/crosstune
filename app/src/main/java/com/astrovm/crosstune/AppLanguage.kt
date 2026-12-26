@@ -32,8 +32,20 @@ internal object AppLanguage {
     /** The languages whose songs can be left untranslated: the app's, Chinese as written in each way. */
     val untranslatedTags = listOf("en", "es", "pt", "de", "fr", "it", "nl", "pl", "ru", "tr", "id", "hi", "ja", "ko", "zh-CN", "zh-TW")
 
+    /**
+     * The code of [language] that whoever translates songs, or hears them, all take: Indonesian's, Hebrew's and Yiddish's
+     * own where a system still says Java's old ones, and Norwegian's, whichever way it's written.
+     */
+    fun codeOf(language: String): String = when (language) {
+        "in" -> "id"
+        "iw" -> "he"
+        "ji" -> "yi"
+        "nb" -> "no"
+        else -> language
+    }
+
     /** [tag], a language lyrics are translated into, as [untranslatedTags] has it: "es" for "es-AR", but Chinese by how it's written. */
-    fun untranslatedTag(tag: String): String = if (tag in untranslatedTags) tag else Locale.forLanguageTag(tag).language
+    fun untranslatedTag(tag: String): String = if (tag in untranslatedTags) tag else codeOf(Locale.forLanguageTag(tag).language)
 
     /** What lyrics are translated into for [tag]: itself, or its language's first, e.g. "es-AR" for one saved as "es"; null for none. */
     fun translationTag(tag: String): String? {

@@ -19,6 +19,9 @@ internal object BorrowedTimings {
     /** Lining up longer words than this would take too long and too much memory. */
     private const val MAX_CELLS = 12_000_000L
 
+    /** Two sheets with more lines than this, one's times the other's, aren't compared, for the same reasons. */
+    private const val MAX_SAME_CELLS = 4_000_000L
+
     /** How far apart, on the middle line, borrowed times and rough ones can be and still agree. */
     const val AGREE_MS = 8_000L
 
@@ -28,6 +31,30 @@ internal object BorrowedTimings {
     /** [text] as the letters it's said with, without accents, spaces or punctuation. */
     fun sound(text: String): String =
         SongNames.unaccented(text, marks).replace(notSound, "")
+
+    /** The lines of [a] and [b] with the same words, in order, paired: as many as can be. None of sheets longer than any song's. */
+    fun sameLines(a: List<LyricLine>, b: List<LyricLine>): List<Pair<LyricLine, LyricLine>> {
+        if (a.size.toLong() * b.size > MAX_SAME_CELLS) return emptyList()
+        val ours = a.map { sound(it.text) }
+        val theirs = b.map { sound(it.text) }
+        // Words in other letters sound like nothing here, and nothing is the same as nothing.
+        fun same(i: Int, j: Int) = ours[i].isNotEmpty() && ours[i] == theirs[j]
+        val most = Array(a.size + 1) { IntArray(b.size + 1) }
+        for (i in a.indices.reversed()) for (j in b.indices.reversed()) {
+            most[i][j] = if (same(i, j)) most[i + 1][j + 1] + 1 else maxOf(most[i + 1][j], most[i][j + 1])
+        }
+        val pairs = mutableListOf<Pair<LyricLine, LyricLine>>()
+        var i = 0
+        var j = 0
+        while (i < a.size && j < b.size) {
+            when {
+                same(i, j) -> pairs += a[i++] to b[j++]
+                most[i + 1][j] >= most[i][j + 1] -> i++
+                else -> j++
+            }
+        }
+        return pairs
+    }
 
     private const val MIN_PROOF_WORDS = 12
     private const val PROOF_PERCENT = 90

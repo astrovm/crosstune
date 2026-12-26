@@ -1,0 +1,45 @@
+import XCTest
+
+final class SharedLinkTests: XCTestCase {
+  /// Whatever it says: how a link can be written is for the core to tell.
+  func testHandsOverATextWhole() {
+    for text in [
+      "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=a1b2", "open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
+      "spotify:track:4uLU6hMCjMI75M1A2tKUQC", "Song by Band\nhttps://www.google.com/search?q=Song+by+Band", "no link here",
+    ] {
+      XCTAssertEqual(SharedLink.inText(text), [text], text)
+    }
+  }
+
+  func testHandsOverOnlyTheLinksOfALongText() {
+    // What a quote or a sentence leaves on one is for the core to cut.
+    let links = ["https://example.com/a),", "HTTP://b", "https://例え.jp/曲\">"]
+    let story = { (length: Int) in "see (\(links[0]) then\n\(links[1])\t\(links[2]) " + String(repeating: "x", count: length) }
+    let most = SharedLink.most - story(0).utf8.count
+    XCTAssertEqual(SharedLink.inText(story(most - 1)), [story(most - 1)])
+    XCTAssertEqual(SharedLink.inText(story(most)), links)
+  }
+
+  func testHandsOverTheLinksOnLinesOfTheirOwnInALongText() {
+    let links = ["spotify:track:4uLU6hMCjMI75M1A2tKUQC", "open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC", "https://example.com/a"]
+    let words = String(repeating: "a word: and/or another\nword\n\n", count: SharedLink.most / 20)
+    XCTAssertEqual(SharedLink.inText(words), [])
+    XCTAssertEqual(SharedLink.inText("\(words) \(links[0])\t\r\n\(links[1])\nsee \(links[2])\n\(words)"), links)
+  }
+
+  func testHandsOverEachPartOnce() {
+    XCTAssertNil(SharedLink.together([]))
+    XCTAssertNil(SharedLink.together(["", " \n"]))
+    XCTAssertEqual(SharedLink.together(["https://a", " see https://b\n", "", "https://a "]), "https://a\nsee https://b")
+  }
+
+  func testHandsOverNoMoreThanFits() {
+    let link = { (length: Int) in "https://" + String(repeating: "é", count: (length - 8) / 2) }
+    let fits = link(SharedLink.most - 2)
+    XCTAssertEqual(SharedLink.together([link(SharedLink.most), fits, "https://a"]), fits)
+    XCTAssertEqual(SharedLink.together([link(SharedLink.most), "https://a"]), "https://a")
+    let many = SharedLink.together((1...10_000).map { "https://example.com/\($0)" })
+    XCTAssertEqual(many?.hasPrefix("https://example.com/1\nhttps://example.com/2\n"), true)
+    XCTAssertLessThanOrEqual(many?.utf8.count ?? .max, SharedLink.most)
+  }
+}

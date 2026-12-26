@@ -332,7 +332,7 @@ internal object MetadataParsers {
                 val sources = song.optJSONObject("albumOfTrack")?.optJSONObject("coverArt")?.optJSONArray("sources") ?: return@mapNotNull null
                 // The 300px one: sharp in a list without downloading the 640px one.
                 val cover = sources.objects()
-                    .minByOrNull { kotlin.math.abs(it.optInt("width") - 300) }?.let { it.optString("url").ifBlank { null } }
+                    .minByOrNull { kotlin.math.abs(it.optInt("width") - 300) }?.let { it.textAt("url").ifBlank { null } }
                 cover?.let { url to it }
             }.toMap()
     }
@@ -344,8 +344,8 @@ internal object MetadataParsers {
     /** YouTube oEmbed: "Artist - Song (Official Video)" by "ArtistVEVO", or "Song" by "Artist - Topic". */
     fun youtube(json: JSONObject): MusicMetadata? {
         // hqdefault is letterboxed to 4:3; mqdefault is the bare 16:9 frame, whose center is the cover on art tracks.
-        val artwork = json.optString("thumbnail_url").replace("/hqdefault.", "/mqdefault.").ifBlank { null }
-        return youtubeVideo(json.optString("title"), json.optString("author_name"))?.copy(artworkUrl = artwork)
+        val artwork = json.textAt("thumbnail_url").replace("/hqdefault.", "/mqdefault.").ifBlank { null }
+        return youtubeVideo(json.textAt("title"), json.textAt("author_name"))?.copy(artworkUrl = artwork)
     }
 
     /**
@@ -360,7 +360,7 @@ internal object MetadataParsers {
         val channel = text("longBylineText").substringBefore(" • ").trim()
         val type = musicVideoTypeIn(video)
         val thumbnails = video.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
-        val artwork = thumbnails?.optJSONObject(thumbnails.length() - 1)?.let { it.optString("url").ifBlank { null } }
+        val artwork = thumbnails?.optJSONObject(thumbnails.length() - 1)?.let { it.textAt("url").ifBlank { null } }
         val song = type == "ATV"
         val named = (if (song || type == "OMV") youtubeVideo(title, "$channel - Topic") else youtubeVideo(title, channel)) ?: return null
         val lengthMs = text("lengthText").takeIf { song }?.let(::clockMs)
@@ -394,7 +394,7 @@ internal object MetadataParsers {
             }
         }
         collect(json)
-        return MusicMetadata(title, artist, ItemType.ALBUM, thumbnails?.let { it.optString("url").ifBlank { null } }, songs)
+        return MusicMetadata(title, artist, ItemType.ALBUM, thumbnails?.let { it.textAt("url").ifBlank { null } }, songs)
     }
 
     /** The first object anywhere in [value] that [pick] picks. */
@@ -752,12 +752,14 @@ internal object MetadataParsers {
     fun beforeItInJapanese(title: String): String? {
         val dash = artistSeparator(title).takeIf { it > 0 } ?: return null
         val first = title.substring(0, dash)
-        val artist = first.indexOfFirst(::japanese).takeIf { it > 0 } ?: return null
-        if (!first.substring(artist).all { japanese(it) || it.isWhitespace() || it == '・' } || title.substring(dash).none(::japanese)) return null
-        return first.substring(0, artist).trim().takeIf { song -> song.any(Char::isLetter) && song.none(::japanese) }
+        val artist = first.indices.firstOrNull { japanese(first.codePointAt(it)) }?.takeIf { it > 0 } ?: return null
+        val besideIt = first.substring(artist).filterNot { it.isWhitespace() || it == '・' }
+        if (!besideIt.codePoints().allMatch(::japanese) || title.substring(dash).codePoints().noneMatch(::japanese)) return null
+        return first.substring(0, artist).trim().takeIf { song -> song.codePoints().anyMatch(Character::isLetter) }
     }
 
-    private fun japanese(letter: Char) = Character.UnicodeScript.of(letter.code) in JAPANESE
+    /** By whole characters: a rare kanji, 𠮷, is two of Kotlin's. */
+    private fun japanese(letter: Int) = Character.UnicodeScript.of(letter) in JAPANESE
 
     private const val TWO_NAMES_SOUNDS = 2
 
@@ -847,10 +849,10 @@ internal object MetadataParsers {
             val metadata = lockup.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel")
             val channel = metadata?.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")
                 ?.optJSONArray("metadataRows")?.optJSONObject(0)?.optJSONArray("metadataParts")?.optJSONObject(0)
-                ?.optJSONObject("text")?.optString("content").orEmpty()
-            val id = lockup.optString("contentId").ifBlank { null }
+                ?.optJSONObject("text")?.textAt("content").orEmpty()
+            val id = lockup.textAt("contentId").ifBlank { null }
             listOfNotNull(
-                youtubeVideo(metadata?.optJSONObject("title")?.optString("content").orEmpty(), channel)?.copy(
+                youtubeVideo(metadata?.optJSONObject("title")?.textAt("content").orEmpty(), channel)?.copy(
                     artworkUrl = id?.let { "https://i.ytimg.com/vi/$it/mqdefault.jpg" },
                     url = id?.let { "https://www.youtube.com/watch?v=$it" }
                 )
@@ -863,13 +865,13 @@ internal object MetadataParsers {
         val results = json.optJSONArray("results") ?: return null
         val result = results.optJSONObject(0) ?: return null
         // The lookup only offers small sizes, but the image server renders any size in the path.
-        val artwork = result.optString("artworkUrl100").replace("/100x100bb.", "/600x600bb.").ifBlank { null }
+        val artwork = result.textAt("artworkUrl100").replace("/100x100bb.", "/600x600bb.").ifBlank { null }
         if (type == ItemType.TRACK) return appleTrack(result, artwork = artwork)
-        val artist = result.optString("artistName")
+        val artist = result.textAt("artistName")
         if (type != ItemType.ALBUM) return MusicMetadata(artist, "", type).takeIf { artist.isNotBlank() }
 
         // An album's songs follow it in the lookup results.
-        val name = result.optString("collectionName")
+        val name = result.textAt("collectionName")
         val title = name.removeSuffix(" - Single").removeSuffix(" - EP").ifBlank { return null }
         val album = result.nonBlankString("collectionName")
         val tracks = (1 until results.length()).mapNotNull { index ->
@@ -886,7 +888,7 @@ internal object MetadataParsers {
 
     private fun appleTrack(song: JSONObject, artwork: String? = null, url: String? = null, album: String? = null): MusicMetadata? {
         return MusicMetadata(
-            song.optString("trackName").ifBlank { return null }, song.optString("artistName"),
+            song.textAt("trackName").ifBlank { return null }, song.textAt("artistName"),
             artworkUrl = artwork, url = url, lengthMs = song.positiveLong("trackTimeMillis"),
             album = song.nonBlankString("collectionName") ?: album
         )
@@ -914,13 +916,13 @@ internal object MetadataParsers {
     /** Every song found anywhere in Apple Music's page data, in page order. */
     private fun appleSongs(value: Any?): List<MusicMetadata> = collectObjects(value) { obj ->
         val descriptor = obj.optJSONObject("contentDescriptor")
-        val title = obj.optString("title")
+        val title = obj.textAt("title")
         if (descriptor != null && descriptor.optString("kind") == "song" && title.isNotBlank()) {
             // The cover's address has its size left for the app to fill in.
             val artwork = obj.optJSONObject("artwork")?.optJSONObject("dictionary")
-                ?.let { it.optString("url").replace("{w}x{h}bb.{f}", "300x300bb.jpg").ifBlank { null } }
+                ?.let { it.textAt("url").replace("{w}x{h}bb.{f}", "300x300bb.jpg").ifBlank { null } }
             listOf(MusicMetadata(
-                title, obj.optString("artistName"), artworkUrl = artwork, url = descriptor.nonBlankString("url"),
+                title, obj.textAt("artistName"), artworkUrl = artwork, url = descriptor.nonBlankString("url"),
                 lengthMs = obj.positiveLong("duration"), album = applePlaylistAlbum(obj)
             ))
         } else null
@@ -941,7 +943,7 @@ internal object MetadataParsers {
         val tracks = spotifyEmbedList(html) ?: return null
         return tracks.objects().mapNotNull { track ->
             MusicMetadata(
-                track.optString("title").ifBlank { return@mapNotNull null }, track.optString("subtitle"),
+                track.textAt("title").ifBlank { return@mapNotNull null }, track.textAt("subtitle"),
                 url = spotifyTrackUrl(track.optString("uri")), lengthMs = track.positiveLong("duration"), explicit = track.opt("isExplicit") as? Boolean
             )
         }
@@ -969,15 +971,15 @@ internal object MetadataParsers {
     /** Deezer API object; errors come back as {"error": {...}} with HTTP 200, see [deezerError]. */
     fun deezer(json: JSONObject, type: ItemType): MusicMetadata? {
         if (json.has("error")) return null
-        val title = deezerTitle(json).ifEmpty { json.optString("name") }.ifBlank { return null }
+        val title = deezerTitle(json).ifEmpty { json.textAt("name") }.ifBlank { return null }
         val release = json.takeIf { type == ItemType.ALBUM }
         val song = json.takeIf { type == ItemType.TRACK }
         val edition = release ?: song
         // Albums have a cover and artists and playlists a picture; tracks use their album's cover.
         // The 500px size is sharp at the biggest cover Crosstune shows; 1000px only costs more data.
         val album = json.optJSONObject("album")
-        val artwork = json.optString("cover_big").ifEmpty { json.optString("picture_big") }
-            .ifEmpty { album?.optString("cover_big").orEmpty() }
+        val artwork = json.textAt("cover_big").ifEmpty { json.textAt("picture_big") }
+            .ifEmpty { album?.textAt("cover_big").orEmpty() }
             .ifBlank { null }
         val albumName = title.takeIf { release != null }
         val tracks = json.optJSONObject("tracks")?.optJSONArray("data").objects().mapNotNull { deezerTrack(it, albumName) }
@@ -1002,7 +1004,7 @@ internal object MetadataParsers {
         )
     }
 
-    private fun JSONObject.deezerArtist() = optJSONObject("artist")?.optString("name").orEmpty()
+    private fun JSONObject.deezerArtist() = optJSONObject("artist")?.textAt("name").orEmpty()
     // Deezer gives durations in seconds. Apple and Spotify already give milliseconds in their JSON.
     private fun JSONObject.deezerLengthMs() = positiveLong("duration")?.times(1000)
     private fun JSONObject.deezerExplicit() = opt("explicit_lyrics") as? Boolean
@@ -1010,9 +1012,9 @@ internal object MetadataParsers {
 
     /** Audiomack oEmbed: the song, album or playlist's name, its artist and its cover. */
     fun audiomack(json: JSONObject, type: ItemType): MusicMetadata? {
-        val title = json.optString("title").ifBlank { return null }
-        val artist = if (type == ItemType.PLAYLIST) "" else json.optString("author_name")
-        return MusicMetadata(title, artist, type, json.optString("thumbnail_url").ifBlank { null })
+        val title = json.textAt("title").ifBlank { return null }
+        val artist = if (type == ItemType.PLAYLIST) "" else json.textAt("author_name")
+        return MusicMetadata(title, artist, type, json.textAt("thumbnail_url").ifBlank { null })
     }
 
     /**
@@ -1020,9 +1022,9 @@ internal object MetadataParsers {
      * them with a space, "Matador Remasterizado 2008", which reads as one name.
      */
     fun deezerTitle(song: JSONObject): String {
-        val title = song.optString("title")
-        val name = song.optString("title_short")
-        val version = song.optString("title_version").trim()
+        val title = song.textAt("title")
+        val name = song.textAt("title_short")
+        val version = song.textAt("title_version").trim()
         return if (version.isNotEmpty() && version.first() !in "([" && title == "$name $version") "$name ($version)" else title
     }
 
@@ -1051,9 +1053,9 @@ internal object MetadataParsers {
 
     /** SoundCloud oEmbed: tracks and sets are "Name by Artist", artists are just the name. */
     fun soundCloud(json: JSONObject, type: ItemType): MusicMetadata? {
-        val title = json.optString("title").trim().ifEmpty { return null }
-        val author = json.optString("author_name").trim()
-        val artwork = json.optString("thumbnail_url").ifBlank { null }
+        val title = json.textAt("title").trim().ifEmpty { return null }
+        val author = json.textAt("author_name").trim()
+        val artwork = json.textAt("thumbnail_url").ifBlank { null }
         if (type == ItemType.ARTIST) return MusicMetadata(author.ifEmpty { title }, "", type, artwork)
         // By no one, " by " can't end a title, as it's trimmed.
         return MusicMetadata(title.removeSuffix(" by $author"), author, type, artwork)
@@ -1072,11 +1074,11 @@ internal object MetadataParsers {
     /** A Bandcamp album page's structured data lists its songs, all by the album's artist. */
     private fun bandcampAlbumSongs(html: String): List<MusicMetadata> {
         val album = bandcampData.firstBetween(html)?.let { runCatching { JSONObject(it) }.getOrNull() }
-        val artist = album?.optJSONObject("byArtist")?.optString("name").orEmpty()
+        val artist = album?.optJSONObject("byArtist")?.textAt("name").orEmpty()
         val list = album?.optJSONObject("track")?.optJSONArray("itemListElement")
         // One return: an empty list where none are found is the same as any empty list.
         return list.objects().mapNotNull { song ->
-            val name = song.optJSONObject("item")?.let { it.optString("name").ifBlank { null } }
+            val name = song.optJSONObject("item")?.let { it.textAt("name").ifBlank { null } }
             name?.let { MusicMetadata(it, artist) }
         }
     }
@@ -1107,7 +1109,7 @@ internal object MetadataParsers {
         }
     }
 
-    fun decodeEntities(text: String): String = entityRegex.replaceEach(text) { match ->
+    fun decodeEntities(text: String): String = ChordFinder.withoutHalves(entityRegex.replaceEach(text) { match ->
         val entity = match.groupValues[1]
         val codePoint = when {
             entity.startsWith("#x", ignoreCase = true) -> entity.drop(2).toIntOrNull(16)
@@ -1117,5 +1119,5 @@ internal object MetadataParsers {
         codePoint?.takeIf { Character.isValidCodePoint(it) }
             ?.let { String(Character.toChars(it)) }
             ?: match.value
-    }
+    })
 }

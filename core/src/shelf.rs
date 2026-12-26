@@ -1,0 +1,70 @@
+//! Files the app keeps: its settings, and what was found for songs.
+
+use crate::kept::Shelf;
+use std::fs;
+use std::io::{self, Read as _};
+use std::path::{Path, PathBuf};
+
+/// More than the app ever keeps in a file. One changed since is only read this far, which leaves it broken: as if there were none.
+const MOST_BYTES: u64 = 64 * 1024 * 1024;
+
+/// One file, written whole each time.
+pub struct FileShelf {
+    folder: PathBuf,
+    path: PathBuf,
+}
+
+impl FileShelf {
+    #[must_use]
+    pub fn new(folder: &Path, name: &str) -> Self {
+        Self { folder: folder.to_path_buf(), path: folder.join(name) }
+    }
+
+    /// Written beside it first, so stopping midway leaves what was there.
+    fn replace(&self, text: &str) -> io::Result<()> {
+        fs::create_dir_all(&self.folder)?;
+        let new = self.path.with_extension("new");
+        fs::write(&new, text)?;
+        fs::rename(new, &self.path)
+    }
+}
+
+impl Shelf for FileShelf {
+    fn read(&self) -> Option<String> {
+        let mut text = String::new();
+        fs::File::open(&self.path).ok()?.take(MOST_BYTES).read_to_string(&mut text).ok()?;
+        Some(text)
+    }
+
+    /// With no room for it, or no right to, it's only known until the app closes.
+    fn write(&self, text: &str) {
+        if let Err(error) = self.replace(text) {
+            // Only its own name, as the folder's has the person's in it.
+            eprintln!("couldn't keep {}: {error}", self.path.file_name().unwrap_or_default().display());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_written_is_read_back() -> io::Result<()> {
+        let folder = std::env::temp_dir().join(format!("crosstune-shelf-{}", std::process::id()));
+        let shelf = FileShelf::new(&folder.join("deeper"), "songs.json");
+        assert_eq!(shelf.read(), None);
+        shelf.write("one");
+        shelf.write("two");
+        assert_eq!(shelf.read().as_deref(), Some("two"));
+        assert_eq!(fs::read_dir(folder.join("deeper"))?.count(), 1);
+        // One that would fill the memory is left at that.
+        fs::File::options().write(true).open(folder.join("deeper/songs.json"))?.set_len(MOST_BYTES * 1_000)?;
+        assert_eq!(shelf.read().map(|text| text.len() as u64), Some(67_108_864));
+        // A folder where the file goes: it can't be kept, and that's no reason to stop.
+        let taken = FileShelf::new(&folder, "deeper");
+        taken.write("three");
+        assert_eq!(taken.read(), None);
+        fs::remove_dir_all(folder)
+    }
+}

@@ -1,7 +1,9 @@
 package com.astrovm.crosstune
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SyncedLyricsTest {
@@ -29,6 +31,64 @@ class SyncedLyricsTest {
     }
 
     @Test
+    fun aLineNotMatchedToATimeIsNotRushedNorRushesTheOneBefore() {
+        val unmatched = LyricLine(LyricLine.UNMATCHED_CUE, "Another line of words")
+        val first = LyricLine(1_000, "One line of words")
+        assertFalse(SyncedLyrics.rushed(listOf(unmatched, unmatched, unmatched, first)))
+        assertFalse(SyncedLyrics.rushed(listOf(unmatched, first, unmatched, first.copy(timeMs = 9_000))))
+        assertTrue(SyncedLyrics.rushed(listOf(first, first, first, unmatched)))
+    }
+
+    @Test
+    fun aTimeNoSongHasIsNone() {
+        assertEquals(listOf(LyricLine(1_000, "Kept", listOf(TimedWord(1_000, "Kept")))), SyncedLyrics.parseWordByWord("[99999999999999999999,0](0,1,0)Start\n[0,99999999999999999999](0,1,0)Length\n[0,0](99999999999999999999,1,0)Word\n[1000,0](1000,1,0)Kept"))
+        // The longest one taken, over 31 years, and one more.
+        assertEquals(listOf(1_000_000_000_000), SyncedLyrics.parseWordByWord("[1000000000000,0](0,1,0)Last\n[1000000000001,0](0,1,0)Past").map { it.timeMs })
+        for ((offset, start) in listOf("-1000000000000" to 1_000_000_001_000, "-1000000000001" to 1_000L, "${Long.MIN_VALUE}" to 1_000L, "99999999999999999999" to 1_000L)) {
+            assertEquals(offset, listOf(start), SyncedLyrics.parse("[offset:$offset]\n[00:01.00]Line").map { it.timeMs })
+        }
+    }
+
+    @Test
+    fun aLineThatOnlyMarksMusicIsBlank() {
+        fun sung(line: String) = SyncedLyrics.parse("[00:01.00]$line").single().text
+        for (mark in listOf("♪", " ♫ ♬\u3000♩", "♪♪𝓜𝓾𝓼𝓲𝓬♪♪", "♪ MUSIC ♪")) assertEquals(mark, "", sung(mark))
+        for (words in listOf("Music", "♪ Music takes me", "♪ La la ♪", "♨", "♭")) assertEquals(words, sung(words))
+        // A sheet that times each word times the mark too, which is no word to light up.
+        for (mark in listOf("<00:01.00>♪", "<00:01.00>♪ <00:01.50>Music<00:02.00> ♪")) {
+            assertEquals(mark, listOf(LyricLine(1_000, "")), SyncedLyrics.parse("[00:01.00]$mark"))
+        }
+    }
+
+    @Test
+    fun aSheetSingsNoMoreThanASongCan() {
+        // Each of its letters is two to a phone.
+        fun sheet(times: Int, length: Int) = "[00:02.00]".repeat(times) + "𠮷".repeat(length)
+        assertEquals(500, SyncedLyrics.parse(sheet(500, 1_000)).size)
+        assertEquals(emptyList<LyricLine>(), SyncedLyrics.parse(sheet(500, 1_000) + "\n[00:03.00]a"))
+        assertEquals(emptyList<LyricLine>(), SyncedLyrics.parse(sheet(10_000, 100_000)))
+        // Nor in more lines, whatever is in them.
+        assertEquals(10_000, SyncedLyrics.parse("[00:01.00]a\n".repeat(9_999) + "[00:02.00]b").size)
+        assertEquals(emptyList<LyricLine>(), SyncedLyrics.parse("[00:01.00]a\n".repeat(9_999) + "[00:02.00][00:03.00]b"))
+        assertTrue(SyncedLyrics.couldBeSung("a".repeat(1_000_000)))
+        assertFalse(SyncedLyrics.couldBeSung("a".repeat(1_000_001)))
+        assertTrue(SyncedLyrics.couldBeSung("a" + "\n".repeat(9_999)))
+        assertFalse(SyncedLyrics.couldBeSung("a" + "\n".repeat(10_000)))
+    }
+
+    @Test
+    fun noOneSingsAnAd() {
+        for (ad in listOf("More lyrics at www.lyrics.example", "HTTPS://lyrics.example", "{more at lyrics.site/u/files}", "", "\u00a0\n ")) {
+            assertFalse(ad, SyncedLyrics.couldBeSung(ad))
+            assertFalse(ad, TimingEvidence.usable(listOf(LyricLine(0, ad))))
+            assertTrue(ad, SyncedLyrics.couldBeSung("$ad\nOne line"))
+            assertTrue(ad, TimingEvidence.usable(listOf(LyricLine(0, ad), LyricLine(1, "One line"))))
+        }
+        assertTrue(SyncedLyrics.couldBeSung("Mr. Big. www"))
+        assertFalse(SyncedLyrics.isSitesAd("lyrics.example"))
+    }
+
+    @Test
     fun aLineSungTwiceIsInPlaceBothTimes() {
         // A chorus written once with both its times, the later one first.
         val lines = SyncedLyrics.parse("[00:20.00][00:05.00] Chorus\n[00:10.00] Verse")
@@ -48,6 +108,9 @@ class SyncedLyricsTest {
         assertEquals(listOf(LyricLine(10_250, "Line")), SyncedLyrics.parse("[OFFSET: -250]\n[00:10.00] Line"))
         // A broken one changes nothing.
         assertEquals(listOf(LyricLine(10_000, "Line")), SyncedLyrics.parse("[offset:soon]\n[00:10.00] Line"))
+        // So does one that goes on in the next line, and only the first counts.
+        assertEquals(listOf(LyricLine(10_000, "Line")), SyncedLyrics.parse("[offset:\n+500]\n[00:10.00] Line"))
+        assertEquals(listOf(LyricLine(9_500, "Line")), SyncedLyrics.parse("[ti: Song]\n[offset:+500]\n[offset:+900]\n[00:10.00] Line"))
         // So does one too big to count.
         assertEquals(listOf(LyricLine(10_000, "Line")), SyncedLyrics.parse("[offset:99999999999999999999]\n[00:10.00] Line"))
     }
@@ -187,6 +250,8 @@ class SyncedLyricsTest {
             [23550,120](23550,120,0)Yeah
             [27360,1290](27360,240,0)I've (27600,90,0)been (27690,360,0)tryna (28050,600,0)call
             [30000,500](30000,500,0)
+            [30500,200](30500,200,0)♪
+            [30700,300](30700,100,0)♪ (30800,200,0)Music
             [31000,0](31000,0,0)Hm
             not a line
         """.trimIndent()

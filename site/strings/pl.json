@@ -62,7 +62,7 @@
   "privacy_link": "Polityka prywatności",
   "language_label": "Język",
   "privacy_title": "Polityka prywatności Crosstune",
-  "updated": "Ostatnia aktualizacja: 14 grudnia 2026",
+  "updated": "Ostatnia aktualizacja: 26 grudnia 2026",
   "short_h2": "W skrócie",
   "short_items": [
     "Bez konta, reklam i analityki.",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "Crosstune to aplikacja na Androida od astrovm. Otwiera linki muzyczne w wybranej przez Ciebie aplikacji i pokazuje tekst tego, co grasz. Ta strona mówi, z czego korzysta aplikacja i dokąd to trafia."
+      "Crosstune to aplikacja od astrovm na Androida, komputery i iPhone'a. Otwiera linki muzyczne w wybranej przez Ciebie aplikacji i pokazuje tekst tego, co grasz. Ta strona mówi, z czego korzysta aplikacja i dokąd to trafia."
     ],
     [
       "h2",
@@ -120,7 +120,7 @@
     ],
     [
       "p",
-      "Tytuł i wykonawca utworu trafiają do LRCLIB, YouTube Music, NetEase Cloud Music, Letras i Genius po tekst, do Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total i ChordWiki po akordy, do Apple, by znaleźć oryginał coveru, oraz do UtaTen po odczyty japońskiego utworu. Wiersze, które tłumaczysz, trafiają do Google Translate lub MyMemory, a wyszukiwane słowo do nich albo do Wiktionary. Gdy jesteś zalogowany w ChatGPT, wyszukiwane słowo trafia do OpenAI razem ze swoim wierszem. Bez ChatGPT albo gdy jego odpowiedź jest pusta lub zawiedzie, japońskie słowo, które słownik aplikacji ma z pokazanym odczytem, trafia do tłumacza zamiast tego jako angielskie znaczenie tego odczytu, a inne słowa trafiają jak dotąd. Zależy to od języka, na który tłumaczysz, a nie od języka aplikacji: przy tłumaczeniu na angielski za to słowo nic nie trafia do tłumacza, a na japoński trafia jak dotąd. Teksty, które są już w Twoim języku, nie są wysyłane. Odczyty są liczone na Twoim telefonie. ChordWiki otwiera się w ukrytej stronie przeglądarki, która uruchamia swoje skrypty, może zapisywać pliki cookie w pamięci przeglądarki aplikacji i może łączyć się z Cloudflare i Google. Japoński słownik z Maven Central pobiera się raz, w sieci bez limitu danych, a model mowy z Hugging Face pobiera się raz, w sieci bez limitu danych albo w sieci taryfowej, jeśli o to poprosisz."
+      "Tytuł i wykonawca utworu trafiają do LRCLIB, YouTube Music, NetEase Cloud Music, Letras i Genius po tekst, do Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total i ChordWiki po akordy, do Apple, by znaleźć oryginał coveru, oraz do UtaTen po odczyty japońskiego utworu. Gdy otwierasz utwór z linku do YouTube, do YouTube Music trafia też identyfikator filmu, po tekst tego filmu. Wiersze, które tłumaczysz, trafiają do Google Translate lub MyMemory, a wyszukiwane słowo do nich albo do Wiktionary. Gdy jesteś zalogowany w ChatGPT, wyszukiwane słowo trafia do OpenAI razem ze swoim wierszem. Bez ChatGPT albo gdy jego odpowiedź jest pusta lub zawiedzie, japońskie słowo, które słownik aplikacji ma z pokazanym odczytem, trafia do tłumacza zamiast tego jako angielskie znaczenie tego odczytu, a inne słowa trafiają jak dotąd. Zależy to od języka, na który tłumaczysz, a nie od języka aplikacji: przy tłumaczeniu na angielski za to słowo nic nie trafia do tłumacza, a na japoński trafia jak dotąd. Teksty, które są już w Twoim języku, nie są wysyłane. Odczyty są liczone na Twoim telefonie. ChordWiki otwiera się w ukrytej stronie przeglądarki, która uruchamia swoje skrypty, może zapisywać pliki cookie w pamięci przeglądarki aplikacji i może łączyć się z Cloudflare i Google. Japoński słownik z Maven Central pobiera się raz, w sieci bez limitu danych, a model mowy z Hugging Face pobiera się raz, w sieci bez limitu danych albo w sieci taryfowej, jeśli o to poprosisz."
     ],
     [
       "p",
@@ -180,11 +180,19 @@
     ],
     [
       "h2",
+      "Na komputerze lub iPhonie"
+    ],
+    [
+      "p",
+      "Crosstune na komputery i na iPhone'a odczytuje linki, znajduje utwory i teksty, tłumaczy wersy i rozpoznaje utwory za pomocą usług wymienionych powyżej i wysyła im to samo. Nie ma tam akordów, kart do ćwiczeń, ChatGPT ani zgłoszeń problemów, więc nic w związku z nimi nie wychodzi. Ustawienia i to, co znaleziono, zostają na urządzeniu. Na komputerze aplikacja widzi, który utwór gra, przez systemowe sterowanie multimediami, a na Macu w Spotify i Muzyce. Na iPhonie widzi, co odtwarza aplikacja Muzyka, jeśli na to pozwolisz. Tytuł i wykonawca utworu trafiają do usług z tekstami, jak wyżej, a także do Deezera i Apple, żeby znaleźć okładkę. Gdy przeglądarka lub odtwarzacz multimedialny odtwarza film z YouTube lub YouTube Music, aplikacja na komputery może też wysłać do YouTube Music identyfikator tego filmu, żeby znaleźć jego własny tekst. Wiersz, który aplikacja na pewno rozpoznaje jako Twój język, nie jest wysyłany do tłumaczenia. Wiersz, którego nie rozpozna, jest wysyłany, nawet jeśli jest w Twoim języku. Po otwarciu, najwyżej raz dziennie, aplikacja na komputery pyta też GitHub o numer swojej najnowszej wersji."
+    ],
+    [
+      "h2",
       "Rozszerzenie przeglądarki"
     ],
     [
       "p",
-      "Rozszerzenie do Chrome, Edge, Brave i Firefoksa działa tylko na obsługiwanych stronach muzycznych. W przypadku Spotify wysyła tytuł i nazwę wykonawcy do ListenBrainz i odczytuje publiczne strony utworów w Spotify. W pozostałych przypadkach wysyła te dane do tych samych serwisów co aplikacja. Tylko gdy panel tekstu jest otwarty, wysyła je też do LRCLIB, YouTube Music, NetEase Cloud Music, Letras i Genius. Tak jak aplikacja, dla wykonawcy w TIDAL, którego Deezer nie rozstrzyga, wysyła adres linku do wykonawcy i jego identyfikator MusicBrainz do MusicBrainz, oraz maksymalnie trzy kody ISRC nagrań do TIDAL. Gdy tłumaczenie jest włączone w panelu, wiersze trafiają do Google Translate lub MyMemory. Wiersz, który przeglądarka na pewno rozpoznaje jako Twój język, nie jest wysyłany. Wiersz, którego nie rozpozna, jest wysyłany, nawet jeśli jest w Twoim języku. Alfabet łaciński jest liczony w Twojej przeglądarce. Jego ustawienia zostają w przeglądarce i nic nie wysyła deweloperowi."
+      "Rozszerzenie do Chrome, Edge, Brave i Firefoksa działa tylko na obsługiwanych stronach muzycznych. W przypadku Spotify wysyła tytuł i nazwę wykonawcy do ListenBrainz i MusicBrainz oraz odczytuje publiczne strony Spotify. W pozostałych przypadkach wysyła te dane do tych samych serwisów co aplikacja. Tylko gdy panel tekstu jest otwarty, wysyła je też do LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple i Deezer. W YouTube i YouTube Music wysyła też do YouTube Music identyfikator odtwarzanego filmu, po tekst tego filmu. Aby ocenić, czy utwór jest instrumentalny, może też wysłać do Apple identyfikator wykonawcy w Apple Music. Aby znaleźć utwór w Spotify, YouTube lub YouTube Music, może też wysłać do Deezer, MusicBrainz i Apple te same identyfikatory i kody sklepów co aplikacja na Androida. Tak jak aplikacja, dla wykonawcy w TIDAL, którego Deezer nie rozstrzyga, wysyła adres linku do wykonawcy i jego identyfikator MusicBrainz do MusicBrainz, oraz maksymalnie trzy kody ISRC nagrań do TIDAL. Gdy tłumaczenie jest włączone w panelu, wiersze trafiają do Google Translate lub MyMemory. Wiersz, który przeglądarka na pewno rozpoznaje jako Twój język, nie jest wysyłany. Wiersz, którego nie rozpozna, jest wysyłany, nawet jeśli jest w Twoim języku. Alfabet łaciński jest liczony w Twojej przeglądarce. Jego ustawienia zostają w przeglądarce i nic nie wysyła deweloperowi."
     ],
     [
       "h2",

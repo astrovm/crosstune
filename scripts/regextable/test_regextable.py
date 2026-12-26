@@ -61,18 +61,19 @@ class RegexTableTest(unittest.TestCase):
         self.assertEqual("3 rows differ", said[-1])
 
     def test_the_kept_table_makes_the_kotlin_the_app_and_tests_read(self):
-        # PhoneRegexTable.kt and PhoneRegexSets.kt are made from android-37.tsv: made again, they're the same.
-        app, tests = self.work / "PhoneRegexTable.kt", self.work / "PhoneRegexSets.kt"
+        # PhoneRegexTable.kt, PhoneRegexSets.kt and table.rs are made from android-37.tsv: made again, they're the same.
+        app, tests, core = self.work / "PhoneRegexTable.kt", self.work / "PhoneRegexSets.kt", self.work / "table.rs"
         with contextlib.redirect_stdout(io.StringIO()):
-            regextable.generate(regextable.TABLES / "android-37.tsv", app, tests)
+            regextable.generate(regextable.TABLES / "android-37.tsv", app, tests, core)
+        self.assertEqual(regextable.RUST.read_text(encoding="utf-8"), core.read_text(encoding="utf-8"))
         self.assertEqual(regextable.KOTLIN.read_text(encoding="utf-8"), app.read_text(encoding="utf-8"))
         self.assertEqual(regextable.TEST_KOTLIN.read_text(encoding="utf-8"), tests.read_text(encoding="utf-8"))
 
     def test_sets_are_taken_from_their_rows_or_what_a_row_leaves_out(self):
-        app, tests = self.work / "app.kt", self.work / "tests.kt"
+        app, tests, core = self.work / "app.kt", self.work / "tests.kt", self.work / "table.rs"
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            regextable.generate(self.written("t.tsv", TABLE), app, tests)
+            regextable.generate(self.written("t.tsv", TABLE), app, tests, core)
         made = app.read_text(encoding="utf-8")
         self.assertIn('internal const val PHONE_ENGINE = "ICU 1.0, Android 9, API 28"', made)
         self.assertIn('internal const val PHONE_SPACE = "9-d,20"', made)

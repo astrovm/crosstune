@@ -1,0 +1,645 @@
+//! Which recording of a song a title or an album says it is: a part, a live take, a new performance.
+
+use super::rows::{Row, part_on_album};
+use super::same::{
+    SHOWN_MS, album_key, disco_album_key, is_by_the_artist, is_same_album, is_same_recording_length, is_titled, link_length, within,
+};
+use crate::Song;
+use crate::names::{bare_title, narrow_name, same, same_version, with_guests, without_edition_tag};
+use crate::notes::word_list;
+use crate::services::ItemType;
+use crate::takes::{
+    Take, album_versions, in_tags, in_tags_by, is_live_tag, live_at_end, loose, names_disco, names_only_live, names_unplugged_show,
+    requests_disco, says_another, says_another_besides_live, says_another_than_live, says_live, says_live_on_album,
+};
+use crate::text::delimiters::{CLOSES, DASHES, OPENS};
+use crate::text::{is_blank, is_digit, is_letter, letter_at, letter_before, normalize, trim};
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
+/// These labels name a new performance, even when it runs as long as the original.
+static RERECORDINGS: LazyLock<[String; 2]> = LazyLock::new(|| ["From THE FIRST TAKE", "重生版"].map(normalize));
+const LIVE_ALBUM_STARTS: [&str; 3] = ["live at ", "live in ", "live from "];
+/// What Apple Music adds to a release named after its song.
+const RELEASE_KINDS: [&str; 2] = [" - single", " - ep"];
+const NEUTRAL_NOTES: [&str; 4] = ["mono", "stereo", "original", "album version"];
+const REMASTERS: [&str; 4] = ["remaster", "remastered", "remasterizado", "remasterizada"];
+
+/// The takes an unplugged concert is, whichever of them it says.
+const OF_A_CONCERT: [Take; 2] = [Take::Live, Take::Acoustic];
+
+/// How a song's name says a take that its album can say in other words: an unplugged concert is a live one, whichever it says,
+/// and "(Instrumentals)" are each an "(Instrumental)".
+const SAID_OF_A_SONG: [(Take, &str); 4] = [
+    (Take::Live, " Live Unplugged"),
+    (Take::Instrumental, " Instrumental"),
+    (Take::Demo, " Demo"),
+    (Take::ACappella, " Acapella Acappella"),
+];
+
+/// Whether an album of `title` by `artist` says it's a live one: by a live note, "Live at ...", an unplugged concert's name,
+/// or a live word and nothing else, as "En Vivo" is. Not when that's the title's own name too: "Live" on "Live" is a single
+/// named after its song, in wide letters or with a sign, "Live™", too, as "Live in Harmony" on "Live in Harmony - Single" is.
+pub(super) fn is_live_album(album: &str, title: &str, artist: &str) -> bool {
+    let album = trim(album).to_lowercase();
+    if !album_versions(&album).is_empty() {
+        return false;
+    }
+    let named = RELEASE_KINDS.iter().find_map(|kind| album.strip_suffix(kind)).unwrap_or(&album);
+    let is_the_title = || normalize(&narrow_name(&bare_title(named))) == normalize(&narrow_name(&bare_title(title)));
+    let starts_live = || LIVE_ALBUM_STARTS.iter().any(|start| album.starts_with(start));
+    says_live(&album) || names_unplugged_show(&album, artist) || (names_only_live(&album) || starts_live()) && !is_the_title()
+}
+
+/// A live album as a link names it, with its edition: "Hits (Live) (2019 Remaster)".
+pub(super) fn is_live_release(album: &str, title: &str, artist: &str) -> bool {
+    is_live_album(album, title, artist) || is_live_album(&without_edition_tag(album), title, artist)
+}
+
+/// The takes an album says its songs are: live, by its name or a tag, or karaoke, a remix or another, by a tag. An unplugged
+/// concert is both live and acoustic, as its rows may be tagged "(Live)", "(Unplugged)" or "(アンプラグド)".
+pub(super) fn takes_of_album(album: &str, title: &str, artist: &str) -> BTreeSet<Take> {
+    let mut takes = album_versions(album);
+    let is_live_on_album = says_live_on_album(album);
+    if is_live_on_album || is_live_album(album, title, artist) {
+        takes.insert(Take::Live);
+    }
+    if names_unplugged_show(trim(album), artist) || is_live_on_album && in_tags(album, true).contains(&Take::Acoustic) {
+        takes.insert(Take::Acoustic);
+    }
+    takes
+}
+
+/// The same, and live too when a tag says so beside another take, as "Hits (Live) (Instrumental)" does. Elsewhere a live remix is a
+/// remix, so a store's album of them excuses no live row.
+fn all_takes_of_album(album: &str, title: &str, artist: &str) -> BTreeSet<Take> {
+    let mut takes = takes_of_album(album, title, artist);
+    takes.extend(in_tags(album, false).into_iter().filter(|take| *take == Take::Live));
+    takes
+}
+
+pub(super) fn is_karaoke_album(album: &str) -> bool {
+    word_list(album).iter().any(|word| word == "karaoke")
+}
+
+/// The takes a row says it is, by its tags and by its album.
+pub(super) fn row_takes(name: &str, album: &str, artist: &str, artists: &[&str]) -> BTreeSet<Take> {
+    let is_live = is_live_album(album, name, artist);
+    let mut takes = in_tags_by(name, artists, true);
+    if (is_live || takes.contains(&Take::Live)) && is_karaoke_album(album) {
+        takes.insert(Take::Karaoke);
+    }
+    if is_live {
+        takes.insert(Take::Live);
+    }
+    takes.extend(album_versions(album));
+    takes
+}
+
+/// Whether a title says it's this take, so a row that is it may be the song. A loose "Remix" excuses only a remix; a word
+/// such as "mix" alone still leaves the kind open.
+pub(super) fn excuses(title: &str, take: Take) -> bool {
+    let tags = in_tags(title, true);
+    let has_other = tags.iter().any(|&tag| tag != Take::Live);
+    if take == Take::Live {
+        return says_live(title) && !has_other;
+    }
+    if has_other {
+        return tags.contains(&take);
+    }
+    let loose = loose(title);
+    loose.contains(&take) || loose.is_empty() && says_another_besides_live(title)
+}
+
+/// A title with a tag, or a word, that says it's a take of the song and not the song itself, in any script.
+pub(super) fn says_take(title: &str) -> bool {
+    says_live(title) || says_another(title).is_some() || says_another_besides_live(title)
+}
+
+pub(super) fn names_take(title: &str, take: Take) -> bool {
+    in_tags(title, true).contains(&take) || take == Take::Live && says_live(title)
+}
+
+/// A live link's rows are live: only a version the link doesn't say itself, "Song (Live Remix)", is another.
+pub(super) fn is_another_than_the_live_link(name: &str, song: &Song) -> bool {
+    !says_another_than_live(&song.title) && says_another_than_live(name)
+}
+
+/// Whether a name is another version than the live take a live link names.
+pub(super) fn adds_a_version_to_a_live_link(name: &str, song: &Song) -> bool {
+    says_live(&song.title) && is_another_than_the_live_link(name, song)
+}
+
+/// The note of a remaster, and only that: "2009 Remaster".
+fn is_remaster(words: &[String]) -> bool {
+    words.iter().any(|word| REMASTERS.contains(&word.as_str()))
+}
+
+/// The song's name with a live note and nothing else: no remix, no re-recording, as "Song - Live" is.
+pub(super) fn is_only_a_live_take(row: &Row, title: &str) -> bool {
+    let bare = bare_title(&row.name);
+    let notes = normalize(&format!("{}{}", row.name, row.album()));
+    // A live remaster on an unmarked album does not rule out the named fallback. Its length also belongs to another edition.
+    let is_remastered_live = row.is_live()
+        && !is_live_album(row.album(), &row.name, row.artist())
+        && is_remaster(&word_list(row.name.strip_prefix(bare.as_str()).unwrap_or(&row.name)));
+    same(&bare, title)
+        && !is_remastered_live
+        && !says_another_besides_live(&row.name)
+        && RERECORDINGS.iter().all(|label| !notes.contains(label.as_str()))
+}
+
+/// Whether a title says a live take, each note read on its own so a guest credit cannot hide a later recording label. None
+/// when it has a note that says something else.
+pub(super) fn title_says_live(name: &str) -> Option<bool> {
+    // A line break at the end that trimming leaves, U+0085, would stay after the bare title and hide its notes.
+    let title = name.trim_matches(|letter: char| is_blank(letter) || letter.is_control());
+    let base = bare_title(title);
+    let mut at = title.starts_with(base.as_str()).then_some(base.len())?;
+    let mut live = false;
+    while let Some(letter) = letter_at(title, at) {
+        if is_blank(letter) {
+            at += letter.len_utf8();
+            continue;
+        }
+        let bracket = OPENS.iter().position(|&open| open == letter);
+        let end = note_end(title, at, bracket)?;
+        let note = &title[at..end];
+        let label = note.trim_matches(|letter| !(is_letter(letter) || is_digit(letter))).to_lowercase();
+        let is_guest = || {
+            let has_dash = note.char_indices().any(|(place, _)| is_spaced_dash(title, at + place));
+            bracket.is_some() && !trim(&with_guests("", note)).is_empty() && !has_dash
+        };
+        if is_live_tag(&label) && says_another(&format!("({label})")) == Some(Take::Live) {
+            live = true;
+        } else if !is_guest() && !is_neutral_note(&label) {
+            return None;
+        }
+        at = end;
+    }
+    Some(live)
+}
+
+fn note_end(title: &str, at: usize, bracket: Option<usize>) -> Option<usize> {
+    let after = at + letter_at(title, at).map_or(0, char::len_utf8);
+    if let Some(kind) = bracket {
+        return title[after..].find(CLOSES[kind]).map(|close| after + close + CLOSES[kind].len_utf8());
+    }
+    if !is_spaced_dash(title, at) {
+        return None;
+    }
+    let next = title[after..].char_indices().find(|&(place, letter)| OPENS.contains(&letter) || is_spaced_dash(title, after + place));
+    Some(next.map_or(title.len(), |(place, _)| after + place))
+}
+
+fn is_spaced_dash(title: &str, at: usize) -> bool {
+    letter_at(title, at).is_some_and(|dash| {
+        DASHES.contains(&dash)
+            && letter_before(title, at).is_some_and(is_blank)
+            && letter_at(title, at + dash.len_utf8()).is_some_and(is_blank)
+    })
+}
+
+fn is_neutral_note(label: &str) -> bool {
+    let words = word_list(label);
+    let is_year = |word: &str| word.len() == 4 && word.chars().all(is_digit);
+    NEUTRAL_NOTES.contains(&label) || is_remaster(&words) && words.iter().all(|word| REMASTERS.contains(&word.as_str()) || is_year(word))
+}
+
+/// A part of a longer song, "Song Pt. 2".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct NumberedPart {
+    pub(super) title: String,
+    pub(super) number: String,
+}
+
+/// The part a title says it is at its end.
+pub(super) fn numbered_part(title: &str) -> Option<NumberedPart> {
+    let text = title.trim_end_matches(|letter| is_blank(letter) || CLOSES.contains(&letter) || letter == '»');
+    let before = text.trim_end_matches(|letter: char| letter.is_ascii_digit());
+    if before.len() == text.len() {
+        return roman_part(text);
+    }
+    let number = text[before.len()..].trim_start_matches('0');
+    part_with_label(before, if number.is_empty() { "0" } else { number })
+}
+
+fn part_with_label(before: &str, number: &str) -> Option<NumberedPart> {
+    let before = before.trim_end_matches(is_blank);
+    let before = before.strip_suffix('.').unwrap_or(before);
+    let name = before.trim_end_matches(is_letter);
+    let label = &before[name.len()..];
+    if !label.eq_ignore_ascii_case("part") && !label.eq_ignore_ascii_case("pt") {
+        return None;
+    }
+    let title = name.trim_end_matches(|letter| is_blank(letter) || OPENS.contains(&letter) || ",:«".contains(letter));
+    Some(NumberedPart { title: title.to_string(), number: number.to_string() })
+}
+
+/// A localized title may spell the same part with a Unicode Roman numeral after its name.
+fn roman_part(title: &str) -> Option<NumberedPart> {
+    let numeral = title.chars().next_back()?;
+    let number = match numeral {
+        'Ⅰ'..='Ⅻ' => u32::from(numeral) - u32::from('Ⅰ') + 1,
+        'ⅰ'..='ⅻ' => u32::from(numeral) - u32::from('ⅰ') + 1,
+        _ => return None,
+    }
+    .to_string();
+    let before = &title[..title.len() - numeral.len_utf8()];
+    let ends = |letter: char| is_blank(letter) || OPENS.contains(&letter);
+    part_with_label(before, &number)
+        .or_else(|| before.ends_with(ends).then(|| NumberedPart { title: before.trim_end_matches(ends).to_string(), number }))
+}
+
+pub(super) fn numbered_part_before_notes(title: &str) -> Option<NumberedPart> {
+    numbered_part(title).or_else(|| numbered_part(&bare_title(title)))
+}
+
+/// Whether two titles are the same part, which each can spell with Part or Pt.
+pub(super) fn is_same_part(wanted: Option<&NumberedPart>, other: Option<&NumberedPart>) -> bool {
+    wanted
+        .zip(other)
+        .is_some_and(|(wanted, other)| !wanted.title.is_empty() && wanted.number == other.number && same(&wanted.title, &other.title))
+}
+
+/// What a link's title asks for besides the song.
+#[derive(Debug)]
+pub(super) struct Recording {
+    pub(super) live: bool,
+    pub(super) part: Option<NumberedPart>,
+    title: String,
+    /// A live remix asks for both labels. Neither the concert alone nor a different live arrangement will do.
+    arrangement: Option<BTreeSet<Take>>,
+    /// The takes only the link's album says it is: "Song" on "Hits (Live)". The studio recording has the same name, and often lasts
+    /// as long, so a row has to say one of them, by its name or its album.
+    on_album: BTreeSet<Take>,
+    /// That album's name, with how a song's own name says those takes.
+    album: String,
+}
+
+/// Whether a row says it's this part of the song, by its name or its album, or a video by any of its names.
+pub(super) fn part_said(part: &NumberedPart, row: &Row, is_video: bool) -> bool {
+    let is_it = |other: Option<NumberedPart>| is_same_part(Some(part), other.as_ref());
+    if is_video {
+        return row.titles().iter().any(|name| is_it(numbered_part_before_notes(name)));
+    }
+    is_it(numbered_part_before_notes(&row.name)) || is_it(row.part_on_album())
+}
+
+/// Whether a store's song, album or artist is named as what's asked for. A song whose link's album alone says it's a take,
+/// "Song" on "Hits (Live)", may say it in its name too, and has to say it there or by its own album. A blank album is one the
+/// store doesn't say.
+pub(super) fn is_titled_on(song: &Song, name: &str, album: &str, artist: &str) -> bool {
+    if song.item != ItemType::Track {
+        return is_titled(song, name, "");
+    }
+    let recording = Recording::of_link(song);
+    (is_titled(song, name, "") || recording.is_titled_as_the_album(song, name))
+        && (album.chars().all(is_blank) || recording.is_the_albums_take(name, album, artist))
+}
+
+/// The takes only a link's album says its song is, so a store may name another recording by the same name.
+pub(super) fn takes_by_its_album(song: &Song) -> BTreeSet<Take> {
+    if song.item == ItemType::Track { Recording::of_link(song).on_album } else { BTreeSet::new() }
+}
+
+/// The same, by one of its artists.
+pub(super) fn matches_on(song: &Song, name: &str, album: &str, artist: &str, length: Option<u64>) -> bool {
+    is_titled_on(song, name, album, artist) && is_by_the_artist(song, artist, length)
+}
+
+/// Whether a store's song is the one on the link's live album, by an album the store doesn't say is live: "Song" on "Hits" for
+/// "Song" on "Hits (Live)". Only as long as the link's, to the second it's shown to, as the studio's may have those names too.
+pub(super) fn is_on_its_unmarked_album(song: &Song, name: &str, album: &str, artist: &str, length: Option<u64>) -> bool {
+    takes_by_its_album(song) == BTreeSet::from([Take::Live])
+        && is_titled(song, name, "")
+        && is_by_the_artist(song, artist, length)
+        && link_length(song).is_some_and(|wanted| within(length, wanted, SHOWN_MS))
+        && song.album.as_deref().is_some_and(|own| is_same_album(&bare_title(own), &bare_title(album)) && says_no_more(album, own))
+        && takes_of_album(album, name, artist).is_empty()
+}
+
+/// Whether an album's tags, but for its edition, are all the `other`'s too: not "Hits (Studio Version)" for "Hits (Live)".
+fn says_no_more(album: &str, other: &str) -> bool {
+    let tags = |name: &str| {
+        let (name, bare) = (trim(name), bare_title(name));
+        normalize(name.strip_prefix(bare.as_str()).unwrap_or(name))
+    };
+    tags(other).contains(&tags(&without_edition_tag(album)))
+}
+
+/// Whether a title says it's a take, and not only its album.
+fn says_a_take(title: &str) -> bool {
+    says_live(title) || says_another(title).is_some()
+}
+
+/// The takes of a title that says it's live and something else too.
+pub(super) fn live_arrangement(title: &str) -> Option<BTreeSet<Take>> {
+    Some(in_tags(title, true)).filter(|takes| takes.len() > 1 && takes.contains(&Take::Live))
+}
+
+impl Recording {
+    pub(super) fn of(title: &str) -> Self {
+        let title = trim(title);
+        let (live, part, arrangement) = (live_at_end(title), numbered_part(title), live_arrangement(title));
+        Self { live, part, title: normalize(title), arrangement, on_album: BTreeSet::new(), album: String::new() }
+    }
+
+    /// The same, with what the link's album says when its title says nothing. A word of the title that can be in a song's own
+    /// name, as in "Piano Man", only says the take it names.
+    pub(super) fn of_link(song: &Song) -> Self {
+        let named = Self::of(&song.title);
+        let Some(album) = song.album.as_ref().filter(|_| !says_a_take(&song.title)) else { return named };
+        let said = loose(&song.title);
+        let on_album: BTreeSet<Take> = all_takes_of_album(album, &song.title, &song.artist).difference(&said).copied().collect();
+        let words = on_album.iter().filter_map(|take| Some(SAID_OF_A_SONG.iter().find(|(said, _)| said == take)?.1));
+        let album = std::iter::once(album.as_str()).chain(words).collect();
+        Self { on_album, album, ..named }
+    }
+
+    /// Whether the link's album says it's another take than a live one, which a live row isn't.
+    pub(super) fn is_another_take_by_its_album(&self) -> bool {
+        self.on_album.iter().any(|take| *take != Take::Live)
+    }
+
+    /// Whether a title says what only the link's album does: "Song (Live)" for "Song" on "Hits (Live)".
+    pub(super) fn is_titled_as_the_album(&self, song: &Song, title: &str) -> bool {
+        !self.on_album.is_empty() && same_version(title, &song.title, &self.album)
+    }
+
+    /// Whether a name or its album says the takes the link's album does, when only that says some, and its album no more: not
+    /// "Hits (Acoustic) (Instrumental)" for "Hits (Acoustic)", nor the other way, though a concert is live and acoustic alike. A name
+    /// that says one itself may be on an album of others, as "Song (Live)" on "Song (Remix)" is.
+    fn is_the_albums_take(&self, name: &str, album: &str, artist: &str) -> bool {
+        if self.on_album.is_empty() {
+            return true;
+        }
+        let theirs = all_takes_of_album(album, name, artist);
+        let is_said = |take: &&Take| names_take(name, **take) || theirs.contains(take);
+        let (concert, others): (Vec<&Take>, Vec<&Take>) = self.on_album.iter().partition(|take| OF_A_CONCERT.contains(take));
+        let mut more = theirs.difference(&self.on_album).filter(|take| concert.is_empty() || !OF_A_CONCERT.contains(take));
+        (concert.is_empty() || concert.iter().any(is_said))
+            && others.iter().all(is_said)
+            && (says_a_take(name) || more.all(|take| loose(name).contains(take)))
+    }
+
+    /// Whether a name and its album say no new performance the link doesn't.
+    pub(super) fn is_no_rerecording(&self, name: &str, album: &str) -> bool {
+        let labels = normalize(&format!("{name} {album}"));
+        RERECORDINGS.iter().all(|label| !labels.contains(label.as_str()) || self.title.contains(label.as_str()))
+    }
+
+    /// Whether a row whose name can't be read against the link's says it's no other recording.
+    pub(super) fn may_be(&self, row: &Row) -> bool {
+        self.is_no_rerecording(&row.name, row.album()) && self.is_the_albums_take(&row.name, row.album(), row.artist())
+    }
+
+    /// Whether a result is the recording asked for. `full` is all of its name, when `name` is one of those it goes by.
+    pub(super) fn is(&self, name: &str, album: &str, artist: &str, full: &str) -> bool {
+        let is_the_part = self.part.as_ref().is_none_or(|part| {
+            numbered_part_before_notes(name).or_else(|| part_on_album(name, album)).is_some_and(|theirs| theirs.number == part.number)
+        });
+        self.arrangement.as_ref().is_none_or(|takes| *takes == row_takes(full, album, artist, &[artist]))
+            && self.is_no_rerecording(full, album)
+            && is_the_part
+            && (!self.live || says_live(name) || is_live_album(album, name, artist))
+            && self.is_the_albums_take(name, album, artist)
+    }
+
+    pub(super) fn is_row(&self, row: &Row) -> bool {
+        self.is(&row.name, row.album(), row.artist(), &row.name)
+    }
+
+    /// Whether the link asks for a new performance, and a name says it too.
+    pub(super) fn is_the_same_rerecording(&self, name: &str) -> bool {
+        let name = normalize(name);
+        RERECORDINGS.iter().any(|label| self.title.contains(label.as_str()) && name.contains(label.as_str()))
+    }
+
+    /// The same for a video, by any of the names in its title.
+    pub(super) fn is_video(&self, row: &Row) -> bool {
+        row.titles().iter().any(|name| self.is(name, "", row.artist(), &row.name))
+    }
+}
+
+pub(super) fn asks_for_disco(song: &Song) -> bool {
+    requests_disco(&song.title) || song.album.as_deref().is_some_and(requests_disco)
+}
+
+/// Whether a link is to a disco version, which can rule out opening a row, not using it as evidence.
+#[derive(Debug)]
+pub(super) struct Disco {
+    pub(super) named: bool,
+    /// The song's name without the note its title has.
+    pub(super) title: Option<String>,
+    /// The same of its album.
+    pub(super) album: Option<String>,
+    length: Option<u64>,
+}
+
+impl Disco {
+    pub(super) fn of(song: &Song) -> Self {
+        let title = Some(&song.title).filter(|title| song.item == ItemType::Track && requests_disco(title));
+        Self {
+            named: asks_for_disco(song),
+            title: title.map(|title| disco_album_key(title)).filter(|title| !title.is_empty()),
+            album: song.album.as_deref().filter(|album| requests_disco(album)).map(disco_album_key),
+            length: link_length(song),
+        }
+    }
+
+    pub(super) fn is_titled(&self, name: &str) -> bool {
+        requests_disco(name) && self.title.as_ref() == Some(&disco_album_key(name))
+    }
+
+    pub(super) fn is_on_album(&self, name: &str) -> bool {
+        requests_disco(name) && self.album.as_ref() == Some(&disco_album_key(name))
+    }
+
+    pub(super) fn marks(row: &Row, video: bool) -> bool {
+        names_disco(&row.name) || !video && names_disco(row.album())
+    }
+
+    pub(super) fn allows(&self, row: &Row, video: bool) -> bool {
+        if self.title.is_some() {
+            return Self::marks(row, video) || requests_disco(&row.name);
+        }
+        self.named
+            || !Self::marks(row, video)
+            || self.length.is_some_and(|wanted| is_same_recording_length(row.length.filter(|&length| length > 0), wanted))
+    }
+
+    /// For a link that names no disco take, the row without the note that's nearest the link, within 3 seconds of it, over a
+    /// marked one listed first; not when a marked row is nearer. Only allowed rows come here, and a marked row is allowed only
+    /// by the link's length, so there's always one.
+    pub(super) fn unmarked_as_long<'r>(&self, rows: &[&'r Row]) -> Option<&'r Row> {
+        let wanted = self.length?;
+        let away = |row: &Row| row.length.map_or(u64::MAX, |length| length.abs_diff(wanted));
+        let unmarked = rows.iter().filter(|row| !Self::marks(row, false) && is_same_recording_length(row.length, wanted));
+        let nearest = unmarked.min_by_key(|row| away(row)).copied()?;
+        (!rows.iter().any(|row| Self::marks(row, false) && away(row) < away(nearest))).then_some(nearest)
+    }
+
+    /// Whether a song row's own video, the same one in the videos, says it's a disco take the link isn't.
+    pub(super) fn marks_its_video(&self, row: &Row, videos: &[Row]) -> bool {
+        !self.named && videos.iter().any(|video| video.id == row.id && !self.allows(video, true))
+    }
+}
+
+/// The two ways two albums' names are compared: as named, and then without their "(2019 Remaster)".
+pub(super) fn album_keys(name: &str) -> [String; 2] {
+    [album_key(name), album_key(&without_edition_tag(name))]
+}
+
+/// Whether the song is its album's title track. The store may add an edition to the album alone; a different take, such as
+/// "(Live)", still matters.
+pub(super) fn is_title_track(album: &str, song: &str) -> bool {
+    if album_keys(album).iter().zip(&album_keys(song)).any(|(album, song)| album == song) {
+        return true;
+    }
+    let bare = bare_title(album);
+    let note = normalize(trim(album).strip_prefix(bare.as_str()).unwrap_or(trim(album)));
+    album_key(&bare) == album_key(song) && matches!(note.as_str(), "deluxe" | "deluxeedition")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::rows::tests::row;
+    use super::*;
+
+    #[test]
+    fn a_title_says_its_live_by_its_notes_one_by_one() {
+        for (title, live) in [
+            (" Song (Live)\u{85}", Some(true)),
+            ("Song", Some(false)),
+            ("Song (Live) (Mono) - 2011 Remaster", Some(true)),
+            ("Song - Live - Mono", Some(true)),
+            ("Song (feat. Guest) [Live]", Some(true)),
+            ("Song (feat. Guest)", Some(false)),
+            ("Song (feat. Guest - Live)", None),
+            ("Song (Live) (Karaoke)", None),
+            ("Song (Live Remix)", None),
+            ("Song (Live Demo)", None),
+            ("Song (Live) (Remaster Demo)", None),
+            ("Song (Live) (2011)", None),
+            ("Song (feat. Jay-Z)", Some(false)),
+            ("Song (feat. Guest -Live)", Some(false)),
+            ("Song (feat. Guest- Live)", Some(false)),
+            ("Song (feat. A B C)", Some(false)),
+            ("Song - Live (Mono)", Some(true)),
+            ("Song —Live", None),
+            ("Song (Live) (Remaster 10)", None),
+        ] {
+            assert_eq!(title_says_live(title), live, "{title}");
+        }
+    }
+
+    #[test]
+    fn a_live_take_is_only_that_when_no_note_says_another_recording() {
+        let is_only_live = |name, line| is_only_a_live_take(&row(name, line, None), "Song");
+        assert!(is_only_live("Song (Live)", "Band • Album"));
+        assert!(is_only_live("Song", "Band • Album"));
+        assert!(is_only_live("Song (Live) [2009 Remaster]", "Band • Live at the Hall"));
+        assert!(!is_only_live("Song (Live) [2009 Remaster]", "Band • Album"));
+        assert!(!is_only_live("Song (Live) (Acoustic)", "Band • Album"));
+        assert!(!is_only_live("Other (Live)", "Band • Album"));
+        assert!(!is_only_live("Song (Live) - From THE FIRST TAKE", "Band • Album"));
+    }
+
+    #[test]
+    fn a_part_is_a_name_and_a_number_however_theyre_written() {
+        for (title, part) in [
+            ("Song: Part 02", Some(("Song", "2"))),
+            ("Song «Pt. 0»", Some(("Song", "0"))),
+            ("Song (pt 11)", Some(("Song", "11"))),
+            ("Song Ⅰ", Some(("Song", "1"))),
+            ("Song (Ⅻ)", Some(("Song", "12"))),
+            ("Song Part ⅲ", Some(("Song", "3"))),
+            ("Song ⅳ", Some(("Song", "4"))),
+            ("SongⅣ", None),
+            ("Song 2", None),
+            ("Song Part 2 [Live]", Some(("Song", "2"))),
+        ] {
+            let found = numbered_part_before_notes(title);
+            assert_eq!(found.as_ref().map(|part| (part.title.as_str(), part.number.as_str())), part, "{title}");
+        }
+    }
+
+    #[test]
+    fn two_titles_are_the_same_part_by_name_and_number() {
+        let same_part = |one, other| is_same_part(numbered_part(one).as_ref(), numbered_part(other).as_ref());
+        assert!(same_part("Song Pt. 2", "Song (Part 2)"));
+        for other in ["Song Pt. 3", "Other Pt. 2", "Song"] {
+            assert!(!same_part("Song Pt. 2", other), "{other}");
+        }
+        assert!(!same_part("Pt. 2", "Pt. 2"));
+        let Some(second) = numbered_part("Song Pt. 2") else { panic!("no part") };
+        assert!(part_said(&second, &row("Song", "Band • Song (Part 2)", None), false));
+        assert!(!part_said(&second, &row("Song", "Band • Song (Part 2)", None), true));
+        assert!(part_said(&second, &row("Band - Song Pt. 2", "Band", None), true));
+        assert!(!part_said(&second, &row("Song Pt. 3", "Band", None), false));
+        assert!(part_said(&second, &row("Song Pt. 2", "Band", None), false));
+    }
+
+    #[test]
+    fn a_new_performance_is_one_the_link_and_the_name_both_say() {
+        let is_it = |link, name| Recording::of(link).is_the_same_rerecording(name);
+        assert!(is_it("Song - From THE FIRST TAKE", "Song / From The First Take"));
+        assert!(!is_it("Song - From THE FIRST TAKE", "Song"));
+        assert!(!is_it("Song", "Song - From THE FIRST TAKE"));
+        assert!(!is_it("Song - From THE FIRST TAKE", "Song 重生版"));
+    }
+
+    #[test]
+    fn a_stores_song_says_the_take_the_links_album_does() {
+        let on = |album: &str, item| Song { album: Some(album.to_string()), ..Song::of(item, "Song", "Band") };
+        let (live, studio) = (on("Hits (Live)", ItemType::Track), on("Hits", ItemType::Track));
+        for (name, album, is_live, is_studio) in [
+            ("Song", "Hits (Live)", true, true),
+            ("Song", "Live at the Hall", true, true),
+            ("Song", "Hits", false, true),
+            ("Song", " ", true, true),
+            ("Song (Live)", "Best", true, false),
+            ("Song (Live)", "", true, false),
+            ("Song (Remix)", "Hits (Live)", false, false),
+            ("Other", "Hits (Live)", false, false),
+        ] {
+            assert_eq!(is_titled_on(&live, name, album, "Band"), is_live, "{name} on {album}");
+            assert_eq!(is_titled_on(&studio, name, album, "Band"), is_studio, "{name} on {album}");
+        }
+        assert!(matches_on(&live, "Song", "Hits (Live)", "Band", None));
+        assert!(!matches_on(&live, "Song", "Hits (Live)", "Another", None));
+        assert!(!matches_on(&live, "Song", "Hits", "Band", None));
+        let named = |title: &str, album: &str| takes_by_its_album(&Song { album: Some(album.to_string()), ..Song::new(title, "Band") });
+        assert_eq!([&live, &studio, &on("Hits (Live)", ItemType::Album)].map(|song| takes_by_its_album(song).len()), [1, 0, 0]);
+        // A word of the song's own name says nothing of a take it doesn't name.
+        for (title, album, takes) in [
+            ("Piano Man", "Hits (Live)", vec![Take::Live]),
+            ("Piano Man", "Hits (Instrumental)", vec![Take::Instrumental]),
+            ("Song Remix", "Hits (Remix)", vec![]),
+            ("Song Remix", "Hits (Live)", vec![Take::Live]),
+            ("Song (Remix)", "Hits (Live)", vec![]),
+            ("Song (Live)", "Hits (Remix)", vec![]),
+            ("Live Forever", "Hits (Live)", vec![Take::Live]),
+        ] {
+            assert_eq!(named(title, album).into_iter().collect::<Vec<Take>>(), takes, "{title} on {album}");
+        }
+        // An album is only its name.
+        assert!(is_titled_on(&on("Hits (Live)", ItemType::Album), "Song", "Hits", "Band"));
+    }
+
+    #[test]
+    fn a_title_track_is_on_an_album_of_its_name_or_its_deluxe_edition() {
+        for (album, is_it) in [
+            ("Song", true),
+            ("Song (2019 Remaster)", true),
+            ("Song (Deluxe)", true),
+            ("Song (Deluxe Edition)", true),
+            ("Song (Live)", false),
+            ("Other", false),
+            ("Other (Deluxe)", false),
+        ] {
+            assert_eq!(is_title_track(album, "Song"), is_it, "{album}");
+        }
+    }
+}

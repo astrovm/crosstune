@@ -30,7 +30,7 @@ internal class Translator(
      * the day's translations.
      */
     suspend fun translate(lines: List<String>, target: String): List<String?>? {
-        val words = lines.filter(::worthTranslating).distinct()
+        val words = lines.filter(::hasWords).distinct()
         val found = mutableMapOf<String, String>()
         // Google's, kept or asked now; for the lines it can't do, e.g. offline or turned away, MyMemory's.
         val done = translated(words, found, { "$GOOGLE|$target|$it" }) { missing, onFound -> google(missing, target, onFound) } ||
@@ -63,8 +63,6 @@ internal class Translator(
         }
     }
 
-    private fun worthTranslating(line: String) = line.any(Char::isLetter)
-
     /**
      * [line] with the spoken Korean the services read as other words written out, as a lyric
      * sings it: "암만 봐도" ("no matter how I look") came back about cancer, 암.
@@ -95,7 +93,7 @@ internal class Translator(
         // Google at times answers a line with nothing, and asked again, translates it. Still
         // nothing, it's left for the next time it's asked.
         val blank = found.indices.filter { found[it].isBlank() }
-        if (blank.isNotEmpty()) googleRows(blank.map { batch[it] }, AUTO, target)?.let { again -> blank.forEachIndexed { at, i -> found[i] = again[at].first } }
+        if (blank.isNotEmpty()) answeredOr(null) { googleRows(blank.map { batch[it] }, AUTO, target) }?.let { again -> blank.forEachIndexed { at, i -> found[i] = again[at].first } }
         batch.forEachIndexed { i, line -> if (found[i].isNotBlank()) onFound(line, found[i]) }
         return true
     }
@@ -109,7 +107,7 @@ internal class Translator(
         // A batch always has a line, so a row to read.
         val language = rows.groupingBy { it.second }.eachCount().maxBy { it.value }.key
         val mixed = if (language == ENGLISH || language == target) emptyList()
-        else batch.indices.filter { i -> rows[i].second == ENGLISH && letters[i].any { it.code > LATIN_1 && it.isLetter() } }
+        else batch.indices.filter { i -> rows[i].second == ENGLISH && letters[i].codePoints().anyMatch { it > LATIN_1 && Character.isLetter(it) } }
         // Pidgin and English around a Yoruba word in a song mostly in English are taken for English
         // too: "Keep it moving, rọra baddie" stays so.
         val yoruba = batch.indices.filter { it !in mixed && rows[it].second == ENGLISH && target != YORUBA && yorubaLetters.containsMatchIn(letters[it]) }
@@ -132,9 +130,12 @@ internal class Translator(
         if (rows.length() != lines.size) return null
         return List(lines.size) { i ->
             val row = rows.optJSONArray(i)
-            if (row != null) row.getString(0).trim() to row.optString(1) else rows.getString(i).trim() to source
+            if (row != null) row.said(0) to row.said(1) else rows.said(i) to source
         }
     }
+
+    /** What's said at [index], or nothing for a null, which isn't the word "null". */
+    private fun JSONArray.said(index: Int): String = (opt(index) as? String).orEmpty().trim()
 
     /**
      * MyMemory takes up to [MYMEMORY_BYTES] at a time and keeps lines apart, so lines go in batches,
@@ -166,13 +167,31 @@ internal class Translator(
             .addQueryParameter("q", text)
             .addQueryParameter("langpair", "Autodetect|$target")
             .build()
-        val json = JSONObject(call(Request.Builder().url(url).get().build()))
+        val request = Request.Builder().url(url).get().build()
+        val (answered, body) = client.newCall(request).answer(ioDispatcher) { it.isSuccessful to it.body.stringAtMost() }
+        val json = JSONObject(body)
         // Words already in [target] are refused rather than given back, so they're given back here.
         if (json.optString("responseDetails").contains(SAME_LANGUAGE, ignoreCase = true)) return text.split("\n")
         // Out of the day's translations, it says so with a status other than 200, and "translates" into that notice.
-        if (json.optInt("responseStatus") != 200 || json.optBoolean("quotaFinished")) return null
-        val translated = json.getJSONObject("responseData").getString("translatedText")
-        return translated.split("\n").map { HtmlCompat.fromHtml(it, HtmlCompat.FROM_HTML_MODE_LEGACY).toString().trim() }
+        if (!answered || json.optInt("responseStatus") != 200 || json.opt("quotaFinished") == true) return null
+        val translated = json.getJSONObject("responseData").opt("translatedText") as? String ?: return null
+        return translated.split("\n").map { row ->
+            // A line of a song stays one, whatever tags break it.
+            val html = withLooseBrackets(row).replace(NAMED_GAP, " ")
+            HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_LEGACY).split('\n', '\t', ' ').filter(String::isNotEmpty).joinToString(" ").trim()
+        }
+    }
+
+    /**
+     * [row] of a page with each "<" that starts no tag written out: whatever follows one would go
+     * with it, as if in a tag that never ends, so "Te <3" would be read as "Te".
+     */
+    private fun withLooseBrackets(row: String): String {
+        val parts = row.split('<')
+        return parts.first() + parts.drop(1).joinToString("") { part ->
+            val startsTag = part.removePrefix("/").take(1).hasLatin() && '>' in part
+            (if (startsTag) "<" else "&lt;") + part
+        }
     }
 
     /**
@@ -222,6 +241,9 @@ internal class Translator(
         /** Letters Yoruba writes and English doesn't, e.g. "ọmọ", "ṣé". */
         private val yorubaLetters = phoneRegex("[ẹọṣẸỌṢ]")
 
+        /** A line break or a tab as a page can write it, which [HtmlCompat] leaves out, making one word of the two around it. */
+        private val NAMED_GAP = phoneRegex("&(?:#0*(?:9|10|13)|#[xX]0*[9aAdD]|Tab|NewLine)(?![0-9a-zA-Z]);?")
+
         /** The last of the letters English borrows, as in café and Pérignon. */
         private const val LATIN_1 = 0xFF
 
@@ -237,9 +259,13 @@ internal class Translator(
          * there when that's one of [AppLanguage.translationTags], e.g. "es-ES", else the language's first.
          */
         fun languageOf(locale: Locale): String {
-            val language = if (locale.language == "in") "id" else locale.language
-            // Traditional Chinese is written in Taiwan, Hong Kong and Macao.
-            val region = if (language == "zh" && (locale.script == "Hant" || locale.country in setOf("HK", "MO"))) "TW" else locale.country
+            val language = AppLanguage.codeOf(locale.language)
+            // Traditional Chinese is written in Taiwan, Hong Kong and Macao, unless its script says otherwise.
+            val region = if (language != "zh") locale.country else when (locale.script) {
+                "Hant" -> "TW"
+                "Hans" -> "CN"
+                else -> if (locale.country in setOf("HK", "MO")) "TW" else locale.country
+            }
             val regional = "$language-$region"
             return if (regional in AppLanguage.translationTags) regional else AppLanguage.translationTag(language) ?: language
         }

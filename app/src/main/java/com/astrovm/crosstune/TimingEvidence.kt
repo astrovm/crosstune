@@ -4,7 +4,7 @@ package com.astrovm.crosstune
 internal object TimingEvidence {
     /** Impossible times aren't useful even when the words and recording name match. */
     fun usable(lines: List<LyricLine>, durationMs: Long? = null): Boolean =
-        lines.isNotEmpty() && lines.any { it.text.isNotBlank() } && lines.all { line ->
+        lines.any { SyncedLyrics.isSungLine(it.text) } && lines.all { line ->
             line.timeMs >= 0 && (durationMs == null || line.text.isBlank() || line.timeMs < durationMs) &&
                 (line.endMs == null || line.endMs >= line.timeMs) &&
                 line.words.all { it.timeMs >= line.timeMs && (line.endMs == null || it.timeMs <= line.endMs) } &&

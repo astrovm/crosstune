@@ -1,0 +1,302 @@
+//! When what a service found is the song, album or artist asked for: the same name, by the same lead, as long.
+
+use crate::Song;
+use crate::names::{artists, artists_of, band_name, bare_title, lead_inside, same_version, whole_artist, without_guests, words_match};
+use crate::services::ItemType;
+use crate::takes::without_disco_note;
+use crate::text::delimiters::Pairs;
+use crate::text::{bracket_tags, is_blank, is_letter, narrow, normalize};
+use std::collections::{BTreeSet, HashSet};
+use unicode_script::{Script, UnicodeScript};
+
+/// How far another release of a song, such as a remaster or a video's, may be from its length.
+pub(super) const SAME_LENGTH_MS: u64 = 8_000;
+/// How far apart two lengths of one recording may be.
+pub(super) const SAME_RECORDING_MS: u64 = 3_000;
+/// How far a row's length, shown to the second, may be from the recording's, rounded either way.
+pub(super) const SHOWN_MS: u64 = 1_000;
+
+/// How long the link says its song is, if it says: a length of 0 is a link that didn't.
+pub(super) fn link_length(song: &Song) -> Option<u64> {
+    song.length_ms.filter(|&length| length > 0)
+}
+
+/// Whether `time` is known and no more than `ms` from `wanted`.
+pub(super) fn within(time: Option<u64>, wanted: u64, ms: u64) -> bool {
+    time.is_some_and(|time| time.abs_diff(wanted) <= ms)
+}
+
+pub(super) fn is_same_recording_length(time: Option<u64>, wanted: u64) -> bool {
+    within(time, wanted, SAME_RECORDING_MS)
+}
+
+/// Whether what's found is as long as the song, when its length is known; any is, when it isn't.
+pub(super) fn is_as_long(song: &Song, length: Option<u64>) -> bool {
+    link_length(song).is_none_or(|wanted| within(length, wanted, SAME_LENGTH_MS))
+}
+
+/// What a search found under the song's name, with those as long as the song first, each in the order found, as the same name
+/// is often on an edit or another mix of it.
+pub(super) fn as_long_first<T>(song: &Song, found: Vec<T>, length: impl Fn(&T) -> Option<u64>) -> Vec<T> {
+    let (mut as_long, others): (Vec<T>, Vec<T>) = found.into_iter().partition(|one| is_as_long(song, length(one)));
+    as_long.extend(others);
+    as_long
+}
+
+pub(super) fn has_several_recordings(lengths: &[u64]) -> bool {
+    lengths.iter().max().zip(lengths.iter().min()).is_some_and(|(longest, shortest)| longest - shortest > SAME_RECORDING_MS)
+}
+
+fn some_letter(letter: char) -> Option<Script> {
+    // The app reads a letter past U+FFFF as the two halves it's kept in, and neither is a letter.
+    Some(letter).filter(|&letter| is_letter(letter) && letter <= '\u{ffff}').map(|letter| letter.script())
+}
+
+/// Whether a name has a letter that isn't Latin.
+pub(super) fn is_in_another_script(name: &str) -> bool {
+    let latin = [Script::Latin, Script::Common, Script::Inherited, Script::Unknown];
+    name.chars().filter(|&letter| is_letter(letter)).any(|letter| !latin.contains(&letter.script()))
+}
+
+/// Whether some name of `one` and of `other` is in the same script, so the two can be told apart. A name with no letters of
+/// a script of its own, "112", is written as Latin credits write it: it isn't "Band" or "702", but it may be a name written
+/// in Han elsewhere. Leads that are all signs, "!!!", are told apart from any: another writing of them is rare.
+fn are_in_one_script(one: &BTreeSet<String>, other: &BTreeSet<String>) -> bool {
+    // A sign more than one script writes with, as the long vowel mark "ー", says nothing of which script a name is in.
+    let own = |name: &String| {
+        let own: HashSet<Script> =
+            name.chars().filter_map(some_letter).filter(|script| !matches!(script, Script::Common | Script::Inherited)).collect();
+        if own.is_empty() { HashSet::from([Script::Latin]) } else { own }
+    };
+    let scripts = |names: &BTreeSet<String>| names.iter().flat_map(own).collect::<HashSet<Script>>();
+    let (ours, theirs) = (scripts(one), scripts(other));
+    ours.is_empty() || theirs.is_empty() || !ours.is_disjoint(&theirs)
+}
+
+/// The artists of a credit before its guests: "Band" of "Band feat. Guest", "112" of "112 feat. Guest".
+pub(super) fn lead_artists(credit: &str, whole: Option<&str>) -> BTreeSet<String> {
+    artists_of(&without_guests(credit), whole)
+}
+
+/// Each lead artist of a credit on its own, without the joined whole credit when it lists several.
+fn individual_leads(credit: &str) -> BTreeSet<String> {
+    let lead = without_guests(credit);
+    let mut names = artists(&lead);
+    if names.len() > 1 {
+        names.remove(&whole_artist(&lead));
+    }
+    names
+}
+
+/// A lead in another script is let by only when no known length contradicts the link by more than 3 seconds.
+fn could_be_another_script(wanted: Option<u64>, found: Option<u64>) -> bool {
+    wanted.zip(found.filter(|&found| found > 0)).is_none_or(|(wanted, found)| is_same_recording_length(Some(found), wanted))
+}
+
+/// The artists a song is known by.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Wanted {
+    pub(super) all: BTreeSet<String>,
+    leads: BTreeSet<String>,
+    /// Those credited alone.
+    solo: BTreeSet<String>,
+    script_leads: BTreeSet<String>,
+}
+
+impl Wanted {
+    pub(super) fn of<'c>(credits: impl IntoIterator<Item = &'c str>, whole: Option<&str>) -> Self {
+        let mut wanted = Self::default();
+        for credit in credits {
+            let names = artists_of(credit, whole);
+            if names.len() == 1 {
+                wanted.solo.extend(names.iter().cloned());
+            }
+            wanted.all.extend(names);
+            wanted.leads.extend(lead_artists(credit, whole));
+            wanted.script_leads.extend(individual_leads(credit));
+        }
+        wanted
+    }
+
+    /// Whether a credit shares an artist with these that leads both, unless one side credits a solo artist: a guest both
+    /// credits share, "Other Band feat. Guest" for "Band feat. Guest", is another band's song. Unless the unshared leads
+    /// share no script, as "米津玄師" and "Kenshi Yonezu", and the lengths agree. The credit holds `whole`, where known, as
+    /// one name.
+    pub(super) fn shares_lead(&self, credit: &str, whole: Option<&str>, wanted: Option<u64>, found: Option<u64>) -> bool {
+        let theirs = artists_of(credit, whole);
+        let shared: BTreeSet<String> = theirs.intersection(&self.all).cloned().collect();
+        if shared.is_empty() {
+            return false;
+        }
+        if theirs.len() == 1 || !shared.is_disjoint(&self.solo) {
+            return true;
+        }
+        let leads = lead_artists(credit, whole);
+        if shared.iter().any(|name| leads.contains(name) && self.leads.contains(name)) {
+            return true;
+        }
+        let without_shared = |names: &BTreeSet<String>| names.difference(&shared).cloned().collect::<BTreeSet<String>>();
+        could_be_another_script(wanted, found)
+            && !are_in_one_script(&without_shared(&individual_leads(credit)), &without_shared(&self.script_leads))
+    }
+}
+
+/// Whether what's found by this name is what's asked for by its artist. With no artist to check, as for a Google link that
+/// only names the song, any song of that name would do, so none is taken for it: it's searched for instead.
+pub(super) fn is_by_the_artist(song: &Song, artist: &str, length: Option<u64>) -> bool {
+    song.item == ItemType::Artist || Wanted::of([song.artist.as_str()], None).shares_lead(artist, None, link_length(song), length)
+}
+
+pub(super) fn is_titled(song: &Song, name: &str, album: &str) -> bool {
+    same_version(&song.title, name, album) && (song.item != ItemType::Album || album_signs(&song.title) == album_signs(name))
+}
+
+/// Whether something found is what's asked for: the same name and at least one artist in common, so remixes, covers and
+/// deluxe editions don't win by rank. Whole names are compared: "Sia" isn't "Asia".
+pub(super) fn matches(song: &Song, name: &str, artist: &str, length: Option<u64>) -> bool {
+    is_titled(song, name, "") && is_by_the_artist(song, artist, length)
+}
+
+/// The same words, and an artist of the song's, or a lead's name written inside a lead's: "Randy" for "Randy Nota Loca". A
+/// guest that is not a solo credit still leads neither, unless the leads are in different scripts and the length fits.
+pub(super) fn matches_loosely(song: &Song, name: &str, artist: &str, length: Option<u64>) -> bool {
+    let (theirs, ours) = (artists(artist), artists(&song.artist));
+    if ours.is_empty() || !words_match(name, &song.title) || !lead_inside(artist, &song.artist) {
+        return false;
+    }
+    if theirs.len() == 1 || ours.len() == 1 || lead_inside(&without_guests(artist), &without_guests(&song.artist)) {
+        return true;
+    }
+    let unshared =
+        |credit: &str| individual_leads(credit).into_iter().filter(|name| !(theirs.contains(name) && ours.contains(name))).collect();
+    could_be_another_script(link_length(song), length) && !are_in_one_script(&unshared(artist), &unshared(&song.artist))
+}
+
+/// Whether `name` is one of the song's artists, as the account an upload is on.
+pub(super) fn is_one_of_the_artists(song: &Song, name: &str) -> bool {
+    let band = band_name(&song.artist);
+    !artists_of(name, band.as_deref()).is_disjoint(&artists_of(&song.artist, band.as_deref()))
+}
+
+/// The song's credit before its guests as one name, when one of `credits`, of candidates found to be the song, is credited to
+/// all of it: a service crediting "AC/DC" whole says it's one band, not an "AC" and a "DC". A known band needs no such
+/// evidence. Otherwise "X/Y" may credit two artists, and a row by either is theirs. Guests aren't part of it: a guest's song
+/// is often credited to its lead alone, and that's the lead's, not a part's.
+pub(super) fn whole_credit<C: AsRef<str>>(song: &Song, credits: impl IntoIterator<Item = C>) -> Option<String> {
+    band_name(&song.artist).or_else(|| {
+        let lead = without_guests(&song.artist);
+        let whole = whole_artist(&lead);
+        let is_whole = !whole.is_empty() && credits.into_iter().any(|credit| whole_artist(&without_guests(credit.as_ref())) == whole);
+        is_whole.then_some(lead)
+    })
+}
+
+/// Of `found`, those whose artist holds all of `whole`, when it's one name. Then a "DC"'s song of the same name is no "AC/DC"
+/// song. One whose leads are in another script may be all of it written another way, so it stays.
+pub(super) fn of_whole_credit<T>(found: Vec<T>, whole: Option<&str>, artist: impl Fn(&T) -> String) -> Vec<T> {
+    let Some(whole) = whole else { return found };
+    let name = whole_artist(whole);
+    let holds_it = |one: &T| {
+        let credit = artist(one);
+        artists_of(&credit, Some(whole)).contains(&name)
+            || !are_in_one_script(&lead_artists(&credit, None), &BTreeSet::from([name.clone()]))
+    };
+    found.into_iter().filter(holds_it).collect()
+}
+
+/// The same, with those that open first: one by all of the credit with no link may come before the one that said so.
+pub(super) fn opening_first<T>(found: Vec<T>, whole: Option<&str>, opens: impl Fn(&T) -> bool, artist: impl Fn(&T) -> String) -> Vec<T> {
+    if whole.is_none() {
+        return found;
+    }
+    let mut kept = of_whole_credit(found, whole, artist);
+    kept.sort_by_key(|one| !opens(one));
+    kept
+}
+
+/// The same, with the credit read as one name from those of `found` that open: as long as the song, with what opens them. A
+/// song of another length isn't the link's, and one with no link can't open: neither can rule out the one that can.
+pub(super) fn by_whole_credit<T>(song: &Song, found: Vec<T>, opens: impl Fn(&T) -> bool, artist: impl Fn(&T) -> String) -> Vec<T> {
+    let whole = whole_credit(song, found.iter().filter(|one| opens(one)).map(&artist));
+    opening_first(found, whole.as_deref(), opens, artist)
+}
+
+/// Whether a credit is to a part of the song's, with all of it known as one name: it shares a name with it, without holding
+/// all of it, as "Bea" for "Ann/Bea". One in another script shares none.
+pub(super) fn is_credited_to_a_part(song: &Song, credit: &str, whole: Option<&str>) -> bool {
+    whole.is_some_and(|whole| {
+        !artists(credit).is_disjoint(&artists(&song.artist)) && !artists_of(credit, Some(whole)).contains(&whole_artist(whole))
+    })
+}
+
+/// An album's name as two services' are compared. The signs in a name like "÷ (Deluxe)" stay: the edition alone would put it
+/// on "+ (Deluxe)" too.
+pub(crate) fn album_key(name: &str) -> String {
+    album_signs(name) + &normalize(name)
+}
+
+/// The same, whatever way its disco note is written.
+pub(super) fn disco_album_key(name: &str) -> String {
+    album_signs(name) + &without_disco_note(name)
+}
+
+pub(super) fn is_same_album(one: &str, other: &str) -> bool {
+    album_key(one) == album_key(other)
+}
+
+fn album_signs(name: &str) -> String {
+    let title = bare_title(&narrow(name));
+    if !normalize(&title).is_empty() {
+        return String::new();
+    }
+    // Stores can print a minus as a dash, and a heart as either text or emoji.
+    let kept = title.chars().filter(|&letter| !is_blank(letter) && !matches!(letter, '\u{fe0e}' | '\u{fe0f}'));
+    kept.map(|letter| if matches!(letter, '−' | '–') { '-' } else { letter }).chain([':']).collect()
+}
+
+/// Brackets of any kind a title uses.
+static ANY_BRACKETS: Pairs =
+    Pairs { opens: &['(', '[', '（', '【', '「', '『', '［'], closes: &[')', ']', '）', '】', '」', '』', '］'] };
+
+/// `name` with what's in brackets put as a space: "Song (An Endless Song (1987))" is "Song  ".
+pub(super) fn outside_brackets(name: &str) -> String {
+    let mut kept = String::with_capacity(name.len());
+    let mut from = 0;
+    for tag in bracket_tags(name, &ANY_BRACKETS) {
+        kept.push_str(&name[from..tag.start]);
+        kept.push(' ');
+        from = tag.end;
+    }
+    kept.push_str(&name[from..]);
+    kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names<const N: usize>(names: [&str; N]) -> BTreeSet<String> {
+        BTreeSet::from(names.map(str::to_string))
+    }
+
+    #[test]
+    fn a_name_is_in_the_scripts_of_its_letters() {
+        for (name, is_latin) in [("Band", true), ("112", true), ("ー", true), ("愛", false), ("१", true), ("𠮷", true)] {
+            assert_eq!(are_in_one_script(&names([name]), &names(["Artist"])), is_latin, "{name}");
+        }
+        assert!(are_in_one_script(&names(["愛", "Band"]), &names(["Artist"])));
+        assert!(are_in_one_script(&names([]), &names(["愛"])));
+    }
+
+    #[test]
+    fn a_loose_match_is_by_a_lead_or_by_an_artist_credited_alone() {
+        let is_it = |credit: &str, found: &str| matches_loosely(&Song::new("Song", credit), "Song", found, None);
+        assert!(is_it("Randy Nota Loca", "Randy"));
+        assert!(is_it("Ann feat. Randy", "Randy"));
+        assert!(is_it("Randy", "Ann feat. Randy"));
+        assert!(!is_it("Ann feat. Randy", "Bea feat. Randy"));
+        assert!(is_it("Ann feat. Randy", "愛 feat. Randy"));
+        assert!(!is_it("Ann", "Bea"));
+        assert!(!is_it("", "Bea"));
+    }
+}

@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,18 +83,13 @@ class HistoryStoreTest {
             targets.associate { target ->
                 target.key to when (type) {
                     ItemType.ALBUM, ItemType.PLAYLIST -> if (target.matchService == MusicService.TIDAL) tidalAlbumsVersion else albumsVersion
-                    ItemType.TRACK -> when (target.matchService) {
-                        MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE -> YOUTUBE_SEARCH_MATCH_VERSION
-                        MusicService.TIDAL -> MATCH_VERSION
-                        MusicService.SPOTIFY -> 33
-                        else -> BASE_MATCH_VERSION
-                    }
+                    ItemType.TRACK -> SONG_MATCH_VERSION
                     ItemType.ARTIST -> if (target.matchService == MusicService.TIDAL) tidalArtistsVersion else BASE_MATCH_VERSION
                 }
             }
         }
         // The artist rules apply to every destination, past every kind's own floor.
-        assertEquals(listOf(32, 39, 32, 32), listOf(MATCH_VERSION, YOUTUBE_SEARCH_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
+        assertEquals(listOf(40, 32, 32), listOf(SONG_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
         store.replace(entries)
         // Kept now, each stays.
         assertEquals(entries, HistoryStore(preferences).load())
@@ -128,7 +124,7 @@ class HistoryStoreTest {
         val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         val kept = stored.getJSONObject(0).getJSONObject("destinations")
         assertEquals(listOf(36, 36, 32), answers.keys.map { kept.getJSONObject(it).getInt("matcher") })
-        assertEquals(32, stored.getJSONObject(1).getJSONObject("destinations").getJSONObject("TIDAL").getInt("matcher"))
+        assertEquals(SONG_MATCH_VERSION, stored.getJSONObject(1).getJSONObject("destinations").getJSONObject("TIDAL").getInt("matcher"))
         for (version in listOf(32, 35)) {
             listOf("DEEZER", "TIDAL").forEach { kept.getJSONObject(it).put("matcher", version) }
             preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
@@ -137,6 +133,24 @@ class HistoryStoreTest {
             assertEquals(expected, loaded.first().destinationLinks.mapValues { it.value.olderMatcher })
             assertEquals(answers, loaded.last().destinationLinks)
         }
+    }
+
+    @Test
+    fun aDeezerSongsTidalLinkIsKeptOnlyFromWhenItsOwnEditionCounted() {
+        val tidal = MusicService.TIDAL.name
+        val song = entry(1).copy(destinationLinks = mapOf(tidal to PreparedLink("https://tidal.com/browse/track/1", exact = true, matchingEnabled = true)))
+        store.add(song)
+        val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        fun kept(version: Int): PreparedLink? {
+            stored.getJSONObject(0).getJSONObject("destinations").getJSONObject(tidal).put("matcher", version)
+            preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
+            return HistoryStore(preferences).load().single().destinationLinks[tidal]
+        }
+        // Before, it could be the opposite edition's.
+        assertNull(kept(31))
+        // It opens while its new lookup can't answer.
+        assertEquals(song.destinationLinks.getValue(tidal).copy(olderMatcher = 32), kept(32))
+        assertEquals(song.destinationLinks.getValue(tidal), kept(SONG_MATCH_VERSION))
     }
 
     @Test
@@ -152,25 +166,27 @@ class HistoryStoreTest {
     }
 
     @Test
-    fun aYouTubeSearchMissOnAFrontendIsLookedUpAgain() {
-        // Metrolist opens YouTube Music and NewPipe YouTube: the YouTube Music search found both. NewPipe's SoundCloud didn't.
-        val music = Destination.Alternative(Frontend.METROLIST).key
-        val video = Destination.Alternative(Frontend.NEWPIPE).key
-        val other = Destination.Alternative(Frontend.NEWPIPE_SOUNDCLOUD).key
+    fun aSongMissedAnywhereIsLookedUpAgain() {
+        // A song of a live album may be found now on every service, and in the apps that play a service's music.
+        val keys = MusicService.entries.map { it.name } +
+            listOf(Frontend.METROLIST, Frontend.NEWPIPE, Frontend.NEWPIPE_SOUNDCLOUD).map { Destination.Alternative(it).key }
         val miss = PreparedLink("https://example.com/search", exact = false, matchingEnabled = true)
-        val original = entry(1).copy(destinationLinks = mapOf(music to miss, video to miss, other to miss))
-        store.add(original)
+        // One that wasn't looked for, and one of no service Crosstune knows, stay as they are.
+        val off = miss.copy(matchingEnabled = false)
+        val original = entry(1).copy(destinationLinks = keys.associateWith { miss } + ("NO_SERVICE" to miss))
+        val unlooked = entry(2).copy(destinationLinks = mapOf(MusicService.APPLE_MUSIC.name to off))
+        val artist = entry(3, type = ItemType.ARTIST).copy(destinationLinks = mapOf(MusicService.APPLE_MUSIC.name to miss))
+        store.replace(listOf(original, unlooked, artist))
         val saved = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
-        val destinations = saved.getJSONObject(0).getJSONObject("destinations")
-        val previous = YOUTUBE_SEARCH_MATCH_VERSION - 1
-        for (key in listOf(music, video)) destinations.getJSONObject(key).put("matcher", previous)
+        val previous = SONG_MATCH_VERSION - 1
+        for (at in 0 until saved.length()) {
+            val destinations = saved.getJSONObject(at).getJSONObject("destinations")
+            destinations.keys().forEach { destinations.getJSONObject(it).put("matcher", previous) }
+        }
         preferences.edit { putString(HistoryStore.KEY_HISTORY, saved.toString()) }
 
-        val older = miss.copy(olderMatcher = previous)
-        assertEquals(
-            original.copy(destinationLinks = mapOf(music to older, video to older, other to miss)),
-            HistoryStore(preferences).load().single()
-        )
+        val older = keys.associateWith { miss.copy(olderMatcher = previous) } + ("NO_SERVICE" to miss)
+        assertEquals(listOf(original.copy(destinationLinks = older), unlooked, artist), HistoryStore(preferences).load())
     }
 
     @Test
@@ -229,8 +245,8 @@ class HistoryStoreTest {
         val floors = listOf(HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, FIRST_TIDAL_ARTIST_MATCH_VERSION)
         assertEquals(floors.sorted().distinct(), floors)
         assertTrue(BASE_MATCH_VERSION < floors.first() || BASE_MATCH_VERSION > floors.last())
-        assertTrue(MATCH_VERSION >= BASE_MATCH_VERSION)
-        assertEquals(MATCH_VERSION, old.getJSONObject(1).getJSONObject("destinations").getJSONObject(service).getInt("matcher"))
+        assertTrue(SONG_MATCH_VERSION >= BASE_MATCH_VERSION)
+        assertEquals(SONG_MATCH_VERSION, old.getJSONObject(1).getJSONObject("destinations").getJSONObject(service).getInt("matcher"))
         storedArtist.put("matcher", 18)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         // Kept, marked as the older matcher's, so it opens only while its new lookup can't answer.
@@ -280,7 +296,7 @@ class HistoryStoreTest {
         assertEquals(listOf(album, song, unsaid), HistoryStore(preferences).load())
         val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         fun matcher(index: Int) = stored.getJSONObject(index).getJSONObject("destinations").getJSONObject(tidal).getInt("matcher")
-        assertEquals(tidalAlbumsVersion to MATCH_VERSION, matcher(0) to matcher(1))
+        assertEquals(tidalAlbumsVersion to SONG_MATCH_VERSION, matcher(0) to matcher(1))
         // Past the version albums were first kept at, as one kept there, by its link, didn't count its edition yet.
         assertTrue(HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION > HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
 
@@ -856,7 +872,7 @@ class HistoryStoreTest {
     private fun savedWithSpotifysWords(artist: String = "Daft Punk • Recommended for you", title: String = "Technologic") =
         """{"service":"RECOGNIZED_SONG","type":"TRACK","id":"${searchFor(title, artist)}","url":"${searchFor(title, artist)}",
           "title":"$title","artist":"$artist","tracks":[],"length":284000,"destinations":{"YOUTUBE_MUSIC":
-          {"url":"https://music.youtube.com/watch?v=wrongsong00","exact":true,"matchingEnabled":true,"matcher":$YOUTUBE_SEARCH_MATCH_VERSION}}}"""
+          {"url":"https://music.youtube.com/watch?v=wrongsong00","exact":true,"matchingEnabled":true,"matcher":$SONG_MATCH_VERSION}}}"""
 
     private fun searchFor(title: String, artist: String) =
         "https://www.google.com/search?q=$title%20by%20${artist.replace(" ", "%20").replace("•", "%E2%80%A2")}#length=284000"

@@ -62,7 +62,7 @@
   "privacy_link": "隱私政策",
   "language_label": "語言",
   "privacy_title": "Crosstune 隱私政策",
-  "updated": "最後更新：2026年12月14日",
+  "updated": "最後更新：2026年12月26日",
   "short_h2": "簡要說明",
   "short_items": [
     "沒有帳號、廣告或資料分析。",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "Crosstune 是由 astrovm 開發的 Android 應用程式，可以在你選擇的應用程式中開啟音樂連結，並顯示你正在播放的歌曲的歌詞。本頁說明應用程式會使用哪些資訊，以及這些資訊會傳送到哪裡。"
+      "Crosstune 是由 astrovm 開發的應用程式，適用於 Android、電腦和 iPhone，可以在你選擇的應用程式中開啟音樂連結，並顯示你正在播放的歌曲的歌詞。本頁說明應用程式會使用哪些資訊，以及這些資訊會傳送到哪裡。"
     ],
     [
       "h2",
@@ -120,7 +120,7 @@
     ],
     [
       "p",
-      "歌曲的標題和藝人會傳送到 LRCLIB、YouTube Music、網易雲音樂、Letras 和 Genius 來尋找歌詞，傳送到 Ultimate Guitar、Cifra Club、LaCuerda、U-FRET、J-Total 和 ChordWiki 來尋找和弦，傳送到 Apple 來尋找翻唱歌曲的原曲，傳送到 UtaTen 來取得日語歌曲的讀音。你翻譯的行會傳送到 Google Translate 或 MyMemory，你查詢的詞語會傳送到它們或 Wiktionary。登入 ChatGPT 後，你查詢的詞會和它所在的行一起傳送到 OpenAI。未使用 ChatGPT，或其回答為空或失敗時，應用程式詞典裡有、且讀音與顯示的讀音相同的日語詞，會改為把該讀音的英文詞義傳送給翻譯服務，其他詞照舊傳送。這取決於你翻譯成的語言，而不是應用程式的語言：翻譯成英語時這個詞不會傳送給翻譯服務，翻譯成日語時照舊傳送。已經是你的語言的歌詞不會被傳送。讀音在你的手機上產生。ChordWiki 會在隱藏的瀏覽器頁面中開啟，該頁面會執行指令碼，可以在應用程式的瀏覽器儲存空間中儲存 Cookie，也可能連線到 Cloudflare 和 Google。來自 Maven Central 的日語詞典只在不計量網路下下載一次，來自 Hugging Face 的語音模型會在不計量網路下，或在你主動要求時透過計量網路下載一次。"
+      "歌曲的標題和藝人會傳送到 LRCLIB、YouTube Music、網易雲音樂、Letras 和 Genius 來尋找歌詞，傳送到 Ultimate Guitar、Cifra Club、LaCuerda、U-FRET、J-Total 和 ChordWiki 來尋找和弦，傳送到 Apple 來尋找翻唱歌曲的原曲，傳送到 UtaTen 來取得日語歌曲的讀音。從 YouTube 連結開啟的歌曲，其影片 ID 也會傳送到 YouTube Music，用來尋找該影片自己的歌詞。你翻譯的行會傳送到 Google Translate 或 MyMemory，你查詢的詞語會傳送到它們或 Wiktionary。登入 ChatGPT 後，你查詢的詞會和它所在的行一起傳送到 OpenAI。未使用 ChatGPT，或其回答為空或失敗時，應用程式詞典裡有、且讀音與顯示的讀音相同的日語詞，會改為把該讀音的英文詞義傳送給翻譯服務，其他詞照舊傳送。這取決於你翻譯成的語言，而不是應用程式的語言：翻譯成英語時這個詞不會傳送給翻譯服務，翻譯成日語時照舊傳送。已經是你的語言的歌詞不會被傳送。讀音在你的手機上產生。ChordWiki 會在隱藏的瀏覽器頁面中開啟，該頁面會執行指令碼，可以在應用程式的瀏覽器儲存空間中儲存 Cookie，也可能連線到 Cloudflare 和 Google。來自 Maven Central 的日語詞典只在不計量網路下下載一次，來自 Hugging Face 的語音模型會在不計量網路下，或在你主動要求時透過計量網路下載一次。"
     ],
     [
       "p",
@@ -180,11 +180,19 @@
     ],
     [
       "h2",
+      "在電腦或 iPhone 上"
+    ],
+    [
+      "p",
+      "電腦版和 iPhone 版 Crosstune 使用上述服務讀取連結、尋找歌曲和歌詞、翻譯歌詞並辨識歌曲，向它們傳送的內容也相同。這兩個版本沒有和弦、練習卡片、ChatGPT 或問題回報，因此不會為此傳送任何內容。你的設定和找到的內容都保留在裝置上。在電腦上，應用程式透過系統的媒體控制查看正在播放的歌曲，在 Mac 上則透過 Spotify 和「音樂」查看。在 iPhone 上，如果你允許，應用程式會查看「音樂」App 正在播放的內容。歌曲的名稱和藝人會依上文所述傳送給歌詞服務，並傳送給 Deezer 和 Apple 以尋找封面。當瀏覽器或媒體播放器播放 YouTube 或 YouTube Music 上的影片時，電腦版還可能把該影片的 ID 傳送給 YouTube Music，用來尋找該影片自己的歌詞。應用程式確定是你的語言的行不會被傳送去翻譯。它無法判斷的行會被傳送，即使是你的語言。電腦版開啟時還會向 GitHub 查詢最新版本號碼，每天最多一次。"
+    ],
+    [
+      "h2",
       "瀏覽器擴充功能"
     ],
     [
       "p",
-      "適用於 Chrome、Edge、Brave 和 Firefox 的擴充功能只在它支援的音樂網站上運作。在 Spotify 上找歌時，它會把歌名和藝人名稱傳送到 ListenBrainz，並讀取 Spotify 上歌曲的公開頁面。在其他服務中開啟時，接收歌名和藝人名稱的服務與應用程式相同。只有開啟歌詞側邊欄時，它才會把這些資訊也傳送到 LRCLIB、YouTube Music、網易雲音樂、Letras 和 Genius。與應用程式相同，對於 Deezer 無法確定的 TIDAL 藝人，它會把藝人連結的網址和該藝人的 MusicBrainz ID 傳送到 MusicBrainz，並把最多三個錄音的 ISRC 傳送到 TIDAL。在歌詞側邊欄中開啟翻譯後，歌詞行會傳送到 Google Translate 或 MyMemory。瀏覽器確定是你的語言的行不會被傳送。它無法判斷的行會被傳送，即使是你的語言。拉丁字母在你的瀏覽器中產生。它的設定儲存在你的瀏覽器裡，也不向開發者傳送任何內容。"
+      "適用於 Chrome、Edge、Brave 和 Firefox 的擴充功能只在它支援的音樂網站上運作。在 Spotify 上找歌時，它會把歌名和藝人名稱傳送到 ListenBrainz 和 MusicBrainz，並讀取 Spotify 的公開頁面。在其他服務中開啟時，接收歌名和藝人名稱的服務與應用程式相同。只有開啟歌詞側邊欄時，它才會把這些資訊也傳送到 LRCLIB、YouTube Music、網易雲音樂、Letras、Genius、Apple 和 Deezer。在 YouTube 和 YouTube Music 上，它還會把正在播放的影片的 ID 傳送到 YouTube Music，用來尋找該影片自己的歌詞。為判斷一首歌是否可能是純音樂，它還可能會將藝人的 Apple Music ID 傳送給 Apple。為在 Spotify、YouTube 或 YouTube Music 上找到歌曲，它還可能會將與 Android 應用程式相同的 ID 和商店代碼傳送給 Deezer、MusicBrainz 和 Apple。與應用程式相同，對於 Deezer 無法確定的 TIDAL 藝人，它會把藝人連結的網址和該藝人的 MusicBrainz ID 傳送到 MusicBrainz，並把最多三個錄音的 ISRC 傳送到 TIDAL。在歌詞側邊欄中開啟翻譯後，歌詞行會傳送到 Google Translate 或 MyMemory。瀏覽器確定是你的語言的行不會被傳送。它無法判斷的行會被傳送，即使是你的語言。拉丁字母在你的瀏覽器中產生。它的設定儲存在你的瀏覽器裡，也不向開發者傳送任何內容。"
     ],
     [
       "h2",

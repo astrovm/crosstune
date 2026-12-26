@@ -11,3 +11,4 @@ externalNativeBuild/
 .cxx/
 __pycache__/
 .coverage
+*.profraw

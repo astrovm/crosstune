@@ -1,12 +1,12 @@
-// Two jobs. Keeps what each music tab says it plays, for the lyrics panel to read. And catches a top-level navigation to a music link, finds the same item in the service the user
-// prefers, and sends the tab there. It cannot cancel the navigation (a page can't be held while
-// the services are asked), so it lets it start and replaces it; when anything goes wrong it does
-// nothing, and the original link opens as it would have without the extension.
+// Two jobs. Keeps what each music tab says it plays, for the lyrics panel to read. And catches a
+// top-level navigation to a music link, finds the same item in the service the user prefers, and
+// sends the tab there. It cannot cancel the navigation (a page can't be held while the services are
+// asked), so it lets it start and replaces it; when anything goes wrong it does nothing, and the
+// original link opens as it would have without the extension.
 
-import { decide } from "./destination.ts";
-import { realFetcher } from "./http.ts";
+import { keepTab } from "./browser.ts";
+import { offered, serviceOf, theCore } from "./core.ts";
 import { AMAZON_MATCH, PLAYER_MATCHES, WATCHED_HOSTS } from "./hosts.ts";
-import { serviceFor } from "./services.ts";
 import { loadSettings } from "./settings.ts";
 import { SONG_MESSAGE, STOP_AMAZON, songsIn, tabKey, type SongMessage } from "./song.ts";
 
@@ -27,11 +27,6 @@ const sentFrom = new Map<number, string>();
 const lastSeen = new Map<number, { url: string; at: number }>();
 const SAME_NAVIGATION_MS = 1_000;
 
-function country(): string {
-  const region = navigator.language.split("-")[1] ?? "";
-  return region.length === 2 ? region.toUpperCase() : "";
-}
-
 async function onNavigation(details: chrome.webNavigation.WebNavigationBaseCallbackDetails): Promise<void> {
   if (details.frameId !== 0) return;
   const { tabId, url } = details;
@@ -47,21 +42,19 @@ async function onNavigation(details: chrome.webNavigation.WebNavigationBaseCallb
   const mine = ++counter;
   latest.set(tabId, mine);
 
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), DEADLINE_MS);
   try {
-    const decision = await decide(url, settings.service, { fetch: realFetcher(5_000, abort.signal), country: country() });
-    if (decision.kind !== "go" || latest.get(tabId) !== mine) return;
+    const core = await theCore();
+    const destination = await core.redirect(url, offered(settings.service), DEADLINE_MS);
+    if (destination === undefined || latest.get(tabId) !== mine) return;
     // The tab may have gone elsewhere since; only a music page is ours to replace.
     const tab = await chrome.tabs.get(tabId);
     const now = tab.pendingUrl ?? tab.url;
-    if (now !== undefined && serviceFor(now) === null) return;
+    if (now !== undefined && serviceOf(now) === undefined) return;
     sentFrom.set(tabId, url);
-    await chrome.tabs.update(tabId, { url: decision.url });
+    await chrome.tabs.update(tabId, { url: destination.url });
   } catch {
     // The tab is gone or the browser refused; the link stays as it was.
   } finally {
-    clearTimeout(timer);
     if (latest.get(tabId) === mine) latest.delete(tabId);
   }
 }
@@ -73,11 +66,14 @@ chrome.webNavigation.onBeforeNavigate.addListener((details) => void onNavigation
 // Spotify's short links live on a subdomain of their own for each sender.
 chrome.webNavigation.onBeforeNavigate.addListener((details) => void onNavigation(details), { url: [{ hostSuffix: ".spotify.link" }] });
 
-// Permission checks can outlive a page, a track or the grant itself.
-const checking = new Map<number, Promise<boolean>>();
+/**
+ * What each tab said last, until it's kept. Checking for access and making room can outlive a page, a track or the grant itself,
+ * and then it isn't kept.
+ */
+const keeping = new Map<number, { isAmazon: boolean }>();
 
 function forgetTab(tabId: number): void {
-  checking.delete(tabId);
+  keeping.delete(tabId);
   void chrome.storage.session.remove(tabKey(tabId));
 }
 
@@ -93,7 +89,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // service worker restart. A late report must still pass the permission check.
 chrome.permissions.onRemoved.addListener(async ({ origins }) => {
   if (!origins?.includes(AMAZON_MATCH)) return;
-  checking.clear();
+  for (const [tabId, { isAmazon }] of keeping) if (isAmazon) keeping.delete(tabId);
   // Idle players have no stored song, and after revocation the browser
   // can hide their URLs. Only our Amazon script acts on this message.
   for (const tab of await chrome.tabs.query({})) {
@@ -109,21 +105,22 @@ chrome.runtime.onMessage.addListener((message: Partial<SongMessage> | undefined,
   const tabId = sender.tab?.id;
   if (message?.type !== SONG_MESSAGE || sender.id !== chrome.runtime.id || tabId === undefined) return;
   if (message.song === null || message.song === undefined) return forgetTab(tabId);
-  const entry = { ...message.song, tabId, at: Date.now() };
   if (sender.url === undefined) return;
-  if (sender.url.startsWith("https://music.amazon.com/")) {
-    const access = chrome.permissions.contains({ origins: [AMAZON_MATCH] });
-    checking.set(tabId, access);
-    void access.then((granted) => {
-      if (checking.get(tabId) !== access) return;
-      checking.delete(tabId);
-      if (granted) void chrome.storage.session.set({ [tabKey(tabId)]: { ...entry, amazon: true } });
-    });
-  } else {
-    checking.delete(tabId);
-    void chrome.storage.session.set({ [tabKey(tabId)]: entry });
-  }
+  void keepSong(tabId, message.song, sender.url.startsWith("https://music.amazon.com/"));
 });
+
+async function keepSong(tabId: number, song: object, isAmazon: boolean): Promise<void> {
+  const said = { isAmazon };
+  const isStill = () => keeping.get(tabId) === said;
+  const entry = { ...song, tabId, at: Date.now(), ...(isAmazon ? { amazon: true } : {}) };
+  keeping.set(tabId, said);
+  try {
+    const isAllowed = !isAmazon || (await chrome.permissions.contains({ origins: [AMAZON_MATCH] }));
+    if (isAllowed && isStill()) await keepTab({ [tabKey(tabId)]: entry }, isStill);
+  } finally {
+    if (isStill()) keeping.delete(tabId);
+  }
+}
 
 // A tab that goes to a new page has stopped playing what it was; if it's a music page, it says so again.
 chrome.webNavigation.onCommitted.addListener((details) => {

@@ -1,0 +1,210 @@
+import SwiftUI
+
+/// A song's words, the line being sung kept in sight.
+struct WordsView: View {
+  /// How far down the line being sung is, as part of the height.
+  private static let sungAt = UnitPoint(x: 0.5, y: 0.35)
+
+  @ObservedObject var words: SongWords
+  @ObservedObject var choices: Choices
+  let choose: ((inout Settings) -> Void) -> Void
+  @Environment(\.verticalSizeClass) private var height
+  @Environment(\.accessibilityReduceMotion) private var isStill
+  @Environment(\.accessibilityVoiceOverEnabled) private var isHeard
+
+  var body: some View {
+    switch words.lyrics {
+    case nil: Waiting(says: Phrase.lyricsLoading.text)
+    case .some(.none): StateView(icon: "text.magnifyingglass", says: Phrase.lyricsNone.text)
+    case .instrumental, .likelyInstrumental: StateView(icon: "music.note", says: Phrase.lyricsInstrumental.text)
+    case .unavailable:
+      StateView(icon: "exclamationmark.circle", says: Phrase.errorServiceUnavailable.text) {
+        Button(Phrase.retryButton.text, action: words.look).buttonStyle(MainButton()).accessibilityIdentifier("retry")
+      }
+    case .found: sheet
+    }
+  }
+
+  private var sheet: some View {
+    ScrollViewReader { scroll in
+      ScrollView {
+        lines.background(ScrollWatcher(moved: words.readElsewhere))
+      }
+      .accessibilityIdentifier("lines")
+      .onAppear { bring(words.brought, with: scroll, glides: false) }
+      .onChange(of: words.brought) { bring($0, with: scroll, glides: !isStill) }
+    }
+    .safeAreaInset(edge: .top, spacing: 0) { if height != .compact { tools.background(Shade.ground.color.opacity(0.94)) } }
+    // There's more room beside the words than over them.
+    .overlay(alignment: .topTrailing) { if height == .compact { tools } }
+    .modifier(KeepsAwake(isOn: words.isFollowing && words.following?.place.playing == true))
+  }
+
+  private func bring(_ brought: SongWords.Brought?, with scroll: ScrollViewProxy, glides: Bool) {
+    // Someone who hears the words goes through them at their own pace.
+    guard let brought, !isHeard else { return }
+    withAnimation(glides ? .easeOut(duration: 0.35) : nil) { scroll.scrollTo(brought.line, anchor: Self.sungAt) }
+  }
+
+  private var lines: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      ForEach(Array(words.lines.enumerated()), id: \.offset) { at, line in
+        LineView(
+          line: line, layers: layers(at), lit: words.lit.flatMap { $0.line == at ? $0 : nil }, isFollowing: words.isFollowing,
+          scale: choices.now.wordsScale, play: words.canPlay(from: line) ? { words.play(from: line) } : nil
+        )
+        .accessibilityIdentifier("line-\(at)")
+      }
+    }
+    .padding(.horizontal, 20)
+    // Lying down, the first line starts under the tools, which are over the words there.
+    .padding(.top, height == .compact ? 52 : 8)
+    // So the last line can come up to its place too.
+    .padding(.bottom, 320)
+    .frame(maxWidth: 760, alignment: .leading)
+    .frame(maxWidth: .infinity)
+  }
+
+  /// What's under a line: how it's said in Latin letters, and its translation.
+  private func layers(_ at: Int) -> [String] {
+    var layers: [String?] = []
+    if choices.now.showsLatin, let latin = words.latin { layers.append(latin[at]) }
+    if choices.now.showsTranslation, case .lines(let lines) = words.layer { layers.append(lines[at]) }
+    return layers.compactMap { $0 }
+  }
+
+  private var tools: some View {
+    WordsTools(
+      choices: choices.now, hasLatin: words.latin != nil, translation: WordsTools.Translation(words.layer), choose: choose,
+      translate: words.translate
+    )
+    .equatable()
+  }
+}
+
+/// What can be chosen of the words. It's only made again when something in it changes, and not with each word sung: a menu
+/// that's open would lose a touch.
+private struct WordsTools: View, Equatable {
+  enum Translation {
+    case none, asking, failed, notNeeded
+
+    init(_ layer: SongWords.Layer) {
+      switch layer {
+      case .none, .lines: self = .none
+      case .asking: self = .asking
+      case .failed: self = .failed
+      case .notNeeded: self = .notNeeded
+      }
+    }
+  }
+
+  let choices: Settings
+  let hasLatin: Bool
+  let translation: Translation
+  let choose: ((inout Settings) -> Void) -> Void
+  let translate: () -> Void
+
+  nonisolated static func == (one: Self, other: Self) -> Bool {
+    one.choices == other.choices && one.hasLatin == other.hasLatin && one.translation == other.translation
+  }
+
+  var body: some View {
+    HStack(spacing: 0) {
+      if choices.showsTranslation, translation == .failed {
+        Button(action: translate) { Label(Phrase.lyricsTranslationFailed.text, systemImage: "arrow.clockwise").font(.footnote) }
+          .accessibilityIdentifier("translate-again")
+      }
+      Spacer(minLength: 0)
+      if choices.showsTranslation, translation == .asking { ProgressView() }
+      if hasLatin {
+        tool(.lyricsRomanized, "textformat.abc", isOn: choices.showsLatin) { choose { $0.showsLatin.toggle() } }
+          .accessibilityIdentifier("latin")
+      }
+      if translation != .notNeeded {
+        tool(.lyricsTranslation, "character.bubble", isOn: choices.showsTranslation) { choose { $0.showsTranslation.toggle() } }
+          .accessibilityIdentifier("translate")
+      }
+      Menu {
+        WordsSizes(size: Binding(get: { choices.wordsScale }, set: { size in choose { $0.wordsScale = size } }))
+      } label: {
+        Icon(says: .lyricsWordsSize, name: "textformat.size")
+      }
+      .accessibilityIdentifier("size")
+    }
+    .padding(.horizontal, 12)
+  }
+
+  private func tool(_ says: Phrase, _ icon: String, isOn: Bool, act: @escaping () -> Void) -> some View {
+    Button(action: act) {
+      Icon(says: says, name: icon)
+        .background(isOn ? Shade.high.color : .clear, in: RoundedRectangle(cornerRadius: 13).inset(by: 5))
+    }
+    .accessibilityAddTraits(isOn ? .isSelected : [])
+  }
+}
+
+/// How large the words can be.
+struct WordsSizes: View {
+  @Binding var size: Double
+
+  var body: some View {
+    Picker(Phrase.lyricsWordsSize.text, selection: $size) {
+      ForEach(Settings.wordsScales, id: \.self) { Text($0, format: .percent) }
+    }
+    .accessibilityIdentifier("words-size")
+  }
+}
+
+/// One line, with what's under it.
+private struct LineView: View {
+  let line: Line
+  let layers: [String]
+  /// How much of it has been sung, when it's the one being sung.
+  let lit: Lit?
+  let isFollowing: Bool
+  let scale: Double
+  /// Plays the song from here, when it can.
+  let play: (() -> Void)?
+  @ScaledMetric(relativeTo: .title2) private var letters = 24.0
+
+  var body: some View {
+    if let play { Button(action: play) { text }.buttonStyle(.plain) } else { text }
+  }
+
+  private var text: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(said).font(.system(size: letters * scale, weight: .bold))
+      ForEach(Array(layers.enumerated()), id: \.offset) { _, layer in
+        Text(layer).font(.system(size: letters * scale * 0.75, weight: .medium)).foregroundColor(Shade.dim.color)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .contentShape(Rectangle())
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(([line.text] + layers).joined(separator: "\n"))
+    .accessibilityAddTraits(lit == nil ? [] : .isSelected)
+  }
+
+  /// The line, what's still to be sung of it dimmed when its words are timed.
+  private var said: AttributedString {
+    func part(_ text: String, _ shade: Shade) -> AttributedString {
+      var part = AttributedString(text)
+      part.foregroundColor = shade.color
+      return part
+    }
+    if let parts = lit?.parts { return part(parts.sung, .text) + part(parts.left, .dim) }
+    return part(line.text, isFollowing && lit == nil ? .dim : .text)
+  }
+}
+
+/// Keeps the screen on while someone reads what's sung, without touching it.
+private struct KeepsAwake: ViewModifier {
+  let isOn: Bool
+
+  func body(content: Content) -> some View {
+    content
+      .onAppear { UIApplication.shared.isIdleTimerDisabled = isOn }
+      .onChange(of: isOn) { UIApplication.shared.isIdleTimerDisabled = $0 }
+      .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+  }
+}

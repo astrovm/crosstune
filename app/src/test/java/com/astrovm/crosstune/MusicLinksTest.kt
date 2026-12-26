@@ -72,6 +72,16 @@ class MusicLinksTest {
     }
 
     @Test
+    fun aNowPlayingSongIsReadBesideWhatElseIsShared() {
+        val song = MusicMetadata("A Song", "Band")
+        // An app can share its search alone too, or as an address, which is encoded.
+        for (before in listOf("https://www.google.com/search?q=A+Song+by+Band", "https://www.google.com/search?q=Canci%C3%B3n", "Heard today:", "a\u2028b", "\r\n")) {
+            assertEquals(before, song, recognized("$before\n ${nowPlaying("A Song by Band")}"))
+        }
+        assertNull(recognized("${nowPlaying("A Song by Band")}\nhttps://www.google.com/search?q=A+Song+by+Band"))
+    }
+
+    @Test
     fun nowPlayingSharesInEveryLanguage() {
         assertEquals(MusicMetadata("Canción", "Artista"), recognized(nowPlaying("Canción de Artista")))
         assertEquals(MusicMetadata("Lied", "Band"), recognized(nowPlaying("„Lied“ von Band")))
@@ -328,6 +338,8 @@ class MusicLinksTest {
 
         assertFalse("   ", MusicLinks.looksLikeALink("   "))
         assertFalse("just some words", MusicLinks.looksLikeALink("just some words"))
+        assertTrue(MusicLinks.looksLikeALink(" https://example.com/news\nhttps://example.org "))
+        assertFalse(MusicLinks.looksLikeALink("https://example.com/news song"))
         assertFalse(MusicLinks.looksLikeALink("example.t/song"))
     }
 
@@ -366,6 +378,23 @@ class MusicLinksTest {
         )
         // None of them music is no link.
         assertNull(link("https://example.com/a https://example.org/b"))
+    }
+
+    @Test
+    fun aLinkWithoutItsSchemeIsFoundOnALineOfItsOwn() {
+        val id = "4cOdK2wGLETKBW3PvgPWqT"
+        val url = "https://open.spotify.com/track/$id"
+        for (own in listOf("open.spotify.com/track/$id", "spotify:track:$id", " Spotify:track:$id ")) {
+            for (text in listOf(own, "https://example.com/a\n$own", "Hear this:\r\n$own\r\nhttps://www.deezer.com/track/1", "a\r$own\rb")) {
+                assertLink(text, MusicService.SPOTIFY, ItemType.TRACK, id, url)
+            }
+        }
+        assertLink("https://www.deezer.com/track/1\nspotify:track:$id", MusicService.DEEZER, ItemType.TRACK, "1", "https://www.deezer.com/track/1")
+        // A bare ID is one alone, as a word can be as long.
+        assertLink("\n $id\n", MusicService.SPOTIFY, ItemType.TRACK, id, url)
+        assertNull(link("a\n$id"))
+        assertLink("$id\nhttps://www.deezer.com/track/1", MusicService.DEEZER, ItemType.TRACK, "1", "https://www.deezer.com/track/1")
+        assertLink("https://open.spotify.com/?uri=$id", MusicService.SPOTIFY, ItemType.TRACK, id, url)
     }
 
     @Test

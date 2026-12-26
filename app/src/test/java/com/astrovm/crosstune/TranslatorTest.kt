@@ -254,11 +254,26 @@ class TranslatorTest {
 
     @Test
     fun wordsAlreadyInTheLanguageMyMemoryRefusesComeBackAsTheyWere() {
-        // Asked for English into English, MyMemory says so as a 403 instead of answering.
-        others = { request ->
-            FakeSpotify.html(request, """{"responseData":{"translatedText":"PLEASE SELECT TWO DISTINCT LANGUAGES"},"responseDetails":"PLEASE SELECT TWO DISTINCT LANGUAGES","responseStatus":"403"}""")
+        // Asked for English into English, MyMemory says so as a 403 instead of answering, in its answer or by its status too.
+        fun refused(status: Int, why: String) = runBlocking {
+            others = { request ->
+                FakeSpotify.html(request, """{"responseData":{"translatedText":"$why"},"responseDetails":"$why","responseStatus":"403"}""").newBuilder().code(status).build()
+            }
+            // Words of their own, as those that were read are kept.
+            translator().translate(listOf("Me and $why $status", "So you think $why $status"), "en")
         }
-        assertEquals(listOf(null, null), runBlocking { translator().translate(listOf("Me and Michael", "So you think"), "en") })
+        for (status in listOf(200, 403)) {
+            assertEquals(listOf(null, null), refused(status, "PLEASE SELECT TWO DISTINCT LANGUAGES"))
+            assertNull(refused(status, "YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY"))
+        }
+    }
+
+    @Test
+    fun anAnswerMyMemorySaysIsNoGoodIsNoTranslation() {
+        others = { request ->
+            FakeSpotify.html(request, """{"responseData":{"translatedText":"Hola"},"responseStatus":200}""").newBuilder().code(500).build()
+        }
+        assertNull(translate(listOf("Hello")))
     }
 
     @Test
@@ -298,6 +313,43 @@ class TranslatorTest {
         }
         assertEquals(listOf("<ਚੰਗੇਆ ਨਾ>", null), translate(listOf("ਚੰਗੇਆ ਨਾ", "ਸ਼ਾਮ")))
         assertEquals(2, googleAsked().size)
+    }
+
+    @Test
+    fun googleTurningAwayABlankLineAskedAgainKeepsTheRest() {
+        for ((lines, turnedAway) in listOf<Pair<List<String>, (Request) -> Response>>(
+            listOf("One", "Two") to { request -> FakeSpotify.html(request, "<html>Sorry...</html>", code = 429) },
+            listOf("Three", "Four") to { throw IOException("offline") }
+        )) {
+            var asks = 0
+            google = { request -> if (++asks == 1) FakeSpotify.html(request, """[["<${lines[0]}>","en"],["","en"]]""") else turnedAway(request) }
+            assertEquals(listOf("<${lines[0]}>", null), translate(lines))
+            assertEquals(2, asks)
+        }
+        assertEquals(emptyList<String>(), myMemoryAsked())
+    }
+
+    @Test
+    fun aNullInAnAnswerIsNothingAndNotTheWordNull() {
+        google = { request -> FakeSpotify.html(request, if ("sl=yo" in request.url.toString()) "[null]" else JSONArray(asked(request).map { if (it == "Two") JSONArray("[null,null]") else JSONArray().put("<$it>").put("en") }).toString()) }
+        assertEquals(listOf("<One>", null), translate(listOf("One", "Two")))
+        // Asked from a language of its own, a row is the line alone, and here nothing; asked again from any, it's there.
+        assertEquals(listOf("<rọra>"), translate(listOf("rọra")))
+        google = { request -> FakeSpotify.html(request, "<html>Sorry...</html>", code = 429) }
+        others = { request -> FakeSpotify.html(request, """{"responseData":{"translatedText":null},"responseStatus":200}""") }
+        assertNull(translate(listOf("Stars")))
+    }
+
+    @Test
+    fun aLineInLettersPastTheFirst65536IsTranslated() {
+        googleReads { if (it.startsWith("Em") || it.startsWith("Anh")) "vi" else "en" }
+        val auto = google
+        google = { request -> if (request.url.queryParameter("sl") == "vi") FakeSpotify.html(request, JSONArray(asked(request).map { "(vi) $it" }).toString()) else auto(request) }
+        // Fulani in Adlam letters, alone and with English, both taken for English.
+        assertEquals(
+            listOf("(vi) 𞤔𞤢𞤤𞤢𞤥", "<Em đẹp lắm>", "<Anh yêu em>", "<Em nhớ anh>", "(vi) 𞤔𞤢𞤤𞤢𞤥 baby"),
+            translate(listOf("𞤔𞤢𞤤𞤢𞤥", "Em đẹp lắm", "Anh yêu em", "Em nhớ anh", "𞤔𞤢𞤤𞤢𞤥 baby"))
+        )
     }
 
     @Test
@@ -415,6 +467,33 @@ class TranslatorTest {
     fun htmlInWhatComesBackIsReadAsText() {
         myMemory { "It&#39;s &quot;fine&quot; &amp; good" }
         assertEquals(listOf("It's \"fine\" & good"), translate(listOf("Bien")))
+        // As it answers "I <3 you": what looks like a tag and isn't stays, and all after it.
+        val rows = mapOf(
+            "I <3 you" to "Te <3", "The night sky <3 & stars" to "El cielo nocturno <3 y las estrellas", "1 < 2 > 1" to "1 < 2 > 1", "I love you" to "Te <b>quiero</b>",
+            "Je t'aime" to "<g id=\"1\">I love</g> <<b>b>you</b> &lt;3", "A <b" to "Un <b", "Well < i" to "Pues < i>", "Tag" to "&lt;b&gt;  a </B>",
+            "Closed" to "</> Cerrado </3> <é>", "Ends" to "Termina <",
+            // Broken as a page is, it's still one line.
+            "Two" to "Dos<br>líneas <BR/> más", "Blocks" to "<p class=\"a\">Uno</p><div>dos</div><ul><li>tres</li></ul><h2>cuatro</h2><blockquote>cinco</blockquote>", "Not one" to "Una <pre>sola</pre><link>"
+        )
+        myMemory { rows.getValue(it) }
+        assertEquals(
+            listOf("Te <3", "El cielo nocturno <3 y las estrellas", null, "Te quiero", "I love <b>you <3", "Un <b", "Pues < i>", "<b> a", "</> Cerrado </3> <é>", "Termina <", "Dos líneas más", "Uno dos tres cuatro cinco", "Una sola"),
+            translate(rows.keys.toList())
+        )
+    }
+
+    @Test
+    fun aBreakWrittenAsAPageDoesIsAGapBetweenWords() {
+        myMemory { "Uno&#10;dos&#13;&#10;tres&#x9;cuatro&NewLine;cinco&#100;&#109;" }
+        assertEquals(listOf("Uno dos tres cuatro cincodm"), translate(listOf("Five")))
+    }
+
+    /** Were each copied into the last, a row of nothing but them would take minutes and fill the memory. */
+    @Test(timeout = 30_000)
+    fun aRowOfNothingButBracketsIsReadAtOnce() {
+        val brackets = "<".repeat(300_000)
+        myMemory { brackets }
+        assertEquals(listOf(brackets), translate(listOf("Loose")))
     }
 
     @Test
@@ -467,6 +546,12 @@ class TranslatorTest {
         assertEquals("zh-TW", Translator.languageOf(Locale.forLanguageTag("zh-MO")))
         assertEquals("zh-TW", Translator.languageOf(Locale.forLanguageTag("zh-Hant-SG")))
         assertEquals("zh-CN", Translator.languageOf(Locale.forLanguageTag("zh-SG")))
+        // How it's written, where that's told, over where.
+        listOf("zh-Hans-HK", "zh-Hans-MO", "zh-Hans-TW", "zh-Hans").forEach { assertEquals(it, "zh-CN", Translator.languageOf(Locale.forLanguageTag(it))) }
+        // By the code the services and the song's own language are told by, whatever the system says.
+        assertEquals("he", Translator.languageOf(Locale.of("iw", "IL")))
+        assertEquals("yi", Translator.languageOf(Locale.of("ji")))
+        listOf("nb-NO", "no-NO", "no").forEach { assertEquals(it, "no", Translator.languageOf(Locale.forLanguageTag(it))) }
     }
 }
 

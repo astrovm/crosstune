@@ -62,7 +62,7 @@
   "privacy_link": "Privacy policy",
   "language_label": "Language",
   "privacy_title": "Crosstune Privacy Policy",
-  "updated": "Last updated: December 14, 2026",
+  "updated": "Last updated: December 26, 2026",
   "short_h2": "In short",
   "short_items": [
     "No account, ads or analytics.",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "Crosstune is an Android app by astrovm that opens music links in the app you choose and shows the lyrics of what you play. This page says what the app uses and where it goes."
+      "Crosstune is an app by astrovm for Android, computers and iPhone that opens music links in the app you choose and shows the lyrics of what you play. This page says what the app uses and where it goes."
     ],
     [
       "h2",
@@ -120,7 +120,7 @@
     ],
     [
       "p",
-      "A song's title and artist go to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius for its lyrics, to Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total and ChordWiki for its chords, to Apple to find the original of a cover, and to UtaTen for the readings of a Japanese song. Lines you translate go to Google Translate, or to MyMemory, and a word you look up goes to them or to Wiktionary. Signed in with ChatGPT, a word you look up goes to OpenAI with its line. Without ChatGPT, or when its answer is empty or fails, a Japanese word the app's dictionary has with the reading shown goes to the translator as that reading's English meaning instead, and other words go as before. This follows the language you translate into, not the app's: into English, nothing goes to a translator for that word, and into Japanese, it goes as before. Lyrics already in your language aren't sent. Readings are worked out on your phone. ChordWiki opens in a hidden browser page, which runs its scripts, can keep cookies in the app's browser storage, and may contact Cloudflare and Google. A Japanese dictionary from Maven Central downloads once, on an unmetered network, and a speech model from Hugging Face downloads once, on an unmetered network or on a metered one if you ask."
+      "A song's title and artist go to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius for its lyrics, to Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total and ChordWiki for its chords, to Apple to find the original of a cover, and to UtaTen for the readings of a Japanese song. A song you open from a YouTube link also has its video's ID go to YouTube Music, for that video's own lyrics. Lines you translate go to Google Translate, or to MyMemory, and a word you look up goes to them or to Wiktionary. Signed in with ChatGPT, a word you look up goes to OpenAI with its line. Without ChatGPT, or when its answer is empty or fails, a Japanese word the app's dictionary has with the reading shown goes to the translator as that reading's English meaning instead, and other words go as before. This follows the language you translate into, not the app's: into English, nothing goes to a translator for that word, and into Japanese, it goes as before. Lyrics already in your language aren't sent. Readings are worked out on your phone. ChordWiki opens in a hidden browser page, which runs its scripts, can keep cookies in the app's browser storage, and may contact Cloudflare and Google. A Japanese dictionary from Maven Central downloads once, on an unmetered network, and a speech model from Hugging Face downloads once, on an unmetered network or on a metered one if you ask."
     ],
     [
       "p",
@@ -180,11 +180,19 @@
     ],
     [
       "h2",
+      "On a computer or an iPhone"
+    ],
+    [
+      "p",
+      "Crosstune for computers and for iPhone read links, find songs, look up lyrics, translate lines and name songs with the services above, and send them the same things. They have no chords, practice cards, ChatGPT or problem reports, so nothing goes out for those. Your settings and what was found stay on the device. On a computer, the app sees which song plays through the system's media controls, or in Spotify and Music on a Mac. On an iPhone, it sees what the Music app plays, if you allow it. The song's title and artist go to the lyrics services, as above, and to Deezer and Apple for its cover. When your browser or a media player plays a video from YouTube or YouTube Music, the computer app can also send YouTube Music that video's ID, for the video's own lyrics. A line the app is sure is in your language isn't sent for translation. A line it can't tell is sent, even if it's in your language. When it opens, at most once a day, the computer app also asks GitHub for the number of its newest version."
+    ],
+    [
+      "h2",
       "Browser extension"
     ],
     [
       "p",
-      "The extension for Chrome, Edge, Brave and Firefox works only on the music sites it supports. For Spotify, it sends the song title and artist to ListenBrainz and reads public Spotify song pages. For other destinations, it sends the title and artist to the same services as the app. It also sends them to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius, but only while the lyrics panel is open. Like the app, for a TIDAL artist that Deezer doesn't settle, it sends the artist link's address and the artist's MusicBrainz ID to MusicBrainz, and up to three recording ISRCs to TIDAL. With translation turned on in the panel, the lines go to Google Translate, or to MyMemory. A line your browser is sure is in your language isn't sent. A line it can't tell is sent, even if it's in your language. Latin letters are worked out in your browser. Its settings stay in your browser, and it sends nothing to the developer."
+      "The extension for Chrome, Edge, Brave and Firefox works only on the music sites it supports. For Spotify, it sends the song title and artist to ListenBrainz and MusicBrainz and reads public Spotify pages. For other destinations, it sends the title and artist to the same services as the app. It also sends them to LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple and Deezer, but only while the lyrics panel is open. On YouTube and YouTube Music, it also sends YouTube Music the ID of the video playing, for that video's own lyrics. To check whether a song is likely instrumental, it may also send Apple the artist’s Apple Music ID. To match a song on Spotify, YouTube or YouTube Music, it may also send Deezer, MusicBrainz and Apple the same IDs and store codes as the Android app. Like the app, for a TIDAL artist that Deezer doesn't settle, it sends the artist link's address and the artist's MusicBrainz ID to MusicBrainz, and up to three recording ISRCs to TIDAL. With translation turned on in the panel, the lines go to Google Translate, or to MyMemory. A line your browser is sure is in your language isn't sent. A line it can't tell is sent, even if it's in your language. Latin letters are worked out in your browser. Its settings stay in your browser, and it sends nothing to the developer."
     ],
     [
       "h2",

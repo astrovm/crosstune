@@ -135,8 +135,10 @@ class SongListenerTest {
         assertEquals(Heard.Song(MusicMetadata("Demo", "Band"), null, matchId = "1"), heard())
         answer("""{"matches":[{"id":"1"}],"track":{"title":"Demo","images":{},"hub":{"actions":[{"type":"applemusicplay","id":""}]}}}""")
         assertEquals(Heard.Song(MusicMetadata("Demo", ""), null, matchId = "1"), heard())
-        answer("""{"matches":[{"id":"1"}],"track":{"title":"Demo"}}""")
-        assertEquals(Heard.Song(MusicMetadata("Demo", ""), null, matchId = "1"), heard())
+        for (track in listOf("""{"title":"Demo"}""", """{"title":"Demo","subtitle":" "}""", """{"title":"Demo","subtitle":null,"images":{"coverart":null},"hub":{"actions":[{"type":"applemusicplay","id":null}]}}""")) {
+            answer("""{"matches":[{"id":"1"}],"track":$track}""")
+            assertEquals(track, Heard.Song(MusicMetadata("Demo", ""), null, matchId = "1"), heard())
+        }
     }
 
     @Test
@@ -289,8 +291,10 @@ class SongListenerTest {
     fun noMatchOrNoTitleIsNothing() {
         answer(NO_MATCH)
         assertEquals(Heard.Nothing, heard())
-        answer("""{"matches":[{"id":"1"}],"track":{"title":" ","subtitle":"Band"}}""")
-        assertEquals(Heard.Nothing, heard())
+        for (title in listOf("\" \"", "null")) {
+            answer("""{"matches":[{"id":"1"}],"track":{"title":$title,"subtitle":"Band"}}""")
+            assertEquals(title, Heard.Nothing, heard())
+        }
     }
 
     @Test

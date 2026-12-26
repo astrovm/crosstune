@@ -221,6 +221,10 @@ class SongNamesVersionTest {
         assertFalse(SongNames.sameButKanji("東京物語", "南京文語"))
         assertFalse(SongNames.sameButKanji("東京物語", "南京故事"))
         assertFalse(SongNames.sameButKanji("終わらない歌", "终わらない歌声"))
+        // "𠮷" is a kanji too, of two characters.
+        assertTrue(SongNames.sameButKanji("𠮷原ラメント", "吉原ラメント"))
+        assertTrue(SongNames.sameButKanji("吉原ラメント", "𠮷原ラメント"))
+        assertFalse(SongNames.sameButKanji("𠮷原", "吉原"))
     }
 
     @Test

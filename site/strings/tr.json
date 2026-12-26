@@ -62,7 +62,7 @@
   "privacy_link": "Gizlilik politikası",
   "language_label": "Dil",
   "privacy_title": "Crosstune Gizlilik Politikası",
-  "updated": "Son güncelleme: 14 Aralık 2026",
+  "updated": "Son güncelleme: 26 Aralık 2026",
   "short_h2": "Kısaca",
   "short_items": [
     "Hesap, reklam veya analiz yok.",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "Crosstune, astrovm tarafından geliştirilen bir Android uygulamasıdır. Müzik bağlantılarını seçtiğiniz uygulamada açar ve çaldığınız şarkının sözlerini gösterir. Bu sayfa uygulamanın neyi kullandığını ve bunun nereye gittiğini anlatır."
+      "Crosstune, astrovm tarafından geliştirilen Android, bilgisayar ve iPhone uygulamasıdır. Müzik bağlantılarını seçtiğiniz uygulamada açar ve çaldığınız şarkının sözlerini gösterir. Bu sayfa uygulamanın neyi kullandığını ve bunun nereye gittiğini anlatır."
     ],
     [
       "h2",
@@ -120,7 +120,7 @@
     ],
     [
       "p",
-      "Bir şarkının başlığı ve sanatçısı sözler için LRCLIB, YouTube Music, NetEase Cloud Music, Letras ve Genius'a, akorlar için Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total ve ChordWiki'ye, bir cover'ın orijinalini bulmak için Apple'a, Japonca bir şarkının okunuşları için UtaTen'e gider. Çevirdiğiniz satırlar Google Translate'e veya MyMemory'ye, baktığınız kelime onlara veya Wiktionary'ye gider. ChatGPT'ye giriş yaptıysanız, baktığınız kelime satırıyla birlikte OpenAI'a gider. ChatGPT olmadan ya da yanıtı boş geldiğinde veya başarısız olduğunda, uygulamanın sözlüğünde gösterilen okunuşuyla bulunan Japonca bir kelime, onun yerine o okunuşun İngilizce anlamı olarak çevirmene gider; diğer kelimeler eskisi gibi gider. Bu, uygulamanın diline değil, çevirdiğiniz dile bağlıdır: İngilizceye çeviride o kelime için çevirmene hiçbir şey gitmez, Japoncaya çeviride ise eskisi gibi gider. Zaten sizin dilinizde olan sözler gönderilmez. Okunuşlar telefonunuzda hesaplanır. ChordWiki gizli bir tarayıcı sayfasında açılır; bu sayfa kendi betiklerini çalıştırır, uygulamanın tarayıcı depolamasında çerez tutabilir ve Cloudflare ile Google'a bağlanabilir. Maven Central'dan bir Japonca sözlük ölçülmemiş bir ağda bir kez indirilir; Hugging Face'ten bir konuşma modeli ise ölçülmemiş bir ağda veya isterseniz ölçülü bir ağda bir kez indirilir."
+      "Bir şarkının başlığı ve sanatçısı sözler için LRCLIB, YouTube Music, NetEase Cloud Music, Letras ve Genius'a, akorlar için Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total ve ChordWiki'ye, bir cover'ın orijinalini bulmak için Apple'a, Japonca bir şarkının okunuşları için UtaTen'e gider. YouTube bağlantısından açtığın bir şarkıda videonun kimliği de o videonun kendi sözleri için YouTube Music'e gider. Çevirdiğiniz satırlar Google Translate'e veya MyMemory'ye, baktığınız kelime onlara veya Wiktionary'ye gider. ChatGPT'ye giriş yaptıysanız, baktığınız kelime satırıyla birlikte OpenAI'a gider. ChatGPT olmadan ya da yanıtı boş geldiğinde veya başarısız olduğunda, uygulamanın sözlüğünde gösterilen okunuşuyla bulunan Japonca bir kelime, onun yerine o okunuşun İngilizce anlamı olarak çevirmene gider; diğer kelimeler eskisi gibi gider. Bu, uygulamanın diline değil, çevirdiğiniz dile bağlıdır: İngilizceye çeviride o kelime için çevirmene hiçbir şey gitmez, Japoncaya çeviride ise eskisi gibi gider. Zaten sizin dilinizde olan sözler gönderilmez. Okunuşlar telefonunuzda hesaplanır. ChordWiki gizli bir tarayıcı sayfasında açılır; bu sayfa kendi betiklerini çalıştırır, uygulamanın tarayıcı depolamasında çerez tutabilir ve Cloudflare ile Google'a bağlanabilir. Maven Central'dan bir Japonca sözlük ölçülmemiş bir ağda bir kez indirilir; Hugging Face'ten bir konuşma modeli ise ölçülmemiş bir ağda veya isterseniz ölçülü bir ağda bir kez indirilir."
     ],
     [
       "p",
@@ -180,11 +180,19 @@
     ],
     [
       "h2",
+      "Bilgisayarda veya iPhone'da"
+    ],
+    [
+      "p",
+      "Bilgisayar ve iPhone için Crosstune, bağlantıları okumak, şarkıları ve sözleri bulmak, satırları çevirmek ve şarkıları tanımak için yukarıdaki hizmetleri kullanır ve onlara aynı şeyleri gönderir. Akorlar, çalışma kartları, ChatGPT ve sorun bildirimleri bu uygulamalarda yoktur, bu yüzden bunlar için hiçbir şey gönderilmez. Ayarlarınız ve bulunanlar cihazda kalır. Bilgisayarda uygulama, hangi şarkının çaldığını sistemin medya denetimlerinden, Mac'te ise Spotify ve Müzik'ten görür. iPhone'da, izin verirseniz Müzik uygulamasının ne çaldığını görür. Şarkının adı ve sanatçısı yukarıdaki gibi söz hizmetlerine, kapağı için de Deezer ve Apple'a gider. Tarayıcınız veya bir medya oynatıcısı YouTube'dan veya YouTube Music'ten bir video oynattığında, bilgisayar uygulaması o videonun kendi sözleri için videonun kimliğini de YouTube Music'e gönderebilir. Uygulamanın kesin olarak sizin dilinizde tanıdığı satır çeviri için gönderilmez. Tanıyamadığı satır, sizin dilinizde olsa bile gönderilir. Bilgisayar uygulaması ayrıca açıldığında, günde en fazla bir kez, GitHub'a en yeni sürümünün numarasını sorar."
+    ],
+    [
+      "h2",
       "Tarayıcı uzantısı"
     ],
     [
       "p",
-      "Chrome, Edge, Brave ve Firefox için uzantı yalnızca desteklediği müzik sitelerinde çalışır. Spotify için şarkı ve sanatçı adlarını ListenBrainz'e gönderir ve Spotify'ın herkese açık şarkı sayfalarını okur. Diğer hedefler için bu adları uygulamayla aynı servislere gönderir. Yalnızca söz paneli açıkken bu adları ayrıca LRCLIB, YouTube Music, NetEase Cloud Music, Letras ve Genius'a gönderir. Uygulama gibi, Deezer'ın netleştiremediği bir TIDAL sanatçısı için sanatçı bağlantısının adresini ve sanatçının MusicBrainz kimliğini MusicBrainz'e, en fazla üç kayıt ISRC kodunu TIDAL'a gönderir. Panelde çeviri açıkken satırlar Google Translate'e veya MyMemory'ye gider. Tarayıcınızın kesin olarak sizin dilinizde tanıdığı satır gönderilmez. Tanıyamadığı satır, sizin dilinizde olsa bile gönderilir. Latin harfleri tarayıcınızda hesaplanır. Ayarları tarayıcınızda kalır ve geliştiriciye hiçbir şey göndermez."
+      "Chrome, Edge, Brave ve Firefox için uzantı yalnızca desteklediği müzik sitelerinde çalışır. Spotify için şarkı ve sanatçı adlarını ListenBrainz ve MusicBrainz'e gönderir ve Spotify'ın herkese açık sayfalarını okur. Diğer hedefler için bu adları uygulamayla aynı servislere gönderir. Yalnızca söz paneli açıkken bu adları ayrıca LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple ve Deezer'a gönderir. YouTube ve YouTube Music'te, o videonun kendi sözleri için çalan videonun kimliğini de YouTube Music'e gönderir. Bir parçanın enstrümantal olma olasılığını değerlendirmek için sanatçının Apple Music kimliğini de Apple’a gönderebilir. Spotify, YouTube veya YouTube Music'te bir şarkıyı bulmak için Android uygulamasıyla aynı kimlikleri ve mağaza kodlarını Deezer, MusicBrainz ve Apple'a da gönderebilir. Uygulama gibi, Deezer'ın netleştiremediği bir TIDAL sanatçısı için sanatçı bağlantısının adresini ve sanatçının MusicBrainz kimliğini MusicBrainz'e, en fazla üç kayıt ISRC kodunu TIDAL'a gönderir. Panelde çeviri açıkken satırlar Google Translate'e veya MyMemory'ye gider. Tarayıcınızın kesin olarak sizin dilinizde tanıdığı satır gönderilmez. Tanıyamadığı satır, sizin dilinizde olsa bile gönderilir. Latin harfleri tarayıcınızda hesaplanır. Ayarları tarayıcınızda kalır ve geliştiriciye hiçbir şey göndermez."
     ],
     [
       "h2",

@@ -62,7 +62,7 @@
   "privacy_link": "Política de privacidad",
   "language_label": "Idioma",
   "privacy_title": "Política de privacidad de Crosstune",
-  "updated": "Última actualización: 14 de diciembre de 2026",
+  "updated": "Última actualización: 26 de diciembre de 2026",
   "short_h2": "En resumen",
   "short_items": [
     "Sin cuenta, publicidad ni analíticas.",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "Crosstune es una app para Android de astrovm que abre links de música en la app que elijas y muestra la letra de lo que escuchás. Esta página dice qué usa la app y adónde va."
+      "Crosstune es una app de astrovm para Android, computadoras y iPhone que abre links de música en la app que elijas y muestra la letra de lo que escuchás. Esta página dice qué usa la app y adónde va."
     ],
     [
       "h2",
@@ -120,7 +120,7 @@
     ],
     [
       "p",
-      "El título y el artista de una canción van a LRCLIB, YouTube Music, NetEase Cloud Music, Letras y Genius para su letra, a Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total y ChordWiki para sus acordes, a Apple para encontrar el original de un cover, y a UtaTen para las lecturas de una canción en japonés. Las líneas que traducís van a Google Translate o a MyMemory, y una palabra que buscás va a ellos o a Wiktionary. Con ChatGPT conectado, una palabra que buscás va a OpenAI con su línea. Sin ChatGPT, o cuando su respuesta llega vacía o falla, una palabra japonesa que el diccionario de la app tiene con la lectura que se muestra va al traductor como el significado en inglés de esa lectura, y las demás palabras van como antes. Esto depende del idioma al que traducís, no del idioma de la app: al inglés no va nada al traductor por esa palabra, y al japonés va como antes. Las letras que ya están en tu idioma no se envían. Las lecturas se calculan en tu teléfono. ChordWiki se abre en una página de navegador oculta, que ejecuta sus scripts, puede guardar cookies en el almacenamiento del navegador de la app y puede conectarse a Cloudflare y a Google. Un diccionario de japonés de Maven Central se descarga una vez, en una red sin uso medido, y un modelo de voz de Hugging Face se descarga una vez, en una red sin uso medido o en una con uso medido si lo pedís."
+      "El título y el artista de una canción van a LRCLIB, YouTube Music, NetEase Cloud Music, Letras y Genius para su letra, a Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total y ChordWiki para sus acordes, a Apple para encontrar el original de un cover, y a UtaTen para las lecturas de una canción en japonés. Si abrís una canción desde un enlace de YouTube, el ID del video también va a YouTube Music, para encontrar la letra de ese mismo video. Las líneas que traducís van a Google Translate o a MyMemory, y una palabra que buscás va a ellos o a Wiktionary. Con ChatGPT conectado, una palabra que buscás va a OpenAI con su línea. Sin ChatGPT, o cuando su respuesta llega vacía o falla, una palabra japonesa que el diccionario de la app tiene con la lectura que se muestra va al traductor como el significado en inglés de esa lectura, y las demás palabras van como antes. Esto depende del idioma al que traducís, no del idioma de la app: al inglés no va nada al traductor por esa palabra, y al japonés va como antes. Las letras que ya están en tu idioma no se envían. Las lecturas se calculan en tu teléfono. ChordWiki se abre en una página de navegador oculta, que ejecuta sus scripts, puede guardar cookies en el almacenamiento del navegador de la app y puede conectarse a Cloudflare y a Google. Un diccionario de japonés de Maven Central se descarga una vez, en una red sin uso medido, y un modelo de voz de Hugging Face se descarga una vez, en una red sin uso medido o en una con uso medido si lo pedís."
     ],
     [
       "p",
@@ -180,11 +180,19 @@
     ],
     [
       "h2",
+      "En una computadora o un iPhone"
+    ],
+    [
+      "p",
+      "Crosstune para computadoras y para iPhone leen links, buscan canciones y letras, traducen líneas y reconocen canciones con los servicios de arriba, y les mandan lo mismo. No tienen acordes, tarjetas de práctica, ChatGPT ni reportes de problemas, así que nada sale por eso. Tus ajustes y lo encontrado quedan en el dispositivo. En una computadora, la app ve qué canción suena por los controles multimedia del sistema, o en Spotify y Música en una Mac. En un iPhone, ve lo que reproduce la app Música, si se lo permitís. El título y el artista de la canción van a los servicios de letras, como arriba, y a Deezer y Apple para la portada. Cuando tu navegador o un reproductor multimedia reproduce un video de YouTube o YouTube Music, la app para computadoras también le puede mandar a YouTube Music el ID de ese video, para encontrar la letra de ese mismo video. Una línea que la app reconoce seguro en tu idioma no se manda a traducir. Una línea que no puede reconocer se manda, aunque esté en tu idioma. Al abrirse, como mucho una vez por día, la app para computadoras también le pregunta a GitHub el número de su versión más nueva."
+    ],
+    [
+      "h2",
       "Extensión para el navegador"
     ],
     [
       "p",
-      "La extensión para Chrome, Edge, Brave y Firefox funciona solo en los sitios de música que soporta. Para Spotify, manda el título y el artista a ListenBrainz y lee páginas públicas de canciones de Spotify. Para otros destinos, manda el título y el artista adonde lo hace la app. Solo si tenés abierto el panel de letras también los manda a LRCLIB, YouTube Music, NetEase Cloud Music, Letras y Genius. Como la app, para un artista de TIDAL que Deezer no define, manda la dirección del link del artista y el ID de MusicBrainz del artista a MusicBrainz, y hasta tres ISRC de grabaciones a TIDAL. Con la traducción activada en el panel, las líneas van a Google Translate o a MyMemory. Una línea que tu navegador reconoce seguro en tu idioma no se manda. Una línea que no puede reconocer se manda, aunque esté en tu idioma. Las letras latinas se calculan en tu navegador. Sus ajustes quedan en tu navegador, y no le manda nada al desarrollador."
+      "La extensión para Chrome, Edge, Brave y Firefox funciona solo en los sitios de música que soporta. Para Spotify, manda el título y el artista a ListenBrainz y a MusicBrainz, y lee páginas públicas de Spotify. Para otros destinos, manda el título y el artista adonde lo hace la app. Solo si tenés abierto el panel de letras también los manda a LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple y Deezer. En YouTube y YouTube Music también le manda a YouTube Music el ID del video que suena, para encontrar la letra de ese mismo video. Para averiguar si es probable que un tema sea instrumental, también puede mandarle a Apple el ID del artista en Apple Music. Para encontrar una canción en Spotify, YouTube o YouTube Music, también puede mandarles a Deezer, MusicBrainz y Apple los mismos ID y códigos de tienda que la app de Android. Como la app, para un artista de TIDAL que Deezer no define, manda la dirección del link del artista y el ID de MusicBrainz del artista a MusicBrainz, y hasta tres ISRC de grabaciones a TIDAL. Con la traducción activada en el panel, las líneas van a Google Translate o a MyMemory. Una línea que tu navegador reconoce seguro en tu idioma no se manda. Una línea que no puede reconocer se manda, aunque esté en tu idioma. Las letras latinas se calculan en tu navegador. Sus ajustes quedan en tu navegador, y no le manda nada al desarrollador."
     ],
     [
       "h2",

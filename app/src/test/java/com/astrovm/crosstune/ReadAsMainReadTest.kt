@@ -68,7 +68,8 @@ class ReadAsMainReadTest {
             val regex = phoneRegex(words.joinToString("(.+)") { Regex.escape(it) })
             val split = MusicLinks.SongPattern(pattern)
             assertEquals(pattern, pattern != "%2\$s - %1\$s", split.titleFirst)
-            texts("a", " ", "by", " by ", "-", " - ", "\n", "!", ",", "/", " / ", "♪ ", "Listen to ", count = SHORT).forEach { text ->
+            // It's all on one line: a line break ended the song for main, and now starts it (MusicLinksTest).
+            texts("a", " ", "by", " by ", "-", " - ", "!", ",", "/", " / ", "♪ ", "Listen to ", count = SHORT).forEach { text ->
                 for (song in listOf(text, words.first() + text + words.last())) {
                     assertEquals(song, regex.matchEntire(song)?.destructured?.let { (one, two) -> one to two }, split.split(song))
                 }

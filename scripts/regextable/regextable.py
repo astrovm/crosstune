@@ -2,7 +2,7 @@
 """What Android's Regex reads each character as, measured on an emulator, and the Kotlin sets the readers take from it.
 
     python3 scripts/regextable/regextable.py probe [--serial SERIAL]   # run RegexTableProbe on the emulator, keep its table
-    python3 scripts/regextable/regextable.py generate [TABLE]         # write PhoneRegexTable.kt and PhoneRegexSets.kt from a kept table
+    python3 scripts/regextable/regextable.py generate [TABLE]         # write PhoneRegexTable.kt, PhoneRegexSets.kt and core's table.rs from a kept table
     python3 scripts/regextable/regextable.py diff A B                 # list where two tables differ
     python3 scripts/regextable/regextable.py patterns [--serial SERIAL] [--base REF] [--explain KEY]
 
@@ -11,7 +11,8 @@ JVM the tests run on. `probe` compiles RegexTableProbe.kt in the Gradle box, dex
 emulator with app_process, and keeps what it prints as app/src/test/regextable/android-API.tsv, its first line naming
 the ICU and Android versions. It runs the probe on this machine's JVM too, and lists where that differs. Then it
 writes PhoneRegexTable.kt from the table, with the sets the app reads, and PhoneRegexSets.kt in the tests, with those
-only the tests' pattern writer reads. Make it again on a new Android version, and keep the newest as the rule.
+only the tests' pattern writer reads, and core/src/phone/table.rs with all of them for the shared core. Make it again
+on a new Android version, and keep the newest as the rule.
 
 Take the emulator first: python3 scripts/devicelock.py take crosstune-phone --who "regex table" --minutes 15.
 It finds the running crosstune-phone emulator by its AVD name, or uses --serial. It never runs on a phone: it
@@ -48,6 +49,10 @@ TABLES = ROOT / "app/src/test/regextable"
 KOTLIN = ROOT / "app/src/main/java/com/astrovm/crosstune/PhoneRegexTable.kt"
 # The sets only the tests' pattern writer reads, kept out of the app.
 TEST_KOTLIN = ROOT / "app/src/test/java/com/astrovm/crosstune/PhoneRegexSets.kt"
+# Every set, for the shared core, which reads each pattern as a phone does on every system.
+RUST = ROOT / "core/src/phone/table.rs"
+# A set only the Kotlin tests ask of.
+KOTLIN_ONLY = {"PHONE_LATIN_IGNORING_CASE"}
 # The sets the app reads itself: the rest are TEST_KOTLIN's.
 APP_SETS = {"PHONE_SPACE", "PHONE_DIGIT", "PHONE_LINE_BREAK", "PHONE_WORD_EDGE", "PHONE_NOT_WORD_EDGE"}
 CLASSES = ROOT / "app/build/intermediates/built_in_kotlinc/debugUnitTest/compileDebugUnitTestKotlin/classes"
@@ -158,7 +163,7 @@ def api(engine):
     return engine.rsplit("API ", 1)[1]
 
 
-def generate(table, kotlin=KOTLIN, test_kotlin=TEST_KOTLIN):
+def generate(table, kotlin=KOTLIN, test_kotlin=TEST_KOTLIN, rust=RUST):
     rows, engine = load(table)
     every = codes("0-10ffff")
     made = "// Made by scripts/regextable/regextable.py from app/src/test/regextable/" + Path(table).name + ": make it again, don't edit it."
@@ -170,6 +175,7 @@ def generate(table, kotlin=KOTLIN, test_kotlin=TEST_KOTLIN):
         f'internal const val PHONE_ENGINE = "{engine}"',
     ]
     test_lines = [made, "package com.astrovm.crosstune"]
+    rust_lines = [made]
     for name, (what, row) in SETS.items():
         # A row the table doesn't have yet is none, so the app builds for the probe that measures it.
         held = rows.get(("class", row.lstrip("!")))
@@ -179,6 +185,8 @@ def generate(table, kotlin=KOTLIN, test_kotlin=TEST_KOTLIN):
         (lines if name in APP_SETS else test_lines).extend(
             ["", f"/** {what} on a phone, as code point runs in hex. */", f'internal const val {name} = "{ranges(found)}"']
         )
+        if name not in KOTLIN_ONLY:
+            rust_lines += ["", f"/// {what} on a phone, as code point runs in hex.", f'pub(super) const {name.removeprefix("PHONE_")}: &str = "{ranges(found)}";']
     simple = rows[("sfold", "-")][0].replace(">", ":")
     full = ",".join(f"{code}:{values[0]}" for (kind, code), values in rows.items() if kind == "multi")
     lines += [
@@ -190,9 +198,20 @@ def generate(table, kotlin=KOTLIN, test_kotlin=TEST_KOTLIN):
         f'internal const val PHONE_FULL_FOLDS = "{full}"',
         "",
     ]
+    rust_lines += [
+        "",
+        "/// The letters a pattern ignoring case reads as another one, as \"code:fold\" in hex: ICU's simple case folds.",
+        f'pub(super) const SIMPLE_FOLDS: &str = "{simple}";',
+        "",
+        "/// The letters a pattern ignoring case reads as more than one, as \"code:folds\" in hex: \"df:73 73\" is \"ß\" as \"ss\".",
+        f'pub(super) const FULL_FOLDS: &str = "{full}";',
+        "",
+    ]
     kotlin.write_text("\n".join(lines), encoding="utf-8")
     test_kotlin.write_text("\n".join(test_lines + [""]), encoding="utf-8")
-    print(f"{kotlin.name} and {test_kotlin.name}: from {engine}")
+    rust.parent.mkdir(parents=True, exist_ok=True)
+    rust.write_text("\n".join(rust_lines), encoding="utf-8")
+    print(f"{kotlin.name}, {test_kotlin.name} and {rust.name}: from {engine}")
 
 
 def emulator(serial):

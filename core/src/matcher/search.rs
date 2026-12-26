@@ -1,0 +1,132 @@
+//! What the matcher asks with, and how a store's failing is told from its having nothing.
+
+use super::{Directory, Guide};
+use crate::apis::Apis;
+use crate::json::Json;
+use crate::web::asking;
+use crate::web_access::{Outside, Request, Trouble, within};
+use crate::youtube_music;
+use serde_json::Value;
+use std::sync::Arc;
+
+/// How long a lookup has, and the parts of it that wait for something apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Waits {
+    pub search_ms: u64,
+    /// For whoever picks from what a search found, after it.
+    pub pick_ms: u64,
+    /// For MusicBrainz's own names of an artist, once it's its turn, after the second it asks for between two requests.
+    pub aliases_ms: u64,
+    /// For Apple's proof of a row once Deezer has named another.
+    pub apple_proof_ms: u64,
+    /// For Apple to say whether the link's edition is explicit.
+    pub explicit_ms: u64,
+}
+
+impl Default for Waits {
+    fn default() -> Self {
+        Self { search_ms: 5_000, pick_ms: 8_000, aliases_ms: 2_100, apple_proof_ms: 500, explicit_ms: 1_000 }
+    }
+}
+
+/// Deezer's errors: over its quota, busy, and no such thing, as an album taken down that its search still lists.
+const DEEZER_QUOTA: i64 = 4;
+const DEEZER_BUSY: i64 = 700;
+const DEEZER_GONE: i64 = 800;
+
+/// Whether a service must be left alone, even when there's time to try again.
+pub(super) fn is_rate_limited(trouble: Trouble) -> bool {
+    matches!(trouble, Trouble::Refused(429) | Trouble::Said(DEEZER_QUOTA))
+}
+
+/// Whether any other question would fail as this one did.
+pub(super) fn is_deezer_busy(trouble: Trouble) -> bool {
+    matches!(trouble, Trouble::Said(DEEZER_QUOTA | DEEZER_BUSY))
+}
+
+/// What was found, or none when Deezer hasn't got what it was asked.
+pub(super) fn or_gone<T>(found: Result<Option<T>, Trouble>) -> Result<Option<T>, Trouble> {
+    if matches!(found, Err(Trouble::Said(DEEZER_GONE))) { Ok(None) } else { found }
+}
+
+/// These, each once, in the order found.
+pub(super) fn distinct<T: PartialEq>(found: impl IntoIterator<Item = T>) -> Vec<T> {
+    let mut kept = Vec::new();
+    for one in found {
+        if !kept.contains(&one) {
+            kept.push(one);
+        }
+    }
+    kept
+}
+
+pub(super) struct Search {
+    pub(super) outside: Arc<dyn Outside>,
+    pub(super) apis: Apis,
+    pub(super) guide: Arc<dyn Guide>,
+    pub(super) directory: Arc<dyn Directory>,
+    /// The user's country, two letters, when it's known.
+    pub(super) country: Option<String>,
+    pub(super) waits: Waits,
+}
+
+impl Search {
+    /// What a lookup is timed by. It can start with the app, so it says nothing to the next one.
+    pub(super) fn now(&self) -> u64 {
+        self.outside.steady_ms()
+    }
+
+    /// The time of day, for what's remembered longer than the app runs.
+    pub(super) fn date(&self) -> u64 {
+        self.outside.now_ms()
+    }
+
+    /// When a lookup makes its last call: a tenth of its time before its limit.
+    pub(super) fn last_call(&self, ms: u64) -> u64 {
+        self.now() + ms - ms / 10
+    }
+
+    pub(super) async fn within<T>(&self, ms: u64, asked: impl Future<Output = T>) -> Option<T> {
+        within(self.outside.as_ref(), ms, asked).await
+    }
+
+    pub(super) async fn get(&self, address: &str, asked: &[(&str, &str)]) -> Result<Value, Trouble> {
+        self.apis.object(Request::get(if asked.is_empty() { address.to_string() } else { asking(address, asked) })).await
+    }
+
+    pub(super) async fn post(&self, address: &str, body: &Value) -> Result<Value, Trouble> {
+        self.apis.object(Request::post(address, body.to_string())).await
+    }
+
+    /// What Deezer's API answers at a path. It answers trouble with an error, not with no results. A search's error fails the
+    /// lookup.
+    pub(super) async fn deezer(&self, path: &str, asked: &[(&str, &str)]) -> Result<Value, Trouble> {
+        let answer = self.get(&format!("https://api.deezer.com/{path}"), asked).await?;
+        match answer.get("error") {
+            Some(error) => Err(Trouble::Said(error.whole("code").unwrap_or(0))),
+            None => Ok(answer),
+        }
+    }
+
+    pub(super) async fn search_deezer(&self, kind: &str, query: &str) -> Result<Vec<Value>, Trouble> {
+        let found = self.deezer(&format!("search/{kind}"), &[("q", query), ("limit", "10")]).await?;
+        Ok(found.objects("data").cloned().collect())
+    }
+
+    /// What Apple Music finds in the store of `country`, or in the one it takes for its own.
+    pub(super) async fn search_apple(&self, query: &str, entity: &str, country: Option<&str>) -> Result<Vec<Value>, Trouble> {
+        let mut asked = vec![("term", query), ("entity", entity), ("limit", "10")];
+        asked.extend(country.map(|country| ("country", country)));
+        let found = self.get("https://itunes.apple.com/search", &asked).await?;
+        Ok(found.objects("results").cloned().collect())
+    }
+
+    /// What YouTube Music finds for a query, by the filter of one of its tabs, answered in `language`.
+    pub(super) async fn search_youtube(&self, query: &str, tab: &str, language: &str) -> Result<Vec<Value>, Trouble> {
+        let mut body = youtube_music::body(youtube_music::WEB, Some(language));
+        body["query"] = query.into();
+        body["params"] = tab.into();
+        let found = self.post(youtube_music::SEARCH_URL, &body).await?;
+        Ok(youtube_music::rows(&found).into_iter().cloned().collect())
+    }
+}

@@ -37,6 +37,8 @@ class LabelTitlesTest {
     fun anInitialedReleaseIsTriedOnlyForTheArtistAndWithoutAnotherTake() {
         val artist = "Cloud Harbor"
         assertEquals("W X T", LabelTitles.initials("Cloud Harbor - Winter × Tide (Night Drive)", artist))
+        // A rare letter takes two characters.
+        assertEquals("𠮷 X Q", LabelTitles.initials("Cloud Harbor - 𠮷野家 x queen", artist))
         assertNull(LabelTitles.initials("Winter X Tide", artist))
         assertNull(LabelTitles.initials("Cloud Harbor - Winter X Tide", "A Different Band"))
         assertNull(LabelTitles.initials("? - Winter X Tide", "?"))

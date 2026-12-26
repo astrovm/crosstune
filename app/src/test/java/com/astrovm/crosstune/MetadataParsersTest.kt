@@ -125,6 +125,12 @@ class MetadataParsersTest {
         )
     }
 
+    /** Some pages write a letter as the two numbers UTF-16 has of it. Half of one alone is no letter. */
+    @Test
+    fun aLetterCanBeWrittenAsTwoNumbers() {
+        assertEquals("🎵 \uFFFD \uFFFDx", MetadataParsers.decodeEntities("&#55356;&#xDFB5; &#55356; &#xDFB5;x"))
+    }
+
     @Test
     fun albumTitleDropsTheAlbumByArtistSuffix() {
         val html = """
@@ -1126,6 +1132,9 @@ class MetadataParsersTest {
     @Test
     fun aSongSaidAgainInJapaneseNeedsItsArtistToBeInJapaneseToo() {
         assertEquals("Plastic Love", MetadataParsers.beforeItInJapanese("Plastic Love 竹内まりや - プラスティック・ラブ 1984"))
+        // In letters that are two of Kotlin's each, and in none.
+        assertEquals("𝐋𝐨𝐯𝐞", MetadataParsers.beforeItInJapanese("𝐋𝐨𝐯𝐞 𠮷田 - 曲"))
+        assertNull(MetadataParsers.beforeItInJapanese("1984 竹内まりや - プラスティック・ラブ"))
         // The second name isn't in Japanese, or the first one isn't all.
         assertNull(MetadataParsers.beforeItInJapanese("Plastic Love 竹内まりや - Plastic Love"))
         assertNull(MetadataParsers.beforeItInJapanese("Plastic Love 竹内まりや feat. Mari - プラスティック・ラブ"))

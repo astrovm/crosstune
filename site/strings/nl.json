@@ -62,7 +62,7 @@
   "privacy_link": "Privacybeleid",
   "language_label": "Taal",
   "privacy_title": "Privacybeleid van Crosstune",
-  "updated": "Laatst bijgewerkt: 14 december 2026",
+  "updated": "Laatst bijgewerkt: 26 december 2026",
   "short_h2": "In het kort",
   "short_items": [
     "Geen account, advertenties of analyse.",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "Crosstune is een Android-app van astrovm die muzieklinks opent in de app van je keuze en de songtekst toont van wat je afspeelt. Deze pagina zegt wat de app gebruikt en waar het naartoe gaat."
+      "Crosstune is een app van astrovm voor Android, computers en iPhone die muzieklinks opent in de app van je keuze en de songtekst toont van wat je afspeelt. Deze pagina zegt wat de app gebruikt en waar het naartoe gaat."
     ],
     [
       "h2",
@@ -120,7 +120,7 @@
     ],
     [
       "p",
-      "De titel en artiest van een nummer gaan naar LRCLIB, YouTube Music, NetEase Cloud Music, Letras en Genius voor de songtekst, naar Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total en ChordWiki voor de akkoorden, naar Apple om het origineel van een cover te vinden, en naar UtaTen voor de lezingen van een Japans nummer. Regels die je vertaalt gaan naar Google Translate of naar MyMemory, en een woord dat je opzoekt gaat naar die twee of naar Wiktionary. Ben je met ChatGPT ingelogd, dan gaat een woord dat je opzoekt met zijn regel naar OpenAI. Zonder ChatGPT, of als zijn antwoord leeg is of mislukt, gaat een Japans woord dat het woordenboek van de app heeft met de getoonde lezing, in plaats daarvan als de Engelse betekenis van die lezing naar de vertaler, en andere woorden gaan zoals eerst. Dit hangt af van de taal waarnaar je vertaalt, niet van de taal van de app: naar het Engels gaat er voor dat woord niets naar een vertaler, en naar het Japans gaat het zoals eerst. Teksten die al in jouw taal zijn, worden niet verstuurd. Lezingen worden op je telefoon berekend. ChordWiki opent in een verborgen browserpagina, die zijn scripts uitvoert, cookies kan bewaren in de browseropslag van de app en Cloudflare en Google kan contacteren. Een Japans woordenboek van Maven Central wordt één keer gedownload, via een onbeperkt netwerk, en een spraakmodel van Hugging Face één keer, via een onbeperkt netwerk of via een netwerk met datalimiet als je daarom vraagt."
+      "De titel en artiest van een nummer gaan naar LRCLIB, YouTube Music, NetEase Cloud Music, Letras en Genius voor de songtekst, naar Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total en ChordWiki voor de akkoorden, naar Apple om het origineel van een cover te vinden, en naar UtaTen voor de lezingen van een Japans nummer. Open je een nummer via een YouTube-link, dan gaat ook de ID van de video naar YouTube Music, voor de songtekst van die video. Regels die je vertaalt gaan naar Google Translate of naar MyMemory, en een woord dat je opzoekt gaat naar die twee of naar Wiktionary. Ben je met ChatGPT ingelogd, dan gaat een woord dat je opzoekt met zijn regel naar OpenAI. Zonder ChatGPT, of als zijn antwoord leeg is of mislukt, gaat een Japans woord dat het woordenboek van de app heeft met de getoonde lezing, in plaats daarvan als de Engelse betekenis van die lezing naar de vertaler, en andere woorden gaan zoals eerst. Dit hangt af van de taal waarnaar je vertaalt, niet van de taal van de app: naar het Engels gaat er voor dat woord niets naar een vertaler, en naar het Japans gaat het zoals eerst. Teksten die al in jouw taal zijn, worden niet verstuurd. Lezingen worden op je telefoon berekend. ChordWiki opent in een verborgen browserpagina, die zijn scripts uitvoert, cookies kan bewaren in de browseropslag van de app en Cloudflare en Google kan contacteren. Een Japans woordenboek van Maven Central wordt één keer gedownload, via een onbeperkt netwerk, en een spraakmodel van Hugging Face één keer, via een onbeperkt netwerk of via een netwerk met datalimiet als je daarom vraagt."
     ],
     [
       "p",
@@ -180,11 +180,19 @@
     ],
     [
       "h2",
+      "Op een computer of iPhone"
+    ],
+    [
+      "p",
+      "Crosstune voor computers en voor iPhone lezen links, vinden nummers en songteksten, vertalen regels en herkennen nummers met de bovenstaande diensten, en sturen die dezelfde dingen. Ze hebben geen akkoorden, oefenkaarten, ChatGPT of probleemmeldingen, dus daarvoor gaat er niets weg. Je instellingen en wat er gevonden is blijven op het apparaat. Op een computer ziet de app via de mediabediening van het systeem welk nummer er speelt, of in Spotify en Muziek op een Mac. Op een iPhone ziet hij wat de app Muziek afspeelt, als je dat toestaat. De titel en artiest van het nummer gaan naar de songtekstdiensten, zoals hierboven, en naar Deezer en Apple voor de hoes. Als je browser of een mediaspeler een video van YouTube of YouTube Music afspeelt, kan de computerapp ook de ID van die video naar YouTube Music sturen, voor de songtekst van die video. Een regel die de app zeker in jouw taal herkent, wordt niet verstuurd om te vertalen. Een regel die hij niet herkent, wordt verstuurd, ook als hij in jouw taal is. Bij het openen, hooguit één keer per dag, vraagt de computerapp GitHub ook naar het nummer van zijn nieuwste versie."
+    ],
+    [
+      "h2",
       "Browserextensie"
     ],
     [
       "p",
-      "De extensie voor Chrome, Edge, Brave en Firefox werkt alleen op de muzieksites die ze ondersteunt. Voor Spotify stuurt ze de titel en artiest naar ListenBrainz en leest ze openbare pagina's van nummers op Spotify. Voor andere bestemmingen stuurt ze de titel en artiest naar dezelfde diensten als de app. Alleen als het songtekstpaneel open is, stuurt ze die ook naar LRCLIB, YouTube Music, NetEase Cloud Music, Letras en Genius. Net als de app stuurt ze voor een TIDAL-artiest waarvan Deezer niet uitmaakt wie het is, het adres van de artiestenlink en de MusicBrainz-ID van de artiest naar MusicBrainz, en maximaal drie ISRC's van opnames naar TIDAL. Met vertaling aan in het paneel gaan de regels naar Google Translate of naar MyMemory. Een regel die je browser zeker in jouw taal herkent, wordt niet verstuurd. Een regel die hij niet herkent, wordt verstuurd, ook als hij in jouw taal is. Latijnse letters worden in je browser berekend. Haar instellingen blijven in je browser, en ze stuurt niets naar de ontwikkelaar."
+      "De extensie voor Chrome, Edge, Brave en Firefox werkt alleen op de muzieksites die ze ondersteunt. Voor Spotify stuurt ze de titel en artiest naar ListenBrainz en MusicBrainz en leest ze openbare pagina's van Spotify. Voor andere bestemmingen stuurt ze de titel en artiest naar dezelfde diensten als de app. Alleen als het songtekstpaneel open is, stuurt ze die ook naar LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple en Deezer. Op YouTube en YouTube Music stuurt ze ook de ID van de video die speelt naar YouTube Music, voor de songtekst van die video. Om in te schatten of een nummer instrumentaal is, kan ze Apple ook de Apple Music-ID van de artiest sturen. Om een nummer op Spotify, YouTube of YouTube Music te vinden, kan ze Deezer, MusicBrainz en Apple ook dezelfde ID's en winkelcodes sturen als de Android-app. Net als de app stuurt ze voor een TIDAL-artiest waarvan Deezer niet uitmaakt wie het is, het adres van de artiestenlink en de MusicBrainz-ID van de artiest naar MusicBrainz, en maximaal drie ISRC's van opnames naar TIDAL. Met vertaling aan in het paneel gaan de regels naar Google Translate of naar MyMemory. Een regel die je browser zeker in jouw taal herkent, wordt niet verstuurd. Een regel die hij niet herkent, wordt verstuurd, ook als hij in jouw taal is. Latijnse letters worden in je browser berekend. Haar instellingen blijven in je browser, en ze stuurt niets naar de ontwikkelaar."
     ],
     [
       "h2",

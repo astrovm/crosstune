@@ -26,6 +26,23 @@ class BorrowedTimingsTest {
         assertNull(BorrowedTimings.matchingLines(listOf(words.joinToString(" ")), timed))
     }
 
+    @Test
+    fun sheetsLongerThanAnySongsArentCompared() {
+        fun sheet(lines: Int) = List(lines) { LyricLine(0, "one here") }
+        assertEquals(2_000, BorrowedTimings.sameLines(sheet(2_000), sheet(2_000)).size)
+        for (lines in listOf(2_000 to 2_001, 1_000_000 to 1_000_000)) {
+            assertEquals(emptyList<Pair<LyricLine, LyricLine>>(), BorrowedTimings.sameLines(sheet(lines.first), sheet(lines.second)))
+        }
+    }
+
+    @Test
+    fun aSheetOfOneLineIsPairedWithItWhereverItIs() {
+        val line = LyricLine(0, "one here")
+        val other = LyricLine(0, "two there")
+        assertEquals(listOf(line to line), BorrowedTimings.sameLines(listOf(line), listOf(other, line)))
+        assertEquals(listOf(line to line), BorrowedTimings.sameLines(listOf(other, line), listOf(line)))
+    }
+
     /** [lines] timed a second apart from 1 s. */
     private fun timedEachSecond(lines: List<String>) = lines.mapIndexed { i, text -> LyricLine(1_000L * (i + 1), text) }
 
@@ -75,9 +92,9 @@ class BorrowedTimingsTest {
     }
 
     @Test
-    fun borrowingAnExactCueKeepsEveryMillisecondEvenWithAnOversizedLrcOffset() {
+    fun borrowingAnExactCueKeepsEveryMillisecondEvenPastWhatADoubleHolds() {
         // Beyond 2^53 a Double loses odd milliseconds. An exact cue needs no estimate.
-        val timed = SyncedLyrics.parse("[offset:-9007199254740993]\n[00:01.00]Follow me\n[00:04.00]Down to the shore")
+        val timed = listOf(LyricLine(9_007_199_254_741_993, "Follow me"), LyricLine(9_007_199_254_744_993, "Down to the shore"))
         val text = timed.map { it.text }
         val spoken = text.map(BorrowedTimings::sound)
         assertEquals(timed, BorrowedTimings.retime(text, spoken, timed, spoken))

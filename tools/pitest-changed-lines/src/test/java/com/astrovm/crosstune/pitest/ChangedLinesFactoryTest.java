@@ -494,11 +494,11 @@ public class ChangedLinesFactoryTest {
             "removed call to androidx/compose/material3/ProgressIndicatorKt::LinearProgressIndicator-GJbTh5U")));
         String names = "com/astrovm/crosstune/SongNames";
         String words = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z";
-        assertTrue(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 1278)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 1144)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 1281)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 1147)));
         // The loop must stop before the end. A one-letter lead still reads a character when the boundary changes.
-        assertFalse(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "firstBeforeJoiner", "(Ljava/lang/String;)Ljava/lang/String;", boundary), 1807)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "wordsMatch", "(Ljava/lang/String;Ljava/lang/String;)Z", boundary), 1278)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "firstBeforeJoiner", "(Ljava/lang/String;)Ljava/lang/String;", boundary), 1813)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "wordsMatch", "(Ljava/lang/String;Ljava/lang/String;)Z", boundary), 1281)));
         String timing = "com/astrovm/crosstune/SungTiming";
         String chain = "(Ljava/util/List;Ljava/util/Map;)Ljava/util/List;";
         String found = "(Ljava/util/List;Ljava/util/List;)Ljava/util/List;";
@@ -566,33 +566,33 @@ public class ChangedLinesFactoryTest {
             {radio, "RadioGarden.kt", "isLetter", boundary, 181, 5, false},
             {radio, "RadioGarden.kt", "isKana", negated, 181, 5, false},
             {radio, "RadioGarden.kt", "isKana", boundary, 180, 5, false},
-            {notes, "SongNames.kt", "location", boundary, 1452, 7, true},
-            {notes, "SongNames.kt", "location", added, 1452, 5, true},
-            {notes, "SongNames.kt", "location", added, 1452, 12, false},
-            {notes, "SongNames.kt", "location", boundary, 1452, 14, false},
-            {notes, "SongNames.kt", "location", negated, 1452, 7, false},
-            {notes, "SongNames.kt", "location", boundary, 1453, 1, false},
-            {notes, "SongNames.kt", "descriptor", boundary, 1457, 1, true},
-            {notes, "SongNames.kt", "descriptor", negated, 1457, 1, false},
-            {notes, "SongNames.kt", "descriptor", boundary, 1458, 1, false},
-            {notes, "SongNames.kt", "language", boundary, 1471, 1, true},
-            {notes, "SongNames.kt", "language", negated, 1471, 1, false},
-            {notes, "SongNames.kt", "language", boundary, 1472, 1, false},
-            {notes, "SongNames.kt", "<init>", negated, 1382, 376, true},
-            {notes, "SongNames.kt", "<init>", negated, 1382, 377, false},
-            {notes, "SongNames.kt", "<init>", negated, 1383, 409, true},
-            {notes, "SongNames.kt", "<init>", negated, 1383, 410, false},
-            {notes, "SongNames.kt", "<init>", negated, 1384, 409, false},
-            {notes, "SongNames.kt", "<init>", boundary, 1396, 473, true},
-            {notes, "SongNames.kt", "<init>", boundary, 1396, 474, false},
-            {notes, "SongNames.kt", "<init>", boundary, 1397, 473, false},
-            {notes, "SongNames.kt", "<init>", added, 1396, 473, false},
-            {notes, "SongNames.kt", "<init>", added, 1407, 595, true},
-            {notes, "SongNames.kt", "<init>", added, 1407, 579, false},
-            {notes, "SongNames.kt", "<init>", boundary, 1407, 595, false},
-            {names, "SongNames.kt", "addNote", boundary, 1328, 1, true},
-            {names, "SongNames.kt", "addNote", negated, 1328, 1, false},
-            {names, "SongNames.kt", "addNote", boundary, 1329, 1, false},
+            {notes, "SongNames.kt", "location", boundary, 1455, 7, true},
+            {notes, "SongNames.kt", "location", added, 1455, 5, true},
+            {notes, "SongNames.kt", "location", added, 1455, 12, false},
+            {notes, "SongNames.kt", "location", boundary, 1455, 14, false},
+            {notes, "SongNames.kt", "location", negated, 1455, 7, false},
+            {notes, "SongNames.kt", "location", boundary, 1456, 1, false},
+            {notes, "SongNames.kt", "descriptor", boundary, 1460, 1, true},
+            {notes, "SongNames.kt", "descriptor", negated, 1460, 1, false},
+            {notes, "SongNames.kt", "descriptor", boundary, 1461, 1, false},
+            {notes, "SongNames.kt", "language", boundary, 1474, 1, true},
+            {notes, "SongNames.kt", "language", negated, 1474, 1, false},
+            {notes, "SongNames.kt", "language", boundary, 1475, 1, false},
+            {notes, "SongNames.kt", "<init>", negated, 1385, 376, true},
+            {notes, "SongNames.kt", "<init>", negated, 1385, 377, false},
+            {notes, "SongNames.kt", "<init>", negated, 1386, 409, true},
+            {notes, "SongNames.kt", "<init>", negated, 1386, 410, false},
+            {notes, "SongNames.kt", "<init>", negated, 1387, 409, false},
+            {notes, "SongNames.kt", "<init>", boundary, 1399, 473, true},
+            {notes, "SongNames.kt", "<init>", boundary, 1399, 474, false},
+            {notes, "SongNames.kt", "<init>", boundary, 1400, 473, false},
+            {notes, "SongNames.kt", "<init>", added, 1399, 473, false},
+            {notes, "SongNames.kt", "<init>", added, 1410, 595, true},
+            {notes, "SongNames.kt", "<init>", added, 1410, 579, false},
+            {notes, "SongNames.kt", "<init>", boundary, 1410, 595, false},
+            {names, "SongNames.kt", "addNote", boundary, 1331, 1, true},
+            {names, "SongNames.kt", "addNote", negated, 1331, 1, false},
+            {names, "SongNames.kt", "addNote", boundary, 1332, 1, false},
             {names, "SongNames.kt", "beginsWith", always, 187, 1, true},
             {names, "SongNames.kt", "beginsWith", always.replace("true", "false"), 187, 1, false},
             {names, "SongNames.kt", "beginsWith", always, 188, 1, false},
@@ -616,9 +616,9 @@ public class ChangedLinesFactoryTest {
         String notes = "com/astrovm/crosstune/SongNames$RecordingNotes";
         String unknown = "languageUnknown_delegate$lambda$0";
         String added = "Replaced integer addition with subtraction";
-        assertTrue(AppMutationExclusions.matches(indexed(notes, "SongNames.kt", unknown, added, 1388, 55)));
+        assertTrue(AppMutationExclusions.matches(indexed(notes, "SongNames.kt", unknown, added, 1391, 55)));
         // The next place's count, not the count added to it.
-        assertFalse(AppMutationExclusions.matches(indexed(notes, "SongNames.kt", unknown, added, 1388, 33)));
+        assertFalse(AppMutationExclusions.matches(indexed(notes, "SongNames.kt", unknown, added, 1391, 33)));
         String names = "com/astrovm/crosstune/SongNames";
         String negated = "negated conditional";
         assertTrue(AppMutationExclusions.matches(indexed(names, "SongNames.kt", "mayNameEdition", negated, 296, 45)));
@@ -640,8 +640,8 @@ public class ChangedLinesFactoryTest {
         String readings = "com/astrovm/crosstune/Readings";
         String boundary = "changed conditional boundary";
         String[][] same = {
-            {"okurigana", "1024"}, {"okurigana", "1027"}, {"ipadicPieces", "809"}, {"mixed", "1350"}, {"mixed", "1355"},
-            {"knownToday", "1172"}, {"withGiven", "1504"}, {"drawnAuxiliaryHead", "878"}
+            {"okurigana", "1032"}, {"okurigana", "1035"}, {"ipadicPieces", "817"}, {"mixed", "1358"}, {"mixed", "1363"},
+            {"knownToday", "1180"}, {"withGiven", "1512"}, {"drawnAuxiliaryHead", "886"}
         };
         for (String[] at : same) {
             assertTrue(at[0], AppMutationExclusions.matches(reading(readings, at[0], boundary, Integer.parseInt(at[1]), 1)));
@@ -649,43 +649,43 @@ public class ChangedLinesFactoryTest {
             assertFalse(at[0], AppMutationExclusions.matches(reading(readings, at[0], "negated conditional", Integer.parseInt(at[1]), 1)));
         }
         String added = "Replaced integer addition with subtraction";
-        assertTrue(AppMutationExclusions.matches(reading(readings, "writtenToday", added, 1145, 1)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "writtenToday", added, 1146, 1)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "writtenToday", boundary, 1145, 1)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "writtenToday", added, 1153, 1)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "writtenToday", added, 1154, 1)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "writtenToday", boundary, 1153, 1)));
         // On these lines only the one comparison is left out: the other boundary there changes what is read.
-        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1325, 57)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1325, 61)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1328, 110)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1328, 57)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1329, 110)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3970, 23)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3970, 19)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3971, 23)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1333, 57)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1333, 61)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1336, 110)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1336, 57)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1337, 110)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3982, 23)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3982, 19)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3983, 23)));
         // Only the step of one at least: another change on its line stays in scope.
-        assertTrue(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 2209, 64)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 2209, 63)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", boundary, 2209, 64)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 2210, 64)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "romaji", added, 3843, 187)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", added, 3843, 183)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", boundary, 3843, 187)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", added, 3844, 187)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 2217, 64)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 2217, 63)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", boundary, 2217, 64)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 2218, 64)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "romaji", added, 3855, 187)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", added, 3855, 183)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", boundary, 3855, 187)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", added, 3856, 187)));
         // The stem search changed. Its old boundaries must run again.
-        assertFalse(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2526, 261)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2534, 261)));
         // Another class in the file, and another method, keep theirs.
-        assertFalse(AppMutationExclusions.matches(reading("com/astrovm/crosstune/LineReading", "okurigana", boundary, 1024, 1)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3800, 8)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3800, 26)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3801, 8)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", "negated conditional", 3800, 8)));
+        assertFalse(AppMutationExclusions.matches(reading("com/astrovm/crosstune/LineReading", "okurigana", boundary, 1032, 1)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3812, 8)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3812, 26)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3813, 8)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", "negated conditional", 3812, 8)));
         String subtracted = "Replaced integer subtraction with addition";
-        assertTrue(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1499, 136)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1499, 144)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1507, 136)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1507, 144)));
         // The middle subtraction, what is cut already, is caught: ReadingsTest's readings in brackets throw with it.
-        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1499, 143)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1500, 136)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", added, 1499, 136)));
-        String[][] edges = {{"modernPiece", "1238"}, {"classical", "2875"}, {"stemOfVerb", "3006"}};
+        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1507, 143)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1508, 136)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", added, 1507, 136)));
+        String[][] edges = {{"modernPiece", "1246"}, {"classical", "2883"}, {"stemOfVerb", "3014"}};
         for (String[] at : edges) {
             int line = Integer.parseInt(at[1]);
             assertTrue(at[0], AppMutationExclusions.matches(reading(readings, at[0], boundary, line, 551)));
@@ -698,16 +698,16 @@ public class ChangedLinesFactoryTest {
 
     @Test
     public void onlyTheLostLetterBoundaryAtDelIsLeftOutOfTheLyricsFinder() {
-        assertTrue(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "changed conditional boundary", 546)));
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "negated conditional", 546)));
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "changed conditional boundary", 547)));
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 546)));
-        assertTrue(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 561, 184)));
+        assertTrue(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "changed conditional boundary", 541)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "negated conditional", 541)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "changed conditional boundary", 542)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 541)));
+        assertTrue(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 556, 184)));
         // The capitals' own boundary on the line before, and another index on the line, change what is read.
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 560, 114)));
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 561, 178)));
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "negated conditional", 561, 184)));
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinder", "isLostLetter", "changed conditional boundary", 546)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 555, 114)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 556, 178)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "negated conditional", 556, 184)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinder", "isLostLetter", "changed conditional boundary", 541)));
     }
 
     private static MutationDetails lyricsFinder(String owner, String method, String change, int line) {
@@ -750,67 +750,67 @@ public class ChangedLinesFactoryTest {
         String file = "ExactMatcher.kt";
         String boundary = "changed conditional boundary";
         String negated = "negated conditional";
-        for (int line : new int[] {3668}) {
+        for (int line : new int[] {3762}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "anotherScriptSong", boundary), line)));
             assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "anotherScriptSong", negated), line)));
         }
         // The length check a line above is a real bound.
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "anotherScriptSong", boundary), 3667)));
-        for (int line : new int[] {3882}) {
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "anotherScriptSong", boundary), 3761)));
+        for (int line : new int[] {3976}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "titleIn", boundary), line)));
             assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "titleIn", negated), line)));
         }
-        for (int line : new int[] {3063}) {
+        for (int line : new int[] {3150}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "pickedFrom", boundary), line)));
         }
         // How far off a picked row may be is a real bound.
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "pickedFrom", boundary), 3064)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "pickedFrom", boundary), 3151)));
         String emptySet = "replaced return value with Collections.emptySet for " + matcher + "::equivalentAlbumReleases";
-        for (int line : new int[] {2639}) {
+        for (int line : new int[] {2667}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "equivalentAlbumReleases", emptySet), line)));
         }
         // The releases found are no empty set.
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "equivalentAlbumReleases", emptySet), 2650)));
-        for (int line : new int[] {2642}) {
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "equivalentAlbumReleases", emptySet), 2678)));
+        for (int line : new int[] {2670}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "equivalentAlbumReleases", boundary), line)));
             assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "equivalentAlbumReleases", negated), line)));
         }
         // A lone best-of row beside a live row its name shares is caught: ExactMatcherTest keeps the two ambiguous.
-        for (int line : new int[] {2649}) {
+        for (int line : new int[] {2677}) {
             assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "equivalentAlbumReleases", boundary), line)));
         }
-        for (int line : new int[] {2571}) {
+        for (int line : new int[] {2599}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "deezerSongRow", boundary), line)));
             assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "deezerSongRow", negated), line)));
         }
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "deezerSongRow", boundary), 2572)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "deezerSongRow", boundary), 2600)));
         String emptyList = "replaced return value with Collections.emptyList for " + matcher + "::deezerNames";
-        for (int line : new int[] {3419}) {
+        for (int line : new int[] {3513}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "deezerNames", emptyList), line)));
         }
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "deezerNames", emptyList), 3420)));
-        for (int line : new int[] {3128}) {
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "deezerNames", emptyList), 3514)));
+        for (int line : new int[] {3215}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "beforeTrailingWord", boundary), line)));
             assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "beforeTrailingWord", negated), line)));
         }
         String fits = "replaced boolean return with true for " + matcher + "::knownVideoFitsSource";
-        for (int line : new int[] {2051}) {
+        for (int line : new int[] {2079}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "knownVideoFitsSource", fits), line)));
             assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "knownVideoFitsSource", negated), line)));
         }
         // Its other returns stay in scope.
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "knownVideoFitsSource", fits), 2050)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "knownVideoFitsSource", fits), 2078)));
         // Another class of the file, and another method of the class, keep the same mutants.
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher + "$Names", file, "titleIn", boundary), 3882)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "videoTitleMatches", boundary), 3882)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher + "$Names", file, "titleIn", boundary), 3976)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "videoTitleMatches", boundary), 3976)));
         String blank = "replaced return value with \"\" for " + matcher + "::withoutLatinCredit";
-        for (int line : new int[] {3731, 3732, 3734}) {
+        for (int line : new int[] {3825, 3826, 3828}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", blank), line)));
         }
-        assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", boundary), 3731)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", negated), 3731)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", boundary), 3825)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", negated), 3825)));
         // The credit cut off is a real answer: MatcherCasesTest's spellings with a guest or a theme catch it.
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", blank), 3737)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", blank), 3831)));
     }
 
     @Test

@@ -62,7 +62,7 @@
   "privacy_link": "隐私政策",
   "language_label": "语言",
   "privacy_title": "Crosstune 隐私政策",
-  "updated": "最后更新：2026年12月14日",
+  "updated": "最后更新：2026年12月26日",
   "short_h2": "简要说明",
   "short_items": [
     "没有账号、广告或数据分析。",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "Crosstune 是由 astrovm 开发的 Android 应用，可以在你选择的应用中打开音乐链接，并显示你正在播放的歌曲的歌词。本页说明应用会使用哪些信息，以及这些信息会发送到哪里。"
+      "Crosstune 是由 astrovm 开发的应用，适用于 Android、电脑和 iPhone，可以在你选择的应用中打开音乐链接，并显示你正在播放的歌曲的歌词。本页说明应用会使用哪些信息，以及这些信息会发送到哪里。"
     ],
     [
       "h2",
@@ -120,7 +120,7 @@
     ],
     [
       "p",
-      "歌曲的标题和艺人会发送到 LRCLIB、YouTube Music、网易云音乐、Letras 和 Genius 来查找歌词，发送到 Ultimate Guitar、Cifra Club、LaCuerda、U-FRET、J-Total 和 ChordWiki 来查找和弦，发送到 Apple 来查找翻唱歌曲的原曲，发送到 UtaTen 来获取日语歌曲的读音。你翻译的行会发送到 Google Translate 或 MyMemory，你查词的词语会发送到它们或 Wiktionary。登录 ChatGPT 后，你查的词会和它所在的行一起发送到 OpenAI。未使用 ChatGPT，或其回答为空或失败时，应用词典里有、且读音与显示的读音相同的日语词，会改为把该读音的英文词义发送给翻译服务，其他词照旧发送。这取决于你翻译成的语言，而不是应用的语言：翻译成英语时这个词不会发送给翻译服务，翻译成日语时照旧发送。已经是你的语言的歌词不会被发送。读音在你的手机上生成。ChordWiki 会在隐藏的浏览器页面中打开，该页面会运行脚本，可以在应用的浏览器存储中保存 Cookie，也可能连接 Cloudflare 和 Google。来自 Maven Central 的日语词典只在不按流量计费的网络下下载一次，来自 Hugging Face 的语音模型会在不按流量计费的网络下，或在你主动请求时通过按流量计费的网络下载一次。"
+      "歌曲的标题和艺人会发送到 LRCLIB、YouTube Music、网易云音乐、Letras 和 Genius 来查找歌词，发送到 Ultimate Guitar、Cifra Club、LaCuerda、U-FRET、J-Total 和 ChordWiki 来查找和弦，发送到 Apple 来查找翻唱歌曲的原曲，发送到 UtaTen 来获取日语歌曲的读音。从 YouTube 链接打开的歌曲，其视频 ID 也会发送到 YouTube Music，用来查找该视频自己的歌词。你翻译的行会发送到 Google Translate 或 MyMemory，你查词的词语会发送到它们或 Wiktionary。登录 ChatGPT 后，你查的词会和它所在的行一起发送到 OpenAI。未使用 ChatGPT，或其回答为空或失败时，应用词典里有、且读音与显示的读音相同的日语词，会改为把该读音的英文词义发送给翻译服务，其他词照旧发送。这取决于你翻译成的语言，而不是应用的语言：翻译成英语时这个词不会发送给翻译服务，翻译成日语时照旧发送。已经是你的语言的歌词不会被发送。读音在你的手机上生成。ChordWiki 会在隐藏的浏览器页面中打开，该页面会运行脚本，可以在应用的浏览器存储中保存 Cookie，也可能连接 Cloudflare 和 Google。来自 Maven Central 的日语词典只在不按流量计费的网络下下载一次，来自 Hugging Face 的语音模型会在不按流量计费的网络下，或在你主动请求时通过按流量计费的网络下载一次。"
     ],
     [
       "p",
@@ -180,11 +180,19 @@
     ],
     [
       "h2",
+      "在电脑或 iPhone 上"
+    ],
+    [
+      "p",
+      "电脑版和 iPhone 版 Crosstune 使用上述服务读取链接、查找歌曲和歌词、翻译歌词并识别歌曲，向它们发送的内容也相同。这两个版本没有和弦、练习卡片、ChatGPT 或问题报告，因此不会为此发送任何内容。你的设置和找到的内容都保留在设备上。在电脑上，应用通过系统的媒体控制查看正在播放的歌曲，在 Mac 上则通过 Spotify 和“音乐”查看。在 iPhone 上，如果你允许，应用会查看“音乐”应用正在播放的内容。歌曲的名称和艺人会按上文所述发送给歌词服务，并发送给 Deezer 和 Apple 以查找封面。当浏览器或媒体播放器播放 YouTube 或 YouTube Music 上的视频时，电脑版还可能把该视频的 ID 发送给 YouTube Music，用来查找该视频自己的歌词。应用确定是你的语言的行不会被发送去翻译。它无法判断的行会被发送，即使是你的语言。电脑版打开时还会向 GitHub 查询最新版本号，每天最多一次。"
+    ],
+    [
+      "h2",
       "浏览器扩展"
     ],
     [
       "p",
-      "适用于 Chrome、Edge、Brave 和 Firefox 的扩展只在它支持的音乐网站上工作。在 Spotify 上找歌时，它会把歌名和艺人名发送到 ListenBrainz，并读取 Spotify 上歌曲的公开页面。在其他服务中打开时，接收歌名和艺人名的服务与应用相同。只有打开歌词侧边栏时，它才会把这些信息也发送到 LRCLIB、YouTube Music、网易云音乐、Letras 和 Genius。与应用相同，对于 Deezer 无法确定的 TIDAL 艺人，它会把艺人链接的地址和该艺人的 MusicBrainz ID 发送到 MusicBrainz，并把最多三个录音的 ISRC 发送到 TIDAL。在歌词侧边栏中打开翻译后，歌词行会发送到 Google Translate 或 MyMemory。浏览器确定是你的语言的行不会被发送。它无法判断的行会被发送，即使是你的语言。拉丁字母在你的浏览器中生成。它的设置保存在你的浏览器里，也不向开发者发送任何内容。"
+      "适用于 Chrome、Edge、Brave 和 Firefox 的扩展只在它支持的音乐网站上工作。在 Spotify 上找歌时，它会把歌名和艺人名发送到 ListenBrainz 和 MusicBrainz，并读取 Spotify 的公开页面。在其他服务中打开时，接收歌名和艺人名的服务与应用相同。只有打开歌词侧边栏时，它才会把这些信息也发送到 LRCLIB、YouTube Music、网易云音乐、Letras、Genius、Apple 和 Deezer。在 YouTube 和 YouTube Music 上，它还会把正在播放的视频的 ID 发送到 YouTube Music，用来查找该视频自己的歌词。为判断一首歌是否可能是纯音乐，它还可能会将艺人的 Apple Music ID 发送给 Apple。为在 Spotify、YouTube 或 YouTube Music 上找到歌曲，它还可能会将与 Android 应用相同的 ID 和商店代码发送给 Deezer、MusicBrainz 和 Apple。与应用相同，对于 Deezer 无法确定的 TIDAL 艺人，它会把艺人链接的地址和该艺人的 MusicBrainz ID 发送到 MusicBrainz，并把最多三个录音的 ISRC 发送到 TIDAL。在歌词侧边栏中打开翻译后，歌词行会发送到 Google Translate 或 MyMemory。浏览器确定是你的语言的行不会被发送。它无法判断的行会被发送，即使是你的语言。拉丁字母在你的浏览器中生成。它的设置保存在你的浏览器里，也不向开发者发送任何内容。"
     ],
     [
       "h2",

@@ -51,7 +51,7 @@ internal object LabelTitles {
         val name = withoutVideoNote(title)
         if (name == title) return null
         val parts = name.split(" - ", limit = 3).map(String::trim)
-        if (parts.size != 2 || parts.any { part -> part.none(Char::isLetterOrDigit) }) return null
+        if (parts.size != 2 || parts.any { part -> part.codePoints().noneMatch(Character::isLetterOrDigit) }) return null
         return parts.first() to parts.last()
     }
 
@@ -71,9 +71,12 @@ internal object LabelTitles {
         val joined = joinedNames.matchEntire(bare) ?: return null
         // The suffix alone says which take it is. A band called "Live Harbor" doesn't make "(Live)" a studio label.
         if (Takes.saysAnotherTake(name) != null || SongNames.saysAnotherVersion(name.removePrefix(bare), "", "")) return null
-        val (_, first, last) = joined.groupValues
-        return "${first.first().uppercaseChar()} X ${last.first().uppercaseChar()}"
+        val (first, last) = joined.destructured.toList().map(::initial)
+        return "$first X $last"
     }
+
+    /** The first letter of a [name], which takes two characters when it's rare, as "𠮷" is. */
+    private fun initial(name: String): String = String(Character.toChars(Character.toUpperCase(name.codePointAt(0))))
 
     /**
      * The song [part], a label title's first part, names, without what says what the upload is: "Film: Song Full Song",

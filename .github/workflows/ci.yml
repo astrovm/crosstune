@@ -29,6 +29,7 @@ concurrency:
 
 jobs:
   # A pull request that only changes the site, docs, store listing, the reports' Worker, the browser extension or their scripts skips the app's jobs.
+  # So does one of the apps for computers and iPhones, or of the core they share, as its answers (core/tests/answers) are all this app reads there.
   # One that leaves .github/play alone skips its tests. Main runs them all.
   # One that changes the YouTube Music matcher, what it reads names and links with, its MatcherCasesTest or what main
   # opened in it runs that test in full. This also covers the weekly workflow's pull requests.
@@ -65,13 +66,13 @@ jobs:
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[] | .filename, (.previous_filename // empty)')
           printf '%s\n' "$files"
           # Any file outside these makes it the app's change.
-          if grep -vE '^(README\.md$|CONTRIBUTING\.md$|AGENTS\.md$|LICENSE$|docs/|fastlane/|site/|report/|extension/|ruff\.toml$|scripts/(ruff-requirements\.txt$|build-site\.py$|test-site-[^/]*\.cjs$|shots/|milkdrop-render/|record/|gradle-box/|reports/|ci-warnings/|perf/))' <<< "$files" > /dev/null; then
+          if grep -vE '^(README\.md$|CONTRIBUTING\.md$|AGENTS\.md$|LICENSE$|docs/|fastlane/|site/|report/|extension/|apps/|bridge/|core/([^/]+$|src/|data/|tests/shazam/)|\.github/(actions/desktop-headers/|workflows/(apps|apps-ios|core|desktop-packages|desktop-release)\.yml$)|ruff\.toml$|scripts/(ruff-requirements\.txt$|build-site\.py$|test-site-[^/]*\.cjs$|shots/|milkdrop-render/|record/|gradle-box/|reports/|ci-warnings/|perf/|ios/))' <<< "$files" > /dev/null; then
             echo "app=true" >> "$GITHUB_OUTPUT"
           else
             echo "app=false" >> "$GITHUB_OUTPUT"
           fi
-          # The extension's tests also read README and the privacy page's strings.
-          if grep -qE '^(extension/|README\.md$|site/strings/|\.github/workflows/ci\.yml$)' <<< "$files"; then
+          # The extension runs the shared core. Its tests also read README and the privacy page's strings.
+          if grep -qE '^(extension/|core/|README\.md$|site/strings/|\.github/workflows/ci\.yml$)' <<< "$files"; then
             echo "extension=true" >> "$GITHUB_OUTPUT"
           else
             echo "extension=false" >> "$GITHUB_OUTPUT"
@@ -108,6 +109,24 @@ jobs:
       # Every tracked shell script. A finding is fixed, never silenced, as with ruff.
       - name: Lint the shell scripts
         run: git ls-files -z '*.sh' | xargs -0 shellcheck
+
+      # The workflows, with shellcheck on their scripts. actionlint's own release, checked against the
+      # SHA-256 its checksums file gives for that version.
+      - name: Lint workflows
+        env:
+          VERSION: 1.7.12
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          # actionlint skips the scripts without a word when shellcheck is missing.
+          if ! command -v shellcheck > /dev/null; then
+            echo "::error::shellcheck isn't on this runner, so actionlint wouldn't check the workflows' scripts"
+            exit 1
+          fi
+          tarball="actionlint_${VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$tarball" "https://github.com/rhysd/actionlint/releases/download/v$VERSION/$tarball"
+          echo "$SHA256  $RUNNER_TEMP/$tarball" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
 
   site:
     runs-on: ubuntu-26.04
@@ -197,7 +216,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.extension == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: extension
@@ -211,12 +230,23 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: extension/package-lock.json
+      # The version in rust-toolchain.toml, with its linter, its formatter and what compiles for the browser.
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
+        working-directory: extension/core
 
       - run: npm ci --ignore-scripts
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-      - run: npm run typecheck
+      - name: Format the Rust
+        run: cargo fmt --check
+        working-directory: extension/core
+      - name: Lint the Rust
+        run: cargo clippy --locked --release --target wasm32-unknown-unknown
+        working-directory: extension/core
+      # Builds the core first, whose types the checks after it read.
       - run: npm run package
+      - run: npm run typecheck
       - run: npm test
       # The runner supplies Chromium's libraries. Playwright reports a missing library before the test.
       - run: npx playwright install chromium
@@ -440,24 +470,6 @@ jobs:
             echo "$added"
             exit 1
           fi
-
-      # The workflows, with shellcheck on their scripts. actionlint's own release, checked against the
-      # SHA-256 its checksums file gives for that version.
-      - name: Lint workflows
-        env:
-          VERSION: 1.7.12
-          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-        run: |
-          # actionlint skips the scripts without a word when shellcheck is missing.
-          if ! command -v shellcheck > /dev/null; then
-            echo "::error::shellcheck isn't on this runner, so actionlint wouldn't check the workflows' scripts"
-            exit 1
-          fi
-          tarball="actionlint_${VERSION}_linux_amd64.tar.gz"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$tarball" "https://github.com/rhysd/actionlint/releases/download/v$VERSION/$tarball"
-          echo "$SHA256  $RUNNER_TEMP/$tarball" | sha256sum --check --strict
-          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint"
 
       - uses: ./.github/actions/jdk
 

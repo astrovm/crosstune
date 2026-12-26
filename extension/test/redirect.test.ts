@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { CORE_URL, web } from "./support.ts";
+
+type Navigation = { frameId: number; tabId: number; url: string; timeStamp: number };
+
+const VIDEO = "https://music.youtube.com/watch?v=dQw4w9WgXcQ";
+const THERE = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+const SONG = "https://www.deezer.com/track/1";
+const FOUND = "https://tidal.com/browse/track/9";
+
+test("a link goes where the settings say, once, and never against whoever browses", async (t) => {
+  const { promise: slow, resolve: answer } = Promise.withResolvers<Response>();
+  const track = { id: 1, title: "Song", artist: { name: "Band" }, duration: 200, isrc: "QZ0000000001" };
+  const known = web(t, {
+    "https://api.deezer.com/track/1": track,
+    "https://api.deezer.com/track/2": () => slow,
+    "https://api.tidal.com/v1/tracks?isrc=": { items: [{ id: 9, title: "Song", artists: [{ name: "Band" }], duration: 200 }] },
+    "https://music.youtube.com/youtubei/v1/next": {
+      currentVideoEndpoint: { watchEndpoint: { watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType: "MUSIC_VIDEO_TYPE_ATV" } } } },
+    },
+  });
+  const settings: Record<string, unknown> = { service: "youtube" };
+  const tabs: Record<number, string> = {};
+  const sent: string[] = [];
+  const told: ((navigation: Navigation) => void)[] = [];
+  const event = { addListener() {} };
+  let close = (_id: number) => {};
+  let isBroken = true;
+  Object.assign(globalThis, {
+    chrome: {
+      runtime: { getURL: () => CORE_URL, getManifest: () => ({ version: "0.0.0" }), onInstalled: event, onMessage: event },
+      storage: { local: { get: async (defaults: object) => ({ ...defaults, ...settings }) }, session: { get: async () => { if (isBroken) throw new Error("No storage"); return {}; }, set: async () => {}, remove: async () => {} } },
+      permissions: { onRemoved: event },
+      webNavigation: { onBeforeNavigate: { addListener: (listener: (typeof told)[0]) => void told.push(listener) }, onCommitted: event },
+      tabs: {
+        onRemoved: { addListener: (listener: typeof close) => { close = listener; } },
+        get: async (id: number) => {
+          if (!(id in tabs)) throw new Error("No tab");
+          return { url: tabs[id] };
+        },
+        update: async (id: number, { url }: { url: string }) => { sent.push(url); tabs[id] = url; },
+      },
+      sidePanel: { setPanelBehavior() {} },
+    },
+  });
+  await import("../src/background.ts");
+  let time = 0;
+  const opens = (url: string, { tabId = 1, frameId = 0, after = 5_000 } = {}) => {
+    if (frameId === 0) tabs[tabId] = url;
+    told[0]?.({ frameId, tabId, url, timeStamp: (time += after) });
+  };
+  const goes = async (...urls: string[]) => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 60));
+    assert.deepEqual(sent.splice(0), urls);
+  };
+
+  // What couldn't start for one link is started again for the next.
+  opens(VIDEO);
+  await goes();
+  isBroken = false;
+  opens(VIDEO);
+  await t.waitFor(() => assert.deepEqual(sent.splice(0), [THERE]), { timeout: 5_000 });
+  // Going Back lands on it again and stays; opened once more, it goes again.
+  opens(VIDEO);
+  await goes();
+  opens(VIDEO);
+  await goes(THERE);
+  // A page inside another, and a link that's there already.
+  opens(VIDEO, { tabId: 2, frameId: 3 });
+  opens(THERE, { tabId: 2 });
+  await goes();
+  // Firefox tells of one navigation twice.
+  opens(VIDEO, { tabId: 3 });
+  opens(VIDEO, { tabId: 3, after: 10 });
+  await goes(THERE);
+
+  settings["service"] = "tidal";
+  opens(SONG, { tabId: 4 });
+  await goes(FOUND);
+  settings["enabled"] = false;
+  opens(SONG, { tabId: 5 });
+  await goes();
+  settings["enabled"] = true;
+  // One the extension doesn't know, as an older version may have kept, is the usual one.
+  settings["service"] = "gone";
+  opens(THERE, { tabId: 9 });
+  await goes(VIDEO);
+  // So is what's no service's name at all.
+  settings["service"] = 42;
+  opens(THERE, { tabId: 10 });
+  await goes(VIDEO);
+  settings["service"] = "tidal";
+  // The tab goes elsewhere, or is closed, or opens another link, while the first is still looked for.
+  opens("https://www.deezer.com/track/2", { tabId: 6 });
+  tabs[6] = "https://example.com/";
+  opens("https://www.deezer.com/track/2", { tabId: 7 });
+  delete tabs[7];
+  close(7);
+  opens("https://www.deezer.com/track/2", { tabId: 8 });
+  opens(SONG, { tabId: 8 });
+  await goes(FOUND);
+  answer(Response.json({ ...track, id: 2 }));
+  await goes();
+  assert.ok(known.asked.length > 0);
+});

@@ -66,6 +66,15 @@ class LetrasLyricsTest {
     }
 
     @Test
+    fun moreLinesThanAnySongHasAreNoSongs() {
+        fun page(lines: Int) = "<div class=\"lyric-content\"><p>${List(lines) { "Sung" }.joinToString("<br>")}</p></div>"
+        respond(page = page(10_000))
+        assertEquals(10_000, (lookup() as Lyrics.Found).words.lines().size)
+        respond(page = page(10_001))
+        assertEquals(Lyrics.None, lookup())
+    }
+
+    @Test
     fun netEasesUntimedCopyGivesWayToLetras() {
         netEaseHas(netEasesCopy)
         assertEquals(Lyrics.Found("Walking down the river road\nSinging to the morning light", source = LyricsFinder.LETRAS), lookup())

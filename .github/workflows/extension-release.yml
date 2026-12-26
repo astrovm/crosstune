@@ -39,12 +39,20 @@ jobs:
         run: |
           version=$(node -p 'require("./package.json").version')
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if git ls-remote --exit-code --tags origin "refs/tags/extension-$version" > /dev/null; then
-            echo "extension-$version went out already"
-            echo "new=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "new=true" >> "$GITHUB_OUTPUT"
-          fi
+          # 2 says there's no such tag. Any other failure says nothing, so nothing goes out.
+          asked=0
+          git ls-remote --exit-code --tags origin "refs/tags/extension-$version" > /dev/null || asked=$?
+          case "$asked" in
+            0)
+              echo "extension-$version went out already"
+              echo "new=false" >> "$GITHUB_OUTPUT"
+              ;;
+            2) echo "new=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "::error::couldn't tell whether extension-$version went out already"
+              exit 1
+              ;;
+          esac
 
       - if: steps.version.outputs.new == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -53,14 +61,21 @@ jobs:
           cache: npm
           cache-dependency-path: extension/package-lock.json
 
+      # The version in rust-toolchain.toml, with what compiles for the browser.
+      - name: Install Rust
+        if: steps.version.outputs.new == 'true'
+        run: rustup toolchain install --no-self-update
+        working-directory: extension/core
+
       - if: steps.version.outputs.new == 'true'
         run: npm ci --ignore-scripts
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-      - if: steps.version.outputs.new == 'true'
-        run: npm run typecheck
+      # Builds the core first, whose types the checks after it read.
       - if: steps.version.outputs.new == 'true'
         run: npm run package
+      - if: steps.version.outputs.new == 'true'
+        run: npm run typecheck
       - if: steps.version.outputs.new == 'true'
         run: npm test
 

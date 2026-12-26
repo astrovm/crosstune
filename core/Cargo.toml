@@ -1,0 +1,38 @@
+[package]
+name = "crosstune-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-only"
+repository = "https://github.com/astrovm/crosstune"
+publish = false
+description = "What every Crosstune app shares: how songs are named, matched and looked up."
+
+[dependencies]
+base64 = "0.22"
+fancy-regex = "0.22.0"
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+hmac = "0.13"
+percent-encoding = "2"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha1 = "0.11"
+unicode-normalization = "0.1.26"
+unicode-script = "0.5.9"
+unicode-segmentation = "1"
+url = "2.5"
+
+[dev-dependencies]
+flate2 = "1"
+sha2 = "0.11"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+
+# The golden test asks over a million questions.
+[profile.test]
+opt-level = 2
