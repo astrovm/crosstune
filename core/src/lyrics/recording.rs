@@ -114,7 +114,8 @@ fn album_name(album: &str) -> String {
     normalize(&PLURAL_INSTRUMENTAL.replaced(album, ""))
 }
 
-fn album_key(song: &Song) -> Option<String> {
+/// The album of a song without a voice, or none for one that's sung as far as its album tells.
+pub(super) fn album_key(song: &Song) -> Option<String> {
     song.instrumental_album().map(|album| format!("{ALBUM}{}", album_name(album)))
 }
 

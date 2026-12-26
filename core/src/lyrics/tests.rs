@@ -161,6 +161,11 @@ fn a_recording_is_told_by_its_names_and_its_length() {
     ] {
         assert_eq!(is_same_recording(&one, &other), is_same, "{other:?}");
     }
+    let on = |album: &str| Song { album: Some(album.to_string()), ..one.clone() };
+    for (album, is_same) in [("Hits", true), ("Hits (Live)", true), ("Hits (Instrumentals)", false)] {
+        assert_eq!((is_same_recording(&one, &on(album)), is_same_recording(&on(album), &one)), (is_same, is_same), "{album}");
+        assert!(is_same_recording(&on(album), &on(album)), "{album}");
+    }
 }
 
 #[test]
