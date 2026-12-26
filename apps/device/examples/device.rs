@@ -22,7 +22,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "previous" => Action::Previous,
                     position => Action::Seek(position.parse()?),
                 };
-                Ok(Players::default().control(id, action).await?)
+                let players = Players::default();
+                // Windows names its players at a look, so one is only known by its name after it.
+                players.sessions().await?;
+                Ok(players.control(id, action).await?)
             }
             ["listen", seconds] => {
                 let sound = Microphone::default()

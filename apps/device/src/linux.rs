@@ -74,9 +74,14 @@ impl Players {
             Action::Next => call(&bus, id, PLAYER, "Next", &(), BUTTON_PATIENCE).await,
             Action::Previous => call(&bus, id, PLAYER, "Previous", &(), BUTTON_PATIENCE).await,
             Action::Seek(position_ms) => {
-                let player: Properties =
-                    call(&bus, id, PROPERTIES, "GetAll", &PLAYER.1, BUTTON_PATIENCE).await?;
-                match mpris::jump(&player, position_ms) {
+                let answer = Answer {
+                    about: Properties::new(),
+                    player: call(&bus, id, PROPERTIES, "GetAll", &PLAYER.1, BUTTON_PATIENCE)
+                        .await?,
+                    pid: None,
+                };
+                let at = lock(&self.memory).place(id, &answer, self.started.elapsed());
+                match mpris::jump(&answer.player, position_ms, at) {
                     Some(Jump::To(track, to)) => {
                         call(
                             &bus,
@@ -486,7 +491,16 @@ mod tests {
                 "SetPosition /com/spotify/track/1 60000000"
             ]
         );
-        assert_eq!(mpv.pressed(), ["Seek 47654322"]);
+        assert_eq!(mpv.pressed(), ["Seek 47655000"]);
+        // It says one place as it plays on, and since when isn't known, so neither is where it is now.
+        block_on(players.sessions()).unwrap();
+        assert_eq!(
+            press("mpv", Action::Seek(60_000)),
+            Err(Error::Failed(
+                "org.mpris.MediaPlayer2.mpv doesn't say where it is".into()
+            ))
+        );
+        assert_eq!(mpv.pressed().len(), 1);
         assert_eq!(
             press("vlc", Action::Previous),
             Err(Error::Failed("org.mpris.Error".into()))

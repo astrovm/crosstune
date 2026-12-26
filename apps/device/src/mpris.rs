@@ -46,17 +46,18 @@ pub enum Jump {
     By(i64),
 }
 
-/// How to take a player that says [player] to [position_ms]; None when it says neither its track nor where it is.
-pub fn jump(player: &Properties, position_ms: u64) -> Option<Jump> {
-    let to = i64::try_from(position_ms).ok()?.checked_mul(1000)?;
+/// How to take a player that says [player] to [position_ms] from [at], where it is by now; None when it doesn't say its track and
+/// that isn't known either.
+pub fn jump(player: &Properties, position_ms: u64, at: Option<u64>) -> Option<Jump> {
+    let micros = |ms: u64| i64::try_from(ms).ok()?.checked_mul(1000);
+    let to = micros(position_ms)?;
     let track = metadata(player, "mpris:trackid")
         .and_then(text)
         .filter(|id| *id != NO_TRACK);
     if let Some(track) = track.and_then(|id| OwnedObjectPath::try_from(id).ok()) {
         return Some(Jump::To(track, to));
     }
-    let at = player.get("Position").and_then(|at| number(at))?;
-    Some(Jump::By(to.saturating_sub(at as i64)))
+    Some(Jump::By(to - micros(at?)?))
 }
 
 /// What's remembered of a player between two looks at it.
@@ -143,6 +144,16 @@ impl Memory {
             .collect();
         sessions.sort_by(|a, b| a.id.cmp(&b.id));
         sessions
+    }
+
+    /// Where the player [name] is [now], by its [answer] and what it said before, as it can say where it was a while ago.
+    pub fn place(&self, name: &str, answer: &Answer, now: Duration) -> Option<u64> {
+        let (_, said) = read(name.to_string(), answer);
+        let before = self
+            .players
+            .get(name)
+            .and_then(|known| known.clock.as_ref());
+        Clock::tell(before, said, now).0
     }
 }
 
@@ -949,10 +960,12 @@ pub mod tests {
                 us,
             ))
         };
-        assert_eq!(jump(&spotify(), 60_000), to(60_000_000));
-        assert_eq!(jump(&spotify(), 0), to(0));
-        assert_eq!(jump(&spotify(), u64::MAX), None);
-        assert_eq!(jump(&spotify(), i64::MAX as u64), None);
+        for at in [None, Some(12_345)] {
+            assert_eq!(jump(&spotify(), 60_000, at), to(60_000_000));
+            assert_eq!(jump(&spotify(), 0, at), to(0));
+            assert_eq!(jump(&spotify(), u64::MAX, at), None);
+            assert_eq!(jump(&spotify(), i64::MAX as u64, at), None);
+        }
     }
 
     #[test]
@@ -963,11 +976,39 @@ pub mod tests {
             1_i64.into(),
         ] {
             let player = with(spotify(), [("Metadata", track([("mpris:trackid", id)]))]);
-            assert_eq!(jump(&player, 60_000), Some(Jump::By(47_654_322)));
-            assert_eq!(jump(&player, 0), Some(Jump::By(-12_345_678)));
-            assert_eq!(jump(&with(player, [("Position", "far".into())]), 0), None);
+            assert_eq!(
+                jump(&player, 60_000, Some(12_345)),
+                Some(Jump::By(47_655_000))
+            );
+            assert_eq!(jump(&player, 0, Some(12_345)), Some(Jump::By(-12_345_000)));
+            assert_eq!(jump(&player, 60_000, None), None);
+            assert_eq!(jump(&player, 60_000, Some(u64::MAX)), None);
         }
-        assert_eq!(jump(&Properties::new(), 0), None);
+        assert_eq!(jump(&Properties::new(), 0, None), None);
+    }
+
+    #[test]
+    fn where_a_player_is_counts_the_time_since_it_said_so() {
+        let mut memory = Memory::default();
+        let at = |us: i64| answer("A", with(spotify(), [("Position", us.into())]));
+        let place = |memory: &Memory, us: i64, now| {
+            memory.place(
+                "org.mpris.MediaPlayer2.a",
+                &at(us),
+                Duration::from_millis(now),
+            )
+        };
+        // Nothing is known of it but what it says.
+        assert_eq!(place(&memory, 12_345_678, 0), Some(12_345));
+        // It was moved to 40 seconds, and says so for as long as it plays on.
+        look(&mut memory, vec![("a", Some(at(5_000_000)))], 0);
+        look(&mut memory, vec![("a", Some(at(40_000_000)))], 1_000);
+        assert_eq!(place(&memory, 40_000_000, 31_000), Some(70_000));
+        // That's not something to remember: the next look counts it by itself.
+        assert_eq!(place(&memory, 40_000_000, 31_000), Some(70_000));
+        assert_eq!(place(&memory, 90_000_000, 31_000), Some(90_000));
+        // One that says 0 while it plays doesn't say where it is.
+        assert_eq!(place(&memory, 0, 31_000), None);
     }
 
     #[test]
