@@ -14,6 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Locale
 
 /** Which language a song's words are in, as Android tells it. */
 @RunWith(RobolectricTestRunner::class)
@@ -59,6 +60,25 @@ class LyricsLanguageTest {
     fun indonesianIsToldByItsOwnCode() = runBlocking {
         assertEquals("id", language { told("in" to 0.9f) }.of(listOf("Langit malam")))
         assertEquals("id", language { told("id" to 0.9f) }.of(listOf("Langit malam")))
+    }
+
+    @Test
+    fun aLanguageWithTwoCodesIsToldAsAReadersOwnIs() = runBlocking {
+        listOf("iw" to "he", "he" to "he", "no" to "nb", "nb" to "no", "yi" to "ji").forEach { (sung, reader) ->
+            val told = language { told(sung to 0.9f) }.of(listOf("Night sky"))
+            assertEquals(sung, AppLanguage.untranslatedTag(Translator.languageOf(Locale.of(reader))), told)
+        }
+    }
+
+    @Test
+    fun aSureAnswerOfNoLanguageIsNone() = runBlocking {
+        assertNull(language { told("und" to 1f) }.of(listOf("Night sky")))
+    }
+
+    @Test
+    fun wordsInLettersPastTheFirst65536AreAskedAbout() = runBlocking {
+        assertEquals("ff", language { told("ff" to 0.9f) }.of(listOf("𞤔𞤢𞤤𞤢𞤥")))
+        assertEquals(listOf("𞤔𞤢𞤤𞤢𞤥"), asked)
     }
 
     @Test

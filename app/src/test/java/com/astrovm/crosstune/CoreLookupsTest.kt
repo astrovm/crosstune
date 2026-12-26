@@ -26,7 +26,9 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
@@ -38,6 +40,9 @@ import org.robolectric.RobolectricTestRunner
  */
 @RunWith(RobolectricTestRunner::class)
 class CoreLookupsTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     @Test
     fun `the app resolves each link as the shared core does`() = compare("resolver") { given, client, _ ->
         said(LinkResolver(client, Dispatchers.Unconfined, ServiceApis(client, "US", Dispatchers.Unconfined)).resolve(input(given)))
@@ -48,6 +53,15 @@ class CoreLookupsTest {
         var found: Any? = null
         runTest { found = found(given, client, told) }
         found
+    }
+
+    @Test
+    fun `the app translates each song as the shared core does`() = compare("translator") { given, client, _ ->
+        val kept = folder.newFile().apply { writeText(given.getJSONArray("kept").toString()) }
+        val cache = LookupCache(kept, Dispatchers.Unconfined, today = { given.getLong("now_ms") / LookupCache.DAY_MS })
+        val lines = Translator(client, cache, Dispatchers.Unconfined).translate(given.getJSONArray("lines").strings(), given.getString("target"))
+        cache.flush()
+        JSONObject().put("lines", lines?.let { JSONArray(it.map { line -> line ?: JSONObject.NULL }) } ?: "failed").put("kept", JSONArray(kept.readText()))
     }
 
     private suspend fun TestScope.found(given: JSONObject, client: OkHttpClient, told: Told): Any? {

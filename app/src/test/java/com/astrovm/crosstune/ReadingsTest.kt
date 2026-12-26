@@ -2002,6 +2002,15 @@ class ReadingsTest {
         assertEquals("Chto zhe ty, paren, ya zhdu tebya", romanized("Что же ты, парень, я жду тебя", Script.CYRILLIC))
         assertEquals("Shchuka shyot, yozh khochet chayu", romanized("Щука шьёт, ёж хочет чаю", Script.CYRILLIC))
         assertEquals("Yizhak i yenot", romanized("Їжак і єнот", Script.CYRILLIC))
+        // Serbian's and Macedonian's own letters, as their Latin alphabets write them, and Kazakh's, Mongolian's and Tajik's.
+        assertEquals(
+            "Ljubav, dak, cerka, dzep, Gorge, ke, dzvezda, Jelena, njega", romanized("Љубав, ђак, ћерка, џеп, Ѓорѓе, ќе, ѕвезда, Јелена, њега", Script.CYRILLIC)
+        )
+        assertEquals("Men seni suyemin, Kazakstan", romanized("Мен сені сүйемін, Қазақстан", Script.CYRILLIC))
+        assertEquals("Miniy khayrtay Mongol oron, ondor uul", romanized("Миний хайртай Монгол орон, өндөр уул", Script.CYRILLIC))
+        assertEquals("Tu shodii man, junbish", romanized("Ту шодӣи ман, ҷунбиш", Script.CYRILLIC))
+        // A й or ё written as a letter and its mark is still one, and a stress on a vowel is no letter.
+        assertEquals("moy yozh, zamok", romanized("мои\u0306 е\u0308ж, за\u0301мок", Script.CYRILLIC))
         assertEquals("mujhe tumse pyar hai, sham dhal chuki", romanized("मुझे तुमसे प्यार है, शाम ढल चुकी", Script.INDIC))
         assertEquals("main hun, sambandh", romanized("मैं हूँ, संबंध", Script.INDIC))
         // An a no one says between two consonants goes too, taken from the end of the word.
