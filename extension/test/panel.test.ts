@@ -262,6 +262,60 @@ test("a length that comes late times the words, with no word lost meanwhile", as
   assert.ok(panel.words.children.every((line, at) => line === drawn[at]), "the same words stay on the page");
 });
 
+test("a length that comes late picks the copy that says it's as long", async (t) => {
+  const measured = "[00:12.00]Uno\n[00:17.00]Dos\n[00:22.00]Tres";
+  const known = web(t, { [LRCLIB]: onLrclib({ syncedLyrics: WORDS }, { duration: 200, syncedLyrics: measured }) });
+  const panel = await open(t, known);
+  panel.play({});
+  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => {
+    panel.at(16_000, 200_000);
+    assert.deepEqual([panel.lines(), panel.lit()], [["Uno", "Dos", "Tres"], "Uno"]);
+  });
+  // Now that it's known, no more is asked.
+  const asked = known.asked.length;
+  panel.play({ lengthMs: 201_000 });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(known.asked.length, asked);
+});
+
+test("a recording no one sings in doesn't keep another's words", async (t) => {
+  const nothing = { response: { sections: [], docs: [] }, result: { songs: [] }, results: [], data: [] };
+  const others = { "https://solr.sscdn.co/": () => new Response(`letras(${JSON.stringify(nothing)})`), "https://": nothing };
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: WORDS }), ...others });
+  const panel = await open(t, known);
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+  // No one answers for the other recording, so there's nothing better than these to read.
+  const asked = looks(known);
+  known.answers = { "https://": () => new Response(null, { status: 500 }) };
+  panel.play({ lengthMs: 300_000 });
+  await panel.shows(() => assert.ok(looks(known) > asked));
+  assert.deepEqual(panel.lines(), LINES);
+  known.answers = { [LRCLIB]: onLrclib({ duration: 400, instrumental: true }, { duration: 400, instrumental: true }), ...others };
+  panel.play({ lengthMs: 400_000 });
+  await panel.shows(() => assert.equal(panel.message(), "lyricsInstrumental"));
+  assert.deepEqual(panel.lines(), []);
+});
+
+test("offline, a length said a little otherwise still gets its own recording's words", async (t) => {
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: WORDS }, { duration: 300, syncedLyrics: "[00:10.00]Uno\n[00:15.00]Dos" }) });
+  const panel = await open(t, known);
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+  panel.play({ title: "Other" });
+  panel.play({ lengthMs: 300_000 });
+  await panel.shows(() => assert.deepEqual(panel.lines(), ["Uno", "Dos"]));
+  panel.play({ title: "Other" });
+  panel.network(false);
+  panel.play({ lengthMs: 201_000 });
+  await panel.shows(() => {
+    panel.at(16_000, 201_000);
+    assert.deepEqual([panel.lines(), panel.lit()], [LINES, "Two"]);
+  });
+});
+
 test("a length corrected by a second gets the copy that still follows it", async (t) => {
   const longer = "[00:12.00]Uno\n[00:15.00]Dos\n[00:18.00]Tres";
   const known = web(t, { [LRCLIB]: onLrclib({ duration: 197, syncedLyrics: WORDS }, { duration: 204, syncedLyrics: longer }) });

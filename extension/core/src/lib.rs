@@ -212,6 +212,13 @@ impl Look {
         self.is_fallback
     }
 
+    /// Whether the words say how long the recording they're timed for is, so they can be told from another's.
+    #[wasm_bindgen(getter, js_name = isMeasured)]
+    #[must_use]
+    pub fn is_measured(&self) -> bool {
+        matches!(&self.lyrics, Lyrics::Found(found) if found.length_ms.is_some())
+    }
+
     /// The words as they're shown for a recording this long, with no lines when there are none.
     #[must_use]
     pub fn sheet(&self, length_ms: Option<f64>) -> Sheet {

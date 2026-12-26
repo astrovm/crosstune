@@ -86,6 +86,8 @@ let hasTimes = false;
 let looking: Work | undefined;
 /** How long the recording was said to last when its words were last looked up. */
 let askedMs: number | undefined;
+/** The length of the recording the words found were looked up for, when it was known. */
+let foundMs: number | undefined;
 let view: View = "noSong";
 
 /** What's added under each line, off until someone turns it on, as in the app; kept on this device. */
@@ -255,11 +257,16 @@ function fit(): void {
   if (!sheet?.isTimed) stopFollowing();
 }
 
-/** Shows what was found, unless what's on the page is better: a look-up made again never takes away words, nor lines that follow the song. */
+/**
+ * Shows what was found, unless what's on the page is better: a look-up made again never takes away words, nor lines that follow the
+ * song. Another recording's words only stay while no one says anything of this one's.
+ */
 function show(answer: Look): void {
-  const isWorse = answer.outcome !== "words" || (sheet?.isTimed === true && !answer.sheet(lengthMs).isTimed);
+  const isAnothers = !fitsLength(foundMs, askedMs);
+  const isWorse = isAnothers ? answer.outcome === "unavailable" : answer.outcome !== "words" || (sheet?.isTimed === true && !answer.sheet(lengthMs).isTimed);
   if (found?.outcome === "words" && isWorse) return;
   found = answer;
+  foundMs = askedMs;
   hasTimes = answer.outcome === "words" && answer.sheet(undefined).isTimed;
   fit();
   draw();
@@ -289,11 +296,13 @@ async function look(playing: TabSong): Promise<void> {
   lookForLength();
 }
 
-/** Looks again once the recording is known to be another than the one the words were looked up for, or that they don't follow it. */
+/** Looks again once the recording is known to be another than the one the words were looked up for, or that they may not follow it. */
 function lookForLength(): void {
   if (song === null || lengthMs === askedMs) return;
   const isOther = askedMs !== undefined && !fitsLength(askedMs, lengthMs);
-  if (isOther || (looking === undefined && cannotFollow())) void look(song);
+  // Looked up with no length to go by, words that don't say theirs may be another recording's.
+  const isUnsure = askedMs === undefined && hasTimes && found?.isMeasured === false;
+  if (isOther || (looking === undefined && (isUnsure || cannotFollow()))) void look(song);
 }
 
 /** Whether the words are timed, but for another recording than the one that plays. */
