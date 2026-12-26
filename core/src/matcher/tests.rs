@@ -130,11 +130,18 @@ fn whats_remembered_is_kept_apart_by_what_tells_items_apart() {
     let album = Song { upc: Some("7".to_string()), release_type: Some("EP".to_string()), ..Song::of(ItemType::Album, "Album", "Band") };
     let artist = Song::of(ItemType::Artist, "Band", "");
     let disco = song("Song (Disco Version)");
+    // Only a take the song's name doesn't say is told by its album.
+    let on_hits = |song: Song| Song { album: Some("Hits (Live)".to_string()), ..song };
+    let [live, named_live, live_album] = [song("Song"), song("Song (Live)"), Song::of(ItemType::Album, "Song", "Band")].map(on_hits);
     for (target, song, link, expected) in [
         (Some(Service::YoutubeMusic), &track, None, "find@40|YOUTUBE_MUSIC|TRACK|Song|Band|https://x|1000|album=thealbum"),
-        (Some(Service::Qobuz), &track, None, "find@32|QOBUZ|TRACK|Song|Band|https://x|1000"),
-        (Some(Service::Spotify), &track, None, "find@33|SPOTIFY|TRACK|Song|Band|https://x|1000|edition|false|CODE|The Album"),
-        (Some(Service::Tidal), &track, None, "find@32|TIDAL|TRACK|Song|Band|https://x|1000|edition|false|CODE"),
+        (Some(Service::Qobuz), &track, None, "find@40|QOBUZ|TRACK|Song|Band|https://x|1000"),
+        (Some(Service::Spotify), &track, None, "find@40|SPOTIFY|TRACK|Song|Band|https://x|1000|edition|false|CODE|The Album"),
+        (Some(Service::Tidal), &track, None, "find@40|TIDAL|TRACK|Song|Band|https://x|1000|edition|false|CODE"),
+        (Some(Service::Qobuz), &live, None, "find@40|QOBUZ|TRACK|Song|Band||album=hitslive"),
+        (Some(Service::Qobuz), &named_live, None, "find@40|QOBUZ|TRACK|Song (Live)|Band|"),
+        (Some(Service::Qobuz), &live_album, None, "find@32|QOBUZ|ALBUM|Song|Band|"),
+        (None, &live, None, "find@32||TRACK|Song|Band|"),
         (Some(Service::Tidal), &album, None, "find@35|TIDAL|ALBUM|Album|Band||edition|null|7|kind=EP"),
         (Some(Service::Deezer), &album, None, "find@32|DEEZER|ALBUM|Album|Band||edition|null|EP"),
         (
@@ -150,7 +157,7 @@ fn whats_remembered_is_kept_apart_by_what_tells_items_apart() {
             "find@36|TIDAL|ALBUM|Album|Band||from=APPLE_MUSIC/ALBUM/1|store=us/null|edition|null|7|kind=EP",
         ),
         (Some(Service::Deezer), &artist, None, "find@32|DEEZER|ARTIST|Band||"),
-        (Some(Service::Deezer), &disco, None, "find@32/disco|DEEZER|TRACK|Song (Disco Version)|Band|"),
+        (Some(Service::Deezer), &disco, None, "find@40/disco|DEEZER|TRACK|Song (Disco Version)|Band|"),
         (None, &artist, None, "find@32||ARTIST|Band||"),
     ] {
         assert_eq!(key("find", target, song, link), expected);
@@ -167,7 +174,7 @@ fn whats_remembered_is_kept_apart_by_what_tells_items_apart() {
 fn an_upgrade_looks_for_what_older_rules_found_again() {
     let web = Replay::answering(0, |_| deezer(&Request::get("https://api.deezer.com/search/track?q=Song%202%20Band")));
     let paper = Paper::saying(
-        r#"[["find@31|DEEZER|TRACK|Song 2|Band|","https://www.deezer.com/track/9"],["find@32|DEEZER|TRACK|Song 1|Band|","https://www.deezer.com/track/1"]]"#,
+        r#"[["find@39|DEEZER|TRACK|Song 2|Band|","https://www.deezer.com/track/9"],["find@40|DEEZER|TRACK|Song 1|Band|","https://www.deezer.com/track/1"]]"#,
     );
     let matcher = matcher(&web).remembering(Some(paper), 0);
     let look = |title| web.run(matcher.lookup(Service::Deezer, &song(title), None, None)).found;

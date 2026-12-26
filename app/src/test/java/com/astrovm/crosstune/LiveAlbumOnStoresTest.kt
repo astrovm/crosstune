@@ -1,0 +1,141 @@
+package com.astrovm.crosstune
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import okhttp3.Request
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * Links whose album alone says their song is a live take, "Song" on "Hits (Live)". A store may have the studio song too, by
+ * the same name: only a song that says it's live, by its name or its album, is the link's.
+ */
+@RunWith(RobolectricTestRunner::class)
+class LiveAlbumOnStoresTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val fake = FakeSpotify()
+    private val live = MusicMetadata("Song", "Band", album = "Hits (Live)")
+    private val studio = MusicMetadata("Song", "Band", album = "Hits")
+
+    /** The number of a song in a store, its name and its album, blank when the store doesn't say. */
+    private data class Kept(val id: Int, val name: String = "Song", val album: String = "")
+
+    private val stores = listOf(
+        MusicService.APPLE_MUSIC, MusicService.DEEZER, MusicService.TIDAL, MusicService.SPOTIFY, MusicService.SOUNDCLOUD,
+        MusicService.AUDIOMACK, MusicService.QOBUZ, MusicService.BANDCAMP
+    )
+
+    private fun answer(request: Request, songs: List<Kept>): String {
+        fun each(said: (Kept) -> String) = songs.joinToString(",", transform = said)
+        return when (request.url.host) {
+            "itunes.apple.com" -> """{"results":[${each {
+                """{"trackName":"${it.name}","artistName":"Band","collectionName":"${it.album}","trackViewUrl":"https://music.apple.com/us/song/${it.id}"}"""
+            }}]}"""
+            "api.deezer.com" -> """{"data":[${each {
+                """{"title":"${it.name}","artist":{"name":"Band"},"album":{"title":"${it.album}"},"isrc":"X${it.id}","link":"https://www.deezer.com/track/${it.id}"}"""
+            }}]}"""
+            "api.tidal.com" -> songs.filter { "X${it.id}" == request.url.queryParameter("isrc") }.joinToString(",", """{"items":[""", "]}") {
+                """{"id":${it.id},"title":"${it.name}","artists":[{"name":"Band"}],"album":{"title":"Best"}}"""
+            }
+            "labs.api.listenbrainz.org" -> """[{"spotify_track_ids":[${each { "\"${it.id}\"" }}]}]"""
+            "open.spotify.com" -> songs.single { it.id.toString() == request.url.pathSegments.last() }.let {
+                val album = if (it.album.isEmpty()) "" else "${it.album} · "
+                """<meta property="og:title" content="${it.name}"/><meta property="og:description" content="Band · ${album}Song · 2020"/>"""
+            }
+            "soundcloud.com" -> """<script crossorigin src="https://a-v2.sndcdn.com/assets/1.js"></script>"""
+            "a-v2.sndcdn.com" -> """client_id:"${"k".repeat(32)}${'"'}"""
+            "api-v2.soundcloud.com" -> """{"collection":[${each {
+                """{"title":"${it.name}","user":{"username":"Band"},"publisher_metadata":{"album_title":"${it.album}"},"permalink_url":"https://soundcloud.com/band/${it.id}"}"""
+            }}]}"""
+            "api.audiomack.com" -> """{"results":[${each {
+                """{"title":"${it.name}","artist":"Band","album":"${it.album}","url_slug":"${it.id}","uploader":{"name":"Band","url_slug":"band"}}"""
+            }}]}"""
+            "www.qobuz.com" -> songs.joinToString("", "<ul>", "</ul>") {
+                """<li><div class="ListItem"><a class="ListItem__title" title="${it.name}">${it.name}</a>
+                    <p class="ListItem__artists">Band • ${it.album}</p><button data-url="track&#x2F;${it.id}"></button></div></li>"""
+            }
+            "bandcamp.com" -> """{"auto":{"results":[${each {
+                """{"name":"${it.name}","band_name":"Band","album_name":"${it.album}","item_url_root":"https://band.bandcamp.com","item_url_path":"https://band.bandcamp.com/track/${it.id}"}"""
+            }}]}}"""
+            else -> error("Not asked: ${request.url}")
+        }
+    }
+
+    private fun matcher(vararg songs: Kept, cache: LookupCache? = null): ExactMatcher {
+        fake.handler = { request -> FakeSpotify.html(request, answer(request, songs.toList())) }
+        return ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, cache)
+    }
+
+    /** The number of the song each store opens. */
+    private fun opened(song: MusicMetadata, vararg songs: Kept): Map<MusicService, Int?> = runBlocking {
+        val matcher = matcher(*songs)
+        stores.associateWith { matcher.find(it, song)?.substringAfterLast('/')?.toInt() }
+    }
+
+    private fun everywhere(id: Int?) = stores.associateWith { id }
+
+    @Test
+    fun theSongOnALiveAlbumOpensOverTheStudioOneOfTheSameName() {
+        assertEquals(everywhere(2), opened(live, Kept(1, album = "Hits"), Kept(2, album = "Hits (Live)")))
+        assertEquals(everywhere(2), opened(live, Kept(1, album = "Hits"), Kept(2, album = "Live at the Hall")))
+        assertEquals(everywhere(1), opened(studio, Kept(1, album = "Hits"), Kept(2, album = "Hits (Live)")))
+    }
+
+    @Test
+    fun aSongThatSaysItsLiveByItsNameIsTheLinksWhateverItsAlbum() {
+        assertEquals(everywhere(2), opened(live, Kept(1, album = "Hits"), Kept(2, "Song (Live)", "Best")))
+        assertEquals(everywhere(2), opened(live, Kept(1, album = "Hits"), Kept(2, "Song (Live)")))
+        // It's no studio link's.
+        assertEquals(everywhere(null), opened(studio, Kept(2, "Song (Live)", "Best")))
+    }
+
+    @Test
+    fun theStudioSongAloneIsNotFoundForALiveAlbumsLink() {
+        assertEquals(everywhere(null), opened(live, Kept(1, album = "Hits")))
+        assertEquals(everywhere(null), opened(live, Kept(1, "Song (Remix)", "Hits (Live)")))
+        // An album the store doesn't say is no evidence against the song.
+        assertEquals(everywhere(1), opened(live, Kept(1)))
+    }
+
+    @Test
+    fun theCodeOfTheLinksRecordingFindsItOnTidalOnAnyAlbum() = runBlocking {
+        val matcher = matcher(Kept(3, "Song (Live)"))
+        assertEquals("https://tidal.com/browse/track/3", matcher.find(MusicService.TIDAL, live.copy(isrc = "X3")))
+        assertNull(matcher.find(MusicService.TIDAL, studio.copy(isrc = "X3")))
+    }
+
+    @Test
+    fun aSongOnTwoAlbumsIsRememberedByTheOneThatSaysItsLive() = runBlocking {
+        val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
+        val matcher = matcher(Kept(1, album = "Hits"), Kept(2, album = "Hits (Live)"), cache = cache)
+        assertEquals("https://www.deezer.com/track/1", matcher.find(MusicService.DEEZER, studio))
+        assertEquals("https://www.deezer.com/track/2", matcher.find(MusicService.DEEZER, live))
+        val asked = fake.requestedUrls.size
+        // One answer does for the song on any other album.
+        assertEquals("https://www.deezer.com/track/1", matcher.find(MusicService.DEEZER, studio.copy(album = "Best")))
+        assertEquals("https://www.deezer.com/track/2", matcher.find(MusicService.DEEZER, live))
+        assertEquals(asked, fake.requestedUrls.size)
+    }
+
+    @Test
+    fun aSearchAnsweredWithoutAListSaysNothing() = runBlocking {
+        val matcher = matcher()
+        for (service in listOf(MusicService.SOUNDCLOUD, MusicService.AUDIOMACK)) {
+            assertEquals("$service", ExactMatcher.Match.Missing, matcher.lookFor(service, live))
+        }
+        val whole = fake.handler
+        fake.handler = { request ->
+            if (request.url.host.startsWith("api")) FakeSpotify.html(request, """{"errors":[{"error_message":"Busy"}],"collection":null}""") else whole(request)
+        }
+        for (service in listOf(MusicService.SOUNDCLOUD, MusicService.AUDIOMACK)) {
+            assertEquals("$service", ExactMatcher.Match.Failed, matcher.lookFor(service, studio.copy(title = "Other")))
+        }
+    }
+}

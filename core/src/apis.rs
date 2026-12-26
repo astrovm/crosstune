@@ -137,8 +137,7 @@ impl Apis {
 
     /// What SoundCloud finds for `query` among its "tracks", "albums" or "users".
     pub(crate) async fn soundcloud_search(&self, kind: &str, query: &str) -> Result<Vec<Value>, Trouble> {
-        let found = only_object(self.soundcloud(&format!("search/{kind}"), &[("q", query), ("limit", "10")]).await?)?;
-        Ok(found.objects("collection").cloned().collect())
+        listed(&self.soundcloud(&format!("search/{kind}"), &[("q", query), ("limit", "10")]).await?, "collection")
     }
 
     /// What a SoundCloud link is, a track, a set or an account.
@@ -207,8 +206,7 @@ impl Apis {
 
     /// What Audiomack finds for `query` among its "songs", "albums" or "artists".
     pub(crate) async fn audiomack_search(&self, kind: &str, query: &str) -> Result<Vec<Value>, Trouble> {
-        let found = self.audiomack("search", &[("q", query), ("show", kind), ("limit", "10")]).await?;
-        Ok(found.objects("results").cloned().collect())
+        listed(&self.audiomack("search", &[("q", query), ("show", kind), ("limit", "10")]).await?, "results")
     }
 
     /// An album's or a playlist's songs; `id` is "artist/name", as its link has it.
@@ -246,6 +244,12 @@ impl Apis {
 
 fn only_object(answer: Value) -> Result<Value, Trouble> {
     if answer.is_object() { Ok(answer) } else { Err(Trouble::Unreadable) }
+}
+
+/// The items of a search's own list. An answer without one, as an error can be, doesn't say that nothing was found.
+fn listed(answer: &Value, key: &str) -> Result<Vec<Value>, Trouble> {
+    let list = answer[key].as_array().ok_or(Trouble::Unreadable)?;
+    Ok(list.iter().filter(|item| item.is_object()).cloned().collect())
 }
 
 /// What's asked, with OAuth's fields and their signature, as Audiomack checks them.

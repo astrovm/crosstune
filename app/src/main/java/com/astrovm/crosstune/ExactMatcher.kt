@@ -91,18 +91,15 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 33 prefers the audio recording to a video on Spotify.
  * Version 34 checks Apple's romanized credit and rules out an added part or a much longer namesake on YouTube.
  * Version 35 checks tied Deezer and TIDAL releases against the Apple album link (Issue #1509).
- * Version 36 checks the ordered tracks when Apple returns several editions for every barcode; 37 recognizes TVバージョン/TVヴァージョン and fullwidth tags on YouTube; 38 rejects foreign-kanji rows beside a named song row and yields competing another-script titles to the artist's own matching video; 39 rejects disjoint-kanji rows against known store kanji titles and unrelated pure-kana rows against unambiguous Japanese romaji titles (Issue #983); 40 opens the take the link's album says it is, "Song" on "Hits (Live)", not the studio song of the same name.
+ * Version 36 checks the ordered tracks when Apple returns several editions for every barcode; 37 recognizes TVバージョン/TVヴァージョン and fullwidth tags on YouTube; 38 rejects foreign-kanji rows beside a named song row and yields competing another-script titles to the artist's own matching video; 39 rejects disjoint-kanji rows against known store kanji titles and unrelated pure-kana rows against unambiguous Japanese romaji titles (Issue #983); 40 opens the take the link's album says it is, "Song" on "Hits (Live)", on every service, not the studio song of the same name.
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
 // FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
 // at those stay: it keeps each kind's at the higher of this and its own.
-internal const val MATCH_VERSION = 32
-internal const val YOUTUBE_SEARCH_MATCH_VERSION = 40
+/** The latest rule for a song, on any service. */
+internal const val SONG_MATCH_VERSION = 40
 /** The latest version that applies to every kind of answer. */
 internal const val BASE_MATCH_VERSION = 32
-
-/** A Spotify track from before the audio preference can point to the music video (Issue #1364). */
-private const val SPOTIFY_AUDIO_MATCH_VERSION = 33
 
 /** A song on [service] is found by the YouTube Music search, as ExactMatcher looks for both: YouTube Music's and YouTube's. */
 internal fun isYouTubeSearchSong(service: MusicService?, type: ItemType): Boolean =
@@ -139,9 +136,7 @@ internal fun matchVersion(service: MusicService?, type: ItemType, link: MusicLin
     val scoped = when {
         link.checksAppleAlbum(service) -> APPLE_ALBUM_MATCH_VERSION
         isTidalAlbum(service, type) -> BARCODE_ALBUM_MATCH_VERSION
-        isSpotifySong(service, type) -> SPOTIFY_AUDIO_MATCH_VERSION
-        isYouTubeSearchSong(service, type) -> YOUTUBE_SEARCH_MATCH_VERSION
-        isTidalSong(service, type) -> MATCH_VERSION
+        service != null && type == ItemType.TRACK -> SONG_MATCH_VERSION
         isTidalArtist(service, type) -> FIRST_TIDAL_ARTIST_MATCH_VERSION
         else -> BASE_MATCH_VERSION
     }
@@ -456,14 +451,16 @@ internal class ExactMatcher(
     }
 
     /**
-     * The [link] separates items named alike. The length and YouTube's album separate recordings as they're learned.
+     * The [link] separates items named alike. The length, and the album on YouTube or where it says a take the song's name
+     * doesn't, separate recordings as they're learned.
      * TIDAL's [tidalAlbumEdition] separates albums whose editions and barcodes differ.
      */
     private fun cacheKey(kind: String, target: MusicService?, metadata: MusicMetadata, link: MusicLink? = null): String {
         val edition = if (metadata.requestsDisco()) "/disco" else ""
         val version = matchVersion(target, metadata.type, link)
         val store = link?.takeIf { it.checksAppleAlbum(target) }?.let { "store=${it.region ?: "us"}/${metadata.explicit}" }
-        val album = metadata.album?.takeIf { target == MusicService.YOUTUBE_MUSIC || target == MusicService.YOUTUBE }
+        val hasAlbum = target == MusicService.YOUTUBE_MUSIC || target == MusicService.YOUTUBE || target != null && isTakeByItsAlbum(metadata)
+        val album = metadata.album?.takeIf { hasAlbum }
             // A disco request already says so above, so each way of writing the album's disco note shares one answer.
             ?.let { "album=${albumKey(it, edition.isNotEmpty())}" }
         return (listOf("$kind@$version$edition", target?.name.orEmpty(), metadata.type.name, keyPart(metadata.title), keyPart(metadata.artist), metadata.url.orEmpty()) +
@@ -698,7 +695,9 @@ internal class ExactMatcher(
         val named = byWholeCredit(metadata, results.objects().filter { result ->
             // Apple marks some albums in their name, e.g. "Name - Single", which the source doesn't.
             val name = result.optString(nameKey).removeSuffix(" - Single").removeSuffix(" - EP")
-            matches(metadata, name, result.optString("artistName"), "", radio, result.positiveLong("trackTimeMillis"))
+            val (artist, length) = result.optString("artistName") to result.positiveLong("trackTimeMillis")
+            if (radio) RadioGarden.sameTitle(metadata.title, name) && byTheArtist(metadata, artist, length)
+            else matchesOn(metadata, name, result.optString("collectionName"), artist, length)
         }, opens = { asLong(metadata, it) { song -> song.optLong("trackTimeMillis") } && it.optString(urlKey).linkTo(MusicService.APPLE_MUSIC) != null }) {
             it.optString("artistName")
         }
@@ -712,7 +711,7 @@ internal class ExactMatcher(
         fun artist(result: JSONObject) = result.optJSONObject("artist")?.optString("name") ?: result.optString("title").ifEmpty { result.optString("name") }
         val search = searchDeezer(metadata)
         val named = byWholeCredit(metadata, search.filter { result ->
-            matches(metadata, result.optString("title").ifEmpty { result.optString("name") }, artist(result), lengthMs = durationMs(result))
+            matchesOn(metadata, result.optString("title").ifEmpty { result.optString("name") }, deezerAlbum(result), artist(result), durationMs(result))
         }, opens = { asLong(metadata, it, ::durationMs) && it.optString("link").linkTo(MusicService.DEEZER) != null }, artist = ::artist)
         // Rank only the releases we can check. A later row can still open if all three have been removed.
         val ranked = if (metadata.type != ItemType.ALBUM) asLongFirst(metadata, named, ::durationMs)
@@ -726,6 +725,9 @@ internal class ExactMatcher(
         val found = preferred ?: ranked.firstOrNull { codes.getOrDefault(it.optLong("id"), "") != null }
         return found?.let { it.optString("link").linkTo(MusicService.DEEZER) }
     }
+
+    /** The album a song in Deezer's search is on. */
+    private fun deezerAlbum(result: JSONObject): String = result.optJSONObject("album")?.optString("title").orEmpty()
 
     /** An album link must name the same edition and lead artist, and one release must fit those credits. */
     private suspend fun findOnPresto(metadata: MusicMetadata): String? {
@@ -958,13 +960,13 @@ internal class ExactMatcher(
 
     private fun hasTidalId(item: JSONObject) = (item.optString("id").toLongOrNull() ?: 0L) > 0
 
-    /** TIDAL's copies of the recording [isrc] that are the song by its name and artist. */
+    /** TIDAL's copies of the recording [isrc] that are the song by its name and artist. The code says which take it is, so any album has it. */
     private suspend fun copiesOnTidal(metadata: MusicMetadata, isrc: String): List<JSONObject> =
         apis.tidalTracksByIsrc(isrc).filter { item ->
             // Only the requested recording can inherit the edition Deezer gave for that code.
             val checkCode = metadata.isrc != null || metadata.explicit != null
             val sameCode = !checkCode || (item.code("isrc") ?: isrc).equals(isrc, ignoreCase = true)
-            hasTidalId(item) && sameCode && editionRank(metadata, item) < RANK_IF_NONE_FAILED && ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist, lengthMs = durationMs(item)) } == true
+            hasTidalId(item) && sameCode && editionRank(metadata, item) < RANK_IF_NONE_FAILED && ServiceApis.tidalTrack(item)?.let { matchesOn(metadata, it.title, "", it.artist, durationMs(item)) } == true
         }
 
     /**
@@ -982,8 +984,8 @@ internal class ExactMatcher(
             val explicit = it.opt("explicit_lyrics") as? Boolean
             val otherEdition = metadata.type == ItemType.TRACK && explicit != null && metadata.explicit != null && explicit != metadata.explicit
             val title = it.optString("title")
-            !otherEdition && (matches(metadata, title, artist(it), lengthMs = durationMs(it)) ||
-                SongNames.wholeArtist(artist(it)) in parts && matchesTitle(metadata, title))
+            !otherEdition && (matchesOn(metadata, title, deezerAlbum(it), artist(it), durationMs(it)) ||
+                SongNames.wholeArtist(artist(it)) in parts && titledOn(metadata, title, deezerAlbum(it), artist(it)))
         }
         val whole = lead ?: wholeCredit(metadata, found.filter(opens).map(::artist))
         val named = byWholeCredit(found, whole, opens, ::artist)
@@ -1442,7 +1444,7 @@ internal class ExactMatcher(
         metadata: MusicMetadata, lastCall: TimeMark, pages: SpotifyPages, artist: Deferred<Result<String?>>
     ): Answer {
         fun named(found: List<MusicMetadata>) =
-            byWholeCredit(metadata, found.filter { matches(metadata, it.title, it.artist, lengthMs = it.lengthMs) }, opens = { asLong(metadata, it) { song -> song.lengthMs } && it.url != null }) { it.artist }
+            byWholeCredit(metadata, found.filter { matchesSong(metadata, it) }, opens = { asLong(metadata, it) { song -> song.lengthMs } && it.url != null }) { it.artist }
         // ListenBrainz learns of a song a while after it's out; a new one is among its artist's most played.
         val found = named(pages.songs).ifEmpty {
             pages.failure?.takeIf(::rateLimited)?.let { throw it }
@@ -1462,7 +1464,7 @@ internal class ExactMatcher(
         val id = spotifyAlbum(song) ?: return null
         return apis.spotifyAlbumSongs(id).filter { track ->
             track.explicit == song.explicit && track.artist == song.artist &&
-                SongNames.sameVersion(song.title, track.title) && asLong(song, track) { it.lengthMs }
+                titledOn(song, track.title, "", track.artist) && asLong(song, track) { it.lengthMs }
         }.mapNotNull { it.url?.let(MusicLinks::linkFor)?.url }.distinct().singleOrNull()
     }
 
@@ -1481,7 +1483,7 @@ internal class ExactMatcher(
     }
 
     private suspend fun spotifyPages(
-        song: MusicMetadata, lastCall: TimeMark, accepts: (MusicMetadata) -> Boolean = { matches(song, it.title, it.artist, lengthMs = it.lengthMs) }
+        song: MusicMetadata, lastCall: TimeMark, accepts: (MusicMetadata) -> Boolean = { matchesSong(song, it) }
     ): SpotifyPages {
         val ids = apis.spotifyIds(song.title, song.artist).distinct().take(SPOTIFY_PAGES)
         val pages = copiesUnder(ids, lastCall, timeoutMs) { id ->
@@ -1539,7 +1541,11 @@ internal class ExactMatcher(
 
     private fun matchesCollaboration(song: MusicMetadata, other: String, track: MusicMetadata): Boolean =
         track.url != null && track.artist.split(',').map { it.trim() } == listOf(song.artist, other) &&
-            SongNames.sameVersion(song.title, track.title) && asLong(song, track) { it.lengthMs }
+            titledOn(song, track.title, track.album.orEmpty(), track.artist) && asLong(song, track) { it.lengthMs }
+
+    /** Whether a Spotify page's song is [song]. */
+    private fun matchesSong(song: MusicMetadata, track: MusicMetadata): Boolean =
+        matchesOn(song, track.title, track.album.orEmpty(), track.artist, track.lengthMs)
 
     private suspend fun spotifyArtistId(credit: String): String? =
         SongNames.firstArtist(credit)?.let { spotifyArtist(it) }
@@ -1574,7 +1580,8 @@ internal class ExactMatcher(
         val song = if (tracks) ServiceApis.soundCloudTrack(result) ?: return null
         else MusicMetadata(result.optString("title"), uploader, ItemType.ALBUM)
         val url = soundCloudLink(result) ?: return null
-        return if (matches(metadata, song.title, song.artist, lengthMs = duration)) song.artist to url else null
+        val album = result.optJSONObject("publisher_metadata")?.optString("album_title").orEmpty()
+        return if (matchesOn(metadata, song.title, album, song.artist, duration)) song.artist to url else null
     }
 
     /** Like SoundCloud, anyone can upload to Audiomack, so only the artist's own or a verified account's upload counts. */
@@ -1590,7 +1597,7 @@ internal class ExactMatcher(
                 result.optString("verified") == "yes" && matches(metadata, result.optString("name"), "")
             } else {
                 // One that can't be played here is no use, e.g. kept from this country by its rights holder.
-                matches(metadata, result.optString("title"), result.optString("artist")) && owned(result.optJSONObject("uploader")) &&
+                matchesOn(metadata, result.optString("title"), result.optString("album"), result.optString("artist")) && owned(result.optJSONObject("uploader")) &&
                     !result.optBoolean("geo_restricted")
             }
         }
@@ -1673,7 +1680,7 @@ internal class ExactMatcher(
         }
         val track = metadata.type == ItemType.TRACK
         fun id(song: QobuzSong) = if (track) song.track else song.album
-        val named = songs.filter { id(it) != null && matches(metadata, if (track) it.title else it.albumTitle, it.artist) }
+        val named = songs.filter { id(it) != null && matchesOn(metadata, if (track) it.title else it.albumTitle, it.albumTitle, it.artist) }
         val found = byWholeCredit(metadata, named.toList(), { true }, QobuzSong::artist).firstOrNull() ?: return null
         val kind = if (track) "track" else "album"
         return "https://play.qobuz.com/$kind/${id(found)}"
@@ -1715,7 +1722,7 @@ internal class ExactMatcher(
         fun credit(result: JSONObject) = result.optString("band_name").ifEmpty { result.optString("name") }
         fun link(result: JSONObject) = result.optString("item_url_path").linkTo(MusicService.BANDCAMP)
         val named = results.objects().filter { result ->
-            matches(metadata, result.optString("name"), credit(result)) && isOnArtistsOwnPage(metadata, credit(result), result.optString("item_url_root"))
+            matchesOn(metadata, result.optString("name"), result.optString("album_name"), credit(result)) && isOnArtistsOwnPage(metadata, credit(result), result.optString("item_url_root"))
         }
         return byWholeCredit(metadata, named, { link(it) != null }, ::credit).firstOrNull()?.let(::link)
     }
@@ -2274,7 +2281,7 @@ internal class ExactMatcher(
         val sourceLength = metadata.linkLengthMs
         val sameName = matching.filter { candidateName(it) == candidateName(first) && disco.allows(it) &&
             fitsNamedSong(it, metadata, names, sourceLength) }
-        val abroad = rows.filter { isTheSongInAnotherScript(it, names) && keepsRerecording(recording, it.name, it.album) }
+        val abroad = rows.filter { isTheSongInAnotherScript(it, names) && mayBe(recording, it) }
         val base = sameName.firstOrNull() ?: first
         val edition = linkedEditionInAnotherScript(base, abroad, names.linkedEdition)?.takeIf { disco.allows(it) }
         val named = chooseNamedRecording(sameName, metadata.album ?: names.corroboratingAlbum, metadata.title, disco, names.sourceExplicit)
@@ -2613,7 +2620,7 @@ internal class ExactMatcher(
 
     private fun plausibleInAnotherScript(row: Row, names: Names, recording: RequestedRecording): Boolean =
         row.id != null && row.id !in names.rejectedCandidates && isTheSongInAnotherScript(row, names) &&
-            keepsRerecording(recording, row.name, row.album)
+            mayBe(recording, row)
 
     private fun fitsUntranslatedSong(row: Row, names: Names, sourceLength: Long?): Boolean {
         if (unprovedParenthesizedName(row, names)) return false
@@ -2907,6 +2914,14 @@ internal class ExactMatcher(
     /** Whether a name or its album says a take the link's album does, when only that says one. */
     private fun isTheAlbumsTake(wanted: RequestedRecording, name: String, album: String, artist: String): Boolean =
         wanted.onAlbum.isEmpty() || wanted.onAlbum.any { namesTake(name, it) || it in takesOf(album, name, artist) }
+
+    /** Whether only [link]'s album says its song is a take, so a store may name another recording by the same name. */
+    private fun isTakeByItsAlbum(link: MusicMetadata): Boolean =
+        link.type == ItemType.TRACK && requestedRecording(link).onAlbum.isNotEmpty()
+
+    /** Whether a row whose name can't be read against the link's says it's no other recording. */
+    private fun mayBe(wanted: RequestedRecording, row: Row): Boolean =
+        keepsRerecording(wanted, row.name, row.album) && isTheAlbumsTake(wanted, row.name, row.album, row.details.first())
 
     /** A live remix asks for both labels. Neither the concert alone nor a different live arrangement will do. */
     private fun liveArrangement(title: String) = Takes.takesInTags(title).takeIf { Takes.Take.LIVE in it && it.size > 1 }
@@ -3946,9 +3961,26 @@ internal class ExactMatcher(
      * Requires the same name and at least one artist in common, so remixes, covers and deluxe
      * editions don't win by rank. Whole names are compared: "Sia" must not match "Asia".
      */
-    private fun matches(metadata: MusicMetadata, name: String, artist: String, album: String = "", radio: Boolean = false, lengthMs: Long? = null): Boolean {
-        val titleMatches = if (radio) RadioGarden.sameTitle(metadata.title, name) else matchesTitle(metadata, name, album)
-        if (!titleMatches) return false
+    private fun matches(metadata: MusicMetadata, name: String, artist: String, album: String = "", lengthMs: Long? = null): Boolean =
+        matchesTitle(metadata, name, album) && byTheArtist(metadata, artist, lengthMs)
+
+    /**
+     * Whether a store's song, album or artist is named as [metadata]. A song whose link's album alone says it's a take,
+     * "Song" on "Hits (Live)", may say it in its name too, and has to say it there or by its own [album]. A blank one is an
+     * album the store doesn't say.
+     */
+    private fun titledOn(metadata: MusicMetadata, name: String, album: String, artist: String): Boolean {
+        if (metadata.type != ItemType.TRACK) return matchesTitle(metadata, name)
+        val recording = requestedRecording(metadata)
+        return (matchesTitle(metadata, name) || titledAsTheAlbum(recording, metadata, name)) &&
+            (album.isBlank() || isTheAlbumsTake(recording, name, album, artist))
+    }
+
+    /** The same, by one of its artists. */
+    private fun matchesOn(metadata: MusicMetadata, name: String, album: String, artist: String, lengthMs: Long? = null): Boolean =
+        titledOn(metadata, name, album, artist) && byTheArtist(metadata, artist, lengthMs)
+
+    private fun byTheArtist(metadata: MusicMetadata, artist: String, lengthMs: Long?): Boolean {
         if (metadata.type == ItemType.ARTIST) return true
         // With no artist to check, e.g. a Google link that only names the song, any song of that name
         // would do, so none is taken for it: it's searched for instead.

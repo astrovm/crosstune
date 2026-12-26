@@ -1,7 +1,7 @@
 //! What lookups came to: kept, held for a while, or tried again when a store that could name the song was down.
 
 use super::apple::disco_note;
-use super::recordings::asks_for_disco;
+use super::recordings::{asks_for_disco, is_a_take_by_its_album};
 use super::same::{album_key, disco_album_key, link_length};
 use super::{checks_apple_album, is_youtube, match_version};
 use crate::Song;
@@ -307,8 +307,8 @@ fn named(name: &str) -> String {
 }
 
 /// What an answer is remembered by. The link separates items named alike: what's read from one doesn't always tell two of its
-/// service's items apart, as a standard and a deluxe album Apple names alike. The length and YouTube's album separate
-/// recordings as they're learned.
+/// service's items apart, as a standard and a deluxe album Apple names alike. The length, and the album on YouTube or where it
+/// says a take the song's name doesn't, separate recordings as they're learned.
 pub(super) fn key(kind: &str, target: Option<Service>, song: &Song, link: Option<&Link>) -> String {
     let text = |text: &Option<String>| text.clone().unwrap_or_default();
     let mut parts = vec![
@@ -323,7 +323,8 @@ pub(super) fn key(kind: &str, target: Option<Service>, song: &Song, link: Option
     parts.extend(link.map(|link| format!("from={}/{}/{}", link.service.key(), link.item.path().to_uppercase(), link.id)));
     // A disco request already says so above, so each way of writing the album's disco note shares one answer.
     let album = |album: &String| if asks_for_disco(song) { disco_album_key(album) } else { album_key(album) };
-    parts.extend(song.album.as_ref().filter(|_| is_youtube(target)).map(|name| format!("album={}", album(name))));
+    let has_album = is_youtube(target) || target.is_some() && is_a_take_by_its_album(song);
+    parts.extend(song.album.as_ref().filter(|_| has_album).map(|name| format!("album={}", album(name))));
     let store = link.filter(|_| checks_apple_album(link, target)).map(|link| link.region.as_deref().unwrap_or("us"));
     parts.extend(store.map(|store| format!("store={store}/{}", is_explicit(song))));
     // Clean and explicit releases share a name, and an album and its single of one name are found apart. An album always says so

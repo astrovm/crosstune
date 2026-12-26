@@ -54,9 +54,8 @@ const PLAYER_VERSION: &str = "2.20240101.00.00";
 mod versions {
     /// The latest that applies to every kind of answer.
     pub(super) const BASE: u32 = 32;
-    pub(super) const YOUTUBE_SEARCH: u32 = 40;
-    /// A Spotify track from before the audio preference can point to the music video.
-    pub(super) const SPOTIFY_AUDIO: u32 = 33;
+    /// Every service's songs: the take the link's album says it is, "Song" on "Hits (Live)", not the studio song of the name.
+    pub(super) const SONG: u32 = 40;
     pub(super) const BARCODE_ALBUM: u32 = 35;
     pub(super) const APPLE_ALBUM: u32 = 36;
 }
@@ -145,8 +144,7 @@ pub fn match_version(target: Option<Service>, item: ItemType, link: Option<&Link
     match (target, item) {
         _ if checks_apple_album(link, target) => versions::APPLE_ALBUM,
         (Some(Service::Tidal), ItemType::Album) => versions::BARCODE_ALBUM,
-        (Some(Service::Spotify), ItemType::Track) => versions::SPOTIFY_AUDIO,
-        (Some(Service::YoutubeMusic | Service::Youtube), ItemType::Track) => versions::YOUTUBE_SEARCH,
+        (Some(_), ItemType::Track) => versions::SONG,
         _ => versions::BASE,
     }
 }

@@ -3158,7 +3158,7 @@ internal class MainActivityTest : MainActivityFixture() {
         composeRule.runOnIdle { online.openRecent(source) }
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://music.youtube.com/watch?v=studio00000", nextStartedActivity()?.dataString)
-        assertEquals(YOUTUBE_SEARCH_MATCH_VERSION, org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
+        assertEquals(SONG_MATCH_VERSION, org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
             .getJSONObject("destinations").getJSONObject("YOUTUBE_MUSIC").getInt("matcher"))
     }
 

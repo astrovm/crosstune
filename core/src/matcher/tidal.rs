@@ -3,6 +3,7 @@
 //! Not on Deezer, or under another code, it may still be on TIDAL, so none found is searched for there.
 
 use super::apple::{deezer_artist, deezer_length};
+use super::recordings::{is_titled_on, matches_on};
 use super::same::{as_long_first, is_as_long, matches, of_whole_credit, opening_first, whole_credit};
 use super::search::{Search, distinct, is_deezer_busy, or_gone};
 use super::songs::only;
@@ -303,7 +304,7 @@ impl Search {
         }
     }
 
-    /// TIDAL's copies of a recording that are the song by its name and artist.
+    /// TIDAL's copies of a recording that are the song by its name and artist. The code says which take it is, so any album has it.
     async fn copies_on_tidal(&self, song: &Song, isrc: String) -> Result<Vec<Value>, Trouble> {
         let mut copies = self.apis.tidal_tracks_by_isrc(&isrc).await?;
         // Only the requested recording can inherit the edition Deezer gave for that code.
@@ -312,7 +313,7 @@ impl Search {
             has_an_id(copy)
                 && (!checks_code || code(copy, "isrc").is_none_or(|code| code.to_lowercase() == isrc.to_lowercase()))
                 && edition_rank(song, copy) < IF_NONE_FAILED
-                && tidal_track(copy).is_some_and(|found| matches(song, &found.title, &found.artist, deezer_length(copy)))
+                && tidal_track(copy).is_some_and(|found| matches_on(song, &found.title, "", &found.artist, deezer_length(copy)))
         });
         Ok(copies)
     }
@@ -326,10 +327,10 @@ impl Search {
         let is_it = |found: &Value| {
             let is_other_edition = song.item == ItemType::Track
                 && found["explicit_lyrics"].as_bool().zip(song.explicit).is_some_and(|(said, wanted)| said != wanted);
-            let (title, artist) = (found.text("title"), deezer_artist(found));
+            let (title, album, artist) = (found.text("title"), found["album"].text("title"), deezer_artist(found));
             !is_other_edition
-                && (matches(song, &title, &artist, deezer_length(found))
-                    || parts.contains(&whole_artist(&artist)) && super::same::is_titled(song, &title, ""))
+                && (matches_on(song, &title, &album, &artist, deezer_length(found))
+                    || parts.contains(&whole_artist(&artist)) && is_titled_on(song, &title, &album, &artist))
         };
         let found: Vec<&Value> = search.iter().filter(|found| is_it(found)).collect();
         let whole = lead.or_else(|| whole_credit(song, found.iter().filter(|found| opens(found)).map(|found| deezer_artist(found))));

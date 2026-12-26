@@ -239,8 +239,9 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val songMiss = (isYouTubeSearchSong(service, type) || isTidalSong(service, type) || isSpotifySong(service, type)) && matchingEnabled
         val checkVersion = exact || foundAsAlbum(type) || isTidalArtist(service, type) || songMiss
         val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(link, service) }
-        // Even offline, never reuse a Deezer song's old TIDAL link. It may open the opposite edition.
-        if (older != null && isTidalSong(service, type) && link.service == MusicService.DEEZER) return@mapNotNull null
+        // Even offline, never reuse a Deezer song's TIDAL link from before its own edition counted. It may open the opposite one.
+        val beforeSongEditions = older != null && older < FIRST_TIDAL_SONG_EDITION_MATCH_VERSION
+        if (beforeSongEditions && isTidalSong(service, type) && link.service == MusicService.DEEZER) return@mapNotNull null
         val retry = value.optJSONObject("retry")?.let { ExactMatcher.Retry.fromJson(it) }
         key to PreparedLink(url, exact, matchingEnabled, retry, older)
     }.toMap()
@@ -280,6 +281,8 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
          * could have kept the explicit one (Issue #1368).
          */
         internal const val FIRST_TIDAL_EDITION_MATCH_VERSION = 21
+        /** TIDAL's songs from 32, when a Deezer song's own recording and edition opened there. */
+        internal const val FIRST_TIDAL_SONG_EDITION_MATCH_VERSION = 32
     }
 }
 

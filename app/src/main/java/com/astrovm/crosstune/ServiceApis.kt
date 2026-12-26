@@ -47,6 +47,9 @@ internal class ServiceApis(
 
     private fun onlyObject(answer: Any): JSONObject = answer as? JSONObject ?: throw JSONException("Not an object")
 
+    /** The items of a search's own list. An answer without one, as an error can be, doesn't say that nothing was found. */
+    private fun JSONObject.listed(key: String): List<JSONObject> = getJSONArray(key).objects()
+
     /** A service turned a request down, e.g. with a key it no longer takes. */
     class ServiceException(val code: Int) : IOException("Service answered $code")
 
@@ -128,7 +131,7 @@ internal class ServiceApis(
 
     /** What SoundCloud finds for [query] among its "tracks", "albums" or "users". A page instead isn't an answer that it finds none. */
     suspend fun soundCloudSearch(kind: String, query: String): List<JSONObject> =
-        onlyObject(soundCloud("search/$kind", mapOf("q" to query, "limit" to "10"))).optJSONArray("collection").objects()
+        onlyObject(soundCloud("search/$kind", mapOf("q" to query, "limit" to "10"))).listed("collection")
 
     /** What the SoundCloud link [url] is, a track, a set or an account, as SoundCloud's API answers. */
     suspend fun soundCloudItem(url: String): JSONObject? = soundCloud("resolve", mapOf("url" to url)) as? JSONObject
@@ -223,7 +226,7 @@ internal class ServiceApis(
 
     /** What Audiomack finds for [query] among its "songs", "albums" or "artists". */
     suspend fun audiomackSearch(kind: String, query: String): List<JSONObject> =
-        audiomack("search", mapOf("q" to query, "show" to kind, "limit" to "10")).optJSONArray("results").objects()
+        audiomack("search", mapOf("q" to query, "show" to kind, "limit" to "10")).listed("results")
 
     /** An album's or playlist's songs; [id] is "artist/name", as its link has it. */
     suspend fun audiomackTracks(type: ItemType, id: String): List<MusicMetadata> {

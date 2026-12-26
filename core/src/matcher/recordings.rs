@@ -1,7 +1,7 @@
 //! Which recording of a song a title or an album says it is: a part, a live take, a new performance.
 
 use super::rows::{Row, part_on_album};
-use super::same::{album_key, disco_album_key, is_same_recording_length, link_length};
+use super::same::{album_key, disco_album_key, is_by_the_artist, is_same_recording_length, is_titled, link_length};
 use crate::Song;
 use crate::names::{bare_title, narrow_name, same, same_version, with_guests, without_edition_tag};
 use crate::notes::word_list;
@@ -263,6 +263,28 @@ pub(super) fn part_said(part: &NumberedPart, row: &Row, is_video: bool) -> bool 
     is_it(numbered_part_before_notes(&row.name)) || is_it(row.part_on_album())
 }
 
+/// Whether a store's song, album or artist is named as what's asked for. A song whose link's album alone says it's a take,
+/// "Song" on "Hits (Live)", may say it in its name too, and has to say it there or by its own album. A blank album is one the
+/// store doesn't say.
+pub(super) fn is_titled_on(song: &Song, name: &str, album: &str, artist: &str) -> bool {
+    if song.item != ItemType::Track {
+        return is_titled(song, name, "");
+    }
+    let recording = Recording::of_link(song);
+    (is_titled(song, name, "") || recording.is_titled_as_the_album(song, name))
+        && (album.chars().all(is_blank) || recording.is_the_albums_take(name, album, artist))
+}
+
+/// Whether only a link's album says its song is a take, so a store may name another recording by the same name.
+pub(super) fn is_a_take_by_its_album(song: &Song) -> bool {
+    song.item == ItemType::Track && !Recording::of_link(song).on_album.is_empty()
+}
+
+/// The same, by one of its artists.
+pub(super) fn matches_on(song: &Song, name: &str, album: &str, artist: &str, length: Option<u64>) -> bool {
+    is_titled_on(song, name, album, artist) && is_by_the_artist(song, artist, length)
+}
+
 /// The takes of a title that says it's live and something else too.
 pub(super) fn live_arrangement(title: &str) -> Option<BTreeSet<Take>> {
     Some(in_tags(title, true)).filter(|takes| takes.len() > 1 && takes.contains(&Take::Live))
@@ -299,6 +321,11 @@ impl Recording {
     pub(super) fn is_no_rerecording(&self, name: &str, album: &str) -> bool {
         let labels = normalize(&format!("{name} {album}"));
         RERECORDINGS.iter().all(|label| !labels.contains(label.as_str()) || self.title.contains(label.as_str()))
+    }
+
+    /// Whether a row whose name can't be read against the link's says it's no other recording.
+    pub(super) fn may_be(&self, row: &Row) -> bool {
+        self.is_no_rerecording(&row.name, row.album()) && self.is_the_albums_take(&row.name, row.album(), row.artist())
     }
 
     /// Whether a result is the recording asked for. `full` is all of its name, when `name` is one of those it goes by.
@@ -495,6 +522,31 @@ mod tests {
         assert!(!is_it("Song - From THE FIRST TAKE", "Song"));
         assert!(!is_it("Song", "Song - From THE FIRST TAKE"));
         assert!(!is_it("Song - From THE FIRST TAKE", "Song 重生版"));
+    }
+
+    #[test]
+    fn a_stores_song_says_the_take_the_links_album_does() {
+        let on = |album: &str, item| Song { album: Some(album.to_string()), ..Song::of(item, "Song", "Band") };
+        let (live, studio) = (on("Hits (Live)", ItemType::Track), on("Hits", ItemType::Track));
+        for (name, album, is_live, is_studio) in [
+            ("Song", "Hits (Live)", true, true),
+            ("Song", "Live at the Hall", true, true),
+            ("Song", "Hits", false, true),
+            ("Song", " ", true, true),
+            ("Song (Live)", "Best", true, false),
+            ("Song (Live)", "", true, false),
+            ("Song (Remix)", "Hits (Live)", false, false),
+            ("Other", "Hits (Live)", false, false),
+        ] {
+            assert_eq!(is_titled_on(&live, name, album, "Band"), is_live, "{name} on {album}");
+            assert_eq!(is_titled_on(&studio, name, album, "Band"), is_studio, "{name} on {album}");
+        }
+        assert!(matches_on(&live, "Song", "Hits (Live)", "Band", None));
+        assert!(!matches_on(&live, "Song", "Hits (Live)", "Another", None));
+        assert!(!matches_on(&live, "Song", "Hits", "Band", None));
+        assert_eq!([&live, &studio, &on("Hits (Live)", ItemType::Album)].map(is_a_take_by_its_album), [true, false, false]);
+        // An album is only its name.
+        assert!(is_titled_on(&on("Hits (Live)", ItemType::Album), "Song", "Hits", "Band"));
     }
 
     #[test]

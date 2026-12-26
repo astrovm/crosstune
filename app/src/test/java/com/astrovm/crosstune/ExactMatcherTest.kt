@@ -603,12 +603,12 @@ class ExactMatcherTest {
             val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
             val stale = "https://music.youtube.com/watch?v=karaoke0000"
             val fresh = "https://music.youtube.com/watch?v=studio00000"
-            val previous = YOUTUBE_SEARCH_MATCH_VERSION - 1
+            val previous = SONG_MATCH_VERSION - 1
             // Entries kept at the previous matcher version are looked up again; current ones stay cached.
             cache.put("find@$previous|YOUTUBE_MUSIC|TRACK|Song|Artist|", stale)
             cache.put("find@$BASE_MATCH_VERSION|YOUTUBE_MUSIC|ALBUM|Album|Artist|", "https://music.youtube.com/browse/album")
             cache.put("find@$previous|YOUTUBE|TRACK|Song|Artist|", "https://www.youtube.com/watch?v=karaoke0000")
-            cache.put("find@$BASE_MATCH_VERSION|DEEZER|TRACK|Song|Artist|", "https://www.deezer.com/track/1")
+            cache.put("find@$SONG_MATCH_VERSION|DEEZER|TRACK|Song|Artist|", "https://www.deezer.com/track/1")
             val matcher = ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, cache)
             namesAndTabs(songs = listOf(youTubeMusicRow("Song", "Artist • Studio • 1:30", videoId = "studio00000")))
             val song = MusicMetadata("Song", "Artist")

@@ -4,13 +4,14 @@
 
 use super::Answer;
 use super::apple::deezer_length;
-use super::same::{by_whole_credit, is_as_long, link_length, matches};
+use super::recordings::{is_titled_on, matches_on};
+use super::same::{by_whole_credit, is_as_long, link_length};
 use super::search::{Search, distinct, is_rate_limited, or_gone};
 use super::songs::only;
 use crate::Song;
 use crate::json::Json;
 use crate::links::link_for;
-use crate::names::{first_artist, same_version};
+use crate::names::first_artist;
 use crate::pages::{SpotifyTrack, deezer};
 use crate::services::{ItemType, Service};
 use crate::text::trim;
@@ -62,7 +63,7 @@ type Artist<'a> = Shared<Waiting<'a, Result<Option<String>, Trouble>>>;
 
 impl Search {
     pub(super) async fn on_spotify(&self, song: &Song, last_call: u64, is_queued: bool) -> Result<Answer, Trouble> {
-        let pages = pin!(self.spotify_pages(song, last_call, |found| matches(song, &found.title, &found.artist, found.length_ms)));
+        let pages = pin!(self.spotify_pages(song, last_call, |found| is_named(song, found)));
         // On a slow list the album lookup can run out of time, so MusicBrainz is asked for the artist while ListenBrainz is still
         // busy. Spotify is asked for the artist's songs only if they're needed.
         let artist = async { or_gone(self.spotify_artist_id(&song.artist).await) };
@@ -115,7 +116,7 @@ impl Search {
         let is_it = |track: &&Song| {
             track.explicit == song.explicit
                 && track.artist == song.artist
-                && same_version(&song.title, &track.title, "")
+                && is_titled_on(song, &track.title, "", &track.artist)
                 && is_as_long(song, track.length_ms)
         };
         Ok(only(distinct(tracks.iter().filter(is_it).filter_map(|track| Some(link_for(track.url.as_deref()?)?.url)))))
@@ -144,7 +145,7 @@ impl Search {
         let is_it = |found: &Song| {
             found.url.is_some()
                 && found.artist.split(',').map(trim).eq([song.artist.as_str(), &other])
-                && same_version(&song.title, &found.title, "")
+                && is_titled_on(song, &found.title, album_of(found), &found.artist)
                 && is_as_long(song, found.length_ms)
         };
         let pages = self.spotify_pages(&together, last_call, is_it).await?;
@@ -206,9 +207,18 @@ impl Search {
     }
 }
 
+/// A song page's album, blank when the page doesn't say.
+fn album_of(found: &Song) -> &str {
+    found.album.as_deref().unwrap_or_default()
+}
+
+fn is_named(song: &Song, found: &Song) -> bool {
+    matches_on(song, &found.title, album_of(found), &found.artist, found.length_ms)
+}
+
 /// Those that are the song, by all of its credit when one that opens says so.
 fn named<'s>(song: &Song, found: impl IntoIterator<Item = &'s Song>) -> Vec<&'s Song> {
-    let is_it = |found: &&Song| matches(song, &found.title, &found.artist, found.length_ms);
+    let is_it = |found: &&Song| is_named(song, found);
     let opens = |found: &&Song| is_as_long(song, found.length_ms) && found.url.is_some();
     by_whole_credit(song, found.into_iter().filter(is_it).collect(), opens, |found| found.artist.clone())
 }

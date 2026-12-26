@@ -132,10 +132,7 @@ impl Judge<'_> {
         let fitting = matching.iter().filter(|row| row.key() == first.key() && disco.allows(row, false) && self.fits_the_named_song(row));
         let same_name: Rows = fitting.copied().collect();
         let recording = &self.asked.recording;
-        let abroad: Rows = rows
-            .iter()
-            .filter(|row| self.is_the_song_in_another_script(row) && recording.is_no_rerecording(&row.name, row.album()))
-            .collect();
+        let abroad: Rows = rows.iter().filter(|row| self.is_the_song_in_another_script(row) && recording.may_be(row)).collect();
         let base = same_name.first().copied().unwrap_or(first);
         if let Some(edition) = names.linked_edition.and_then(|edition| edition_in_another_script(base, &abroad, edition))
             && disco.allows(edition, false)
@@ -228,10 +225,7 @@ impl Judge<'_> {
         let names = self.names;
         let by_artist: Rows = rows.iter().filter(|row| self.is_by_the_artist(row)).collect();
         let is_plausible = |row: &&&Row| {
-            row.id.is_some()
-                && !names.is_rejected(row)
-                && self.is_the_song_in_another_script(row)
-                && self.asked.recording.is_no_rerecording(&row.name, row.album())
+            row.id.is_some() && !names.is_rejected(row) && self.is_the_song_in_another_script(row) && self.asked.recording.may_be(row)
         };
         let plausible: Rows = by_artist.iter().filter(is_plausible).copied().collect();
         let is_live = self.link_says_live();

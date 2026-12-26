@@ -2,6 +2,7 @@
 
 use super::Matcher;
 use super::apple::{deezer_artist, deezer_length, kind_of};
+use super::recordings::matches_on;
 use super::same::{as_long_first, by_whole_credit, is_as_long, is_by_the_artist, is_one_of_the_artists, matches};
 use super::search::Search;
 use crate::apis::soundcloud_track;
@@ -133,7 +134,7 @@ impl Search {
             if is_on_radio {
                 radio_title(name) == title && is_by_the_artist(song, &artist, length)
             } else {
-                matches(song, name, &artist, length)
+                matches_on(song, name, &found.text("collectionName"), &artist, length)
             }
         };
         let mut found = self.search_apple(&search_query(song), entity, self.country.as_deref()).await?;
@@ -151,7 +152,7 @@ impl Search {
         let artist = |found: &Value| if found["artist"].is_object() { deezer_artist(found) } else { name(found) };
         let link = |found: &Value| link_to(found.text("link"), Service::Deezer);
         let found = self.search_deezer(kind_of(song.item, ["track", "album", "artist"]), &search_query(song)).await?;
-        let is_it = |found: &&Value| matches(song, &name(found), &artist(found), deezer_length(found));
+        let is_it = |found: &&Value| matches_on(song, &name(found), &found["album"].text("title"), &artist(found), deezer_length(found));
         let named = by_whole_credit(
             song,
             found.iter().filter(is_it).collect(),
@@ -206,7 +207,8 @@ impl Search {
                 return None;
             }
             let read = if is_track { soundcloud_track(found)? } else { Song::new(&found.text("title"), &uploader) };
-            matches(song, &read.title, &read.artist, length).then(|| Some((read.artist, link(found)?)))?
+            let album = found["publisher_metadata"].text("album_title");
+            matches_on(song, &read.title, &album, &read.artist, length).then(|| Some((read.artist, link(found)?)))?
         };
         let named = by_whole_credit(song, found.iter().filter_map(row).collect(), |_| true, |(artist, _)| artist.clone());
         Ok(named.into_iter().next().map(|(_, url)| url))
@@ -222,7 +224,7 @@ impl Search {
             }
             let uploader = &found["uploader"];
             // One that can't be played here is no use, as one kept from this country by its rights holder.
-            matches(song, &found.text("title"), &found.text("artist"), None)
+            matches_on(song, &found.text("title"), &found.text("album"), &found.text("artist"), None)
                 && uploader.is_object()
                 && (uploader["verified"] == "yes" || is_one_of_the_artists(song, &uploader.text("name")))
                 && !(found["geo_restricted"] == true || found["geo_restricted"] == "true")
@@ -262,7 +264,8 @@ impl Search {
         let page = self.apis.page(Request::get(url).like_a_phone()).await?.body;
         let at = usize::from(song.item != ItemType::Track);
         let is_it = |found: &QobuzSong| {
-            found.ids[at].is_some() && matches(song, if at == 0 { &found.title } else { &found.album }, &found.artist, None)
+            found.ids[at].is_some()
+                && matches_on(song, if at == 0 { &found.title } else { &found.album }, &found.album, &found.artist, None)
         };
         let found = QOBUZ_ITEMS.all_in(&page).filter_map(|item| qobuz_song(&page[item.whole])).filter(is_it).collect();
         let named = by_whole_credit(song, found, |_| true, |found| found.artist.clone());
@@ -282,7 +285,7 @@ impl Search {
         let credit = |found: &Value| Some(found.text("band_name")).filter(|name| !name.is_empty()).unwrap_or_else(|| found.text("name"));
         let link = |found: &Value| link_to(found.text("item_url_path"), Service::Bandcamp);
         let is_it = |found: &&Value| {
-            matches(song, &found.text("name"), &credit(found), None)
+            matches_on(song, &found.text("name"), &found.text("album_name"), &credit(found), None)
                 && is_on_the_artists_page(song, &credit(found), &found.text("item_url_root"))
         };
         let named = found["auto"].objects("results").filter(is_it).collect();
