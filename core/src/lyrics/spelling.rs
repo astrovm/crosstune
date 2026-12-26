@@ -20,8 +20,8 @@ const MAX_WORDS: usize = 2_048;
 const MIN_PAIRED_WORDS: usize = 3;
 /// The copies can be a little apart (233 ms at the median on report 190). Don't take a spelling from a distant repeat.
 const WINDOW_MS: u64 = 1_000;
-/// One more pair is worth more than all the time differences that can add up in a song.
-const PAIR_BONUS: u64 = (MAX_WORDS as u64 / MIN_PAIRED_WORDS as u64 + 1) * WINDOW_MS;
+/// One more pair is worth more than all the time differences that can add up in a song, which has fewer pairs than words.
+const PAIR_BONUS: u64 = MAX_WORDS as u64 * WINDOW_MS;
 
 /// A letter word-by-word words can lose: a Latin one past plain ASCII, as í, ñ or ß.
 fn is_lost(letter: char) -> bool {
@@ -268,5 +268,18 @@ mod tests {
         assert_eq!(first(MAX_WORDS - 1, MAX_WORDS - 1).as_deref(), Some("canción"));
         assert_eq!(first(MAX_WORDS, 1).as_deref(), Some("cancin"));
         assert_eq!(first(1, MAX_WORDS).as_deref(), Some("cancin"));
+    }
+
+    #[test]
+    fn as_many_lines_pair_up_as_can_however_far_apart_they_are() {
+        // As many lines as pair up in a song, each a second before its own in the sheet, and on time with the one before that.
+        let count = MAX_WORDS / MIN_PAIRED_WORDS;
+        let written = |at: usize| if at.is_multiple_of(2) { "papá dice ya" } else { "papà dice ya" };
+        let starts = |at: usize| at as i64 * 1_000;
+        let sheet: Vec<Written> = (0..count).map(|at| Written { ms: Some(starts(at + 1)), text: written(at).to_string() }).collect();
+        let word = |at: usize| vec![Word { ms: starts(at), text: "papa dice ya".to_string() }];
+        let lines = (0..count).map(|at| Line { words: word(at), ..Line::new(starts(at), "papa dice ya") }).collect();
+        let mended: Vec<String> = with_letters_of(lines, &sheet).into_iter().map(|line| line.text).collect();
+        assert_eq!(mended, (0..count).map(written).collect::<Vec<&str>>());
     }
 }

@@ -704,6 +704,10 @@ tasks.withType<Test>().configureEach {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+    // CoreAnswersTest and CoreLookupsTest read these: without being told, Gradle takes a run from before they changed for theirs.
+    if (name == "testDebugUnitTest") {
+        inputs.dir(rootProject.layout.projectDirectory.dir("core/tests/answers")).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("coreAnswers")
+    }
     // A thread that dies on an exception fails no test: a fake server's handler that throws on a request it
     // didn't expect looks to the app like the network failing, and the test passes on without checking what it means to.
     val threadsDied = mutableSetOf<String>()
