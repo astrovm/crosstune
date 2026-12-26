@@ -94,17 +94,20 @@ final class CrosstuneUITests: XCTestCase {
     field.typeText("\(text)\n")
   }
 
-  /// Picks from the menu a button opens, once it no longer moves.
   private func pick(_ option: String, from menu: String, line: UInt = #line) {
     tap(menu, line: line)
-    let button = app.buttons[option]
+    tapOnceStill(app.buttons[option], line: line)
+  }
+
+  /// Taps what comes in moving, as a menu or a page does, once it no longer moves.
+  private func tapOnceStill(_ element: XCUIElement, line: UInt = #line) {
     var frame = CGRect.null
-    waitUntil("\(option) is in the menu", line: line) {
+    waitUntil("\(element) is there, and still", line: line) {
       let before = frame
-      frame = button.exists ? button.frame : .null
-      return !frame.isNull && frame == before && button.isHittable
+      frame = element.exists ? element.frame : .null
+      return !frame.isNull && frame == before && element.isHittable
     }
-    button.tap()
+    element.tap()
   }
 
   private func back() { app.navigationBars.buttons.element(boundBy: 0).tap() }
@@ -256,6 +259,7 @@ final class CrosstuneUITests: XCTestCase {
     }
     shot("words")
     tap("latin")
+    waitUntil("the words are in Latin letters too") { lines[0].label == "Привет, мир\nPrivet, mir" }
     tap("translate")
     waitUntil("the translation is there") { lines[0].label.contains("Hello, world") }
     XCTAssertEqual(lines[0].label, "Привет, мир\nPrivet, mir\nHello, world")
@@ -412,9 +416,7 @@ final class CrosstuneUITests: XCTestCase {
     did("open https://github.com/astrovm/crosstune")
     XCTAssertTrue(see("version").exists)
     tap("licenses")
-    let link = app.webViews.links["GNU General Public License, version 3"]
-    XCTAssertTrue(link.waitForExistence(timeout: Self.patience))
-    link.tap()
+    tapOnceStill(app.webViews.links["GNU General Public License, version 3"])
     did("open https://github.com/astrovm/crosstune/blob/main/LICENSE")
     shot("licenses")
   }
