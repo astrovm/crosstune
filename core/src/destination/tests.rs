@@ -183,8 +183,27 @@ fn an_app_always_gets_somewhere_to_open() {
     let link = crate::links::link_for(&format!("{TRACK}?si=1"));
     assert_eq!(open(&web(&[]), Service::Spotify, &item(link), None), Opening::itself(TRACK));
     let list = Resolved { song: Song::of(ItemType::Playlist, "Mine", ""), ..item(None) };
-    let list = open(&web(&[]), Service::AppleMusic, &list, None);
+    let list = open(&web(&[apple(&json!([]))]), Service::AppleMusic, &list, None);
     assert_eq!((list.how, list.is_missing, list.is_unsure), (How::Search, true, false));
+}
+
+#[test]
+fn a_set_with_no_songs_listed_opens_as_the_album_it_may_be() {
+    let link = crate::links::link_for("https://soundcloud.com/band/sets/record");
+    let album = json!([{"collectionName": "Record", "artistName": "Band", "collectionViewUrl": "https://music.apple.com/us/album/record/7?uo=4"}]);
+    let open = |song: Song, service| {
+        let item = Resolved { song, link: link.clone(), url: "https://soundcloud.com/band/sets/record".to_string() };
+        let web = web(&[apple(&album)]);
+        let found = web.run(opening(&matcher(&web), service, &item, None));
+        (found.url, found.how, found.is_missing)
+    };
+    let set = Song::of(ItemType::Playlist, "Record", "Band");
+    assert_eq!(open(set.clone(), Service::AppleMusic), ("https://music.apple.com/us/album/record/7".to_string(), How::Matched, false));
+    // One whose songs are known is someone's own, and Amazon Music can't be asked.
+    let listed = Song { tracks: vec![Song::new("Song", "Band")], ..set.clone() };
+    let search = |url: &str, is_missing| (url.to_string(), How::Search, is_missing);
+    assert_eq!(open(listed, Service::AppleMusic), search("https://music.apple.com/search?term=Record%20Band", false));
+    assert_eq!(open(set, Service::AmazonMusic), search("https://music.amazon.com/search/Record%20Band", true));
 }
 
 #[test]

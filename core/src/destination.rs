@@ -2,7 +2,7 @@
 
 use crate::Song;
 use crate::links::{Input, Link, parse};
-use crate::matcher::{Match, Matcher, Retry, can_be_missing, can_match};
+use crate::matcher::{Match, Matcher, Retry, can_be_missing};
 use crate::resolver::{Resolved, Resolver};
 use crate::services::{ItemType, Service, search_query};
 use crate::tracking::without_tracking;
@@ -82,9 +82,6 @@ pub async fn opening(matcher: &Matcher, service: Service, item: &Resolved, befor
         is_missing: can_be_missing(service, song),
         retry: None,
     };
-    if !can_match(service, song.item) {
-        return search;
-    }
     let held = before.and_then(|before| before.retry).map(|retry| (retry, before.and_then(|before| provisional(before, service))));
     let held = held.as_ref().map(|(retry, video)| (*retry, video.as_deref()));
     let lookup = matcher.lookup(service, song, held, link).await;
