@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 /// A player's place that is off by no more than this from where it was going is the same: they round it, each their own way.
 const SAME_PLACE: Duration = Duration::from_millis(400);
+/// More than any song's names take. They're read each second.
+const MOST_BYTES: usize = 3_000;
 
 /// The song a player plays, and where in it.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,11 +65,11 @@ impl Playing {
     }
 }
 
-/// The song a player plays, or none for anything else: an ad, a radio's or a recording's name, or a video that doesn't say it's
+/// The song a player plays, or none for anything else: a name longer than any song's, which would take long to read, an ad, a radio's or a recording's name, or a video that doesn't say it's
 /// music, so nobody's other videos are looked up.
 pub fn song_of(session: &Session) -> Option<Song> {
     let (title, artist) = (&session.title, &session.artist);
-    if session.ad {
+    if session.ad || [title, artist, &session.album].iter().any(|name| name.len() > MOST_BYTES) {
         return None;
     }
     let song = if session.browser {
@@ -129,6 +131,15 @@ mod tests {
         // A file with no artist, or a radio.
         assert_eq!(song_of(&Session { title: "AUD-20240101-WA0003".to_string(), artist: String::new(), ..session("a", true) }), None);
         assert_eq!(song_of(&Session::default()), None);
+    }
+
+    #[test]
+    fn a_name_longer_than_any_songs_is_none() {
+        let named = |bytes: usize| "a".repeat(bytes);
+        assert!(song_of(&Session { title: named(3_000), ..session("a", true) }).is_some());
+        assert_eq!(song_of(&Session { title: named(3_001), ..session("a", true) }), None);
+        assert_eq!(song_of(&Session { artist: named(3_001), ..session("a", true) }), None);
+        assert_eq!(song_of(&Session { album: named(3_001), ..session("a", true) }), None);
     }
 
     #[test]
