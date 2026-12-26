@@ -8,6 +8,15 @@ fn trails(first: u8, last: u8) -> impl Iterator<Item = u8> + Clone {
     (first..=last).filter(|&trail| trail != 0x7f)
 }
 
+/// The places GBK leaves for anyone's own letters, which Unicode has in a row from U+E000. Bytes read as GBK by mistake fall
+/// there too.
+fn own_places() -> impl Iterator<Item = [u8; 2]> {
+    let places = |leads: std::ops::RangeInclusive<u8>, first: u8, last: u8| {
+        leads.flat_map(move |lead| trails(first, last).map(move |trail| [lead, trail]))
+    };
+    places(0xaa..=0xaf, 0xa1, 0xfe).chain(places(0xf8..=0xfe, 0xa1, 0xfe)).chain(places(0xa1..=0xa7, 0x40, 0xa0))
+}
+
 /// GBK's signs and GB 2312's kanji are listed, a line for each first byte, "?" for a place with none. Every other kanji of
 /// Unicode's first block comes after, in Unicode's order.
 static BYTES: LazyLock<HashMap<char, [u8; 2]>> = LazyLock::new(|| {
@@ -26,6 +35,7 @@ static BYTES: LazyLock<HashMap<char, [u8; 2]>> = LazyLock::new(|| {
     let places = places.chain((0xaa..=0xfe).flat_map(|lead| trails(0x40, 0xa0).map(move |trail| [lead, trail])));
     let others: Vec<char> = ('\u{4e00}'..='\u{9fa5}').filter(|letter| !bytes.contains_key(letter)).collect();
     bytes.extend(others.into_iter().zip(places));
+    bytes.extend(('\u{e000}'..).zip(own_places()));
     bytes
 });
 
@@ -52,5 +62,8 @@ mod tests {
         // The first and last not in GB 2312, either side of 0x7F, and the last of all.
         assert_eq!(bytes("丂亊亐狛狜龥"), [0x81, 0x40, 0x81, 0x7e, 0x81, 0x80, 0xa0, 0xfe, 0xaa, 0x40, 0xfd, 0x9b]);
         assert_eq!(bytes("한\u{7f}"), [b'?', 0x7f]);
+        // The first and last of each stretch left for anyone's own letters, and what comes after them.
+        assert_eq!(bytes("\u{e000}\u{e233}\u{e234}\u{e4c5}"), [0xaa, 0xa1, 0xaf, 0xfe, 0xf8, 0xa1, 0xfe, 0xfe]);
+        assert_eq!(bytes("\u{e4c6}\u{e505}\u{e765}\u{e766}"), [0xa1, 0x40, 0xa1, 0x80, 0xa7, 0xa0, b'?']);
     }
 }
