@@ -35,6 +35,17 @@ impl Microphone {
     /// So [long] of the microphone, a minute at most: mono samples, [SAMPLE_RATE] a second. The first time on macOS, it
     /// waits for the person to allow it. The microphone is let go of before this answers, or when it's dropped.
     pub async fn listen(&self, long: Duration) -> Result<Vec<i16>, Error> {
+        self.listen_along(long, long, |_| ()).await
+    }
+
+    /// The same as [listen](Self::listen), telling [so_far] all there is each time there's [every] more of it, from a
+    /// thread that waits for it to be done.
+    pub async fn listen_along(
+        &self,
+        long: Duration,
+        every: Duration,
+        so_far: impl FnMut(Vec<i16>) + Send + 'static,
+    ) -> Result<Vec<i16>, Error> {
         let (tell, heard) = channel();
         if let Some(before) = self
             .listening
@@ -47,7 +58,7 @@ impl Microphone {
         let _stop = StopWhenDropped(tell.clone());
         // On some systems the microphone has to be let go of by the thread that opened it.
         apart("microphone", move || {
-            record(tell, &heard, long.min(LONGEST))
+            record(tell, &heard, long, every, so_far)
         })
         .await?
     }
@@ -70,7 +81,13 @@ fn stop(listening: &Sender<Heard>) {
     let _ = listening.send(Heard::Stop);
 }
 
-fn record(tell: Sender<Heard>, heard: &Receiver<Heard>, long: Duration) -> Result<Vec<i16>, Error> {
+fn record(
+    tell: Sender<Heard>,
+    heard: &Receiver<Heard>,
+    long: Duration,
+    every: Duration,
+    mut so_far: impl FnMut(Vec<i16>),
+) -> Result<Vec<i16>, Error> {
     #[cfg(target_os = "macos")]
     crate::macos::allow_microphone()?;
     // Nothing is heard before the microphone opens, so this is that nobody waits for it any more.
@@ -85,7 +102,9 @@ fn record(tell: Sender<Heard>, heard: &Receiver<Heard>, long: Duration) -> Resul
     let stream = open(&device, &config, tell)?;
     stream.play().map_err(why)?;
     let (wanted, patience) = limits(long, rate);
-    let sound = gather(heard, wanted, patience);
+    let sound = gather(heard, wanted, patience, limits(every, rate).0, |sound| {
+        so_far(to_i16(&resample(sound, rate)));
+    });
     // Let go of before the work on the sound, which takes a moment.
     drop(stream);
     Ok(to_i16(&resample(&sound?, rate)))
@@ -264,6 +283,33 @@ mod tests {
     }
 
     #[test]
+    fn tells_what_it_has_so_far() {
+        with_microphone("tells_what_it_has_so_far", TONE, || {
+            let (tell, told) = channel();
+            let every = Duration::from_secs(1);
+            let microphone = Microphone::default();
+            let listen = microphone.listen_along(every * 3, every, move |sound| {
+                let _ = tell.send(sound);
+            });
+            let sound = block_on(listen).unwrap();
+            let told: Vec<Vec<i16>> = told.iter().collect();
+            // The third second is the answer.
+            assert_eq!(told.len(), 2);
+            let second = SAMPLE_RATE as usize;
+            for (so_far, seconds) in told.iter().zip(1..) {
+                assert!(
+                    so_far.len() >= second * seconds
+                        && so_far.len() < second * seconds + second / 2
+                );
+                // The end of what there is so far has yet to hear what's after it.
+                let same = so_far.len() - 100;
+                assert_eq!(so_far[..same], sound[..same]);
+            }
+            assert_eq!(sound.len(), second * 3);
+        });
+    }
+
+    #[test]
     fn no_microphone_is_an_error() {
         with_microphone("no_microphone_is_an_error", NONE, || {
             assert_eq!(
@@ -326,7 +372,7 @@ mod tests {
             let (tell, heard) = channel();
             stop(&tell);
             // With no microphone, opening it would be an error.
-            assert_eq!(record(tell, &heard, LONG), Ok(vec![]));
+            assert_eq!(record(tell, &heard, LONG, LONG, |_| ()), Ok(vec![]));
         });
     }
 

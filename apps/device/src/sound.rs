@@ -22,17 +22,27 @@ pub enum Heard {
 }
 
 /// The first [wanted] samples [heard], or what there is of them when told to stop or after [patience].
-/// A microphone that gave none by then doesn't work.
+/// A microphone that gave none by then doesn't work. Until it has them all, [so_far] is told what there is
+/// each time there are [every] more.
 pub fn gather(
     heard: &Receiver<Heard>,
     wanted: usize,
     patience: Duration,
+    every: usize,
+    mut so_far: impl FnMut(&[f32]),
 ) -> Result<Vec<f32>, Error> {
     let until = Instant::now() + patience;
     let mut sound = Vec::new();
+    let mut next = every;
     while sound.len() < wanted {
         match heard.recv_timeout(until.saturating_duration_since(Instant::now())) {
-            Ok(Heard::Sound(more)) => sound.extend(more),
+            Ok(Heard::Sound(more)) => {
+                sound.extend(more);
+                if (next..wanted).contains(&sound.len()) {
+                    next = sound.len() + every;
+                    so_far(&sound);
+                }
+            }
             Ok(Heard::Broke(error)) => return Err(error),
             Ok(Heard::Stop) => break,
             Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) if sound.is_empty() => {
@@ -242,6 +252,22 @@ mod tests {
 
     const LONG: Duration = Duration::from_secs(20);
 
+    fn all(heard: &Receiver<Heard>, wanted: usize, patience: Duration) -> Result<Vec<f32>, Error> {
+        gather(heard, wanted, patience, wanted, |_| ())
+    }
+
+    #[test]
+    fn tells_what_there_is_each_so_much_until_it_has_all() {
+        let (tell, heard) = channel();
+        for more in [1, 1, 3, 1, 1, 2] {
+            tell.send(Heard::Sound(vec![0.0; more])).unwrap();
+        }
+        let mut told = Vec::new();
+        let sound = gather(&heard, 9, LONG, 2, |so_far| told.push(so_far.len()));
+        assert_eq!(sound.map(|sound| sound.len()), Ok(9));
+        assert_eq!(told, [2, 5, 7]);
+    }
+
     #[test]
     fn gathers_as_much_as_wanted_and_no_more() {
         let (tell, heard) = channel();
@@ -249,13 +275,13 @@ mod tests {
         tell.send(Heard::Sound(vec![0.3, 0.4])).unwrap();
         tell.send(Heard::Broke(Error::MicrophoneUnavailable))
             .unwrap();
-        assert_eq!(gather(&heard, 3, LONG), Ok(vec![0.1, 0.2, 0.3]));
+        assert_eq!(all(&heard, 3, LONG), Ok(vec![0.1, 0.2, 0.3]));
         // With just enough it doesn't look at what comes next, here that the microphone broke.
         let (tell, heard) = channel();
         tell.send(Heard::Sound(vec![0.1])).unwrap();
         tell.send(Heard::Broke(Error::MicrophoneUnavailable))
             .unwrap();
-        assert_eq!(gather(&heard, 1, LONG), Ok(vec![0.1]));
+        assert_eq!(all(&heard, 1, LONG), Ok(vec![0.1]));
     }
 
     #[test]
@@ -263,9 +289,9 @@ mod tests {
         let (tell, heard) = channel();
         tell.send(Heard::Sound(vec![0.1])).unwrap();
         tell.send(Heard::Stop).unwrap();
-        assert_eq!(gather(&heard, 3, LONG), Ok(vec![0.1]));
+        assert_eq!(all(&heard, 3, LONG), Ok(vec![0.1]));
         tell.send(Heard::Stop).unwrap();
-        assert_eq!(gather(&heard, 3, LONG), Ok(vec![]));
+        assert_eq!(all(&heard, 3, LONG), Ok(vec![]));
     }
 
     #[test]
@@ -273,17 +299,17 @@ mod tests {
         let (tell, heard) = channel();
         tell.send(Heard::Sound(vec![0.1])).unwrap();
         tell.send(Heard::Broke(Error::MicrophoneDenied)).unwrap();
-        assert_eq!(gather(&heard, 3, LONG), Err(Error::MicrophoneDenied));
+        assert_eq!(all(&heard, 3, LONG), Err(Error::MicrophoneDenied));
     }
 
     #[test]
     fn a_microphone_that_gives_nothing_does_not_work() {
         let (tell, heard) = channel();
         let short = Duration::from_millis(20);
-        assert_eq!(gather(&heard, 3, short), Err(Error::MicrophoneUnavailable));
+        assert_eq!(all(&heard, 3, short), Err(Error::MicrophoneUnavailable));
         tell.send(Heard::Sound(vec![0.1])).unwrap();
-        assert_eq!(gather(&heard, 3, short), Ok(vec![0.1]));
+        assert_eq!(all(&heard, 3, short), Ok(vec![0.1]));
         drop(tell);
-        assert_eq!(gather(&heard, 3, LONG), Err(Error::MicrophoneUnavailable));
+        assert_eq!(all(&heard, 3, LONG), Err(Error::MicrophoneUnavailable));
     }
 }
