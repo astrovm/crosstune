@@ -2,6 +2,7 @@
 
 mod apis;
 mod cut_title;
+pub mod destination;
 mod json;
 mod kana;
 pub mod kept;
@@ -22,9 +23,12 @@ mod recorded;
 #[cfg(test)]
 mod replay;
 pub mod resolver;
+pub mod search;
 pub mod services;
+pub mod shazam;
 pub mod takes;
 mod text;
+pub mod tracking;
 mod videos;
 mod web;
 pub mod web_access;

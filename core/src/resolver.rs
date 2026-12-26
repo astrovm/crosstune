@@ -86,6 +86,14 @@ impl Resolver {
         Ok(self.outside.send(Request::get(url)).await?)
     }
 
+    /// The item a short link leads to, or none when it can't be told or leads elsewhere.
+    pub async fn follow(&self, url: &str) -> Option<Link> {
+        match self.short_link(url).await {
+            Ok(Input::Link(link)) => Some(link),
+            _ => None,
+        }
+    }
+
     async fn short_link(&self, url: &str) -> Result<Input, Failure> {
         let answer = self.fetch(url).await?;
         let landed = address(&answer.url);
