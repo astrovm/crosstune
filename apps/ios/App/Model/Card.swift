@@ -72,14 +72,15 @@ final class Card: ObservableObject {
     look()
   }
 
-  /// Opens it where it was found, or does what was chosen for one that isn't there.
+  /// Opens it where it was found, or does what was chosen for one that isn't there: the core tells what that is.
   private func open() {
-    guard let opening else { return }
-    switch tools.choices.now.notFound {
-    case .ask where isMissing: break
-    case .original where isMissing: openOriginal()
-    default: tools.hands.open(opening.url)
-    }
+    let missing: Missing =
+      switch tools.choices.now.notFound {
+      case .ask: .ask
+      case .original: .original
+      case .search: .search
+      }
+    if let opening, let address = addressOf(item: item, opening: opening, missing: missing) { tools.hands.open(address) }
   }
 
   func openSearch() {
@@ -87,6 +88,6 @@ final class Card: ObservableObject {
   }
 
   func openOriginal() {
-    if !item.url.isEmpty { tools.hands.open(item.url) }
+    if let original = item.link?.url { tools.hands.open(original) }
   }
 }

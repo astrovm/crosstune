@@ -31,8 +31,26 @@ final class CardTests: XCTestCase {
       card.open(in: .tidal)
       XCTAssertFalse(card.opens)
       XCTAssertEqual(world.hands.opened.count, opened == nil ? 0 : 1, chosen)
-      if let opened { XCTAssertTrue(world.hands.opened[0].hasPrefix(opened), chosen) }
+      if let opened { XCTAssertEqual(world.hands.opened.first?.hasPrefix(opened), true, chosen) }
     }
+  }
+
+  func testAMissingOneFromNowhereIsSearchedFor() async throws {
+    let world = World(settings: #"{"service":"TIDAL","not_found":"Original"}"#)
+    // As a player or a listen names one, with an address that's no service's.
+    var known = songNamed(title: "Playlist", artist: "Someone")
+    known.item = .playlist
+    known.url = "https://example.com/playlist"
+    world.app.show(known)
+    let card = try await world.openedCard()
+    XCTAssertTrue(card.isMissing)
+    // So there's no button for it either.
+    XCTAssertNil(card.source)
+    card.openOriginal()
+    XCTAssertEqual(world.hands.opened, [])
+    card.open(in: .tidal)
+    XCTAssertEqual(world.hands.opened, [try XCTUnwrap(card.opening?.url)])
+    XCTAssertEqual(world.hands.opened.first?.hasPrefix("https://listen.tidal.com/search"), true)
   }
 
   func testAnotherServiceOpensOnceItsFound() async throws {
@@ -73,15 +91,20 @@ final class CardTests: XCTestCase {
   }
 
   func testASongKnownByItsNameHasNowhereToGoBackTo() async throws {
-    let world = World()
-    world.app.show(songNamed(title: "Song", artist: "Band"))
-    let card = try XCTUnwrap(world.card)
-    XCTAssertNil(card.link)
-    XCTAssertNil(card.source)
-    card.openOriginal()
-    card.openSearch()
-    world.app.copyLink(of: card)
-    XCTAssertEqual(world.hands.opened + world.hands.copied, [])
-    XCTAssertNil(world.app.said)
+    // An address that isn't on the web is as good as none.
+    for address in [nil, "", "file:///etc/hosts", "javascript:alert(1)"] {
+      let world = World()
+      var song = songNamed(title: "Song", artist: "Band")
+      song.url = address
+      world.app.show(song)
+      let card = try XCTUnwrap(world.card)
+      XCTAssertNil(card.link, address ?? "none")
+      XCTAssertNil(card.source)
+      card.openOriginal()
+      card.openSearch()
+      world.app.copyLink(of: card)
+      XCTAssertEqual(world.hands.opened + world.hands.copied, [])
+      XCTAssertNil(world.app.said)
+    }
   }
 }
