@@ -128,5 +128,7 @@ mod tests {
         assert_eq!(key("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), "song\0band\0YOUTUBE:dQw4w9WgXcQ");
         assert_eq!(key("https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy"), "song\0band");
         assert_eq!(key("just some words"), "song\0band");
+        // Where a short link leads isn't known here.
+        assert_eq!(key("https://spotify.link/abcDEF"), "song\0band");
     }
 }

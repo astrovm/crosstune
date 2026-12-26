@@ -1435,11 +1435,11 @@ class LyricsFinderTest {
 
     @Test
     fun aStoresSongByNoOneIsNotTheOnePlaying() {
-        for (artist in listOf(""""artistName":null""", """"artistName":" """", """"kind":"song"""")) {
+        for (artist in listOf("null", "\" \"", "\"\"")) {
             japaneseSong(lrclib = { title -> if (title == "初恋") """[${answer("初恋", "三田 寛子", "五月雨は緑色")}]""" else "[]" })
             val named = fake.handler
             fake.handler = { request ->
-                if (request.url.encodedPath == "/search") FakeSpotify.html(request, """{"results":[{"trackId":42,"trackName":"Hatsukoi",$artist}]}""") else named(request)
+                if (request.url.encodedPath == "/search") FakeSpotify.html(request, """{"results":[{"trackId":42,"trackName":"Hatsukoi","artistName":$artist}]}""") else named(request)
             }
             assertEquals(artist, Lyrics.None, found(hatsukoi))
             assertFalse(artist, fake.requestedUrls.any { "/lookup" in it })

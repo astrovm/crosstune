@@ -1,6 +1,7 @@
 #!/bin/sh
 # Packs target/release/crosstune for Linux: a .deb, with cargo-deb, and an AppImage, with appimagetool. Both go to
-# target/package. APPIMAGETOOL names that tool when it isn't on the path.
+# target/package. APPIMAGETOOL names that tool when it isn't on the path, and APPIMAGE_RUNTIME the start of an AppImage,
+# which the tool downloads otherwise.
 set -eu
 cd "$(dirname "$0")/../.."
 target=${CARGO_TARGET_DIR:-target}
@@ -23,5 +24,5 @@ ln -s "usr/share/applications/$id.desktop" "$app/$id.desktop"
 ln -s "usr/share/icons/hicolor/512x512/apps/$id.png" "$app/$id.png"
 ln -s "$id.png" "$app/.DirIcon"
 ln -s usr/bin/crosstune "$app/AppRun"
-ARCH=$machine "${APPIMAGETOOL:-appimagetool}" --no-appstream "$app" "$out/Crosstune-$version-$machine.AppImage"
+ARCH=$machine "${APPIMAGETOOL:-appimagetool}" --no-appstream ${APPIMAGE_RUNTIME:+--runtime-file "$APPIMAGE_RUNTIME"} "$app" "$out/Crosstune-$version-$machine.AppImage"
 rm -rf "$app"

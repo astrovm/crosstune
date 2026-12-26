@@ -95,9 +95,7 @@ impl Settings {
     }
 
     pub fn keep(&self, shelf: &dyn Shelf) {
-        if let Ok(text) = serde_json::to_string_pretty(self) {
-            shelf.write(&text);
-        }
+        let _ = serde_json::to_string_pretty(self).map(|text| shelf.write(&text));
     }
 
     pub fn service(&self) -> Option<Service> {

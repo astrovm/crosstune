@@ -66,5 +66,4 @@ translate_into_app_language
 type_album
 type_artist
 type_playlist
-type_track
 update_button

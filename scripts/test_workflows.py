@@ -277,6 +277,20 @@ class CiTest(unittest.TestCase):
         self.assertEqual({"app"}, self.picked("docs/A.kt", "docs/b.md", moved={"docs/A.kt": "app/src/main/A.kt"}))
         self.assertEqual(set(), self.picked("docs/new.md", moved={"docs/new.md": "docs/old.md"}))
 
+    def test_the_other_apps_and_their_core_leave_this_app_alone(self):
+        others = ("apps/desktop/src/app.rs", "apps/ios/Package.swift", "bridge/src/lib.rs", "core/Cargo.lock", "core/src/names.rs", "core/data/languages.txt",
+                  ".github/workflows/apps.yml", ".github/workflows/desktop-packages.yml", ".github/actions/desktop-headers/action.yml")
+        self.assertEqual(set(), self.picked(*others))
+        # Both are held to the same answers.
+        self.assertEqual({"app"}, self.picked("core/tests/answers/links.tsv.gz"))
+        # Nothing the app's tests name in the core's folders is left out.
+        read = set()
+        for test in (ROOT / "app/src/test/java/com/astrovm/crosstune").glob("*.kt"):
+            read.update(re.findall(r'File\("\.\./((?:core|apps|bridge)/[^"]*)', test.read_text(encoding="utf-8")))
+        self.assertGreater(len(read), 1)
+        for file in read:
+            self.assertEqual({"app"}, self.picked(file), file)
+
     def test_the_play_job_reads_only_what_its_filter_names(self):
         play = self.ci.split("\n  play:\n", 1)[1].split("\n  extension:\n", 1)[0]
         self.assertIn("    if: needs.changes.outputs.play == 'true'\n", play)

@@ -381,3 +381,22 @@ fn words_in_capitals_take_names_from_whichever_copy_comes_first() {
         assert_eq!(words(&web.run(slow.first_look(&song)).lyrics), Some("I saw Berlin again\nAnd it rained"));
     }
 }
+
+#[test]
+fn words_are_kept_with_the_day_they_were_found() {
+    let web = Replay::answering(3 * DAY_MS + 5, |request| nowhere_else(request, || copy("", TIMED)));
+    let paper = Arc::new(Paper::default());
+    web.run(finder(&web).remembering(paper.clone()).lyrics_of(&song()));
+    let kept: Value = serde_json::from_str(&paper.take().unwrap_or_default()).unwrap_or_default();
+    assert_eq!((&kept[0][2], &kept[0][3]), (&json!(1), &json!(3)), "{kept}");
+}
+
+#[test]
+fn words_timed_better_are_still_marked_instrumental() {
+    let web = Replay::answering(0, |request| nowhere_else(request, || copy("", TIMED)));
+    let marked = Found { words: "First line of it\nSecond line of it".to_string(), marked_instrumental: true, ..Found::from(NETEASE) };
+    let timed = web.run(finder(&web).retimed(&song(), Lyrics::Found(marked.clone())));
+    let expected =
+        Found { lines: timed::parse(TIMED), times_borrowed: true, source: Some("netease, timed by lrclib".to_string()), ..marked };
+    assert_eq!(timed, Lyrics::Found(expected));
+}

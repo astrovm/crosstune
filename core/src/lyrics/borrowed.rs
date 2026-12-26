@@ -82,9 +82,6 @@ fn starts_of(lengths: impl Iterator<Item = usize>) -> Vec<usize> {
 /// `lines`, said as `sounds`, timed as `other`, said as `other_sounds`, times them; none when the two don't hold the same words.
 pub(super) fn retimed(lines: &[&str], sounds: &[String], other: &[Line], other_sounds: &[String]) -> Option<Vec<Line>> {
     let (ours, theirs) = (sounds.concat(), other_sounds.concat());
-    if ours.is_empty() || theirs.is_empty() {
-        return None;
-    }
     let (starts, other_starts) = (starts_of(sounds.iter().map(String::len)), starts_of(other_sounds.iter().map(String::len)));
     let matched_at = lined_up(ours.as_bytes(), theirs.as_bytes(), -1)?;
     // Matches advance through the words. Keep only the ones that also advance in time.

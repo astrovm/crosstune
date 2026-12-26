@@ -36,7 +36,7 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.music</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>12.0</string>
+	<string>14.2</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Crosstune shows the lyrics of the song playing in Spotify and Music, and lets you control it.</string>
 	<key>NSHighResolutionCapable</key>

@@ -1,0 +1,193 @@
+name: Desktop packages
+
+# Builds the desktop app's packages (apps/desktop/package) on each system. The checks of a pull request and the release both
+# call it, so what is released was built the way every pull request is.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Every checkout prints Git's hint to name the initial branch. This is what it asks for.
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+jobs:
+  # The page Settings opens, with the text of every license. A crate whose license isn't in about.toml fails here.
+  licenses:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
+
+      - name: Install cargo-about
+        env:
+          VERSION: 0.9.3
+          SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+        run: |
+          name=cargo-about-$VERSION-x86_64-unknown-linux-musl
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/about.tar.gz" "https://github.com/EmbarkStudios/cargo-about/releases/download/$VERSION/$name.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/about.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/about.tar.gz" -C "$RUNNER_TEMP" --strip-components=1 "$name/cargo-about"
+
+      - name: Write the licenses
+        run: |
+          "$RUNNER_TEMP/cargo-about" generate --locked --fail about.hbs --output-file licenses.html
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: licenses
+          path: apps/desktop/licenses.html
+          retention-days: 7
+          if-no-files-found: error
+
+  build:
+    name: ${{ matrix.system }}
+    needs: licenses
+    strategy:
+      # One system's failure leaves the others running, so a run says all that is wrong.
+      fail-fast: false
+      matrix:
+        include:
+          # Not the newest Ubuntu: an app only runs where the C library is at least as new as where it was built.
+          - system: Linux
+            runner: ubuntu-24.04
+          - system: Windows
+            runner: windows-latest
+          - system: macOS
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: licenses
+          path: apps/desktop
+
+      - uses: ./.github/actions/desktop-headers
+        if: runner.os == 'Linux'
+
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
+
+      - name: Build
+        if: runner.os != 'macOS'
+        run: cargo build --release --locked
+
+      # One app for both kinds of Mac. The oldest macOS is the sound library's (cpal), as package/macos/Info.plist says.
+      - name: Build for both kinds of Mac
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.2"
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+
+      - name: Pack for Linux
+        if: runner.os == 'Linux'
+        env:
+          CARGO_DEB_VERSION: 3.8.0
+          CARGO_DEB_SHA256: c6bd0a4affaa232814cc615b2597457f1d44fdfe1c8ebd643f3a491a1f244040
+          APPIMAGETOOL_VERSION: 1.9.1
+          APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+          # What an AppImage starts with. The tool downloads the newest when it isn't given one.
+          RUNTIME_VERSION: "20251108"
+          RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+          APPIMAGETOOL: ${{ runner.temp }}/appimagetool
+          APPIMAGE_RUNTIME: ${{ runner.temp }}/runtime
+          # The runner has no FUSE for the tool's own AppImage.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          fetch() { curl -fsSL --retry 5 -o "$1" "https://github.com/$3" && echo "$2  $1" | sha256sum --check; }
+          fetch "$RUNNER_TEMP/cargo-deb.deb" "$CARGO_DEB_SHA256" "kornelski/cargo-deb/releases/download/v$CARGO_DEB_VERSION/cargo-deb_$CARGO_DEB_VERSION-1_amd64.deb"
+          fetch "$APPIMAGETOOL" "$APPIMAGETOOL_SHA256" "AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-x86_64.AppImage"
+          fetch "$APPIMAGE_RUNTIME" "$RUNTIME_SHA256" "AppImage/type2-runtime/releases/download/$RUNTIME_VERSION/runtime-x86_64"
+          sudo dpkg -i "$RUNNER_TEMP/cargo-deb.deb"
+          chmod +x "$APPIMAGETOOL"
+          package/linux/package.sh
+
+      - name: Pack for Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "(.+)"').Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" package\windows\crosstune.iss
+          exit $LASTEXITCODE
+
+      - name: Pack for macOS
+        if: runner.os == 'macOS'
+        run: package/macos/package.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crosstune-${{ matrix.system }}
+          path: apps/desktop/target/package/*
+          retention-days: 7
+          if-no-files-found: error
+
+      # Each package is installed and opened as a person does it, and must still run when its picture is taken.
+      - name: Open it on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -q ./target/package/crosstune_*.deb imagemagick xvfb mesa-vulkan-drivers
+          cat > "$RUNNER_TEMP/open.sh" <<'EOF'
+          "$1" & app=$!
+          sleep 10
+          import -window root "$2"
+          kill "$app"
+          EOF
+          xvfb-run -a dbus-run-session -- bash -e "$RUNNER_TEMP/open.sh" crosstune "$RUNNER_TEMP/open-deb.png"
+          xvfb-run -a dbus-run-session -- bash -e "$RUNNER_TEMP/open.sh" "$(ls target/package/*.AppImage)" "$RUNNER_TEMP/open-appimage.png"
+
+      - name: Open it on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Start-Process (Get-Item target\package\*-setup.exe) '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait -PassThru
+          if ($setup.ExitCode) { throw "The installer failed: $($setup.ExitCode)" }
+          $app = Start-Process "$env:LOCALAPPDATA\Programs\Crosstune\crosstune.exe" -PassThru
+          Start-Sleep 10
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = [System.Drawing.Bitmap]::new($screen.Width, $screen.Height)
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+          $picture.Save("$env:RUNNER_TEMP\open-windows.png")
+          if ($app.HasExited) { throw "It closed: $($app.ExitCode)" }
+          $app.Kill()
+
+      - name: Open it on macOS
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/disk" target/package/*.dmg
+          cp -R "$RUNNER_TEMP/disk/Crosstune.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/disk"
+          open /Applications/Crosstune.app
+          sleep 10
+          screencapture -x "$RUNNER_TEMP/open-macos.png"
+          pkill -x crosstune
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: opened-${{ matrix.system }}
+          path: ${{ runner.temp }}/open-*.png
+          retention-days: 7
+          if-no-files-found: ignore

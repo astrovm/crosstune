@@ -65,10 +65,28 @@ mod tests {
             assert!(or_hand_over(folder.path(), link)?.is_none());
             assert_eq!(handed.recv_blocking().ok().as_deref(), Some(link));
         }
+        // What isn't text is no link, and the next one still comes.
+        Stream::connect(name(folder.path())?)?.write_all(&[0xff, 0xfe])?;
+        assert!(or_hand_over(folder.path(), "https://youtu.be/2")?.is_none());
+        assert_eq!(handed.recv_blocking().ok().as_deref(), Some("https://youtu.be/2"));
         // Another person's is another's.
         let other = Folder::new("another");
         assert!(or_hand_over(other.path(), "")?.is_some());
         Ok(())
+    }
+
+    #[test]
+    fn one_that_closes_is_followed_by_the_next() -> io::Result<()> {
+        let folder = Folder::new("closes");
+        drop(or_hand_over(folder.path(), "")?);
+        // The first link after it finds nobody, and frees its place.
+        for _ in 0..100 {
+            if or_hand_over(folder.path(), "https://youtu.be/1")?.is_some() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("nobody took its place");
     }
 
     #[test]

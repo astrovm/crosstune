@@ -455,11 +455,13 @@ class TranslatorTest {
         // As it answers "I <3 you": what looks like a tag and isn't stays, and all after it.
         val rows = mapOf(
             "I <3 you" to "Te <3", "The night sky <3 & stars" to "El cielo nocturno <3 y las estrellas", "1 < 2 > 1" to "1 < 2 > 1", "I love you" to "Te <b>quiero</b>",
-            "Je t'aime" to "<g id=\"1\">I love</g> <<b>b>you</b> &lt;3", "A <b" to "Un <b", "Well < i" to "Pues < i>", "Tag" to "&lt;b&gt;  a </B>"
+            "Je t'aime" to "<g id=\"1\">I love</g> <<b>b>you</b> &lt;3", "A <b" to "Un <b", "Well < i" to "Pues < i>", "Tag" to "&lt;b&gt;  a </B>",
+            "Closed" to "</> Cerrado </3> <é>", "Ends" to "Termina <"
         )
         myMemory { rows.getValue(it) }
         assertEquals(
-            listOf("Te <3", "El cielo nocturno <3 y las estrellas", null, "Te quiero", "I love <b>you <3", "Un <b", "Pues < i>", "<b> a"), translate(rows.keys.toList())
+            listOf("Te <3", "El cielo nocturno <3 y las estrellas", null, "Te quiero", "I love <b>you <3", "Un <b", "Pues < i>", "<b> a", "</> Cerrado </3> <é>", "Termina <"),
+            translate(rows.keys.toList())
         )
     }
 

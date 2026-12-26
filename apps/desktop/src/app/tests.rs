@@ -10,10 +10,12 @@ use gpui_kit::{TestAppContext, WindowHandle};
 // GPUI has one of the same name, which a test of it can't be marked with.
 use std::prelude::v1::test;
 
-const SONG: &str = r#"{"id":3135556,"title":"Song","duration":200,"link":"https://www.deezer.com/track/3135556","artist":{"id":1,"name":"Band"},"album":{"title":"Album"}}"#;
+const SONG: &str = r#"{"id":3135556,"title":"Song","duration":200,"link":"https://www.deezer.com/track/3135556","artist":{"id":1,"name":"Band"},"album":{"title":"Album","cover_big":"https://covers.example/1.jpg","cover_medium":"https://covers.example/1.jpg"}}"#;
 const LINK: &str = "https://www.deezer.com/track/3135556";
 const ALBUM: &str = r#"{"id":7,"title":"Album","artist":{"id":1,"name":"Band"},"nb_tracks":2,"tracks":{"data":[
     {"id":3135556,"title":"Song","duration":200,"artist":{"name":"Band"}},{"id":8,"title":"Other","duration":100,"artist":{"name":"Band"}}]}}"#;
+
+const SELECT_ALL: &str = if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" };
 
 /// The words of the song that plays, a line every two seconds from 40 seconds in.
 fn tune() -> String {
@@ -30,7 +32,7 @@ struct App {
     web: Arc<Pretend>,
     desk: Arc<Desk>,
     settings: Arc<Paper>,
-    _folder: Folder,
+    folder: Folder,
 }
 
 impl App {
@@ -74,7 +76,7 @@ impl App {
             Root::new(view, window, cx)
         });
         let Some(app) = app else { panic!("no window") };
-        let this = Self { window, app, web, desk, settings: paper, _folder: folder };
+        let this = Self { window, app, web, desk, settings: paper, folder };
         this.settle(cx);
         this
     }
@@ -110,7 +112,7 @@ impl App {
     fn type_in(&self, text: &str, cx: &mut TestAppContext) {
         self.on(cx, |window, cx| {
             window.click("find", cx);
-            window.press("ctrl-a", cx);
+            window.press(SELECT_ALL, cx);
             window.input(text, cx);
             window.press("enter", cx);
         });
@@ -200,6 +202,15 @@ fn a_song_is_searched_and_opened(cx: &mut TestAppContext) {
     cx.executor().advance_clock(SAID_FOR);
     app.settle(cx);
     assert_eq!(app.says("said", cx), None);
+    // One that's found opens at once, whatever's chosen for those that aren't.
+    for chosen in [NotFound::Ask, NotFound::Original, NotFound::Search] {
+        cx.update(|cx| cx.open_url("about:blank"));
+        app.app.update(cx, |this, cx| {
+            this.settings.not_found = chosen;
+            this.open(cx);
+        });
+        assert_eq!(cx.opened_url().as_deref(), Some(LINK), "{chosen:?}");
+    }
     // Back to the songs, then to the words.
     app.click("back", cx);
     assert_eq!(app.says(("song", 0_usize), cx).as_deref(), Some("Song, Band"));
@@ -223,13 +234,17 @@ fn a_link_shows_what_it_is_to(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn an_albums_songs_open_on_their_own(cx: &mut TestAppContext) {
-    let app = App::open("album", "", cx);
+    let app = App::open("album", r#"{"service":"DEEZER"}"#, cx);
     app.type_in("https://www.deezer.com/album/7", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Album"));
     app.click(("song", 1_usize), cx);
     assert_eq!(app.song(cx).as_deref(), Some("Other"));
     app.click("back", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Album"));
+    // It's known where it opens, so nothing's looked for again.
+    app.web.go_offline(true);
+    app.click("open", cx);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://www.deezer.com/album/7"));
 }
 
 #[gpui_kit::test]
@@ -279,10 +294,23 @@ fn a_service_without_it_offers_the_rest(cx: &mut TestAppContext) {
         });
         assert_eq!(cx.opened_url().as_deref(), Some(opened), "{chosen:?}");
     }
+    // One found only for now is looked for again when it's next shown, and a song by nobody is named alone.
+    app.app.update(cx, |this, cx| {
+        if let Some(opening) = this.card().and_then(|card| card.opening.as_mut()) {
+            (opening.is_unsure, opening.is_missing) = (true, false);
+        }
+        let nobody = Song { title: "Untitled".to_string(), ..Song::default() };
+        this.shown.insert(0, Finding::Songs { typed: "untitled".to_string(), songs: vec![nobody] });
+        this.look_for_opening(cx);
+    });
+    assert!(app.app.read_with(cx, |this, _| this.waits.opening.is_some()));
+    app.settle(cx);
     // Another service is asked for from the menu, and opens by itself.
     app.click("more", cx);
     app.pick("Deezer", cx);
     assert_eq!(cx.opened_url().as_deref(), Some("https://www.deezer.com/album/7"));
+    app.click("back", cx);
+    assert_eq!(app.says(("song", 0_usize), cx).as_deref(), Some("Untitled"));
 }
 
 #[gpui_kit::test]
@@ -299,6 +327,122 @@ fn what_goes_wrong_is_said_and_tried_again(cx: &mut TestAppContext) {
     assert_eq!(app.song(cx).as_deref(), Some("Song"));
     app.type_in(" ", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Song"));
+    for (status, said) in [
+        (404, "Not found. It may be private or deleted."),
+        (429, "The service is busy."),
+        (503, "The service isn't responding. Try again in a moment."),
+        (200, "Couldn't read the details of this link."),
+    ] {
+        app.web.answer("api.deezer.com/track/3135556", status, "");
+        app.type_in(LINK, cx);
+        app.pass(Duration::from_secs(5), cx);
+        assert_eq!(app.says("state", cx).as_deref(), Some(said), "{status}");
+        assert_eq!(app.says("retry", cx).is_some(), status != 404, "{status}");
+    }
+    app.web.answer("api.deezer.com/search/track", 200, r#"{"data":[]}"#);
+    app.type_in("nobody's song", cx);
+    assert_eq!(app.says("state", cx).as_deref(), Some("No songs found for “nobody's song”."));
+}
+
+#[gpui_kit::test]
+fn an_item_says_what_it_is(cx: &mut TestAppContext) {
+    let app = App::open("kinds", "", cx);
+    let picture = r#""picture_xl":"https://covers.example/1.jpg","cover_xl":"https://covers.example/1.jpg""#;
+    app.web.answer("api.deezer.com/artist/9", 200, &format!(r#"{{"id":9,"name":"Band",{picture}}}"#));
+    app.web.answer("api.deezer.com/playlist/9", 200, r#"{"id":9,"title":"Mix","creator":{"name":"Someone"},"tracks":{"data":[]}}"#);
+    for (link, title, about) in [
+        ("https://www.deezer.com/artist/9", "Band", "Artist"),
+        ("https://www.deezer.com/playlist/9", "Mix", "Playlist"),
+        ("https://www.deezer.com/album/7", "Album", "Album · Band"),
+        (LINK, "Song", "Band · Album"),
+    ] {
+        app.type_in(link, cx);
+        assert_eq!(app.song(cx).as_deref(), Some(title));
+        assert_eq!(app.says("item", cx), Some(format!("{title}, {about}")));
+    }
+}
+
+#[gpui_kit::test]
+fn a_video_that_is_no_music_opens_in_the_browser(cx: &mut TestAppContext) {
+    let app = App::open("video", r#"{"service":"DEEZER"}"#, cx);
+    let kind = r#"{"contents":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_UGC"}}}"#;
+    app.web.answer("youtubei/v1/next", 200, kind);
+    app.web.answer("youtubei/v1/player", 200, r#"{"microformat":{"playerMicroformatRenderer":{"category":"Education"}}}"#);
+    app.app.update(cx, |this, cx| this.find("https://www.youtube.com/watch?v=dQw4w9WgXcQ", true, cx));
+    app.settle(cx);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+    assert_eq!(app.song(cx), None);
+}
+
+#[gpui_kit::test]
+fn another_service_is_looked_in_at_once(cx: &mut TestAppContext) {
+    let app = App::open("another", r#"{"service":"TIDAL"}"#, cx);
+    app.type_in("song band", cx);
+    app.click(("song", 0_usize), cx);
+    app.click("settings", cx);
+    app.click("service", cx);
+    app.pick("Deezer", cx);
+    app.click("back", cx);
+    app.click("open", cx);
+    assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+}
+
+/// Something may end between the frame someone clicks in and the click.
+#[gpui_kit::test]
+fn a_button_whose_song_is_gone_does_nothing(cx: &mut TestAppContext) {
+    let app = App::open("gone", r#"{"service":"DEEZER"}"#, cx);
+    let press_all = |this: &mut Crosstune, window: &mut Window, cx: &mut Context<Crosstune>| {
+        this.show_words(window, cx);
+        this.show_playing(cx);
+        this.open_in(Service::Deezer, cx);
+        this.open(cx);
+        this.open_search(cx);
+        this.open_original(cx);
+        this.copy_link(cx);
+        this.press(Action::Toggle, cx);
+    };
+    app.on(cx, |window, cx| app.app.update(cx, |this, cx| press_all(this, window, cx)));
+    app.settle(cx);
+    assert_eq!((cx.opened_url(), app.desk.pressed()), (None, Vec::new()));
+    assert!(app.says("state", cx).is_some() && app.says("said", cx).is_none());
+    // Nor does one pressed before it's known where the song is.
+    app.web.go_offline(true);
+    app.app.update(cx, |this, cx| {
+        this.show_song(Song { title: "Song".to_string(), artist: "Band".to_string(), ..Song::default() }, None, cx);
+        this.open(cx);
+        this.open_search(cx);
+    });
+    assert_eq!(cx.opened_url(), None);
+}
+
+#[gpui_kit::test]
+fn words_read_before_its_known_where_the_song_is(cx: &mut TestAppContext) {
+    let app = App::open("before", r#"{"service":"DEEZER"}"#, cx);
+    app.on(cx, |window, cx| {
+        app.app.update(cx, |this, cx| {
+            this.show_song(Song { title: "Song".to_string(), artist: "Band".to_string(), ..Song::default() }, None, cx);
+            this.show_words(window, cx);
+        });
+    });
+    app.settle(cx);
+    app.click("back", cx);
+    app.click("open", cx);
+    assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+}
+
+#[gpui_kit::test]
+fn a_closed_window_looks_at_nothing(cx: &mut TestAppContext) {
+    let app = App::open("closed", "", cx);
+    app.look(cx);
+    let looks = app.desk.looks();
+    assert!(looks > 1);
+    app.on(cx, |window, _| window.remove_window());
+    for _ in 0..5 {
+        cx.executor().advance_clock(LOOK_EVERY);
+        cx.run_until_parked();
+    }
+    // The one already waiting finds the window gone.
+    assert!(app.desk.looks() <= looks + 1);
 }
 
 #[gpui_kit::test]
@@ -306,7 +450,7 @@ fn emptying_the_field_goes_back_to_the_words(cx: &mut TestAppContext) {
     let app = App::open("empty", "", cx);
     app.type_in("song band", cx);
     app.on(cx, |window, cx| {
-        window.press("ctrl-a", cx);
+        window.press(SELECT_ALL, cx);
         window.press("backspace", cx);
     });
     app.settle(cx);
@@ -341,6 +485,13 @@ fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
     assert_eq!(app.desk.pressed().last(), Some(&Action::Seek(100_000)));
     app.click("playing", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Tune"));
+    // A player that's gone or can't be moved changes nothing here.
+    app.desk.gets_stuck();
+    app.click("next", cx);
+    assert_eq!(app.desk.pressed().last(), Some(&Action::Next));
+    app.desk.plays(vec![Session { can: Can::default(), ..session(true) }]);
+    app.look(cx);
+    assert_eq!(app.says("playing", cx).as_deref(), Some("Tune, Singer"));
     app.desk.plays(Vec::new());
     app.look(cx);
     assert_eq!(app.says("playing", cx), None);
@@ -363,6 +514,27 @@ fn a_song_is_named_by_its_sound(cx: &mut TestAppContext) {
     app.desk.hears(Ok(Vec::new()));
     app.click("retry", cx);
     assert_eq!(app.says("state", cx).as_deref(), Some("Couldn't recognize the song."));
+    app.web.go_offline(true);
+    app.desk.hears(Ok(tone()));
+    app.click("retry", cx);
+    assert_eq!(app.says("state", cx).as_deref(), Some("Couldn't connect."));
+    app.web.go_offline(false);
+    app.web.answer("amp.shazam.com", 429, "");
+    app.desk.hears(Ok(tone()));
+    app.click("retry", cx);
+    assert_eq!(app.says("state", cx).as_deref(), Some("Song recognition isn't available right now."));
+}
+
+#[gpui_kit::test]
+fn a_song_is_named_before_the_microphone_ends(cx: &mut TestAppContext) {
+    let app = App::open("along", "", cx);
+    // Nobody speaks for the first step of it.
+    let mut sound = vec![0; 48_000];
+    sound.extend(tone());
+    app.desk.hears_so_far(sound);
+    app.click("listen", cx);
+    assert_eq!(app.song(cx).as_deref(), Some("Heard"));
+    assert_eq!(app.says("listen", cx).as_deref(), Some("Recognize a song"));
 }
 
 #[gpui_kit::test]
@@ -377,8 +549,12 @@ fn settings_are_chosen_and_kept(cx: &mut TestAppContext) {
     for (setting, picked, said) in [
         ("link-opens", "Show it in Crosstune", "When I open a link: Show it in Crosstune"),
         ("not-found", "Search anyway", "When a song isn't found: Search anyway"),
+        ("link-opens", "Play it in Qobuz", "When I open a link: Play it in Qobuz"),
+        ("link-opens", "Show it in Crosstune", "When I open a link: Show it in Crosstune"),
+        ("look", "Light", "Theme: Light"),
         ("look", "Dark", "Theme: Dark"),
         ("color", "Ocean", "Color: Ocean"),
+        ("translate-into", "App language", "Translate into: App language"),
         ("translate-into", "Português (Brasil)", "Translate into: Português (Brasil)"),
         ("words-size", "150%", "Words size: 150%"),
         ("language", "Español", "Idioma: Español"),
@@ -393,6 +569,13 @@ fn settings_are_chosen_and_kept(cx: &mut TestAppContext) {
     assert_eq!(chosen, (Some(Service::Qobuz), LinkOpens::Here, NotFound::Search, Some("es")));
     app.click("privacy", cx);
     assert_eq!(cx.opened_url().as_deref(), Some("https://crosstune.cc/privacy/"));
+    let page = app.folder.path().join("licenses.html");
+    app.app.update(cx, |this, cx| this.show_licenses(cx));
+    assert!(page.is_file() && cx.opened_path() == Some(page.clone()));
+    // With nowhere to write it, there's nothing to open.
+    assert!(std::fs::remove_dir_all(app.folder.path()).and_then(|()| std::fs::write(app.folder.path(), "")).is_ok());
+    app.app.update(cx, |this, cx| this.show_licenses(cx));
+    assert!(!page.exists() && std::fs::remove_file(app.folder.path()).is_ok());
     app.click("back", cx);
     assert!(app.says("find", cx).is_some());
 }
@@ -446,6 +629,81 @@ fn the_words_are_read_in_latin_letters_and_translated(cx: &mut TestAppContext) {
     assert_eq!(says(&app, cx), "Привет, мир");
     // The lines behind the buttons weren't clicked.
     assert_eq!(app.desk.pressed(), []);
+    // Another language is asked for as soon as it's chosen, and a color changes nothing in them.
+    app.click("translate", cx);
+    app.web.answer("translate_a/t", 200, r#"[["Hola, mundo","ru"],["Esta es mi canción","ru"],["Todo está bien","ru"]]"#);
+    app.click("settings", cx);
+    for (setting, picked) in [("translate-into", "Español (Argentina)"), ("color", "Rose")] {
+        app.click(setting, cx);
+        app.pick(picked, cx);
+    }
+    app.click("back", cx);
+    assert_eq!(says(&app, cx), "Привет, мир\nHola, mundo");
+}
+
+#[gpui_kit::test]
+fn words_someone_reads_have_nothing_to_translate_into_their_language(cx: &mut TestAppContext) {
+    let app = App::open("own", r#"{"shows_translation":true}"#, cx);
+    let words =
+        "I walk along the river and I think about the summer that we had\\nAnd nobody knows how long it will be until you come home again";
+    app.web.answer(
+        "lrclib.net/api/search?track_name=Tune",
+        200,
+        &format!(r#"[{{"trackName":"Tune","artistName":"Singer","duration":200,"plainLyrics":"{words}"}}]"#),
+    );
+    app.desk.plays(vec![session(true)]);
+    app.look(cx);
+    // They have no times, so none is lit, and there's no button for a translation.
+    assert!(app.line(1, cx).is_some_and(|(says, is_lit)| says.starts_with("And nobody") && !is_lit));
+    assert_eq!(app.says("translate", cx), None);
+}
+
+#[gpui_kit::test]
+fn a_song_with_no_words_says_so(cx: &mut TestAppContext) {
+    let app = App::open("instrumental", r#"{"shows_translation":true}"#, cx);
+    app.web.answer(
+        "lrclib.net/api/search?track_name=Tune",
+        200,
+        &format!("[{}]", [r#"{"trackName":"Tune","artistName":"Singer","duration":200,"instrumental":true}"#; 3].join(",")),
+    );
+    app.desk.plays(vec![session(true)]);
+    app.look(cx);
+    assert_eq!(app.says("state", cx).as_deref(), Some("This song has no words."));
+}
+
+#[gpui_kit::test]
+fn a_song_that_does_not_play_is_only_read(cx: &mut TestAppContext) {
+    let app = App::open("read", "", cx);
+    app.web.answer("lrclib.net/api/search?track_name=Song", 200, &tune().replace("Tune", "Song").replace("Singer", "Band"));
+    app.type_in(LINK, cx);
+    app.click("words", cx);
+    assert_eq!(app.line(6, cx), Some(("Привет, мир".to_string(), false)));
+    app.pass(Duration::from_secs(3), cx);
+    assert_eq!(app.lit(cx), None);
+    // Its buttons keep what they choose, and do it here.
+    app.click("latin", cx);
+    assert_eq!(app.line(6, cx).map(|(says, _)| says).as_deref(), Some("Привет, мир\nPrivet, mir"));
+    assert!(app.kept().contains(r#""shows_latin": true"#));
+    // Read again, they're there with nobody asked.
+    app.click("back", cx);
+    app.web.go_offline(true);
+    app.click("words", cx);
+    assert_eq!(app.line(6, cx).map(|(says, _)| says).as_deref(), Some("Привет, мир\nPrivet, mir"));
+}
+
+#[gpui_kit::test]
+fn the_words_jump_for_whom_nothing_should_move(cx: &mut TestAppContext) {
+    let app = App::open("still", "", cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    app.desk.plays(vec![Session { position_ms: Some(50_000), ..session(true) }]);
+    app.look(cx);
+    app.pass(Duration::from_secs(20), cx);
+    let before = app.top_of(15, cx);
+    app.desk.plays(vec![Session { position_ms: Some(120_000), ..session(false) }]);
+    app.look(cx);
+    // It's there in the first frame drawn.
+    assert_eq!(app.lit(cx), Some(40));
+    assert!((app.top_of(40, cx) - before).abs() < px(80.), "{:?} {before:?}", app.top_of(40, cx));
 }
 
 #[gpui_kit::test]
