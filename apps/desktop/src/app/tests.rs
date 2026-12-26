@@ -1,5 +1,6 @@
 //! The window as it's used: typed in, clicked, and read by what each part says it is.
 
+use super::settings_page::LICENSES;
 use super::*;
 use crate::finder::finder;
 use crate::pretend::{Desk, Folder, Paper, Pretend};
@@ -273,6 +274,10 @@ fn an_albums_songs_open_on_their_own(cx: &mut TestAppContext) {
     app.click("back", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Album"));
     // It's known where it opens, so nothing's looked for again.
+    app.app.update(cx, |this, cx| {
+        this.look_for_opening(cx);
+        assert!(this.waits.opening.is_none());
+    });
     app.web.go_offline(true);
     app.click("open", cx);
     assert_eq!(cx.opened_url().as_deref(), Some("https://www.deezer.com/album/7"));
@@ -522,8 +527,11 @@ fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
     });
     app.settle(cx);
     assert_eq!(app.desk.pressed().last(), Some(&Action::Seek(100_000)));
+    app.app.update(cx, |this, _| this.cover = Some("https://covers.example/2.jpg".to_string()));
     app.click("playing", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Tune"));
+    let cover = app.app.update(cx, |this, _| this.card().and_then(|card| card.item.song.artwork.clone()));
+    assert_eq!(cover.as_deref(), Some("https://covers.example/2.jpg"));
     // A player that's gone or can't be moved changes nothing here.
     app.desk.gets_stuck();
     app.click("next", cx);
@@ -619,6 +627,8 @@ fn settings_are_chosen_and_kept(cx: &mut TestAppContext) {
     assert_eq!(chosen, (Some(Service::Qobuz), LinkOpens::Here, NotFound::Search, Some("es")));
     app.click("privacy", cx);
     assert_eq!(cx.opened_url().as_deref(), Some("https://crosstune.cc/privacy/"));
+    // Only a release has them.
+    assert_eq!(app.says("licenses", cx).is_none(), LICENSES.is_empty());
     let page = app.folder.path().join("licenses.html");
     app.app.update(cx, |this, cx| this.show_licenses(cx));
     assert!(page.is_file() && cx.opened_path() == Some(page.clone()));
