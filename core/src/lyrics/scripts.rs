@@ -59,6 +59,9 @@ const KOREAN_LITTLE_WORDS: [&str; 24] = [
     "uri", "wae", "mwo", "dasi", "jigeum", "ige", "jeongmal", "neomu", "hamkke",
 ];
 
+/// More letters than any word has. Reading a longer one, syllable by syllable, would take a while.
+const LONGEST_WORD: usize = 100;
+
 /// What `words` are in, when they're Japanese or Korean written in Latin letters, and Japanese first, when they'd read as either:
 /// most words read as its syllables, and its little words show up again and again. English has a few such words, never that many.
 /// Hindi and Indonesian read as Korean syllables too, but never use those words.
@@ -70,7 +73,7 @@ pub(super) fn romanized_script(words: &str) -> Option<Script> {
     let all: Vec<&str> = words_in_latin.split(|letter: char| !matches!(letter, 'a'..='z' | '\'')).filter(|word| !word.is_empty()).collect();
     let reads_as = |syllables: &Pattern, little: &[&str]| {
         all.iter().filter(|word| little.contains(word)).count() >= 3
-            && all.iter().filter(|word| syllables.is_all(word)).count() * 20 >= all.len() * 9
+            && all.iter().filter(|word| word.len() <= LONGEST_WORD && syllables.is_all(word)).count() * 20 >= all.len() * 9
     };
     if reads_as(&ROMAJI_WORD, &ROMAJI_PARTICLES) {
         Some(Script::Japanese)
@@ -114,5 +117,10 @@ mod tests {
         let words = |others: usize| format!("kimi wa boku no sora wo miru yume kaze{}", " strength".repeat(others));
         assert_eq!(romanized_script(&words(11)), Some(Script::Japanese));
         assert_eq!(romanized_script(&words(12)), None);
+        // A tenth that does counts, unless it's longer than any word.
+        let long = |letters: usize| format!("{} {}", words(12), "a".repeat(letters));
+        assert_eq!(romanized_script(&long(100)), Some(Script::Japanese));
+        assert_eq!(romanized_script(&long(101)), None);
+        assert_eq!(romanized_script(&long(1_000_000)), None);
     }
 }

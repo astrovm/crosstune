@@ -3547,6 +3547,18 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aWordLongerThanAnyReadsAsNoLanguage() {
+        // Nine words that read as Japanese among twelve that don't are too few, and a tenth makes them enough.
+        val nine = "kimi wa boku no sora wo miru yume kaze" + " strength".repeat(12)
+        assertFalse(isRomaji(nine))
+        assertTrue(isRomaji("$nine ${"a".repeat(100)}"))
+        assertFalse(isRomaji("$nine ${"a".repeat(101)}"))
+        // Reading this one syllable by syllable would run out of stack.
+        assertFalse(isRomaji("$nine ${"a".repeat(1_000_000)}"))
+        assertFalse(isRomaji(""))
+    }
+
+    @Test
     fun romajiIsJapaneseInLatinLettersNotEnglish() {
         // Lines made up for the test.
         assertEquals(true, isRomaji("ashita no sora wa aoi kara\nkimi to aruku michi de\nboku wa zutto matte iru yo"))

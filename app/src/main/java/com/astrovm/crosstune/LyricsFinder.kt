@@ -2785,8 +2785,11 @@ private fun latinWords(words: String) = words.lowercase().split(latinWordBreak).
 /** [isRomaji] for [all] the words of a text with no Japanese in it, as [latinWords] has them. */
 private fun isRomaji(all: List<String>): Boolean = all.isRomanized(romajiWord, romajiParticles)
 
+/** More letters than any word has. Reading a longer one, syllable by syllable, could run out of memory for the way back. */
+private const val LONGEST_WORD = 100
+
 private fun List<String>.isRomanized(syllable: Regex, littleWords: Set<String>): Boolean =
-    isNotEmpty() && count(syllable::matches) * 20 >= size * 9 && count { it in littleWords } >= 3
+    count { it in littleWords } >= 3 && count { it.length <= LONGEST_WORD && syllable.matches(it) } * 20 >= size * 9
 
 /** A word that could be Korean in Latin letters: syllables like "geu", "saek", "ttae", "jeong". */
 private val romanizedKoreanWord =
