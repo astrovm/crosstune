@@ -20,7 +20,7 @@ final class Web: Sendable {
     to request: URLRequest, most: UInt64 = mostBytes(), follows: @escaping @Sendable (URL) -> Bool
   ) async throws -> (HTTPURLResponse, Data) {
     let (bytes, answer) = try await session.bytes(for: request, delegate: Leads(follows: follows))
-    // What's left unread would still come.
+    // iOS 26 leaves what nobody reads any more by itself, but nothing says that others do.
     defer { bytes.task.cancel() }
     guard let answer = answer as? HTTPURLResponse else { throw URLError(.badServerResponse) }
     var body: [UInt8] = []
