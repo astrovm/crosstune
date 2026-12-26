@@ -138,7 +138,7 @@ fn whats_remembered_is_kept_apart_by_what_tells_items_apart() {
         (Some(Service::Qobuz), &track, None, "find@40|QOBUZ|TRACK|Song|Band|https://x|1000"),
         (Some(Service::Spotify), &track, None, "find@40|SPOTIFY|TRACK|Song|Band|https://x|1000|edition|false|CODE|The Album"),
         (Some(Service::Tidal), &track, None, "find@40|TIDAL|TRACK|Song|Band|https://x|1000|edition|false|CODE"),
-        (Some(Service::Qobuz), &live, None, "find@40|QOBUZ|TRACK|Song|Band||album=hitslive"),
+        (Some(Service::Qobuz), &live, None, "find@40|QOBUZ|TRACK|Song|Band||album=hitslive|take=Live"),
         (Some(Service::Qobuz), &named_live, None, "find@40|QOBUZ|TRACK|Song (Live)|Band|"),
         (Some(Service::Qobuz), &live_album, None, "find@32|QOBUZ|ALBUM|Song|Band|"),
         (None, &live, None, "find@32||TRACK|Song|Band|"),
@@ -168,6 +168,13 @@ fn whats_remembered_is_kept_apart_by_what_tells_items_apart() {
     assert_eq!(named("A", "B|C"), r"find@32||TRACK|A|B\|C|");
     assert_ne!(named(r"A\", "B"), named("A", r"\B"));
     assert_ne!(named(r"A\", "|B"), named(r"A\|", "B"));
+    // Nor is one album another whose name has the same letters, when only one of them says its songs are live.
+    let by_album = |album: &str| key("find", Some(Service::Qobuz), &Song { album: Some(album.to_string()), ..song("Song") }, None);
+    assert_eq!(by_album("A (Live)"), "find@40|QOBUZ|TRACK|Song|Band||album=alive|take=Live");
+    assert_eq!(by_album("Alive"), "find@40|QOBUZ|TRACK|Song|Band|");
+    let on_youtube = |album: &str| key("find", Some(Service::YoutubeMusic), &Song { album: Some(album.to_string()), ..song("Song") }, None);
+    assert_eq!(on_youtube("Alive"), "find@40|YOUTUBE_MUSIC|TRACK|Song|Band||album=alive");
+    assert_eq!(on_youtube("A (Live)"), "find@40|YOUTUBE_MUSIC|TRACK|Song|Band||album=alive|take=Live");
 }
 
 #[test]

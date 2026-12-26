@@ -24,8 +24,10 @@ class LiveAlbumOnStoresTest {
     private val live = MusicMetadata("Song", "Band", album = "Hits (Live)")
     private val studio = MusicMetadata("Song", "Band", album = "Hits")
 
-    /** The number of a song in a store, its name and its album, blank when the store doesn't say. */
-    private data class Kept(val id: Int, val name: String = "Song", val album: String = "")
+    /** The number of a song in a store, its name and its album, blank or null when the store doesn't say. */
+    private data class Kept(val id: Int, val name: String = "Song", val album: String? = "") {
+        val albumJson = album?.let { "\"$it\"" }
+    }
 
     private val stores = listOf(
         MusicService.APPLE_MUSIC, MusicService.DEEZER, MusicService.TIDAL, MusicService.SPOTIFY, MusicService.SOUNDCLOUD,
@@ -36,33 +38,33 @@ class LiveAlbumOnStoresTest {
         fun each(said: (Kept) -> String) = songs.joinToString(",", transform = said)
         return when (request.url.host) {
             "itunes.apple.com" -> """{"results":[${each {
-                """{"trackName":"${it.name}","artistName":"Band","collectionName":"${it.album}","trackViewUrl":"https://music.apple.com/us/song/${it.id}"}"""
+                """{"trackName":"${it.name}","artistName":"Band","collectionName":${it.albumJson},"trackViewUrl":"https://music.apple.com/us/song/${it.id}"}"""
             }}]}"""
             "api.deezer.com" -> """{"data":[${each {
-                """{"title":"${it.name}","artist":{"name":"Band"},"album":{"title":"${it.album}"},"isrc":"X${it.id}","link":"https://www.deezer.com/track/${it.id}"}"""
+                """{"title":"${it.name}","artist":{"name":"Band"},"album":{"title":${it.albumJson}},"isrc":"X${it.id}","link":"https://www.deezer.com/track/${it.id}"}"""
             }}]}"""
             "api.tidal.com" -> songs.filter { "X${it.id}" == request.url.queryParameter("isrc") }.joinToString(",", """{"items":[""", "]}") {
                 """{"id":${it.id},"title":"${it.name}","artists":[{"name":"Band"}],"album":{"title":"Best"}}"""
             }
             "labs.api.listenbrainz.org" -> """[{"spotify_track_ids":[${each { "\"${it.id}\"" }}]}]"""
             "open.spotify.com" -> songs.single { it.id.toString() == request.url.pathSegments.last() }.let {
-                val album = if (it.album.isEmpty()) "" else "${it.album} · "
+                val album = if (it.album.isNullOrEmpty()) "" else "${it.album} · "
                 """<meta property="og:title" content="${it.name}"/><meta property="og:description" content="Band · ${album}Song · 2020"/>"""
             }
             "soundcloud.com" -> """<script crossorigin src="https://a-v2.sndcdn.com/assets/1.js"></script>"""
             "a-v2.sndcdn.com" -> """client_id:"${"k".repeat(32)}${'"'}"""
             "api-v2.soundcloud.com" -> """{"collection":[${each {
-                """{"title":"${it.name}","user":{"username":"Band"},"publisher_metadata":{"album_title":"${it.album}"},"permalink_url":"https://soundcloud.com/band/${it.id}"}"""
+                """{"title":"${it.name}","user":{"username":"Band"},"publisher_metadata":{"album_title":${it.albumJson}},"permalink_url":"https://soundcloud.com/band/${it.id}"}"""
             }}]}"""
             "api.audiomack.com" -> """{"results":[${each {
-                """{"title":"${it.name}","artist":"Band","album":"${it.album}","url_slug":"${it.id}","uploader":{"name":"Band","url_slug":"band"}}"""
+                """{"title":"${it.name}","artist":"Band","album":${it.albumJson},"url_slug":"${it.id}","uploader":{"name":"Band","url_slug":"band"}}"""
             }}]}"""
             "www.qobuz.com" -> songs.joinToString("", "<ul>", "</ul>") {
                 """<li><div class="ListItem"><a class="ListItem__title" title="${it.name}">${it.name}</a>
-                    <p class="ListItem__artists">Band • ${it.album}</p><button data-url="track&#x2F;${it.id}"></button></div></li>"""
+                    <p class="ListItem__artists">Band • ${it.album.orEmpty()}</p><button data-url="track&#x2F;${it.id}"></button></div></li>"""
             }
             "bandcamp.com" -> """{"auto":{"results":[${each {
-                """{"name":"${it.name}","band_name":"Band","album_name":"${it.album}","item_url_root":"https://band.bandcamp.com","item_url_path":"https://band.bandcamp.com/track/${it.id}"}"""
+                """{"name":"${it.name}","band_name":"Band","album_name":${it.albumJson},"item_url_root":"https://band.bandcamp.com","item_url_path":"https://band.bandcamp.com/track/${it.id}"}"""
             }}]}}"""
             else -> error("Not asked: ${request.url}")
         }
@@ -102,6 +104,7 @@ class LiveAlbumOnStoresTest {
         assertEquals(everywhere(null), opened(live, Kept(1, "Song (Remix)", "Hits (Live)")))
         // An album the store doesn't say is no evidence against the song.
         assertEquals(everywhere(1), opened(live, Kept(1)))
+        assertEquals(everywhere(1), opened(live, Kept(1, album = null)))
     }
 
     @Test
@@ -122,6 +125,27 @@ class LiveAlbumOnStoresTest {
         assertEquals("https://www.deezer.com/track/1", matcher.find(MusicService.DEEZER, studio.copy(album = "Best")))
         assertEquals("https://www.deezer.com/track/2", matcher.find(MusicService.DEEZER, live))
         assertEquals(asked, fake.requestedUrls.size)
+    }
+
+    /** "A (Live)" and "Alive" are one name without their signs, and only one of them says its songs are live. */
+    @Test
+    fun anAlbumOfTheSameLettersIsRememberedApart() = runBlocking {
+        val songs = arrayOf(Kept(1, album = "Alive"), Kept(2, album = "A (Live)"))
+        val links = listOf(studio.copy(album = "Alive") to 1, live.copy(album = "A (Live)") to 2)
+        for (order in listOf(links, links.reversed())) {
+            val matcher = matcher(*songs, cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
+            for ((link, id) in order) assertEquals("https://www.deezer.com/track/$id", matcher.find(MusicService.DEEZER, link))
+        }
+    }
+
+    /** "Piano" and "Man" are the song's own name, so its album still says which take it is. */
+    @Test
+    fun aWordOfTheSongsNameIsNoWordOnItsTake() {
+        val link = live.copy(title = "Piano Man")
+        assertEquals(everywhere(2), opened(link, Kept(1, "Piano Man", "Hits"), Kept(2, "Piano Man", "Hits (Live)")))
+        assertEquals(everywhere(null), opened(link, Kept(1, "Piano Man", "Hits")))
+        val bare = link.copy(album = "Hits (Instrumental)")
+        assertEquals(everywhere(2), opened(bare, Kept(1, "Piano Man", "Hits"), Kept(2, "Piano Man", "Hits (Instrumental)")))
     }
 
     @Test

@@ -275,9 +275,9 @@ pub(super) fn is_titled_on(song: &Song, name: &str, album: &str, artist: &str) -
         && (album.chars().all(is_blank) || recording.is_the_albums_take(name, album, artist))
 }
 
-/// Whether only a link's album says its song is a take, so a store may name another recording by the same name.
-pub(super) fn is_a_take_by_its_album(song: &Song) -> bool {
-    song.item == ItemType::Track && !Recording::of_link(song).on_album.is_empty()
+/// The takes only a link's album says its song is, so a store may name another recording by the same name.
+pub(super) fn takes_by_its_album(song: &Song) -> BTreeSet<Take> {
+    if song.item == ItemType::Track { Recording::of_link(song).on_album } else { BTreeSet::new() }
 }
 
 /// The same, by one of its artists.
@@ -297,13 +297,21 @@ impl Recording {
         Self { live, part, title: normalize(title), arrangement, on_album: BTreeSet::new(), album: String::new() }
     }
 
-    /// The same, with what the link's album says when its title says nothing.
+    /// The same, with what the link's album says when its title says nothing. A word of the title that can be in a song's own
+    /// name, as in "Piano Man", only says the take it names.
     pub(super) fn of_link(song: &Song) -> Self {
         let named = Self::of(&song.title);
-        let Some(album) = song.album.as_ref().filter(|_| !says_take(&song.title)) else { return named };
-        let on_album = takes_of_album(album, &song.title, &song.artist);
+        let is_titled_a_take = says_live(&song.title) || says_another(&song.title).is_some();
+        let Some(album) = song.album.as_ref().filter(|_| !is_titled_a_take) else { return named };
+        let said = loose(&song.title);
+        let on_album: BTreeSet<Take> = takes_of_album(album, &song.title, &song.artist).difference(&said).copied().collect();
         let concert = if on_album.contains(&Take::Live) { " Live Unplugged" } else { "" };
         Self { on_album, album: format!("{album}{concert}"), ..named }
+    }
+
+    /// Whether the link's album says it's another take than a live one, which a live row isn't.
+    pub(super) fn is_another_take_by_its_album(&self) -> bool {
+        self.on_album.iter().any(|take| *take != Take::Live)
     }
 
     /// Whether a title says what only the link's album does: "Song (Live)" for "Song" on "Hits (Live)".
@@ -544,7 +552,20 @@ mod tests {
         assert!(matches_on(&live, "Song", "Hits (Live)", "Band", None));
         assert!(!matches_on(&live, "Song", "Hits (Live)", "Another", None));
         assert!(!matches_on(&live, "Song", "Hits", "Band", None));
-        assert_eq!([&live, &studio, &on("Hits (Live)", ItemType::Album)].map(is_a_take_by_its_album), [true, false, false]);
+        let named = |title: &str, album: &str| takes_by_its_album(&Song { album: Some(album.to_string()), ..Song::new(title, "Band") });
+        assert_eq!([&live, &studio, &on("Hits (Live)", ItemType::Album)].map(|song| takes_by_its_album(song).len()), [1, 0, 0]);
+        // A word of the song's own name says nothing of a take it doesn't name.
+        for (title, album, takes) in [
+            ("Piano Man", "Hits (Live)", vec![Take::Live]),
+            ("Piano Man", "Hits (Instrumental)", vec![Take::Instrumental]),
+            ("Song Remix", "Hits (Remix)", vec![]),
+            ("Song Remix", "Hits (Live)", vec![Take::Live]),
+            ("Song (Remix)", "Hits (Live)", vec![]),
+            ("Song (Live)", "Hits (Remix)", vec![]),
+            ("Live Forever", "Hits (Live)", vec![Take::Live]),
+        ] {
+            assert_eq!(named(title, album).into_iter().collect::<Vec<Take>>(), takes, "{title} on {album}");
+        }
         // An album is only its name.
         assert!(is_titled_on(&on("Hits (Live)", ItemType::Album), "Song", "Hits", "Band"));
     }

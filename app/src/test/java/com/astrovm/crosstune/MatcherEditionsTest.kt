@@ -780,6 +780,9 @@ class MatcherEditionsTest {
         }
         val osaka = row("Song", "Artist • Live in Osaka • 5:00", "osaka000000")
         assertEquals("tokyo000000", opens(link, listOf(tokyo, osaka, studio), emptyList(), editions))
+        // A link on an album without a voice isn't a singer's live take, however long it is.
+        assertEquals(null, opens(link.copy(album = "Hits (Instrumental)"), listOf(tokyo, budokan, studio), emptyList(), editions))
+        assertEquals("budokan0000", opens(link.copy(album = "Hits (Live)"), listOf(tokyo, budokan, studio), emptyList(), editions))
     }
 
     /**

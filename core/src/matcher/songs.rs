@@ -102,7 +102,10 @@ impl Judge<'_> {
     /// The link's length can tell which recording it plays when a plain title left its recording off.
     pub(super) fn linked_live_edition<'r>(&self, rows: &'r [Row], first: Option<u64>) -> Option<&'r Row> {
         let (link, first) = self.asked.length.zip(first)?;
-        if within(Some(first), link, super::same::SAME_LENGTH_MS) || !is_plain(self.song()) {
+        if within(Some(first), link, super::same::SAME_LENGTH_MS)
+            || !is_plain(self.song())
+            || self.asked.recording.is_another_take_by_its_album()
+        {
             return None;
         }
         only(rows.iter().filter(|row| {
