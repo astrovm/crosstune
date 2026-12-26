@@ -40,10 +40,20 @@ jobs:
         id: version
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("apps/desktop/Cargo.toml", "rb"))["package"]["version"])')
-          if git ls-remote --exit-code --tags origin "refs/tags/desktop-$version" > /dev/null; then
-            echo "::error::desktop-$version went out already: raise the version in apps/desktop/Cargo.toml"
-            exit 1
-          fi
+          # 2 says there's no such tag. Any other failure says nothing, so nothing goes out.
+          asked=0
+          git ls-remote --exit-code --tags origin "refs/tags/desktop-$version" > /dev/null || asked=$?
+          case "$asked" in
+            0)
+              echo "::error::desktop-$version went out already: raise the version in apps/desktop/Cargo.toml"
+              exit 1
+              ;;
+            2) ;;
+            *)
+              echo "::error::couldn't tell whether desktop-$version went out already"
+              exit 1
+              ;;
+          esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   packages:
