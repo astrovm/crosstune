@@ -73,7 +73,10 @@ pub struct Folder(PathBuf);
 
 impl Folder {
     pub fn new(name: &str) -> Self {
-        Self(std::env::temp_dir().join(format!("crosstune-{name}-{}", std::process::id())))
+        let path = std::env::temp_dir().join(format!("crosstune-{name}-{}", std::process::id()));
+        // One that was stopped can have left its own there.
+        let _ = fs::remove_dir_all(&path);
+        Self(path)
     }
 
     pub fn path(&self) -> &Path {
