@@ -193,7 +193,7 @@ mod tests {
     /// Players that get long enough on a computer that's busy with other tests.
     fn patient() -> Players {
         Players {
-            patience: Duration::from_secs(20),
+            patience: Duration::from_secs(5),
             ..Players::default()
         }
     }

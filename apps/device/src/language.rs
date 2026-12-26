@@ -48,17 +48,7 @@ pub fn detect_language(text: &str) -> Detected {
                 });
                 written.len() - 1
             });
-        let stretches = &mut written[at].stretches;
-        match stretches
-            .last_mut()
-            .filter(|stretch| stretch.len() < STRETCH)
-        {
-            Some(stretch) => {
-                stretch.push(' ');
-                stretch.push_str(word);
-            }
-            None => stretches.push(word.to_string()),
-        }
+        add(&mut written[at].stretches, word);
     }
     let mut told: Vec<(usize, Share, bool)> = written
         .iter()
@@ -75,43 +65,49 @@ pub fn detect_language(text: &str) -> Detected {
     }
 }
 
+/// Adds [word] to the last of [stretches], or to a new one when that's long enough.
+fn add(stretches: &mut Vec<String>, word: &str) {
+    match stretches
+        .last_mut()
+        .filter(|stretch| stretch.len() < STRETCH)
+    {
+        Some(stretch) => {
+            stretch.push(' ');
+            stretch.push_str(word);
+        }
+        None => stretches.push(word.to_string()),
+    }
+}
+
 /// The languages of [stretches], which are written alike, each with its size and whether it's sure.
 ///
 /// The whole of them tells the language best, but takes a song in two for one of the two. So each stretch that is sure
-/// of its own counts for that one, and the others for the whole's.
+/// of another counts for that one, and the rest for the whole's.
 fn languages(stretches: &[String]) -> Vec<(usize, Share, bool)> {
     let whole = language(&stretches.join(" "));
-    let mut told: Vec<_> = whole
-        .iter()
-        .map(|(whole, sure)| {
-            let share = Share {
-                language: code(*whole),
-                percentage: 0,
-            };
-            (0, share, *sure)
-        })
-        .collect();
     let each = stretches.iter().filter_map(|stretch| {
-        let sure = language(stretch).filter(|(_, sure)| *sure);
-        Some((stretch.len(), sure.or(whole)?.0))
+        let other = language(stretch)
+            .filter(|(other, sure)| *sure && whole.is_none_or(|(whole, _)| *other != whole));
+        Some((stretch.len(), other.or(whole)?))
     });
-    for (length, own) in each {
+    let mut told: Vec<(usize, Share, bool)> = Vec::new();
+    for (length, (language, sure)) in each {
+        let language = code(language);
         match told
             .iter_mut()
-            .find(|(_, share, _)| share.language == code(own))
+            .find(|(_, share, _)| share.language == language)
         {
             Some((size, ..)) => *size += length,
             None => told.push((
                 length,
                 Share {
-                    language: code(own),
+                    language,
                     percentage: 0,
                 },
-                true,
+                sure,
             )),
         }
     }
-    told.retain(|(size, ..)| *size > 0);
     told
 }
 
@@ -251,6 +247,17 @@ mod tests {
         };
         assert!(share("en") >= 40 && share("fr") >= 40, "{languages:?}");
         assert!(share("en") + share("fr") >= 99, "{languages:?}");
+    }
+
+    #[test]
+    fn a_stretch_is_done_once_it_is_long_enough() {
+        let stretches = |first: usize| {
+            let mut stretches = vec!["a".repeat(first)];
+            add(&mut stretches, "word");
+            stretches.iter().map(String::len).collect::<Vec<_>>()
+        };
+        assert_eq!(stretches(STRETCH - 1), [STRETCH + 4]);
+        assert_eq!(stretches(STRETCH), [STRETCH, 4]);
     }
 
     #[test]
