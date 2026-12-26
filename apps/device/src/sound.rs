@@ -213,6 +213,12 @@ mod tests {
     }
 
     #[test]
+    fn needs_no_more_places_than_the_rates_have_between_them() {
+        assert_eq!(common_divisor(44_100, SAMPLE_RATE), 100);
+        assert_eq!(common_divisor(48_000, SAMPLE_RATE), SAMPLE_RATE);
+    }
+
+    #[test]
     fn leaves_the_right_rate_alone() {
         assert_eq!(resample(&[0.1, 0.2], SAMPLE_RATE), [0.1, 0.2]);
         assert_eq!(resample(&[0.1, 0.2], 0), [0.1, 0.2]);
