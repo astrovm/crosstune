@@ -16,7 +16,7 @@ extension Tools {
     #if DEBUG
       if let pretended { return pretended }
     #endif
-    let files = URL.applicationSupportDirectory.appending(path: "Crosstune")
+    let files = URL.ownFolder()
     return Tools(
       core: Crosstune(
         phone: WebPhone(web: .own), folder: files.path(percentEncoded: false), country: Reader.country(), version: Bundle.main.version),

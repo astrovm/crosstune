@@ -46,20 +46,20 @@ final class SharedItemsTests: XCTestCase {
   func testSpotifysOwnAddressComesBeforeALinkInTheText() async throws {
     let own = try XCTUnwrap(NSURL(string: "spotify:track:4uLU6hMCjMI75M1A2tKUQC"))
     let shared = await SharedLink.inItems([item([NSItemProvider(object: own)], text: "Also https://www.deezer.com/track/3135556")])
-    XCTAssertEqual(shared, "\(link)\nAlso https://www.deezer.com/track/3135556")
+    XCTAssertEqual(shared, "spotify:track:4uLU6hMCjMI75M1A2tKUQC\nAlso https://www.deezer.com/track/3135556")
   }
 
-  func testGoesOnToWhatHasALink() async throws {
+  func testLeavesFilesOut() async throws {
     let file = try XCTUnwrap(NSURL(string: "file:///tmp/song.mp3"))
     let shared = await SharedLink.inItems([
-      item([NSItemProvider(object: file), provider("no link" as NSString, .plainText), provider(link as NSString, .plainText)])
+      item([NSItemProvider(object: file), provider("file:///tmp/a.txt" as NSString, .url), provider(link as NSString, .plainText)])
     ])
     XCTAssertEqual(shared, link)
   }
 
   func testReadsTheTextAroundTheAttachments() async {
-    let shared = await SharedLink.inItems([item([], text: "nothing"), item([], text: "see \(link)")])
-    XCTAssertEqual(shared, "see \(link)")
+    let shared = await SharedLink.inItems([item([], text: "a song"), item([], text: "see \(link)")])
+    XCTAssertEqual(shared, "a song\nsee \(link)")
   }
 
   func testFindsNothingInAnythingElse() async {
