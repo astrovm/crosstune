@@ -300,8 +300,8 @@ async function look(playing: TabSong): Promise<void> {
 function lookForLength(): void {
   if (song === null || lengthMs === askedMs) return;
   const isOther = askedMs !== undefined && !fitsLength(askedMs, lengthMs);
-  // Looked up with no length to go by, words that don't say theirs may be another recording's.
-  const isUnsure = askedMs === undefined && hasTimes && found?.isMeasured === false;
+  // Looked up with no length to go by, words that don't say they're for one as long may be another recording's.
+  const isUnsure = askedMs === undefined && found?.outcome === "words" && !found.isFor(lengthMs);
   if (isOther || (looking === undefined && (isUnsure || cannotFollow()))) void look(song);
 }
 

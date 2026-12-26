@@ -86,6 +86,10 @@ test("a link goes where the settings say, once, and never against whoever browse
   settings["service"] = "gone";
   opens(THERE, { tabId: 9 });
   await goes(VIDEO);
+  // So is what's no service's name at all.
+  settings["service"] = 42;
+  opens(THERE, { tabId: 10 });
+  await goes(VIDEO);
   settings["service"] = "tidal";
   // The tab goes elsewhere, or is closed, or opens another link, while the first is still looked for.
   opens("https://www.deezer.com/track/2", { tabId: 6 });

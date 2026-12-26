@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { Playing } from "../src/core.ts";
 import { tabKey, type PlayerPosition, type TabSong } from "../src/song.ts";
-import { CORE_URL, GOOGLE, LRCLIB, sheetOf, web, type Web } from "./support.ts";
+import { CORE_URL, GOOGLE, LRCLIB, settled, sheetOf, web, type Web } from "./support.ts";
 
 /** As much of an element as the panel uses. */
 class Node extends EventTarget {
@@ -294,6 +294,29 @@ test("a length that comes late picks the copy that says it's as long", async (t)
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(known.asked.length, asked);
 });
+
+for (const isWaiting of [true, false]) {
+  test(`a length that comes ${isWaiting ? "before" : "after"} untimed words picks its recording's`, async (t) => {
+    const answer = onLrclib({ duration: 400, plainLyrics: "Wrong\nOther" }, { duration: 200, plainLyrics: LINES.join("\n") });
+    const { promise: waits, resolve: answers } = Promise.withResolvers<void>();
+    const known = web(t, { [LRCLIB]: async () => { await waits; return Response.json(answer()); } });
+    const panel = await open(t, known);
+    panel.play({});
+    await t.waitFor(() => assert.equal(looks(known), 1));
+    if (isWaiting) panel.play({ lengthMs: 200_000 });
+    answers();
+    if (!isWaiting) {
+      await panel.shows(() => assert.deepEqual(panel.lines(), ["Wrong", "Other"]));
+      panel.play({ lengthMs: 200_000 });
+    }
+    await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+    // They say they're for one as long, so no more is asked.
+    const asked = known.asked.length;
+    panel.play({ lengthMs: 201_000 });
+    await settled();
+    assert.equal(known.asked.length, asked);
+  });
+}
 
 test("a recording no one sings in doesn't keep another's words", async (t) => {
   const nothing = { response: { sections: [], docs: [] }, result: { songs: [] }, results: [], data: [] };
