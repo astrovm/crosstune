@@ -39,7 +39,8 @@ impl Shelf for FileShelf {
     /// With no room for it, or no right to, it's only known until the app closes.
     fn write(&self, text: &str) {
         if let Err(error) = self.replace(text) {
-            eprintln!("couldn't keep {}: {error}", self.path.display());
+            // Only its own name, as the folder's has the person's in it.
+            eprintln!("couldn't keep {}: {error}", self.path.file_name().unwrap_or_default().display());
         }
     }
 }
