@@ -24,12 +24,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
     let english = languages.get("en").ok_or("no English texts")?;
-    let mut code = String::from("/// A text of the app's, in its language.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Text {\n");
+    let mut code = String::from(
+        "/// Something the app says, by its text in the Android app.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Phrase {\n",
+    );
     for name in &names {
         let said = english.get(*name).ok_or_else(|| format!("{name} isn't a text of the Android app"))?;
         writeln!(code, "    /// {}\n    {},", said.replace('\n', " "), camel(name))?;
     }
-    writeln!(code, "}}\n\n/// Each language's tag, and its texts in the order of [`Text`]; one that's blank is said as in English.")?;
+    writeln!(code, "}}\n\n/// Each language's tag, and its texts in the order of [`Phrase`]; one that's blank is said as in English.")?;
     writeln!(code, "pub static LANGUAGES: [(&str, [&str; {}]); {}] = [", names.len(), languages.len())?;
     for (tag, texts) in &languages {
         let said: Vec<&str> = names.iter().map(|name| texts.get(*name).map_or("", String::as_str)).collect();

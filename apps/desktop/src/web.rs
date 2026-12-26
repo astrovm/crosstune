@@ -22,7 +22,7 @@ impl Web {
         // As the system trusts them, a company's or an antivirus's own certificates too.
         let tls = TlsConfig::builder()
             .provider(TlsProvider::Rustls)
-            .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
             .root_certs(RootCerts::PlatformVerifier)
             .build();
         let config = Config::builder()

@@ -23,6 +23,28 @@ impl Language {
         LANGUAGES[self.0].0
     }
 
+    /// What it calls itself.
+    pub fn own_name(self) -> &'static str {
+        match self.tag() {
+            "de" => "Deutsch",
+            "es" => "Español",
+            "fr" => "Français",
+            "hi" => "हिन्दी",
+            "id" => "Bahasa Indonesia",
+            "it" => "Italiano",
+            "ja" => "日本語",
+            "ko" => "한국어",
+            "nl" => "Nederlands",
+            "pl" => "Polski",
+            "pt" | "pt-BR" => "Português",
+            "ru" => "Русский",
+            "tr" => "Türkçe",
+            "zh-CN" => "简体中文",
+            "zh-TW" => "繁體中文",
+            _ => "English",
+        }
+    }
+
     fn exactly(tag: &str) -> Option<Self> {
         LANGUAGES.iter().position(|(known, _)| known.eq_ignore_ascii_case(tag)).map(Self)
     }
@@ -45,13 +67,13 @@ impl Language {
     }
 
     /// A text in this language, or in English when it's said the same in all, as the app's name.
-    pub fn say(self, text: Text) -> &'static str {
+    pub fn say(self, text: Phrase) -> &'static str {
         let own = LANGUAGES[self.0].1[text as usize];
         if own.is_empty() { Self::exactly(ENGLISH).map_or("", |english| LANGUAGES[english.0].1[text as usize]) } else { own }
     }
 
     /// A text with these in their places, "%1$s" and on.
-    pub fn say_with(self, text: Text, values: &[&str]) -> String {
+    pub fn say_with(self, text: Phrase, values: &[&str]) -> String {
         let said = self.say(text).to_string();
         (1..).zip(values).fold(said, |said, (place, value)| said.replace(&format!("%{place}$s"), value))
     }
@@ -104,9 +126,9 @@ mod tests {
     #[test]
     fn a_text_is_said_with_what_it_is_about() {
         let english = Language::closest([]);
-        assert_eq!(english.say(Text::AppName), "Crosstune");
-        assert_eq!(Language::closest(["es"]).say(Text::AppName), "Crosstune");
-        assert_eq!(english.say_with(Text::OpenInCustom, &["Spotify"]), "Open in Spotify");
-        assert_eq!(english.say(Text::ErrorInvalidUrl), "That's not a song, album, artist or playlist link.");
+        assert_eq!(english.say(Phrase::AppName), "Crosstune");
+        assert_eq!(Language::closest(["es"]).say(Phrase::AppName), "Crosstune");
+        assert_eq!(english.say_with(Phrase::OpenInCustom, &["Spotify"]), "Open in Spotify");
+        assert_eq!(english.say(Phrase::ErrorInvalidUrl), "That's not a song, album, artist or playlist link.");
     }
 }
