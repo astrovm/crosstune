@@ -1,5 +1,6 @@
 //! Asks Windows' media sessions, which are what its volume flyout shows. What they say is read in smtc.rs.
 
+use crate::error::failed;
 use crate::session::{Can, is_browser};
 use crate::smtc::{self, Timeline};
 use crate::wait::{BUTTON_PATIENCE, PATIENCE, apart, within};
@@ -146,7 +147,7 @@ impl Players {
                 .into_future(),
         )
         .await?;
-        let read = || {
+        let read = || -> windows::core::Result<Session> {
             let properties = properties?;
             let info = player.GetPlaybackInfo()?;
             let buttons = info.Controls()?;
@@ -213,10 +214,6 @@ fn start_menu_name(app: &str) -> Option<String> {
         CoTaskMemFree(Some(name.as_ptr().cast()));
         copy.filter(|name| !name.is_empty())
     }
-}
-
-fn failed(error: windows::core::Error) -> Error {
-    Error::Failed(error.to_string())
 }
 
 /// What's in [kept], also after a panic elsewhere: it's whole between any two changes.

@@ -5,7 +5,7 @@ use crate::clock::{Clock, Said};
 use crate::session::{Can, Session, is_browser, is_spotify_ad};
 use std::collections::HashMap;
 use std::time::Duration;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+use zbus::wire::{OwnedObjectPath, OwnedVariant, Variant};
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 /// It says what another player says, a second time.
@@ -20,7 +20,7 @@ const HUNG: u32 = 3;
 /// A hung player is asked once in this many times, as each waits for as long as a player gets.
 const HUNG_ASKED_EVERY: u32 = 10;
 
-pub type Properties = HashMap<String, OwnedValue>;
+pub type Properties = HashMap<String, OwnedVariant>;
 
 /// What a player answered.
 pub struct Answer {
@@ -270,7 +270,7 @@ fn read(name: String, answer: &Answer) -> (Playback, Said) {
 /// The artists, a list by the specification and one name from some players.
 fn artists(player: &Properties) -> String {
     match metadata(player, "xesam:artist") {
-        Some(Value::Array(names)) => {
+        Some(Variant::Array(names)) => {
             let names: Vec<&str> = names
                 .iter()
                 .filter_map(text)
@@ -284,8 +284,8 @@ fn artists(player: &Properties) -> String {
 }
 
 /// What [player] says of its track under [key].
-fn metadata<'a>(player: &'a Properties, key: &str) -> Option<&'a Value<'a>> {
-    let Value::Dict(track) = plain(player.get("Metadata")?) else {
+fn metadata<'a>(player: &'a Properties, key: &str) -> Option<&'a Variant<'a>> {
+    let Variant::Dict(track) = plain(player.get("Metadata")?) else {
         return None;
     };
     track
@@ -296,35 +296,35 @@ fn metadata<'a>(player: &'a Properties, key: &str) -> Option<&'a Value<'a>> {
 
 fn flag(properties: &Properties, key: &str, unsaid: bool) -> bool {
     match properties.get(key).map(|value| plain(value)) {
-        Some(Value::Bool(on)) => *on,
+        Some(Variant::Bool(on)) => *on,
         _ => unsaid,
     }
 }
 
 /// A value out of the variants it's in.
-fn plain<'a>(value: &'a Value<'a>) -> &'a Value<'a> {
+fn plain<'a>(value: &'a Variant<'a>) -> &'a Variant<'a> {
     match value {
-        Value::Value(inner) => plain(inner),
+        Variant::Variant(inner) => plain(inner),
         value => value,
     }
 }
 
-fn text<'a>(value: &'a Value<'a>) -> Option<&'a str> {
+fn text<'a>(value: &'a Variant<'a>) -> Option<&'a str> {
     match plain(value) {
-        Value::Str(text) => Some(text.as_str()),
-        Value::ObjectPath(path) => Some(path.as_str()),
+        Variant::Str(text) => Some(text.as_str()),
+        Variant::ObjectPath(path) => Some(path.as_str()),
         _ => None,
     }
 }
 
 /// A number, whatever kind the player says it as: the specification's is i64, and others send u64 or f64.
-fn number(value: &Value<'_>) -> Option<f64> {
+fn number(value: &Variant<'_>) -> Option<f64> {
     match plain(value) {
-        Value::I64(number) => Some(*number as f64),
-        Value::U64(number) => Some(*number as f64),
-        Value::I32(number) => Some(f64::from(*number)),
-        Value::U32(number) => Some(f64::from(*number)),
-        Value::F64(number) if number.is_finite() => Some(*number),
+        Variant::I64(number) => Some(*number as f64),
+        Variant::U64(number) => Some(*number as f64),
+        Variant::I32(number) => Some(f64::from(*number)),
+        Variant::U32(number) => Some(f64::from(*number)),
+        Variant::F64(number) if number.is_finite() => Some(*number),
         _ => None,
     }
 }
@@ -332,22 +332,25 @@ fn number(value: &Value<'_>) -> Option<f64> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use zbus::zvariant::{Array, ObjectPath};
+    use zbus::wire::{Array, ObjectPath};
 
-    pub fn properties<const N: usize>(properties: [(&str, Value<'static>); N]) -> Properties {
+    pub fn properties<const N: usize>(properties: [(&str, Variant<'static>); N]) -> Properties {
         properties
             .into_iter()
-            .map(|(key, value)| (key.to_string(), OwnedValue::try_from(value).unwrap()))
+            .map(|(key, value)| (key.to_string(), OwnedVariant::try_from(value).unwrap()))
             .collect()
     }
 
-    fn with<const N: usize>(mut all: Properties, some: [(&str, Value<'static>); N]) -> Properties {
+    fn with<const N: usize>(
+        mut all: Properties,
+        some: [(&str, Variant<'static>); N],
+    ) -> Properties {
         all.extend(properties(some));
         all
     }
 
-    pub fn track<const N: usize>(track: [(&'static str, Value<'static>); N]) -> Value<'static> {
-        Value::from(HashMap::from(track))
+    pub fn track<const N: usize>(track: [(&'static str, Variant<'static>); N]) -> Variant<'static> {
+        Variant::from(HashMap::from(track))
     }
 
     /// What Spotify says while it plays.
@@ -381,7 +384,7 @@ pub mod tests {
 
     fn answer(name: &str, player: Properties) -> Answer {
         Answer {
-            about: properties([("Identity", Value::from(name.to_string()))]),
+            about: properties([("Identity", Variant::from(name.to_string()))]),
             player,
             pid: None,
         }
@@ -517,7 +520,7 @@ pub mod tests {
 
     #[test]
     fn the_play_button_is_the_pause_one_while_it_plays() {
-        let can = |some: [(&str, Value<'static>); 3]| {
+        let can = |some: [(&str, Variant<'static>); 3]| {
             one("a", answer("A", with(spotify(), some))).can.play
         };
         assert!(can([
@@ -563,21 +566,22 @@ pub mod tests {
 
     #[test]
     fn reads_numbers_and_artists_of_any_kind() {
-        let of = |length: Value<'static>, position: Value<'static>, artist: Value<'static>| {
-            let song = track([
-                ("mpris:length", length),
-                ("xesam:title", "Song".into()),
-                ("xesam:artist", artist),
-            ]);
-            let session = one(
-                "a",
-                answer(
-                    "A",
-                    with(spotify(), [("Metadata", song), ("Position", position)]),
-                ),
-            );
-            (session.duration_ms, session.position_ms, session.artist)
-        };
+        let of =
+            |length: Variant<'static>, position: Variant<'static>, artist: Variant<'static>| {
+                let song = track([
+                    ("mpris:length", length),
+                    ("xesam:title", "Song".into()),
+                    ("xesam:artist", artist),
+                ]);
+                let session = one(
+                    "a",
+                    answer(
+                        "A",
+                        with(spotify(), [("Metadata", song), ("Position", position)]),
+                    ),
+                );
+                (session.duration_ms, session.position_ms, session.artist)
+            };
         assert_eq!(
             of(9_000_000_i64.into(), 1_000_000_u64.into(), "One".into()),
             (Some(9_000), Some(1_000), "One".into())
@@ -623,10 +627,10 @@ pub mod tests {
     #[test]
     fn a_position_that_stands_still_gets_the_time_since_at_its_rate() {
         for (rate, then) in [
-            (Value::from(2.0), 34_345),
-            (Value::from(0.0), 33_345),
-            (Value::from(-1.0), 33_345),
-            (Value::from("fast"), 33_345),
+            (Variant::from(2.0), 34_345),
+            (Variant::from(0.0), 33_345),
+            (Variant::from(-1.0), 33_345),
+            (Variant::from("fast"), 33_345),
         ] {
             let mut memory = Memory::default();
             let mut at = |position: i64, now| {
@@ -792,7 +796,7 @@ pub mod tests {
         speaks_for: Option<i32>,
     ) -> Answer {
         let mut song = HashMap::from([
-            ("xesam:title", Value::from(title)),
+            ("xesam:title", Variant::from(title)),
             ("xesam:artist", artist.into()),
         ]);
         song.extend(link.map(|link| ("xesam:url", link.into())));
@@ -934,7 +938,7 @@ pub mod tests {
     #[test]
     fn seeks_from_where_it_is_when_it_has_none() {
         for id in [
-            Value::from("spotify:track:1"),
+            Variant::from("spotify:track:1"),
             ObjectPath::from_static_str_unchecked(NO_TRACK).into(),
             1_i64.into(),
         ] {
@@ -948,7 +952,7 @@ pub mod tests {
 
     #[test]
     fn reads_a_value_in_more_than_one_variant() {
-        let wrapped = Value::Value(Box::new(Value::Value(Box::new("Paused".into()))));
+        let wrapped = Variant::Variant(Box::new(Variant::Variant(Box::new("Paused".into()))));
         assert!(
             !one(
                 "a",
@@ -956,7 +960,7 @@ pub mod tests {
             )
             .playing
         );
-        let wrapped = Value::Value(Box::new(Value::Value(Box::new(false.into()))));
+        let wrapped = Variant::Variant(Box::new(Variant::Variant(Box::new(false.into()))));
         assert!(
             !one("a", answer("A", with(spotify(), [("CanSeek", wrapped)])))
                 .can

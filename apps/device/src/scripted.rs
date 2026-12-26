@@ -99,6 +99,14 @@ pub fn why(number: isize, message: &str) -> Error {
     }
 }
 
+/// Whether a player did as asked, by the error [number] in its answer, if there's one.
+pub fn answered(number: Option<i32>) -> Result<(), Error> {
+    match number {
+        None | Some(0) => Ok(()),
+        Some(number) => Err(why(number as isize, "the player said no")),
+    }
+}
+
 /// What all the [answers] come to. A player that isn't allowed only counts when no other says anything.
 pub fn sessions(answers: Vec<Result<Option<Session>, Error>>) -> Result<Vec<Session>, Error> {
     let denied = answers.contains(&Err(Error::MusicDenied));
@@ -247,6 +255,13 @@ mod tests {
         assert_eq!(
             why(-1712, "timed out"),
             Error::Failed("timed out (-1712)".into())
+        );
+        assert_eq!(answered(None), Ok(()));
+        assert_eq!(answered(Some(0)), Ok(()));
+        assert_eq!(answered(Some(-1743)), Err(Error::MusicDenied));
+        assert_eq!(
+            answered(Some(-1728)),
+            Err(Error::Failed("the player said no (-1728)".into()))
         );
     }
 

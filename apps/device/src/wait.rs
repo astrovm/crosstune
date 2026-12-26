@@ -1,6 +1,7 @@
 //! How the system is waited on: not for long, and never on the thread of who asks.
 
 use crate::Error;
+use crate::error::failed;
 use async_io::Timer;
 use futures_channel::oneshot;
 use futures_util::future::{Either, select};
@@ -31,7 +32,7 @@ pub async fn apart<T: Send + 'static>(
         // Whoever asked may have gone.
         let _ = done.send(work());
     });
-    started.map_err(|error| Error::Failed(error.to_string()))?;
+    started.map_err(failed)?;
     answer
         .await
         .map_err(|_| Error::Failed(format!("the {name} thread ended early")))

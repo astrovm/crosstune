@@ -26,6 +26,11 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// An [error] of the system's that says no more to the app than its text.
+pub fn failed(error: impl fmt::Display) -> Error {
+    Error::Failed(error.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -45,5 +50,6 @@ mod tests {
             "reading the players isn't allowed"
         );
         assert_eq!(Error::Failed("no bus".into()).to_string(), "no bus");
+        assert_eq!(failed(fmt::Error), Error::Failed(fmt::Error.to_string()));
     }
 }

@@ -160,27 +160,22 @@ fn event(app: &Descriptor, suite: u32, name: &[u8; 4]) -> Retained<Descriptor> {
 fn get(app: &Descriptor, what: Retained<Descriptor>) -> Result<Retained<Descriptor>, Error> {
     let event = event(app, code(b"core"), b"getd");
     event.setParamDescriptor_forKeyword(&what, code(b"----"));
-    let answer = send(&event, PATIENCE)?;
-    // The app itself says what went wrong in its answer, such as that there's no track.
-    if let Some(number) = answer
-        .paramDescriptorForKeyword(code(b"errn"))
-        .map(|error| error.int32Value())
-        .filter(|number| *number != 0)
-    {
-        return Err(scripted::why(number as isize, "the player said no"));
-    }
-    answer
+    send(&event, PATIENCE)?
         .paramDescriptorForKeyword(code(b"----"))
         .ok_or_else(|| Error::Failed("the player said nothing".into()))
 }
 
 fn send(event: &Descriptor, patience: Duration) -> Result<Retained<Descriptor>, Error> {
-    event
+    let answer = event
         .sendEventWithOptions_timeout_error(
             NSAppleEventSendOptions::DefaultOptions,
             patience.as_secs_f64(),
         )
-        .map_err(|error| scripted::why(error.code(), &error.localizedDescription().to_string()))
+        .map_err(|error| scripted::why(error.code(), &error.localizedDescription().to_string()))?;
+    // What went wrong comes in the answer, both that the person said no and that there's no track.
+    let wrong = answer.paramDescriptorForKeyword(code(b"errn"));
+    scripted::answered(wrong.map(|number| number.int32Value()))?;
+    Ok(answer)
 }
 
 /// The property [name] of [of], or of the app itself: what AppleScript writes as "name of current track".

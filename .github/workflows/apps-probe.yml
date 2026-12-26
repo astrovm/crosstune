@@ -41,18 +41,21 @@ jobs:
           say -o song.aiff "one two three four five six seven eight nine ten, one two three four five six seven eight nine ten, one two three four five six seven eight nine ten"
           afconvert -f m4af -d aac song.aiff "$PWD/Crosstune song.m4a"
           defaults write com.apple.Music didShowWelcome -bool true || true
-          open -a Music "$PWD/Crosstune song.m4a"; sleep 12; pgrep -lx Music
-          echo "== not asked yet"; $D sessions 3 || true
-          echo "== denied"; bash allow.sh com.apple.Music 0; $D sessions 2 || true
-          echo "== allowed"; bash allow.sh com.apple.Music 2; $D sessions 2 || true
-          screencapture -x screen.png || true
-          echo "== osascript"; osascript -e 'tell application "Music" to get player state' & sleep 5; kill %1 || true
+          echo "== allowed"; bash allow.sh com.apple.Music 2
+          open -a Music; sleep 10; pgrep -lx Music
+          osascript -e 'tell application "System Events" to tell process "Music" to get entire contents of window 1' | tr , '\n' | grep -i "button\|sheet" | head -20 &
+          sleep 8; kill %1 2>/dev/null || true
+          osascript -e 'tell application "System Events" to tell process "Music" to click (first button of sheet 1 of window 1 whose name is "Start Listening")' || osascript -e 'tell application "System Events" to key code 36' || true
+          sleep 4; screencapture -x screen1.png || true
+          open -a Music "$PWD/Crosstune song.m4a"; sleep 5; $D sessions 3 || true
           for a in toggle 5000 toggle next; do echo "== $a"; $D control apple-music $a || true; sleep 1; $D sessions 1 | grep -vE "url|browser|Can|play:|next:|prev|^ *\}" || true; done
+          echo "== denied"; bash allow.sh com.apple.Music 0; $D sessions 2 || true; $D control apple-music next || true
+          screencapture -x screen2.png || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: mac-screen
-          path: apps/device/screen.png
+          path: apps/device/screen*.png
           retention-days: 1
           if-no-files-found: ignore
       - name: Made-up Spotify
@@ -95,7 +98,7 @@ jobs:
           open Fake.app; sleep 3; $D sessions 2 || true
           for a in toggle next previous 60000; do $D control spotify $a || true; done; sleep 1; tail -4 /tmp/fake.log
           echo "== hangs"; killall fake; sleep 1; open Fake.app --args hang; sleep 3; $D sessions 3 || true
-          echo "== denied"; killall -9 fake; bash allow.sh com.spotify.client 0; open Fake.app; sleep 3; $D sessions 1 || true; $D control spotify next || true
+          echo "== denied"; killall -9 fake; bash allow.sh com.spotify.client 0; open Fake.app; sleep 3; $D sessions 1 || true; : > /tmp/fake.log; $D control spotify next || true; echo "it got: $(cat /tmp/fake.log)"
   windows:
     runs-on: windows-latest
     timeout-minutes: 15

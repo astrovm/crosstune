@@ -1,5 +1,6 @@
 //! Asks the players on the session bus. What they say is read in mpris.rs.
 
+use crate::error::failed;
 use crate::mpris::{self, Answer, Jump, Memory, Properties};
 use crate::wait::{BUTTON_PATIENCE, PATIENCE, within};
 use crate::{Action, Error, Session};
@@ -9,7 +10,7 @@ use std::time::{Duration, Instant};
 use zbus::Connection;
 use zbus::export::serde::Serialize;
 use zbus::proxy::{Builder, CacheProperties, MethodFlags};
-use zbus::zvariant::{DynamicDeserialize, DynamicType};
+use zbus::wire::{DynamicDeserialize, DynamicType};
 
 const PLAYER: (&str, &str) = ("/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player");
 const PROPERTIES: (&str, &str) = ("/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties");
@@ -100,9 +101,7 @@ impl Players {
             Some(address) => zbus::connection::Builder::address(address.as_str()),
             None => zbus::connection::Builder::session(),
         };
-        let bus = within(PATIENCE, builder.map_err(failed)?.build())
-            .await?
-            .map_err(failed)?;
+        let bus = within(PATIENCE, builder.build()).await?.map_err(failed)?;
         *lock(&self.bus) = Some(bus.clone());
         Ok(bus)
     }
@@ -150,23 +149,19 @@ where
 {
     within(patience, async {
         let proxy: zbus::Proxy = Builder::new(bus)
-            .destination(to)?
-            .path(path)?
-            .interface(interface)?
+            .destination(to)
+            .path(path)
+            .interface(interface)
             .cache_properties(CacheProperties::No)
             .build()
             .await?;
         let answer = proxy
-            .call_with_flags(method, MethodFlags::NoAutoStart.into(), body)
+            .call_with_flags(method, MethodFlags::NO_AUTO_START, body)
             .await?;
         answer.ok_or(zbus::Error::InvalidReply)
     })
     .await?
     .map_err(failed)
-}
-
-fn failed(error: zbus::Error) -> Error {
-    Error::Failed(error.to_string())
 }
 
 /// What's in [kept], also after a panic elsewhere: both are whole between any two changes.
@@ -178,6 +173,7 @@ fn lock<T>(kept: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::again;
     use crate::mpris::tests::{properties, spotify, track};
     use async_io::block_on;
     use futures_util::StreamExt;
@@ -186,7 +182,7 @@ mod tests {
     use std::sync::Arc;
     use std::thread;
     use zbus::MessageStream;
-    use zbus::zvariant::{OwnedObjectPath, Value};
+    use zbus::wire::{OwnedObjectPath, Variant};
 
     /// A bus that ends with the test.
     struct Bus {
@@ -230,8 +226,8 @@ mod tests {
 
         fn join(&self, name: &str, player: Option<Properties>) -> Fake {
             let bus = block_on(async {
-                zbus::connection::Builder::address(self.address.as_str())?
-                    .name(format!("org.mpris.MediaPlayer2.{name}"))?
+                zbus::connection::Builder::address(self.address.as_str())
+                    .name(format!("org.mpris.MediaPlayer2.{name}"))
                     .build()
                     .await
             })
@@ -257,7 +253,7 @@ mod tests {
                             {
                                 bus.reply(
                                     &header,
-                                    &properties([("Identity", Value::from(name.clone()))]),
+                                    &properties([("Identity", Variant::from(name.clone()))]),
                                 )
                                 .await
                             }
@@ -368,6 +364,21 @@ mod tests {
             ]
         );
         assert_eq!(sessions[2].id, "org.mpris.MediaPlayer2.vlc");
+    }
+
+    #[test]
+    fn looks_on_the_sessions_own_bus() {
+        if again::inside() {
+            assert_eq!(apps(&Players::default()), ["vlc"]);
+            return;
+        }
+        let bus = Bus::start();
+        let _vlc = bus.play("vlc", spotify());
+        again::run(
+            "linux::tests::looks_on_the_sessions_own_bus",
+            "DBUS_SESSION_BUS_ADDRESS",
+            &bus.address,
+        );
     }
 
     #[test]

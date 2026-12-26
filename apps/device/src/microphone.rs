@@ -125,7 +125,7 @@ where
     f32: FromSample<T>,
 {
     let channels = usize::from(config.channels());
-    let broke = tell.clone();
+    let broke = fail(tell.clone());
     device
         .build_input_stream(
             config.config(),
@@ -133,16 +133,18 @@ where
                 let sound: Vec<f32> = sound.iter().map(|sample| sample.to_sample()).collect();
                 let _ = tell.send(Heard::Sound(mono(&sound, channels)));
             },
-            move |error| fail(&broke, error),
+            broke,
             None,
         )
         .map_err(why)
 }
 
-/// Tells a listen of an [error] its microphone doesn't go on after.
-fn fail(listening: &Sender<Heard>, error: cpal::Error) {
-    if ends(error.kind()) {
-        let _ = listening.send(Heard::Broke(why(error)));
+/// Tells a listen of the errors its microphone doesn't go on after.
+fn fail(listening: Sender<Heard>) -> impl FnMut(cpal::Error) + Send + 'static {
+    move |error| {
+        if ends(error.kind()) {
+            let _ = listening.send(Heard::Broke(why(error)));
+        }
     }
 }
 
@@ -171,12 +173,12 @@ fn why(error: cpal::Error) -> Error {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    use crate::again;
     use async_io::{Timer, block_on};
     use futures_util::future::{join, select};
     use std::f64::consts::PI;
     use std::path::PathBuf;
     use std::pin::pin;
-    use std::process::Command;
     use std::time::Instant;
     use std::{env, fs, process, thread};
 
@@ -187,8 +189,7 @@ mod tests {
     /// Runs [test], of the name [name], in a process of its own whose microphone is [microphone]: ALSA reads what
     /// there is once.
     fn with_microphone(name: &str, microphone: &str, test: impl FnOnce()) {
-        const INSIDE: &str = "CROSSTUNE_TEST_MICROPHONE";
-        if env::var_os(INSIDE).is_some() {
+        if again::inside() {
             return test();
         }
         let folder = Folder(env::temp_dir().join(format!("crosstune-{}-{name}", process::id())));
@@ -204,17 +205,10 @@ mod tests {
             microphone.replace("TONE", folder.0.join("tone").to_str().unwrap()),
         )
         .unwrap();
-        let ran = Command::new(env::current_exe().unwrap())
-            .args(["--exact", &format!("microphone::tests::{name}")])
-            .env(INSIDE, "")
-            .env("ALSA_CONFIG_PATH", folder.0.join("alsa.conf"))
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&ran.stdout);
-        assert!(
-            ran.status.success() && said.contains("1 passed"),
-            "{said}{}",
-            String::from_utf8_lossy(&ran.stderr)
+        again::run(
+            &format!("microphone::tests::{name}"),
+            "ALSA_CONFIG_PATH",
+            folder.0.join("alsa.conf"),
         );
     }
 
@@ -376,7 +370,7 @@ mod tests {
     fn a_gap_or_another_device_does_not_end_it() {
         let told = |kind: ErrorKind| {
             let (tell, heard) = channel();
-            fail(&tell, kind.into());
+            fail(tell)(kind.into());
             heard.try_recv().ok()
         };
         for kind in [

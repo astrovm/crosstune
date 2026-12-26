@@ -80,28 +80,29 @@ pub fn detect_language(text: &str) -> Detected {
 /// The whole of them tells the language best, but takes a song in two for one of the two. So each stretch that is sure
 /// of its own counts for that one, and the others for the whole's.
 fn languages(stretches: &[String]) -> Vec<(usize, Share, bool)> {
-    let Some((whole, sure)) = language(&stretches.join(" ")) else {
-        return Vec::new();
-    };
-    let mut told = vec![(
-        0,
-        Share {
-            language: code(whole),
-            percentage: 0,
-        },
-        sure,
-    )];
-    for stretch in stretches {
-        let own = language(stretch)
-            .filter(|(_, sure)| *sure)
-            .map_or(whole, |(own, _)| own);
+    let whole = language(&stretches.join(" "));
+    let mut told: Vec<_> = whole
+        .iter()
+        .map(|(whole, sure)| {
+            let share = Share {
+                language: code(*whole),
+                percentage: 0,
+            };
+            (0, share, *sure)
+        })
+        .collect();
+    let each = stretches.iter().filter_map(|stretch| {
+        let sure = language(stretch).filter(|(_, sure)| *sure);
+        Some((stretch.len(), sure.or(whole)?.0))
+    });
+    for (length, own) in each {
         match told
             .iter_mut()
             .find(|(_, share, _)| share.language == code(own))
         {
-            Some((size, ..)) => *size += stretch.len(),
+            Some((size, ..)) => *size += length,
             None => told.push((
-                stretch.len(),
+                length,
                 Share {
                     language: code(own),
                     percentage: 0,
