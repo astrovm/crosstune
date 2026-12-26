@@ -239,6 +239,7 @@ mod tests {
         // Nor in more lines, whatever is in them.
         assert_eq!(parse(&("[00:01.00]a\n".repeat(9_999) + "[00:02.00]b")).len(), 10_000);
         assert_eq!(parse(&("[00:01.00]a\n".repeat(9_999) + "[00:02.00][00:03.00]b")).len(), 0);
+        assert_eq!(parse(&("[00:01.00]a\n".repeat(200) + &"[00:02.00]".repeat(200) + "b")).len(), 400);
         assert!(could_be_sung(&"𠮷".repeat(500_000)) && !could_be_sung(&("𠮷".repeat(500_000) + "a")));
         assert!(could_be_sung(&"\n".repeat(9_999)) && !could_be_sung(&"\n".repeat(10_000)));
     }
