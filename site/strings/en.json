@@ -62,7 +62,7 @@
   "privacy_link": "Privacy policy",
   "language_label": "Language",
   "privacy_title": "Crosstune Privacy Policy",
-  "updated": "Last updated: December 14, 2026",
+  "updated": "Last updated: December 26, 2026",
   "short_h2": "In short",
   "short_items": [
     "No account, ads or analytics.",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "Crosstune is an Android app by astrovm that opens music links in the app you choose and shows the lyrics of what you play. This page says what the app uses and where it goes."
+      "Crosstune is an app by astrovm for Android, computers and iPhone that opens music links in the app you choose and shows the lyrics of what you play. This page says what the app uses and where it goes."
     ],
     [
       "h2",
@@ -177,6 +177,14 @@
     [
       "p",
       "Crosstune uses the internet, and the network state to tell when you're offline. It asks for the microphone the first time you name a song or open lyrics. Notification access lets lyrics follow your music. Floating lyrics ask to show over other apps and to show a notification. Practice reminders ask to show notifications, and set their daily alarm again after a restart. Crosstune doesn't ask for your location, camera, contacts or advertising ID. With Shizuku or root, it only changes these settings for Crosstune, and lets lyrics hear what music apps play. Built-in requests use HTTPS, so choose an HTTPS address for a custom destination."
+    ],
+    [
+      "h2",
+      "On a computer or an iPhone"
+    ],
+    [
+      "p",
+      "Crosstune for computers and for iPhone read links, find songs, look up lyrics, translate lines and name songs with the services above, and send them the same things. They have no chords, practice cards, ChatGPT or problem reports, so nothing goes out for those. Your settings and what was found stay on the device. On a computer, the app sees which song plays through the system's media controls, or in Spotify and Music on a Mac. On an iPhone, it sees what the Music app plays, if you allow it. The song's title and artist go to the lyrics services, as above. Once a day, the computer app also asks GitHub for the number of its newest version."
     ],
     [
       "h2",

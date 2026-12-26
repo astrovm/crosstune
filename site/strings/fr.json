@@ -62,7 +62,7 @@
   "privacy_link": "Politique de confidentialité",
   "language_label": "Langue",
   "privacy_title": "Politique de confidentialité de Crosstune",
-  "updated": "Dernière mise à jour : 14 décembre 2026",
+  "updated": "Dernière mise à jour : 26 décembre 2026",
   "short_h2": "En bref",
   "short_items": [
     "Aucun compte, aucune publicité, aucune statistique d'utilisation.",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "Crosstune est une appli Android d'astrovm qui ouvre les liens musicaux dans l'appli de votre choix et affiche les paroles de ce que vous écoutez. Cette page dit ce que l'appli utilise et où cela va."
+      "Crosstune est une appli d'astrovm pour Android, ordinateur et iPhone qui ouvre les liens musicaux dans l'appli de votre choix et affiche les paroles de ce que vous écoutez. Cette page dit ce que l'appli utilise et où cela va."
     ],
     [
       "h2",
@@ -177,6 +177,14 @@
     [
       "p",
       "Crosstune utilise Internet et l'état du réseau, pour savoir quand vous êtes hors ligne. Il demande le micro la première fois que vous nommez un morceau ou ouvrez les paroles. L'accès aux notifications laisse les paroles suivre votre musique. Les paroles flottantes demandent à s'afficher par-dessus les autres applis et à afficher une notification. Les rappels d'entraînement demandent à afficher des notifications et remettent leur alarme quotidienne après un redémarrage. Crosstune ne demande ni votre position, ni l'appareil photo, ni vos contacts, ni l'identifiant publicitaire. Avec Shizuku ou root, il ne change que ces réglages pour Crosstune, et laisse les paroles entendre ce que jouent les applis de musique. Les requêtes intégrées utilisent HTTPS : choisissez donc une adresse HTTPS pour une destination personnalisée."
+    ],
+    [
+      "h2",
+      "Sur un ordinateur ou un iPhone"
+    ],
+    [
+      "p",
+      "Crosstune pour ordinateur et pour iPhone lisent les liens, trouvent les titres et les paroles, traduisent les lignes et reconnaissent les titres avec les services ci-dessus, et leur envoient les mêmes choses. Ils n'ont ni accords, ni cartes d'entraînement, ni ChatGPT, ni signalements de problèmes : rien n'est donc envoyé pour cela. Vos réglages et ce qui a été trouvé restent sur l'appareil. Sur un ordinateur, l'appli voit quel titre est lu par les commandes multimédias du système, ou dans Spotify et Musique sur un Mac. Sur un iPhone, elle voit ce que lit l'appli Musique, si vous l'autorisez. Le titre et l'artiste vont aux services de paroles, comme ci-dessus. Une fois par jour, l'appli pour ordinateur demande aussi à GitHub le numéro de sa version la plus récente."
     ],
     [
       "h2",
