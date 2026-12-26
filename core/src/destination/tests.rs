@@ -188,6 +188,31 @@ fn an_app_always_gets_somewhere_to_open() {
 }
 
 #[test]
+fn a_wait_for_a_store_goes_on_where_it_was_left() {
+    let held = |url: &str| {
+        let retry = Some(Retry { held_at_ms: Some(0) });
+        Opening { url: url.to_string(), how: How::Search, is_unsure: true, is_missing: false, retry }
+    };
+    // Nothing answered, and the store still has its short while.
+    let silent = web(&[]);
+    let again = |web: &Arc<Replay>, before: &Opening| web.run(opening(&matcher(web), Service::Youtube, &item(None), Some(before)));
+    let before = held("https://www.youtube.com/results?search_query=Quiet%20Thing%20Nobody%20Known");
+    assert_eq!(again(&silent, &before), before);
+    // YouTube doesn't have it and the while is over, but a store that could write its name otherwise still doesn't answer.
+    let nothing = Replay::answering(100_000, |asked| match asked.url.as_str() {
+        url if url.contains("country=JP") => Err(Trouble::Network),
+        url if url.starts_with("https://itunes.apple.com/search") => {
+            let mut rows = there();
+            rows[0]["trackId"] = json!(2);
+            apple(&rows).1
+        }
+        _ => body(&json!({"results": [], "data": []})),
+    });
+    let after = again(&nothing, &before);
+    assert_eq!(after, Opening { is_unsure: false, is_missing: true, ..before });
+}
+
+#[test]
 fn a_song_known_by_name_keeps_its_own_link() {
     let song = Song { url: Some(DEEZER.to_string()), ..Song::new("Quiet Thing", "Nobody Known") };
     let known = named(song);

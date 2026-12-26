@@ -404,6 +404,8 @@ mod tests {
             ("Song (Live) (2011)", None),
             ("Song (feat. Jay-Z)", Some(false)),
             ("Song (feat. Guest -Live)", Some(false)),
+            ("Song (feat. Guest- Live)", Some(false)),
+            ("Song (feat. A B C)", Some(false)),
             ("Song - Live (Mono)", Some(true)),
             ("Song —Live", None),
             ("Song (Live) (Remaster 10)", None),

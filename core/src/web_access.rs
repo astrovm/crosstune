@@ -164,6 +164,11 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_has_room_for_eight_megabytes_unless_a_request_says_otherwise() {
+        assert_eq!(Request::get("https://example.com").max_bytes, 8_388_608);
+    }
+
+    #[test]
     fn an_app_that_says_no_more_has_one_clock_and_is_no_browser() {
         assert_eq!(App.steady_ms(), App.now_ms());
         assert!(!App.is_browser());
