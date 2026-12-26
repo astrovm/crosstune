@@ -34,12 +34,13 @@ class Verify(unittest.TestCase):
             self.assertTrue(kwargs["check"])
             reports = self.root / "app/build/test-results/testDebugUnitTest"
             reports.mkdir(parents=True, exist_ok=True)
-            report = reports / "TEST-cases.xml"
-            report.write_text("<testsuite>" + "".join(
-                f'<testcase classname="{name.rsplit(".", 1)[0]}" name="{name.rsplit(".", 1)[1]}">{result}</testcase>'
-                for name, result in cases
-            ) + "</testsuite>")
-            os.utime(report, ns=(stamp, stamp))
+            for suite in ["PlaybackTest", "LyricsSyncTest", "other"]:
+                report = reports / ("other.xml" if suite == "other" else f"TEST-{suite}.xml")
+                report.write_text("<testsuite>" + "".join(
+                    f'<testcase classname="{name.rsplit(".", 1)[0]}" name="{name.rsplit(".", 1)[1]}">{result}</testcase>'
+                    for name, result in cases if suite == "other" or f".{suite}." in name
+                ) + "</testsuite>")
+                os.utime(report, ns=(stamp, stamp))
 
         self.run.side_effect = run
         with patch("time.time_ns", side_effect=[100, 200]):
@@ -84,7 +85,7 @@ class Verify(unittest.TestCase):
         verify.main(self.root, ["panel"])
 
     def test_rebuilds_and_reads_the_current_run(self):
-        self.panel()
+        self.panel("note ℹ tests 9\n" + UNITS, "> npm run panel\n  note OK: launch\n" + PANEL)
         self.assertEqual(self.run.call_args_list, [
             call(["npm", *args], cwd=self.root / "extension", check=True, stdout=subprocess.PIPE, text=True)
             for args in [["test"], ["run", "build"], ["run", "e2e:panel"]]
@@ -94,7 +95,8 @@ class Verify(unittest.TestCase):
         self.assertIn("PASS 656 unit tests, 3 panel states", self.output.getvalue())
 
     def test_incomplete_units(self):
-        for units in ["", UNITS * 2, UNITS.replace("2", "0"), UNITS.replace("pass 2", "pass 1"),
+        for units in ["", UNITS * 2, UNITS.replace("skipped 0", "skipped 0 incomplete"),
+                      UNITS.replace("2", "0"), UNITS.replace("pass 2", "pass 1"),
                       UNITS.replace("tests 2", "tests 20"), UNITS.replace("skipped 0", "skipped 1"),
                       UNITS.replace("tests", "pass"), UNITS.replace("pass", "tests"), UNITS.replace("skipped", "pass")]:
             with self.subTest(units=units), self.assertRaisesRegex(SystemExit, "^Expected a nonempty extension unit run with every test passing$"):
