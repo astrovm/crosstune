@@ -192,7 +192,7 @@
     ],
     [
       "p",
-      "Chrome、Edge、Brave、Firefox 向けの拡張機能は、対応する音楽サイトでだけ動作します。Spotify で曲を探すときは曲名とアーティスト名を ListenBrainz と MusicBrainz に送り、Spotify の公開ページを読み込みます。ほかのサービスで開くときはアプリと同じ送信先に曲名とアーティスト名を送ります。歌詞パネルを開いている間だけ、LRCLIB、YouTube Music、NetEase Cloud Music、Letras、Genius、Apple、Deezer にも送ります。歌のない曲かどうかを推定するために、アーティストの Apple Music ID を Apple に送ることもあります。アプリと同じく、Deezer で決まらない TIDAL のアーティストについては、アーティストのリンクのアドレスとアーティストの MusicBrainz ID を MusicBrainz に、録音の ISRC を最大 3 件 TIDAL に送ります。パネルで翻訳をオンにすると、行は Google Translate か MyMemory に送られます。ブラウザがあなたの言語だと確実に判断できる行は送られません。判断できない行は、あなたの言語でも送られます。ローマ字はブラウザ内で作られます。設定はブラウザ内に保存され、開発者には何も送りません。"
+      "Chrome、Edge、Brave、Firefox 向けの拡張機能は、対応する音楽サイトでだけ動作します。Spotify で曲を探すときは曲名とアーティスト名を ListenBrainz と MusicBrainz に送り、Spotify の公開ページを読み込みます。ほかのサービスで開くときはアプリと同じ送信先に曲名とアーティスト名を送ります。歌詞パネルを開いている間だけ、LRCLIB、YouTube Music、NetEase Cloud Music、Letras、Genius、Apple、Deezer にも送ります。歌のない曲かどうかを推定するために、アーティストの Apple Music ID を Apple に送ることもあります。Spotify、YouTube、YouTube Music で曲を探すために、Android アプリと同じ ID とストアの国コードを Deezer、MusicBrainz、Apple に送ることもあります。アプリと同じく、Deezer で決まらない TIDAL のアーティストについては、アーティストのリンクのアドレスとアーティストの MusicBrainz ID を MusicBrainz に、録音の ISRC を最大 3 件 TIDAL に送ります。パネルで翻訳をオンにすると、行は Google Translate か MyMemory に送られます。ブラウザがあなたの言語だと確実に判断できる行は送られません。判断できない行は、あなたの言語でも送られます。ローマ字はブラウザ内で作られます。設定はブラウザ内に保存され、開発者には何も送りません。"
     ],
     [
       "h2",

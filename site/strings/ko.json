@@ -192,7 +192,7 @@
     ],
     [
       "p",
-      "Chrome, Edge, Brave, Firefox용 확장 프로그램은 지원하는 음악 사이트에서만 작동해요. Spotify에서 노래를 찾을 때는 곡 제목과 아티스트 이름을 ListenBrainz와 MusicBrainz로 보내고 Spotify의 공개 페이지를 읽어요. 다른 서비스에서 열 때는 곡 제목과 아티스트 이름을 앱과 같은 곳으로 보내요. 가사 패널이 열려 있는 동안에만 이 정보를 LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple, Deezer로도 보내요. 연주곡일 가능성을 알아보기 위해 아티스트의 Apple Music ID를 Apple에 보낼 수도 있어요. 앱과 같이, Deezer로 정해지지 않는 TIDAL 아티스트는 아티스트 링크의 주소와 아티스트의 MusicBrainz ID를 MusicBrainz로, 녹음의 ISRC를 최대 세 개 TIDAL로 보내요. 패널에서 번역을 켜면 줄이 Google Translate나 MyMemory로 가요. 브라우저가 사용자의 언어라고 확실히 알아보는 줄은 보내지 않아요. 알아보지 못하는 줄은 사용자의 언어라도 보내요. 라틴 문자는 브라우저에서 만들어져요. 설정은 브라우저에 남고, 개발자에게 아무것도 보내지 않아요."
+      "Chrome, Edge, Brave, Firefox용 확장 프로그램은 지원하는 음악 사이트에서만 작동해요. Spotify에서 노래를 찾을 때는 곡 제목과 아티스트 이름을 ListenBrainz와 MusicBrainz로 보내고 Spotify의 공개 페이지를 읽어요. 다른 서비스에서 열 때는 곡 제목과 아티스트 이름을 앱과 같은 곳으로 보내요. 가사 패널이 열려 있는 동안에만 이 정보를 LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple, Deezer로도 보내요. 연주곡일 가능성을 알아보기 위해 아티스트의 Apple Music ID를 Apple에 보낼 수도 있어요. Spotify, YouTube, YouTube Music에서 노래를 찾기 위해 Android 앱과 같은 ID와 스토어 국가 코드를 Deezer, MusicBrainz, Apple에 보낼 수도 있어요. 앱과 같이, Deezer로 정해지지 않는 TIDAL 아티스트는 아티스트 링크의 주소와 아티스트의 MusicBrainz ID를 MusicBrainz로, 녹음의 ISRC를 최대 세 개 TIDAL로 보내요. 패널에서 번역을 켜면 줄이 Google Translate나 MyMemory로 가요. 브라우저가 사용자의 언어라고 확실히 알아보는 줄은 보내지 않아요. 알아보지 못하는 줄은 사용자의 언어라도 보내요. 라틴 문자는 브라우저에서 만들어져요. 설정은 브라우저에 남고, 개발자에게 아무것도 보내지 않아요."
     ],
     [
       "h2",
