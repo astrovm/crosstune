@@ -291,6 +291,41 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.app.pages, [])
   }
 
+  func testASongHeardIsFollowedUnlessThePlayerPlaysIt() async throws {
+    let same = Track(title: "Heard", artist: "Singer", album: "Record", duration: 200)
+    let world = World(track: same)
+    world.player.isPlaying = false
+    world.app.player.look()
+    world.microphone.hears = [PretendMicrophone.tone]
+    world.app.listen()
+    await until("a card") { world.card != nil }
+    let card = try XCTUnwrap(world.card)
+    let playing = try XCTUnwrap(world.app.player.playing)
+    XCTAssertEqual([playing.song.title, playing.song.artist], [card.item.song.title, card.item.song.artist])
+    // The player is paused, so it's heard from something else.
+    world.app.showWords(of: card)
+    XCTAssertEqual(world.words?.following, SongWords.Following(place: try XCTUnwrap(card.heard), canSeek: false))
+    // One that wasn't heard has nothing else to follow.
+    world.app.showPlaying()
+    world.app.showWords(of: try XCTUnwrap(world.card))
+    XCTAssertEqual(world.app.pages, [])
+    // It plays another song by the same singer, and another's of the same name.
+    world.player.isPlaying = true
+    for other in [Track.tune, Track(title: "Heard", artist: "Band", album: "Record", duration: 200)] {
+      world.player.track = other
+      world.app.player.look()
+      world.app.showWords(of: card)
+      XCTAssertEqual(world.words?.song.artist, "Singer")
+      XCTAssertEqual(world.words?.song.title, "Heard")
+      world.app.showNothing()
+    }
+    // And now the same.
+    world.player.track = same
+    world.app.player.look()
+    world.app.showWords(of: card)
+    XCTAssertEqual(world.app.pages, [])
+  }
+
   func testNothingPlaysToShow() {
     let world = World()
     world.app.showPlaying()
