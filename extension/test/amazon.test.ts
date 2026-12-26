@@ -30,7 +30,7 @@ test("install and update register a single player scoped to Amazon Music", async
       storage: { session: {
         get: async () => ({ ...stored }),
         set: async (entry: typeof stored) => { Object.assign(stored, entry); },
-        remove: async (key: string) => { delete stored[key]; },
+        remove: async (keys: string | string[]) => { for (const key of [keys].flat()) delete stored[key]; },
       } },
       permissions: {
         contains: async (request: chrome.permissions.Permissions) => {
@@ -131,6 +131,41 @@ test("install and update register a single player scoped to Amazon Music", async
     assert.equal(stored["tab:" + id]?.title, "North Pier");
     assert.ok(released.mock.calls.some((call) => call.arguments[0] === id && call.result));
     removeTab(id);
+  });
+
+  await t.test("a song that waited for room is kept only if its tab still plays it", async (check) => {
+    const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+    const { set, remove } = chrome.storage.session;
+    let isFull = true;
+    let makeRoom = () => {};
+    check.mock.method(chrome.storage.session, "set", async (entry: object) => {
+      if (isFull) throw new Error("Session storage quota bytes exceeded");
+      await set(entry);
+    });
+    check.mock.method(chrome.storage.session, "remove", async (keys: string | string[]) => {
+      if (Array.isArray(keys)) await new Promise<void>((resolve) => { makeRoom = () => { isFull = false; resolve(); }; });
+      await remove(keys as string);
+    });
+    const waits = async (sender: Sender, meanwhile: () => unknown) => {
+      isFull = true;
+      receive(report, sender);
+      await settle();
+      await meanwhile();
+      makeRoom();
+      await settle();
+      const kept = Object.fromEntries(Object.entries(stored).map(([key, { title }]) => [key, title]));
+      for (const { id } of [amazonTab.tab, otherTab.tab]) removeTab(id);
+      return kept;
+    };
+    const kept = { "tab:3": "North Pier" };
+    assert.deepEqual(await waits(amazonTab, () => {}), kept);
+    assert.deepEqual(await waits(amazonTab, () => revoked({ origins: [amazon] })), {});
+    assert.deepEqual(await waits(amazonTab, () => navigate({ frameId: 0, tabId: 3 })), {});
+    assert.deepEqual(await waits(otherTab, () => removeTab(4)), {});
+    // Another site's song has nothing to do with Amazon's access.
+    assert.deepEqual(await waits(otherTab, () => revoked({ origins: [amazon] })), { "tab:4": "North Pier" });
+    const next = { ...report, song: { ...player, title: "Sunset" } };
+    assert.deepEqual(await waits(otherTab, () => { isFull = false; receive(next, otherTab); }), { "tab:4": "Sunset" });
   });
 
   await t.test("an old permission check cannot restore a closed or replaced player", async () => {

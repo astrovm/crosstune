@@ -50,19 +50,19 @@ test("a body is sent as what it is, with no cookies and without the headers a br
 
 test("MusicBrainz is told who asks, as it wants", async (t) => {
   const asked = t.mock.method(globalThis, "fetch", async () => new Response("{}"));
-  Object.assign(globalThis, { chrome: { runtime: { getManifest: () => ({ version: "1.2.3" }) } } });
-  t.after(() => Reflect.deleteProperty(globalThis, "chrome"));
-  const headers = ["User-Agent", "Crosstune/1", "Accept", "application/json"];
+  const headers = ["User-Agent", "Crosstune/1.2.3 (https://example.com)", "Accept", "application/json"];
   await send(asking("https://musicbrainz.org/ws/2/recording?query=arid%3A1%20AND%20isrc%3A*&fmt=json", { headers })).done;
   const [url, init] = asked.mock.calls[0]?.arguments as unknown as [string, RequestInit];
   // Chrome sends its own User-Agent, so the address says it too, and asks the same.
   assert.deepEqual([...new URL(url).searchParams], [["query", "arid:1 AND isrc:*"], ["fmt", "json"], ["client", "crosstune.extension-1.2.3"]]);
-  assert.deepEqual(init.headers, [["User-Agent", "Crosstune/1"], ["Accept", "application/json"]]);
+  assert.deepEqual(init.headers, [["User-Agent", "Crosstune/1.2.3 (https://example.com)"], ["Accept", "application/json"]]);
   assert.equal(init.credentials, "omit");
   // Nobody else is told.
   await send(asking("https://api.deezer.com/track/1?q=a%20b", { headers })).done;
   const [other, plain] = asked.mock.calls[1]?.arguments as unknown as [string, RequestInit];
   assert.deepEqual([other, plain.headers], ["https://api.deezer.com/track/1?q=a%20b", []]);
+  await send(asking("https://musicbrainz.org/")).done;
+  assert.equal(asked.mock.calls[2]?.arguments.join(" ").split(" ")[0], "https://musicbrainz.org/?client=crosstune.extension-unknown");
 });
 
 test("an answer longer than it may be, one given up on and no answer are no answer", async (t) => {
@@ -132,10 +132,11 @@ test("what a tab plays is kept, with what was found for earlier songs gone when 
     remove: async (keys: string[]) => { for (const key of keys) delete stored[key]; },
   };
   Object.assign(globalThis, { chrome: { storage: { session } } });
-  await keepTab({ "tab:2": { title: "Two" } });
+  const isStill = () => true;
+  await keepTab({ "tab:2": { title: "Two" } }, isStill);
   assert.deepEqual(Object.keys(stored), ["core:lyrics.json", "core:songs.json", "tab:1", "tab:2"]);
-  await keepTab({ "tab:3": { title: "Three" } });
+  await keepTab({ "tab:3": { title: "Three" } }, isStill);
   assert.deepEqual(stored, { "tab:1": { title: "One" }, "tab:2": { title: "Two" }, "tab:3": { title: "Three" } });
   room = 1;
-  await assert.rejects(keepTab({ "tab:4": { title: "Four" } }), /quota/);
+  await assert.rejects(keepTab({ "tab:4": { title: "Four" } }, isStill), /quota/);
 });

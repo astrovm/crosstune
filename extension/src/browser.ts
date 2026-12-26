@@ -14,6 +14,10 @@ const PATIENCE_MS = 5_000;
 const BROWSERS_OWN = /^(user-agent|referer|accept|accept-language|upgrade-insecure-requests|sec-.*)$/i;
 const TOLD_WHO_ASKS = "musicbrainz.org";
 
+
+/** The version in how the core says who asks, "Crosstune/1.2.3 (https://…)". */
+const VERSION = /^Crosstune\/(\S+)/m;
+
 const isTold = (url: URL): boolean => url.hostname === TOLD_WHO_ASKS;
 
 /**
@@ -23,7 +27,8 @@ const isTold = (url: URL): boolean => url.hostname === TOLD_WHO_ASKS;
 function addressOf(sent: Sent): string {
   const url = new URL(sent.url);
   if (!isTold(url)) return sent.url;
-  url.searchParams.set("client", `crosstune.extension-${chrome.runtime.getManifest().version}`);
+  const [, version = "unknown"] = VERSION.exec(sent.headers.join("\n")) ?? [];
+  url.searchParams.set("client", `crosstune.extension-${version}`);
   return url.href;
 }
 
@@ -101,13 +106,16 @@ export async function browserWithKept(): Promise<Browser> {
   };
 }
 
-/** Keeps what a tab plays. With no room left for it, what was found for earlier songs goes, and is looked up again. */
-export async function keepTab(playing: Record<string, object>): Promise<void> {
+/**
+ * Keeps what a tab plays. With no room left for it, what was found for earlier songs goes, and is looked up again. `isStill` is
+ * whether the tab still plays it by then.
+ */
+export async function keepTab(playing: Record<string, object>, isStill: () => boolean): Promise<void> {
   try {
     await chrome.storage.session.set(playing);
   } catch {
     const kept = Object.keys(await chrome.storage.session.get(null));
     await chrome.storage.session.remove(kept.filter((key) => key.startsWith(KEPT)));
-    await chrome.storage.session.set(playing);
+    if (isStill()) await chrome.storage.session.set(playing);
   }
 }

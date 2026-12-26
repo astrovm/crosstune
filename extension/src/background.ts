@@ -66,11 +66,14 @@ chrome.webNavigation.onBeforeNavigate.addListener((details) => void onNavigation
 // Spotify's short links live on a subdomain of their own for each sender.
 chrome.webNavigation.onBeforeNavigate.addListener((details) => void onNavigation(details), { url: [{ hostSuffix: ".spotify.link" }] });
 
-// Permission checks can outlive a page, a track or the grant itself.
-const checking = new Map<number, Promise<boolean>>();
+/**
+ * What each tab said last, until it's kept. Checking for access and making room can outlive a page, a track or the grant itself,
+ * and then it isn't kept.
+ */
+const keeping = new Map<number, { isAmazon: boolean }>();
 
 function forgetTab(tabId: number): void {
-  checking.delete(tabId);
+  keeping.delete(tabId);
   void chrome.storage.session.remove(tabKey(tabId));
 }
 
@@ -86,7 +89,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // service worker restart. A late report must still pass the permission check.
 chrome.permissions.onRemoved.addListener(async ({ origins }) => {
   if (!origins?.includes(AMAZON_MATCH)) return;
-  checking.clear();
+  for (const [tabId, { isAmazon }] of keeping) if (isAmazon) keeping.delete(tabId);
   // Idle players have no stored song, and after revocation the browser
   // can hide their URLs. Only our Amazon script acts on this message.
   for (const tab of await chrome.tabs.query({})) {
@@ -102,21 +105,22 @@ chrome.runtime.onMessage.addListener((message: Partial<SongMessage> | undefined,
   const tabId = sender.tab?.id;
   if (message?.type !== SONG_MESSAGE || sender.id !== chrome.runtime.id || tabId === undefined) return;
   if (message.song === null || message.song === undefined) return forgetTab(tabId);
-  const entry = { ...message.song, tabId, at: Date.now() };
   if (sender.url === undefined) return;
-  if (sender.url.startsWith("https://music.amazon.com/")) {
-    const access = chrome.permissions.contains({ origins: [AMAZON_MATCH] });
-    checking.set(tabId, access);
-    void access.then((granted) => {
-      if (checking.get(tabId) !== access) return;
-      checking.delete(tabId);
-      if (granted) void keepTab({ [tabKey(tabId)]: { ...entry, amazon: true } });
-    });
-  } else {
-    checking.delete(tabId);
-    void keepTab({ [tabKey(tabId)]: entry });
-  }
+  void keepSong(tabId, message.song, sender.url.startsWith("https://music.amazon.com/"));
 });
+
+async function keepSong(tabId: number, song: object, isAmazon: boolean): Promise<void> {
+  const said = { isAmazon };
+  const isStill = () => keeping.get(tabId) === said;
+  const entry = { ...song, tabId, at: Date.now(), ...(isAmazon ? { amazon: true } : {}) };
+  keeping.set(tabId, said);
+  try {
+    const isAllowed = !isAmazon || (await chrome.permissions.contains({ origins: [AMAZON_MATCH] }));
+    if (isAllowed && isStill()) await keepTab({ [tabKey(tabId)]: entry }, isStill);
+  } finally {
+    if (isStill()) keeping.delete(tabId);
+  }
+}
 
 // A tab that goes to a new page has stopped playing what it was; if it's a music page, it says so again.
 chrome.webNavigation.onCommitted.addListener((details) => {
