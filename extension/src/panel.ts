@@ -5,7 +5,7 @@
 // turns that on, and never when they're in the language they'd go into. The shared core finds the words
 // and says which line is sung; this page tells it what plays, and draws.
 
-import { Song, Work, fitsLength, isRounded, load, theCore, translatedInto, type Line, type Look, type Sheet } from "./core.ts";
+import { Song, Work, beginLook, fitsLength, isRounded, load, theCore, translatedInto, type Line, type Look, type Sheet } from "./core.ts";
 import { host, type Layers } from "./host.ts";
 import { viewOf, type View } from "./panelview.ts";
 import { currentSong, sameRecording, type PlayerPosition, type TabSong } from "./song.ts";
@@ -88,6 +88,8 @@ let looking: Work | undefined;
 let askedMs: number | undefined;
 /** The length of the recording the words found were looked up for, when it was known. */
 let foundMs: number | undefined;
+/** The first length the lines found could follow: that of the recording they're for, when they don't say. */
+let timedMs: number | undefined;
 let view: View = "noSong";
 
 /** What's added under each line, off until someone turns it on, as in the app; kept on this device. */
@@ -254,8 +256,9 @@ function draw(): void {
 
 /** Makes the words found those of a recording as long as this one. */
 function fit(): void {
-  sheet = found?.outcome === "words" ? found.sheet(lengthMs) : undefined;
-  if (!sheet?.isTimed) stopFollowing();
+  sheet = found?.outcome === "words" ? found.sheet(lengthMs, timedMs) : undefined;
+  if (sheet?.isTimed) timedMs ??= lengthMs;
+  else stopFollowing();
 }
 
 /**
@@ -264,30 +267,46 @@ function fit(): void {
  */
 function show(answer: Look): void {
   const isAnothers = cannotFollow() || found?.isAnothers(lengthMs) === true || !fitsLength(foundMs, askedMs);
-  const isWorse = isAnothers ? answer.outcome === "unavailable" : answer.outcome !== "words" || (sheet?.isTimed === true && !answer.sheet(lengthMs).isTimed);
+  // Half a minute of a song that a site plays isn't what its lines are for.
+  const answersMs = answer.sheet(askedMs, undefined).isTimed ? askedMs : undefined;
+  const isWorse = isAnothers
+    ? answer.outcome === "unavailable"
+    : answer.outcome !== "words" || (sheet?.isTimed === true && !answer.sheet(lengthMs, answersMs).isTimed);
   if (found?.outcome === "words" && isWorse) return;
   found = answer;
   foundMs = askedMs;
-  hasTimes = answer.outcome === "words" && answer.sheet(undefined).isTimed;
+  timedMs = answersMs;
+  hasTimes = answer.outcome === "words" && answer.sheet(undefined, undefined).isTimed;
   fit();
   draw();
 }
 
-/** Looks for the words of what plays. Any already shown for it stay meanwhile. */
-async function look(playing: TabSong): Promise<void> {
+/** What plays, as long as it's known to be. */
+function recordingOf(playing: TabSong): Song | undefined {
+  return Song.of({ ...playing, ...(lengthMs === undefined ? {} : { lengthMs }) });
+}
+
+/** Whether a recording's words were found before. None were while the core loads. */
+let isKept = (_: Song): boolean => false;
+
+/** Looks for the words of what plays. Any already shown for it stay meanwhile. Only a look that `isAnew` asks the sites again. */
+async function look(playing: TabSong, isAnew: boolean): Promise<void> {
   looking?.end();
+  beginLook(isAnew);
   const work = new Work();
   looking = work;
   askedMs = lengthMs;
   if (found?.outcome !== "words") found = undefined;
   draw();
-  const named = Song.of({ ...playing, ...(lengthMs === undefined ? {} : { lengthMs }) });
+  const named = recordingOf(playing);
   if (named === undefined) return;
   const core = await theCore();
+  isKept = (song) => core.isKept(song);
   const first = await core.look(named, work.dropped);
   if (first === undefined || looking !== work) return;
   show(first);
-  if (!first.isFinal) {
+  // With another copy to look for, that one is timed better instead.
+  if (!first.isFinal && !isOutdated()) {
     const better = await core.retimed(named, first, work.dropped);
     if (better === undefined || looking !== work) return;
     show(better);
@@ -297,13 +316,26 @@ async function look(playing: TabSong): Promise<void> {
   lookForLength();
 }
 
-/** Looks again once the recording is known to be another than the one that was looked up, or that they may not follow it. */
+/**
+ * Whether the words are to be looked for again, now that it's known how long the recording is: it's another than the one that was
+ * looked up, or they can't follow it. Unless they say they're for one this long, another copy can be nearer, or have words where the
+ * one found had none. A length that's the same said to another second only tells which is nearer of copies that say theirs.
+ */
+function isOutdated(): boolean {
+  if (lengthMs === undefined || lengthMs === askedMs) return false;
+  const isUnsure = found?.isFor(lengthMs) !== true && (!isRounded(askedMs, lengthMs) || found?.saysLength === true);
+  return isUnsure || cannotFollow() || !fitsLength(askedMs, lengthMs);
+}
+
+/**
+ * Looks again when that's needed, once the look under way is done, or at once when there's nothing to wait for: the recording's words
+ * are kept, or it's another recording, for which the sites are asked again.
+ */
 function lookForLength(): void {
-  if (song === null || lengthMs === askedMs || lengthMs === undefined) return;
-  const isOther = askedMs !== undefined && !fitsLength(askedMs, lengthMs);
-  // Unless the words say they're for one this long, another copy can be nearer, or have words where the one found had none.
-  const isUnsure = !isRounded(askedMs, lengthMs) && found?.isFor(lengthMs) !== true;
-  if (isOther || (looking === undefined && (isUnsure || cannotFollow()))) void look(song);
+  if (song === null || !isOutdated()) return;
+  const isAnother = !fitsLength(askedMs, lengthMs);
+  const named = recordingOf(song);
+  if (looking === undefined || isAnother || (named !== undefined && isKept(named))) void look(song, isAnother);
 }
 
 /** Whether the words are timed, but for another recording than the one that plays. */
@@ -319,7 +351,7 @@ function hear(length: number | undefined): void {
 }
 
 function retry(): void {
-  if (song !== null && (found?.outcome !== "words" || found.isFallback || cannotFollow())) void look(song);
+  if (song !== null && (found?.outcome !== "words" || found.isFallback || cannotFollow())) void look(song, true);
 }
 
 /** Whether two reports are of one song. An album that comes later can change which song a title names, or say no one sings in it. */
@@ -340,7 +372,7 @@ async function readSong(): Promise<void> {
     lengthMs = next?.lengthMs;
     fit();
     if (next === null) draw();
-    else void look(next);
+    else void look(next, true);
     return;
   }
   const isSamePlayer = previous.tabId === next.tabId;
@@ -363,8 +395,8 @@ async function followMusic(): Promise<void> {
   if (source === null || document.visibilityState !== "visible" || nodes.words.hidden || !hasTimes) return;
   const position = await askPosition(source.tabId);
   if (song !== source || nodes.words.hidden) return;
-  // The player can be on another song before its tab reports it.
-  if (position === null || !sameRecording(source, position) || !fitsLength(lengthMs, position.durationMs)) {
+  // The player can be on another song before its tab reports it. How long the tab says it is stays, however the player's own moves.
+  if (position === null || !sameRecording(source, position) || !fitsLength(source.lengthMs, position.durationMs)) {
     stopFollowing();
     return;
   }

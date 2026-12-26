@@ -63,7 +63,24 @@ async function textOf(response: Response, maxBytes: number): Promise<string> {
   }
 }
 
+/** What the sites said while looking for the words of the song that plays, and in which look, so another look asks nothing twice. */
+const said = new Map<string, { reply: Reply; look: number }>();
+let looks = 0;
+
+/** Begins a look for words. One that isn't `isAnew` starts from what the sites said in those before, as more is known of the song. */
+export function beginLook(isAnew: boolean): void {
+  if (isAnew) said.clear();
+  looks++;
+}
+
 export function send(sent: Sent): Asked<Reply> {
+  const asked = JSON.stringify([sent.url, sent.json, sent.form]);
+  const known = said.get(asked);
+  // Asked again in one look, what it said was no good.
+  if (known !== undefined && known.look < looks) {
+    known.look = looks;
+    return { done: Promise.resolve(known.reply), cancel: () => {} };
+  }
   const given = new AbortController();
   const answer = async (): Promise<Reply> => {
     const body = sent.json ?? sent.form;
@@ -75,7 +92,10 @@ export function send(sent: Sent): Asked<Reply> {
       credentials: "omit",
       signal: AbortSignal.any([given.signal, AbortSignal.timeout(PATIENCE_MS)]),
     });
-    return { status: response.status, url: response.url, headers: [...response.headers].flat(), body: await textOf(response, maxBytes) };
+    const reply = { status: response.status, url: response.url, headers: [...response.headers].flat(), body: await textOf(response, maxBytes) };
+    // What a site doesn't have now it won't have for the same song in a moment.
+    if (looks > 0 && (response.ok || response.status === 404)) said.set(asked, { reply, look: looks });
+    return reply;
   };
   return { done: answer(), cancel: () => given.abort() };
 }
@@ -103,6 +123,7 @@ export async function browserWithKept(): Promise<Browser> {
     },
     // Without room for it, it's looked up again.
     write: (name, text) => void chrome.storage.session.set({ [KEPT + name]: text }).catch(() => {}),
+    isOffline: () => !navigator.onLine,
   };
 }
 

@@ -7,7 +7,7 @@ use crosstune_core::finder::{Device, Finder};
 use crosstune_core::languages::target_for;
 use crosstune_core::latin::is_korean;
 use crosstune_core::links::{link_for, service_for};
-use crosstune_core::lyrics::{Clock, Lyrics, is_same_length, is_same_recording};
+use crosstune_core::lyrics::{Clock, Found, Lyrics, is_same_length, is_same_recording};
 use crosstune_core::matcher;
 use crosstune_core::players::page_song;
 use crosstune_core::services::{ItemType, Service};
@@ -64,9 +64,9 @@ pub struct ServiceOption {
     pub name: String,
 }
 
-/// The services the extension may ask, so links can open in them. The other four would need the browser to allow more sites.
 /// How much a page can take off or add to a length by saying it in whole seconds.
 const ROUNDED_MS: u64 = 1_000;
+/// The services the extension may ask, so links can open in them. The other four would need the browser to allow more sites.
 const OFFERED: [Service; 8] = [
     Service::Spotify,
     Service::YoutubeMusic,
@@ -242,10 +242,20 @@ impl Look {
         matches!(&self.lyrics, Lyrics::Found(found) if !found.is_timed_for(length_ms.map(whole)))
     }
 
-    /// The words as they're shown for a recording this long, with no lines when there are none.
+    /// Whether they're words that say how long the recording they're for is.
+    #[wasm_bindgen(getter, js_name = saysLength)]
     #[must_use]
-    pub fn sheet(&self, length_ms: Option<f64>) -> Sheet {
-        Sheet(if let Lyrics::Found(found) = &self.lyrics { sheet::Sheet::of(found, length_ms.map(whole)) } else { sheet::Sheet::default() })
+    pub fn says_length(&self) -> bool {
+        matches!(&self.lyrics, Lyrics::Found(found) if found.length_ms.is_some())
+    }
+
+    /// The words as they're shown for a recording this long, with no lines when there are none. Those that don't say how long theirs
+    /// is are for one of `theirs`, when that's known.
+    #[must_use]
+    pub fn sheet(&self, length_ms: Option<f64>, theirs: Option<f64>) -> Sheet {
+        let Lyrics::Found(found) = &self.lyrics else { return Sheet(sheet::Sheet::default()) };
+        let found = Found { length_ms: found.length_ms.or(theirs.map(whole)), ..found.clone() };
+        Sheet(sheet::Sheet::of(&found, length_ms.map(whole)))
     }
 }
 
@@ -359,6 +369,13 @@ impl Core {
             destination::How::Search => How::Search,
         };
         Some(Destination { url: opening.url, how })
+    }
+
+    /// Whether a song's words were found before, for a recording as long, so a look for them shows them at once.
+    #[wasm_bindgen(js_name = isKept)]
+    #[must_use]
+    pub fn is_kept(&self, song: &Song) -> bool {
+        self.0.lyrics.is_kept(&song.0)
     }
 
     /// Looks for a song's words. Once `dropped` settles it stops, and comes to nothing, as each of these does.

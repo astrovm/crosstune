@@ -43,6 +43,8 @@ export interface Browser {
   /** What's kept under a name, if anything. */
   read(name: string): string | undefined;
   write(name: string, text: string): void;
+  /** Whether there's surely no network. */
+  isOffline(): boolean;
 }
 "#;
 
@@ -66,6 +68,8 @@ extern "C" {
     fn read(this: &Browser, name: &str) -> Option<String>;
     #[wasm_bindgen(method)]
     fn write(this: &Browser, name: &str, text: &str);
+    #[wasm_bindgen(method, js_name = isOffline)]
+    fn is_offline(this: &Browser) -> bool;
 
     type Asked;
     #[wasm_bindgen(method, getter)]
@@ -174,6 +178,10 @@ impl Outside for Asker {
 
     fn is_browser(&self) -> bool {
         true
+    }
+
+    fn is_offline(&self) -> bool {
+        self.0.is_offline()
     }
 }
 

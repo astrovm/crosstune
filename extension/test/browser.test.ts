@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type RequestListener } from "node:h
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import type { Sent } from "../core/pkg/core.js";
-import { browserWithKept, keepTab, send, sleep } from "../src/browser.ts";
+import { beginLook, browserWithKept, keepTab, send, sleep } from "../src/browser.ts";
 
 /** A server on this computer, until the test ends. */
 async function serving(t: TestContext, answer: RequestListener): Promise<string> {
@@ -46,6 +46,33 @@ test("a body is sent as what it is, with no cookies and without the headers a br
   assert.equal(seen[0]?.headers["x-key"], "1");
   assert.notEqual(seen[0]?.headers["user-agent"], "Phone");
   assert.equal(seen[0]?.headers.referer, undefined);
+});
+
+test("another look for a song's words asks nothing that was answered twice", async (t) => {
+  let status = 200;
+  const asked = t.mock.method(globalThis, "fetch", async () => new Response(`${asked.mock.callCount()}`, { status }));
+  const saying = async (change: Partial<Sent> = {}) => (await send(asking("https://example.com/a", change)).done).body;
+  // Outside a look, each is asked.
+  assert.deepEqual([await saying(), await saying()], ["0", "1"]);
+  beginLook(true);
+  // Asked again in the same look, what it said was no good.
+  assert.deepEqual([await saying(), await saying()], ["2", "3"]);
+  beginLook(false);
+  assert.deepEqual([await saying(), await saying()], ["3", "4"]);
+  beginLook(false);
+  assert.deepEqual([await saying({ json: "{}" }), await saying({ form: "q=1" }), await saying()], ["5", "6", "4"]);
+  // A failure is no answer.
+  status = 503;
+  assert.deepEqual([await saying({ form: "q=2" })], ["7"]);
+  beginLook(false);
+  assert.deepEqual([await saying({ form: "q=2" }), await saying({ form: "q=1" })], ["8", "6"]);
+  // Given up, there's nothing under way to stop.
+  beginLook(false);
+  const known = send(asking("https://example.com/a"));
+  known.cancel();
+  assert.equal((await known.done).body, "4");
+  beginLook(true);
+  assert.equal(await saying(), "9");
 });
 
 test("MusicBrainz is told who asks, as it wants", async (t) => {
@@ -116,6 +143,10 @@ test("what the core finds is kept for the session, apart from the tabs' songs", 
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(stored["core:songs.json"], "[2]");
   assert.match(browser.nonce(), /^[0-9a-f]{32}$/);
+  for (const onLine of [true, false]) {
+    Object.defineProperty(globalThis, "navigator", { value: { onLine }, configurable: true });
+    assert.equal(browser.isOffline(), !onLine);
+  }
   assert.equal((await browser.detectLanguage("es")).languages[0]?.language, "es");
 });
 

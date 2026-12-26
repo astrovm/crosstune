@@ -5,6 +5,7 @@ import init, { Core, services } from "../core/pkg/core.js";
 import { browserWithKept } from "./browser.ts";
 import { DEFAULTS } from "./settings.ts";
 
+export { beginLook } from "./browser.ts";
 export { Song, fitsLength, isRounded, serviceOf, services, translatedInto, type Line, type Look, type Outcome, type Playing, type Sheet } from "../core/pkg/core.js";
 
 /** Loads the core, for what it knows without asking anyone. */

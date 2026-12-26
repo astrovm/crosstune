@@ -18,6 +18,7 @@ export function coreInNode(country = "", change: Partial<Browser> = {}): Core {
     sleep,
     nonce: () => crypto.randomUUID().replaceAll("-", ""),
     detectLanguage: async () => ({ isReliable: false, languages: [] }),
+    isOffline: () => false,
     read: () => undefined,
     write: () => {},
     ...change,
