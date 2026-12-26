@@ -120,7 +120,7 @@
     ],
     [
       "p",
-      "노래의 제목과 아티스트는 가사를 위해 LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius로, 코드를 위해 Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total, ChordWiki로, 커버곡의 원곡을 찾기 위해 Apple로, 일본어 노래의 읽기를 위해 UtaTen으로 가요. 번역하는 줄은 Google Translate나 MyMemory로 가고, 뜻을 찾아본 단어는 이들이나 Wiktionary로 가요. ChatGPT에 로그인하면, 뜻을 찾아본 단어는 그 줄과 함께 OpenAI로 가요. ChatGPT 없이, 또는 그 답이 비어 있거나 실패하면, 표시된 읽기로 앱 사전에 있는 일본어 단어는 대신 그 읽기의 영어 뜻으로 번역기에 가요. 다른 단어는 전처럼 가요. 이건 앱 언어가 아니라 번역하는 언어에 따라 달라요. 영어로 번역하면 그 단어는 번역기에 아무것도 가지 않고, 일본어로 번역하면 전처럼 가요. 이미 사용자의 언어로 된 가사는 보내지 않아요. 읽기는 휴대폰에서 만들어져요. ChordWiki는 숨은 브라우저 페이지로 열리는데, 이 페이지는 스크립트를 실행하고, 앱의 브라우저 저장소에 쿠키를 저장할 수 있고, Cloudflare와 Google에 연결할 수도 있어요. Maven Central의 일본어 사전은 무제한 네트워크에서 한 번 다운로드되고, Hugging Face의 음성 모델은 무제한 네트워크에서 또는 직접 요청하면 데이터 요금이 부과되는 네트워크에서 한 번 다운로드돼요."
+      "노래의 제목과 아티스트는 가사를 위해 LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius로, 코드를 위해 Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total, ChordWiki로, 커버곡의 원곡을 찾기 위해 Apple로, 일본어 노래의 읽기를 위해 UtaTen으로 가요. YouTube 링크로 연 노래는 그 동영상의 가사를 위해 동영상 ID도 YouTube Music으로 가요. 번역하는 줄은 Google Translate나 MyMemory로 가고, 뜻을 찾아본 단어는 이들이나 Wiktionary로 가요. ChatGPT에 로그인하면, 뜻을 찾아본 단어는 그 줄과 함께 OpenAI로 가요. ChatGPT 없이, 또는 그 답이 비어 있거나 실패하면, 표시된 읽기로 앱 사전에 있는 일본어 단어는 대신 그 읽기의 영어 뜻으로 번역기에 가요. 다른 단어는 전처럼 가요. 이건 앱 언어가 아니라 번역하는 언어에 따라 달라요. 영어로 번역하면 그 단어는 번역기에 아무것도 가지 않고, 일본어로 번역하면 전처럼 가요. 이미 사용자의 언어로 된 가사는 보내지 않아요. 읽기는 휴대폰에서 만들어져요. ChordWiki는 숨은 브라우저 페이지로 열리는데, 이 페이지는 스크립트를 실행하고, 앱의 브라우저 저장소에 쿠키를 저장할 수 있고, Cloudflare와 Google에 연결할 수도 있어요. Maven Central의 일본어 사전은 무제한 네트워크에서 한 번 다운로드되고, Hugging Face의 음성 모델은 무제한 네트워크에서 또는 직접 요청하면 데이터 요금이 부과되는 네트워크에서 한 번 다운로드돼요."
     ],
     [
       "p",
@@ -192,7 +192,7 @@
     ],
     [
       "p",
-      "Chrome, Edge, Brave, Firefox용 확장 프로그램은 지원하는 음악 사이트에서만 작동해요. Spotify에서 노래를 찾을 때는 곡 제목과 아티스트 이름을 ListenBrainz와 MusicBrainz로 보내고 Spotify의 공개 페이지를 읽어요. 다른 서비스에서 열 때는 곡 제목과 아티스트 이름을 앱과 같은 곳으로 보내요. 가사 패널이 열려 있는 동안에만 이 정보를 LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple, Deezer로도 보내요. 연주곡일 가능성을 알아보기 위해 아티스트의 Apple Music ID를 Apple에 보낼 수도 있어요. Spotify, YouTube, YouTube Music에서 노래를 찾기 위해 Android 앱과 같은 ID와 스토어 국가 코드를 Deezer, MusicBrainz, Apple에 보낼 수도 있어요. 앱과 같이, Deezer로 정해지지 않는 TIDAL 아티스트는 아티스트 링크의 주소와 아티스트의 MusicBrainz ID를 MusicBrainz로, 녹음의 ISRC를 최대 세 개 TIDAL로 보내요. 패널에서 번역을 켜면 줄이 Google Translate나 MyMemory로 가요. 브라우저가 사용자의 언어라고 확실히 알아보는 줄은 보내지 않아요. 알아보지 못하는 줄은 사용자의 언어라도 보내요. 라틴 문자는 브라우저에서 만들어져요. 설정은 브라우저에 남고, 개발자에게 아무것도 보내지 않아요."
+      "Chrome, Edge, Brave, Firefox용 확장 프로그램은 지원하는 음악 사이트에서만 작동해요. Spotify에서 노래를 찾을 때는 곡 제목과 아티스트 이름을 ListenBrainz와 MusicBrainz로 보내고 Spotify의 공개 페이지를 읽어요. 다른 서비스에서 열 때는 곡 제목과 아티스트 이름을 앱과 같은 곳으로 보내요. 가사 패널이 열려 있는 동안에만 이 정보를 LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple, Deezer로도 보내요. YouTube와 YouTube Music에서는 그 동영상의 가사를 위해 재생 중인 동영상의 ID도 YouTube Music으로 보내요. 연주곡일 가능성을 알아보기 위해 아티스트의 Apple Music ID를 Apple에 보낼 수도 있어요. Spotify, YouTube, YouTube Music에서 노래를 찾기 위해 Android 앱과 같은 ID와 스토어 국가 코드를 Deezer, MusicBrainz, Apple에 보낼 수도 있어요. 앱과 같이, Deezer로 정해지지 않는 TIDAL 아티스트는 아티스트 링크의 주소와 아티스트의 MusicBrainz ID를 MusicBrainz로, 녹음의 ISRC를 최대 세 개 TIDAL로 보내요. 패널에서 번역을 켜면 줄이 Google Translate나 MyMemory로 가요. 브라우저가 사용자의 언어라고 확실히 알아보는 줄은 보내지 않아요. 알아보지 못하는 줄은 사용자의 언어라도 보내요. 라틴 문자는 브라우저에서 만들어져요. 설정은 브라우저에 남고, 개발자에게 아무것도 보내지 않아요."
     ],
     [
       "h2",
