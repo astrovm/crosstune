@@ -155,6 +155,12 @@ fn whats_remembered_is_kept_apart_by_what_tells_items_apart() {
     ] {
         assert_eq!(key("find", target, song, link), expected);
     }
+    // A bar in a name isn't one between two.
+    let named = |title: &str, artist: &str| key("find", None, &Song::new(title, artist), None);
+    assert_eq!(named("A|B", "C"), r"find@32||TRACK|A\|B|C|");
+    assert_eq!(named("A", "B|C"), r"find@32||TRACK|A|B\|C|");
+    assert_ne!(named(r"A\", "B"), named("A", r"\B"));
+    assert_ne!(named(r"A\", "|B"), named(r"A\|", "B"));
 }
 
 #[test]

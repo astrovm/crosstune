@@ -466,9 +466,12 @@ internal class ExactMatcher(
         val album = metadata.album?.takeIf { target == MusicService.YOUTUBE_MUSIC || target == MusicService.YOUTUBE }
             // A disco request already says so above, so each way of writing the album's disco note shares one answer.
             ?.let { "album=${albumKey(it, edition.isNotEmpty())}" }
-        return (listOf("$kind@$version$edition", target?.name.orEmpty(), metadata.type.name, metadata.title, metadata.artist, metadata.url.orEmpty()) +
+        return (listOf("$kind@$version$edition", target?.name.orEmpty(), metadata.type.name, keyPart(metadata.title), keyPart(metadata.artist), metadata.url.orEmpty()) +
             listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey), album, store) + editionKey(target, metadata)).joinToString("|")
     }
+
+    /** A [name] as a part of a cache key, any bar in it told from those between the parts. */
+    private fun keyPart(name: String) = name.replace("\\", "\\\\").replace("|", "\\|")
 
     /**
      * A link's own item, by its service, kind and ID: what's read from a link doesn't always tell two of its items apart, as

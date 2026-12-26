@@ -1304,6 +1304,14 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aBarInANameIsNotTakenForOneBetweenTheTitleAndTheArtist() = runBlocking {
+        respond("""{"data":[{"title":"Love|Hate","artist":{"name":"Band"},"link":"https://www.deezer.com/track/1"},{"title":"Love","artist":{"name":"Hate|Band"},"link":"https://www.deezer.com/track/2"}]}""")
+        val matcher = matcher()
+        assertEquals("https://www.deezer.com/track/1", matcher.find(MusicService.DEEZER, MusicMetadata("Love|Hate", "Band")))
+        assertEquals("https://www.deezer.com/track/2", matcher.find(MusicService.DEEZER, MusicMetadata("Love", "Hate|Band")))
+    }
+
+    @Test
     fun whatWasFoundBeforeTheMatchingChangedIsLookedForAgain() = runBlocking {
         val file = kotlin.io.path.createTempDirectory("lookups").toFile().resolve("lookups.json")
         val cache = LookupCache(file, kotlinx.coroutines.Dispatchers.Unconfined)

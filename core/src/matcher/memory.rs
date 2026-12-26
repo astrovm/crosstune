@@ -301,6 +301,11 @@ fn is_explicit(song: &Song) -> &'static str {
     }
 }
 
+/// A name as a part of what an answer is remembered by, any bar in it told from those between the parts.
+fn named(name: &str) -> String {
+    name.replace('\\', r"\\").replace('|', r"\|")
+}
+
 /// What an answer is remembered by. The link separates items named alike: what's read from one doesn't always tell two of its
 /// service's items apart, as a standard and a deluxe album Apple names alike. The length and YouTube's album separate
 /// recordings as they're learned.
@@ -310,8 +315,8 @@ pub(super) fn key(kind: &str, target: Option<Service>, song: &Song, link: Option
         format!("{kind}@{}{}", match_version(target, song.item, link), disco_note(song)),
         target.map_or("", Service::key).to_string(),
         song.item.path().to_uppercase(),
-        song.title.clone(),
-        song.artist.clone(),
+        named(&song.title),
+        named(&song.artist),
         text(&song.url),
     ];
     parts.extend(link_length(song).map(|length| length.to_string()));
