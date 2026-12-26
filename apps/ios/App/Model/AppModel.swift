@@ -63,7 +63,8 @@ final class AppModel: ObservableObject {
   let choices: Choices
   private let tools: Tools
   private var looking: Task<Void, Never>?
-  private var listening: Task<Void, Never>?
+  /// The newest listen, still there once it's over or told to stop.
+  private(set) var listening: Task<Void, Never>?
   private var saying: Task<Void, Never>?
 
   init(tools: Tools) {

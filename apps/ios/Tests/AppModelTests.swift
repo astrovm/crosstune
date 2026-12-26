@@ -326,7 +326,8 @@ final class AppModelTests: XCTestCase {
     try await Task.sleep(for: .milliseconds(200))
     world.app.listen()
     await until("it's closed") { world.microphone.did == ["open", "close"] }
-    try await Task.sleep(for: .milliseconds(200))
+    // Asking takes a while to get ready, so only its end tells that nothing was asked.
+    await world.app.listening?.value
     XCTAssertEqual(world.phone.asked, 0)
   }
 
