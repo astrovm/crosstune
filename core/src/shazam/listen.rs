@@ -93,6 +93,12 @@ mod tests {
     }
 
     #[test]
+    fn it_first_asks_with_three_seconds() {
+        assert_eq!(listen(&[47_999], false, &["demo"]).1, 0);
+        assert!(is_named(&listen(&[48_000], false, &["demo"]).0[0]));
+    }
+
+    #[test]
     fn with_no_match_it_is_nothing_at_the_end() {
         let steps = [STEP, STEP * 2, STEP * 3, SAMPLES];
         assert_eq!(listen(&steps, false, &["none"; 4]), (vec![None, None, None, Some(Outcome::Nothing)], 4));
