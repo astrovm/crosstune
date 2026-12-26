@@ -131,6 +131,7 @@ impl Finder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::destination::How;
     use crate::destination::named;
     use crate::kept::tests::Paper;
     use crate::languages::Told;
@@ -189,6 +190,18 @@ mod tests {
             web.asked().len() > before
         };
         assert_eq!([0, 0, 29, 2, 1].map(asks), [true, false, false, true, false]);
+    }
+
+    #[test]
+    fn a_song_whose_name_is_another_is_left_for_the_person_to_find() {
+        let column = |text: &str| json!({"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": text}]}}});
+        let row = json!({"musicResponsiveListItemRenderer": {
+            "flexColumns": [column("Fireworks"), column("Band • Album • 3:20")], "playlistItemData": {"videoId": "dQw4w9WgXcQ"},
+        }});
+        let web = web(&[("youtubei/v1/search", json!([row]))]);
+        let item = named(Song { length_ms: Some(200_000), ..Song::new("花火", "Band") });
+        let opening = web.run(finder(&web).opening(Service::YoutubeMusic, &item, None));
+        assert_eq!((opening.url.as_str(), opening.how), ("https://music.youtube.com/search?q=%E8%8A%B1%E7%81%AB%20Band", How::Search));
     }
 
     #[test]

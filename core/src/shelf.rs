@@ -6,20 +6,19 @@ use std::{fs, io};
 
 /// One file, written whole each time.
 pub struct FileShelf {
+    folder: PathBuf,
     path: PathBuf,
 }
 
 impl FileShelf {
     #[must_use]
     pub fn new(folder: &Path, name: &str) -> Self {
-        Self { path: folder.join(name) }
+        Self { folder: folder.to_path_buf(), path: folder.join(name) }
     }
 
     /// Written beside it first, so stopping midway leaves what was there.
     fn replace(&self, text: &str) -> io::Result<()> {
-        if let Some(folder) = self.path.parent() {
-            fs::create_dir_all(folder)?;
-        }
+        fs::create_dir_all(&self.folder)?;
         let new = self.path.with_extension("new");
         fs::write(&new, text)?;
         fs::rename(new, &self.path)

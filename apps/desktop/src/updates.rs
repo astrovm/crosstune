@@ -85,7 +85,7 @@ mod tests {
 
     fn github(status: u16, body: &str) -> GitHub {
         let says = Ok(Answer { status, url: TAGS.to_string(), headers: Vec::new(), body: body.to_string() });
-        GitHub { says, now: 10 * DAY_MS, asked: Mutex::default() }
+        GitHub { says, now: 1_800_000_000_000, asked: Mutex::default() }
     }
 
     fn looked(github: &GitHub, paper: &Paper, installed: &str) -> (Option<String>, u32) {
@@ -100,10 +100,12 @@ mod tests {
         let (mut github, paper) = (github(200, OUT), Paper::default());
         assert_eq!(looked(&github, &paper, "0.9.9"), (Some("0.10.1".to_string()), 1));
         assert_eq!(looked(&github, &paper, "0.10.1"), (None, 1));
-        github.now += DAY_MS;
+        github.now += 86_399_999;
+        assert_eq!(looked(&github, &paper, "0.11.0"), (None, 1));
+        github.now += 1;
         assert_eq!(looked(&github, &paper, "0.11.0"), (None, 2));
         // A clock set back doesn't stop it.
-        github.now -= 2 * DAY_MS;
+        github.now -= 2 * 86_400_000;
         assert_eq!(looked(&github, &paper, "0.9.9").1, 3);
         assert_eq!(page("0.10.1"), "https://github.com/astrovm/crosstune/releases/tag/desktop-0.10.1");
     }

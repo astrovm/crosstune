@@ -360,6 +360,7 @@ fn a_service_without_it_offers_the_rest(cx: &mut TestAppContext) {
     app.settle(cx);
     // Another service is asked for from the menu, and opens by itself.
     app.click("more", cx);
+    assert_eq!(app.marked(&["Deezer", "Qobuz", "Spotify", "TIDAL"], cx), ["TIDAL"]);
     app.pick("Deezer", cx);
     assert_eq!(cx.opened_url().as_deref(), Some("https://www.deezer.com/album/7"));
     app.click("back", cx);
