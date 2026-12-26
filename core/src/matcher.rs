@@ -54,7 +54,7 @@ const PLAYER_VERSION: &str = "2.20240101.00.00";
 mod versions {
     /// The latest that applies to every kind of answer.
     pub(super) const BASE: u32 = 32;
-    pub(super) const YOUTUBE_SEARCH: u32 = 39;
+    pub(super) const YOUTUBE_SEARCH: u32 = 40;
     /// A Spotify track from before the audio preference can point to the music video.
     pub(super) const SPOTIFY_AUDIO: u32 = 33;
     pub(super) const BARCODE_ALBUM: u32 = 35;

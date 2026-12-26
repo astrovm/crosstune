@@ -131,7 +131,7 @@ fn whats_remembered_is_kept_apart_by_what_tells_items_apart() {
     let artist = Song::of(ItemType::Artist, "Band", "");
     let disco = song("Song (Disco Version)");
     for (target, song, link, expected) in [
-        (Some(Service::YoutubeMusic), &track, None, "find@39|YOUTUBE_MUSIC|TRACK|Song|Band|https://x|1000|album=thealbum"),
+        (Some(Service::YoutubeMusic), &track, None, "find@40|YOUTUBE_MUSIC|TRACK|Song|Band|https://x|1000|album=thealbum"),
         (Some(Service::Qobuz), &track, None, "find@32|QOBUZ|TRACK|Song|Band|https://x|1000"),
         (Some(Service::Spotify), &track, None, "find@33|SPOTIFY|TRACK|Song|Band|https://x|1000|edition|false|CODE|The Album"),
         (Some(Service::Tidal), &track, None, "find@32|TIDAL|TRACK|Song|Band|https://x|1000|edition|false|CODE"),
@@ -312,7 +312,7 @@ fn a_lists_covers_are_heard_as_they_are_found() {
 #[test]
 fn a_queue_plays_what_the_song_was_opened_with() {
     let paper = Paper::saying(
-        r#"[["find@39|YOUTUBE_MUSIC|TRACK|Kept|Band|","https://music.youtube.com/watch?v=dQw4w9WgXcQ"],["find@39|YOUTUBE_MUSIC|TRACK|For now|Band|","{\"url\":\"https://music.youtube.com/watch?v=4NRXx6U8ABQ\"}"]]"#,
+        r#"[["find@40|YOUTUBE_MUSIC|TRACK|Kept|Band|","https://music.youtube.com/watch?v=dQw4w9WgXcQ"],["find@40|YOUTUBE_MUSIC|TRACK|For now|Band|","{\"url\":\"https://music.youtube.com/watch?v=4NRXx6U8ABQ\"}"]]"#,
     );
     let web = Replay::answering(0, |_| Err(Trouble::Network));
     let matcher = matcher(&web).remembering(Some(paper), 0);

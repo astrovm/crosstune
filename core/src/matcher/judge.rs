@@ -116,7 +116,7 @@ pub(super) struct Asked<'a> {
 
 impl<'a> Asked<'a> {
     pub(super) fn of(song: &'a Song, guide: &'a dyn Guide) -> Self {
-        Self { song, length: link_length(song), disco: Disco::of(song), recording: Recording::of(&song.title), guide }
+        Self { song, length: link_length(song), disco: Disco::of(song), recording: Recording::of_link(song), guide }
     }
 
     /// Whether a row is as long as the link, to the second. A displayed second is rounded, unlike the source's length. An

@@ -2340,6 +2340,38 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aSongOpensAsTheTakeItsAlbumSaysItIs() {
+        // Apple Music and Deezer name a concert's songs plainly, and only their album "(Live)". The studio song has the same name,
+        // and an instrumental lasts as long as the sung one, so neither its name nor its length tells them apart.
+        val studio = youTubeMusicRow("Song", "Artist • Hits • 1:30", videoId = "studio00000")
+        fun opens(album: String, vararg rows: String, service: MusicService = MusicService.YOUTUBE_MUSIC): String? {
+            namesAndTabs(songs = rows.toList(), apple = mapOf("US" to appleSong("Song", "Artist", 90_000, album = album)))
+            return runBlocking { matcher("US").find(service, MusicMetadata("Song", "Artist", album = album, lengthMs = 90_000)) }
+        }
+        val own = "https://music.youtube.com/watch?v=take0000000"
+        for ((album, title, itsAlbum) in listOf(
+            Triple("Hits (Live)", "Song", "Hits (Live)"), Triple("Hits (Live)", "Song (Live)", "Hits"), Triple("Hits (Live)", "Song (Live)", "Best"),
+            Triple("Miles de Voces en Vivo (Live)", "Song (En Vivo)", "Miles de Voces"), Triple("Live at Budokan", "Song (Live at Budokan)", "Budokan"),
+            Triple("Hits (MTV Unplugged)", "Song (Live)", "Best"), Triple("Hits (MTV Unplugged)", "Song (Unplugged)", "Best"),
+            Triple("Hits (Instrumental)", "Song", "Hits (Instrumental)"), Triple("Hits (Instrumental)", "Song (Instrumental)", "Hits"),
+            Triple("Hits (Karaoke Version)", "Song (Karaoke Version)", "Best"), Triple("Hits (Acoustic)", "Song (Acoustic)", "Best"),
+            Triple("Hits (Acoustic)", "Song", "Best (Acoustic)"), Triple("Hits (Remixes)", "Song", "Hits (Remixes)")
+        )) {
+            val take = youTubeMusicRow(title, "Artist • $itsAlbum • 1:30", videoId = "take0000000")
+            assertEquals("$album, $title", listOf(own, own, own), listOf(opens(album, take), opens(album, take, studio), opens(album, studio, take)))
+            assertEquals("https://www.youtube.com/watch?v=take0000000", opens(album, studio, take, service = MusicService.YOUTUBE))
+        }
+        // With only the studio song there, or another take, it's searched for.
+        val remix = youTubeMusicRow("Song (Remix)", "Artist • Best • 1:30", videoId = "remix000000")
+        for (album in listOf("Hits (Live)", "Live at Budokan", "Hits (MTV Unplugged)", "Hits (Instrumental)", "Hits (Acoustic)", "Hits (Karaoke Version)")) {
+            assertEquals(album, listOf(null, null, null), listOf(opens(album, studio), opens(album, remix), opens(album, studio, remix)))
+        }
+        // An album that says no take, or a title that says one itself, changes nothing.
+        val hits = "https://music.youtube.com/watch?v=studio00000"
+        assertEquals(hits, opens("Hits (Deluxe)", studio, youTubeMusicRow("Song (Live)", "Artist • Best • 1:30", videoId = "take0000000")))
+    }
+
+    @Test
     fun aSingleNamedAfterItsLiveWordSongIsNoLiveAlbum() = runBlocking {
         // "Live" on "Live" is a single named after its song, not a live album: it opens as the single "Song" on "Song" does,
         // by the album the link or Apple names, else by its place. A title in wide letters, "ＬＩＶＥ", or with a sign, "Live™", is the same name.

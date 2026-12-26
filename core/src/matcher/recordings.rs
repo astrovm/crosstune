@@ -3,7 +3,7 @@
 use super::rows::{Row, part_on_album};
 use super::same::{album_key, disco_album_key, is_same_recording_length, link_length};
 use crate::Song;
-use crate::names::{bare_title, narrow_name, same, with_guests, without_edition_tag};
+use crate::names::{bare_title, narrow_name, same, same_version, with_guests, without_edition_tag};
 use crate::notes::word_list;
 use crate::services::ItemType;
 use crate::takes::{
@@ -247,6 +247,11 @@ pub(super) struct Recording {
     title: String,
     /// A live remix asks for both labels. Neither the concert alone nor a different live arrangement will do.
     arrangement: Option<BTreeSet<Take>>,
+    /// The takes only the link's album says it is: "Song" on "Hits (Live)". The studio recording has the same name, and often lasts
+    /// as long, so a row has to say one of them, by its name or its album.
+    on_album: BTreeSet<Take>,
+    /// That album's name. An unplugged concert is a live one, whichever it says.
+    album: String,
 }
 
 /// Whether a row says it's this part of the song, by its name or its album, or a video by any of its names.
@@ -266,7 +271,28 @@ pub(super) fn live_arrangement(title: &str) -> Option<BTreeSet<Take>> {
 impl Recording {
     pub(super) fn of(title: &str) -> Self {
         let title = trim(title);
-        Self { live: live_at_end(title), part: numbered_part(title), title: normalize(title), arrangement: live_arrangement(title) }
+        let (live, part, arrangement) = (live_at_end(title), numbered_part(title), live_arrangement(title));
+        Self { live, part, title: normalize(title), arrangement, on_album: BTreeSet::new(), album: String::new() }
+    }
+
+    /// The same, with what the link's album says when its title says nothing.
+    pub(super) fn of_link(song: &Song) -> Self {
+        let named = Self::of(&song.title);
+        let Some(album) = song.album.as_ref().filter(|_| !says_take(&song.title)) else { return named };
+        let on_album = takes_of_album(album, &song.title, &song.artist);
+        let concert = if on_album.contains(&Take::Live) { " Live Unplugged" } else { "" };
+        Self { on_album, album: format!("{album}{concert}"), ..named }
+    }
+
+    /// Whether a title says what only the link's album does: "Song (Live)" for "Song" on "Hits (Live)".
+    pub(super) fn is_titled_as_the_album(&self, song: &Song, title: &str) -> bool {
+        !self.on_album.is_empty() && same_version(title, &song.title, &self.album)
+    }
+
+    /// Whether a name or its album says a take the link's album does, when only that says one.
+    fn is_the_albums_take(&self, name: &str, album: &str, artist: &str) -> bool {
+        let is_said = |take: &Take| names_take(name, *take) || takes_of_album(album, name, artist).contains(take);
+        self.on_album.is_empty() || self.on_album.iter().any(is_said)
     }
 
     /// Whether a name and its album say no new performance the link doesn't.
@@ -284,6 +310,7 @@ impl Recording {
             && self.is_no_rerecording(full, album)
             && is_the_part
             && (!self.live || says_live(name) || is_live_album(album, name, artist))
+            && self.is_the_albums_take(name, album, artist)
     }
 
     pub(super) fn is_row(&self, row: &Row) -> bool {

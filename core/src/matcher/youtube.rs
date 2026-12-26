@@ -128,7 +128,8 @@ impl Search {
                 return matches_loosely(song, title, row.artist(), row.length);
             }
             let artist = if row.artist().is_empty() { &named } else { row.artist() };
-            is_titled(song, title, row.album()) && is_by_the_artist(song, artist, row.length)
+            (is_titled(song, title, row.album()) || asked.recording.is_titled_as_the_album(song, title))
+                && is_by_the_artist(song, artist, row.length)
         };
         let matching = |loose, other_label| rows.iter().filter(|row| is_it(row, loose, other_label)).collect::<Vec<&Row>>();
         // An exact match anywhere in the results beats a close one at the top.
