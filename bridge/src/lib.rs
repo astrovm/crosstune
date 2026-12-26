@@ -13,11 +13,13 @@ use crosstune_core::Song;
 use crosstune_core::destination::{Opening, named};
 use crosstune_core::finder::{Device, Finder, Found as Item};
 use crosstune_core::languages::{TRANSLATED_INTO, target_for};
+use crosstune_core::links::parse;
 use crosstune_core::lyrics::{FirstLook, Lyrics};
 use crosstune_core::pages::Failure;
+use crosstune_core::players::{names_no_song, session_song};
 use crosstune_core::resolver::Resolved;
 use crosstune_core::services::Service;
-use crosstune_core::shazam::{Heard, Listen, Outcome};
+use crosstune_core::shazam::{Heard, Listen, Outcome, SAMPLE_RATE, SAMPLES};
 use crosstune_core::shelf::FileShelf;
 use crosstune_core::translation::Translation;
 use futures_util::lock::Mutex;
@@ -138,6 +140,12 @@ impl Listening {
     }
 }
 
+/// How many seconds of sound a song is named by, at most.
+#[uniffi::export]
+pub fn seconds_to_hear() -> f64 {
+    SAMPLES as f64 / SAMPLE_RATE as f64
+}
+
 /// A song known by its name, to find where it opens.
 #[uniffi::export]
 pub fn item_of(song: Song) -> Resolved {
@@ -148,6 +156,18 @@ pub fn item_of(song: Song) -> Resolved {
 #[uniffi::export]
 pub fn song_named(title: &str, artist: &str) -> Song {
     Song::new(title, artist)
+}
+
+/// The song a player says it plays, or none for anything else, as an ad or a radio's name.
+#[uniffi::export]
+pub fn song_played(title: &str, artist: &str) -> Option<Song> {
+    session_song(title, artist).filter(|_| !names_no_song(title, artist))
+}
+
+/// Whether a text is a link to something that can be found, rather than a song's name.
+#[uniffi::export]
+pub fn is_link(text: &str) -> bool {
+    parse(text).is_some()
 }
 
 /// Every service, in the order they're shown.
