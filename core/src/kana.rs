@@ -78,6 +78,11 @@ pub(crate) fn is_kana(letter: char) -> bool {
     matches!(letter, 'ぁ'..='ゟ' | '゠'..='ヿ' | 'ｦ'..='ﾝ')
 }
 
+/// Whether `letter` is one Chinese writes and Japanese shares.
+pub(crate) fn is_han(letter: char) -> bool {
+    matches!(letter, '一'..='鿿' | '㐀'..='䶿' | '々')
+}
+
 fn is_kana_letter(letter: char) -> bool {
     is_kana(letter) && is_letter(letter) && letter != 'ｰ'
 }

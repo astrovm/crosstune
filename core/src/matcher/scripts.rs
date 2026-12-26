@@ -4,7 +4,7 @@ use super::Guide;
 use super::judge::Judge;
 use super::rows::Row;
 use super::same::{SHOWN_MS, is_in_another_script, within};
-use crate::kana::is_kana;
+use crate::kana::{is_han, is_kana};
 use crate::names::{as_china_writes, bare_title, same};
 use crate::notes::word_list;
 use crate::text::{is_blank, is_letter, length, narrow, normalize, trim};
@@ -45,10 +45,6 @@ static JAPANS_FORMS: LazyLock<HashMap<char, char>> = LazyLock::new(|| {
     let old = pairs(old).into_iter().map(|(old, new)| (simplified(old), new));
     old.chain(pairs(chinas)).collect()
 });
-
-fn is_han(letter: char) -> bool {
-    matches!(letter, '一'..='鿿' | '㐀'..='䶿' | '々')
-}
 
 fn is_katakana(letter: char) -> bool {
     matches!(letter, '\u{30a0}'..='\u{30ff}')

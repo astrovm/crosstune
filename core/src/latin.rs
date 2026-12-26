@@ -2,9 +2,9 @@
 //! out here, so nothing is sent. Japanese and Chinese need dictionaries, which only the Android app has.
 
 mod cyrillic;
-mod korean;
 
-use crate::kana::is_kana;
+use crate::hangul::{is_hangul, romaja};
+use crate::kana::{is_han, is_kana};
 use crate::text::{is_letter, is_name_letter};
 
 /// A script that can be written in Latin letters here.
@@ -12,14 +12,6 @@ use crate::text::{is_letter, is_name_letter};
 pub enum Script {
     Korean,
     Cyrillic,
-}
-
-fn is_hangul(letter: char) -> bool {
-    matches!(letter, '가'..='힣' | 'ᄀ'..='ᇿ' | '㄰'..='㆏')
-}
-
-fn is_han(letter: char) -> bool {
-    matches!(letter, '一'..='鿿' | '㐀'..='䶿' | '々')
 }
 
 /// The script a song's lines are in, when it can be written in Latin letters here: Korean for any Hangul, and Cyrillic when most
@@ -43,7 +35,7 @@ pub fn script_of(lines: &[String]) -> Option<Script> {
 #[must_use]
 pub fn latin_line(line: &str, script: Script) -> Option<String> {
     let latin = match script {
-        Script::Korean => korean::romaja(line),
+        Script::Korean => romaja(line),
         Script::Cyrillic => cyrillic::in_latin(line),
     };
     let letters = |text: &str| text.chars().filter(|letter| is_name_letter(*letter)).collect::<String>().to_lowercase();

@@ -1,7 +1,7 @@
 //! What script words are in, and words in Latin letters that are another language's, read out.
 
 use crate::hangul::is_hangul;
-use crate::kana::is_kana;
+use crate::kana::{is_han, is_kana};
 use crate::pattern::{Pattern, pattern};
 use crate::text::is_blank;
 use std::collections::HashMap;
@@ -13,10 +13,6 @@ pub enum Script {
     Japanese,
     Chinese,
     Korean,
-}
-
-fn is_han(letter: char) -> bool {
-    matches!(letter, '一'..='鿿' | '㐀'..='䶿' | '々')
 }
 
 /// The script `lines` are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does.
