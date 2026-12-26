@@ -190,7 +190,8 @@ fn an_app_always_gets_somewhere_to_open() {
 #[test]
 fn a_set_with_no_songs_listed_opens_as_the_album_it_may_be() {
     let link = crate::links::link_for("https://soundcloud.com/band/sets/record");
-    let album = json!([{"collectionName": "Record", "artistName": "Band", "collectionViewUrl": "https://music.apple.com/us/album/record/7?uo=4"}]);
+    let album =
+        json!([{"collectionName": "Record", "artistName": "Band", "collectionViewUrl": "https://music.apple.com/us/album/record/7?uo=4"}]);
     let open = |song: Song, service| {
         let item = Resolved { song, link: link.clone(), url: "https://soundcloud.com/band/sets/record".to_string() };
         let web = web(&[apple(&album)]);
