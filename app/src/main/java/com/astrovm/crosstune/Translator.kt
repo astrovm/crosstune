@@ -173,8 +173,19 @@ internal class Translator(
         // Out of the day's translations, it says so with a status other than 200, and "translates" into that notice.
         if (json.optInt("responseStatus") != 200 || json.optBoolean("quotaFinished")) return null
         val translated = json.getJSONObject("responseData").opt("translatedText") as? String ?: return null
-        // Whatever follows a "<" would go with it, as if in a tag that never ends: "Te <3" would be "Te".
-        return translated.split("\n").map { HtmlCompat.fromHtml(it.replace(looseBracket, "&lt;"), HtmlCompat.FROM_HTML_MODE_LEGACY).toString().trim() }
+        return translated.split("\n").map { HtmlCompat.fromHtml(withLooseBrackets(it), HtmlCompat.FROM_HTML_MODE_LEGACY).toString().trim() }
+    }
+
+    /**
+     * [row] of a page with each "<" that starts no tag written out: whatever follows one would go
+     * with it, as if in a tag that never ends, so "Te <3" would be read as "Te".
+     */
+    private fun withLooseBrackets(row: String): String {
+        val parts = row.split('<')
+        return parts.drop(1).fold(parts.first()) { text, part ->
+            val startsTag = part.removePrefix("/").take(1).hasLatin() && '>' in part
+            text + (if (startsTag) "<" else "&lt;") + part
+        }
     }
 
     /**
@@ -223,9 +234,6 @@ internal class Translator(
         private const val ENGLISH = "en"
         /** Letters Yoruba writes and English doesn't, e.g. "ọmọ", "ṣé". */
         private val yorubaLetters = phoneRegex("[ẹọṣẸỌṢ]")
-
-        /** A "<" that starts no tag. */
-        private val looseBracket = phoneRegex("<(?!/?[a-zA-Z][^<>]*>)")
 
         /** The last of the letters English borrows, as in café and Pérignon. */
         private const val LATIN_1 = 0xFF
