@@ -10,10 +10,16 @@ protocol Shelf {
 
 /// A file of the app's own.
 struct FileShelf: Shelf {
+  /// Far more than settings ever take.
+  private static let mostBytes = 64 * 1024
+
   let file: URL
 
+  /// Nothing for a longer file, which is only read as far as it takes to tell.
   func read() -> Data? {
-    try? Data(contentsOf: file)
+    guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+    guard let kept = try? handle.read(upToCount: Self.mostBytes + 1), kept.count <= Self.mostBytes else { return nil }
+    return kept
   }
 
   /// What can't be kept is only for now.
