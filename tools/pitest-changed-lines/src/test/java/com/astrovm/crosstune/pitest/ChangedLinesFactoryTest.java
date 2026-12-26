@@ -750,13 +750,13 @@ public class ChangedLinesFactoryTest {
         String file = "ExactMatcher.kt";
         String boundary = "changed conditional boundary";
         String negated = "negated conditional";
-        for (int line : new int[] {3760}) {
+        for (int line : new int[] {3762}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "anotherScriptSong", boundary), line)));
             assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "anotherScriptSong", negated), line)));
         }
         // The length check a line above is a real bound.
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "anotherScriptSong", boundary), 3759)));
-        for (int line : new int[] {3974}) {
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "anotherScriptSong", boundary), 3761)));
+        for (int line : new int[] {3976}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "titleIn", boundary), line)));
             assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "titleIn", negated), line)));
         }
@@ -785,10 +785,10 @@ public class ChangedLinesFactoryTest {
         }
         assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "deezerSongRow", boundary), 2600)));
         String emptyList = "replaced return value with Collections.emptyList for " + matcher + "::deezerNames";
-        for (int line : new int[] {3511}) {
+        for (int line : new int[] {3513}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "deezerNames", emptyList), line)));
         }
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "deezerNames", emptyList), 3512)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "deezerNames", emptyList), 3514)));
         for (int line : new int[] {3215}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "beforeTrailingWord", boundary), line)));
             assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "beforeTrailingWord", negated), line)));
@@ -801,16 +801,16 @@ public class ChangedLinesFactoryTest {
         // Its other returns stay in scope.
         assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "knownVideoFitsSource", fits), 2078)));
         // Another class of the file, and another method of the class, keep the same mutants.
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher + "$Names", file, "titleIn", boundary), 3974)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "videoTitleMatches", boundary), 3974)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher + "$Names", file, "titleIn", boundary), 3976)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "videoTitleMatches", boundary), 3976)));
         String blank = "replaced return value with \"\" for " + matcher + "::withoutLatinCredit";
-        for (int line : new int[] {3823, 3824, 3826}) {
+        for (int line : new int[] {3825, 3826, 3828}) {
             assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", blank), line)));
         }
-        assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", boundary), 3823)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", negated), 3823)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", boundary), 3825)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", negated), 3825)));
         // The credit cut off is a real answer: MatcherCasesTest's spellings with a guest or a theme catch it.
-        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", blank), 3829)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", blank), 3831)));
     }
 
     @Test

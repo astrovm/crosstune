@@ -190,6 +190,14 @@ fn find_what_the_app_finds(name: &str) -> std::io::Result<()> {
         });
         let found = found(scene, web, &told).unwrap_or_else(|| "not a lookup".into());
         let unread = std::mem::take(&mut *told.unread.lock().unwrap_or_else(PoisonError::into_inner));
-        if unread.is_empty() { found } else { json!({"not in readings.tsv.gz": unread}) }
+        // A song for whoever picks to choose from is a guess the app didn't make, though no one picked it here.
+        let guesses: Vec<String> = web.unheard().into_iter().filter(|question| question.starts_with("pick ")).collect();
+        if !unread.is_empty() {
+            json!({"not in readings.tsv.gz": unread})
+        } else if !guesses.is_empty() {
+            json!({"found": found, "never picked from": guesses})
+        } else {
+            found
+        }
     })
 }

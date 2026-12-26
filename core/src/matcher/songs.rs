@@ -788,6 +788,11 @@ mod tests {
         judged("Love: Live", Names { titles: vec!["Love".to_string()], ..Names::default() }, |judge| {
             assert!(!judge.has_a_sure_own_video(&[&video("Love", "Band")]));
         });
+        // Nor of one only the link says is live.
+        let live = Edition { length: 200 * SECOND, live: true };
+        judged("Love", Names { linked_edition: Some(live), ..Names::default() }, |judge| {
+            assert!(!judge.has_a_sure_own_video(&[&video("Love", "Band")]));
+        });
     }
 
     #[test]

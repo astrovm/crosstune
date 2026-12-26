@@ -120,13 +120,13 @@ ExactMatcher.kt:2667-2670 ExactMatcher::equivalentAlbumReleases	2667	replaced re
 ExactMatcher.kt:2667-2670 ExactMatcher::equivalentAlbumReleases	2670	changed conditional boundary	1
 ExactMatcher.kt:3150-3150 ExactMatcher::pickedFrom	3150	changed conditional boundary	1
 ExactMatcher.kt:3215-3215 ExactMatcher::beforeTrailingWord	3215	changed conditional boundary	1
-ExactMatcher.kt:3511-3511 ExactMatcher::deezerNames	3511	replaced return value with Collections.emptyList for com/astrovm/crosstune/ExactMatcher::deezerNames	1
-ExactMatcher.kt:3760-3760 ExactMatcher::anotherScriptSong	3760	changed conditional boundary	1
-ExactMatcher.kt:3823-3826 ExactMatcher::withoutLatinCredit	3823	changed conditional boundary	1
-ExactMatcher.kt:3823-3826 ExactMatcher::withoutLatinCredit	3823	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3823-3826 ExactMatcher::withoutLatinCredit	3824	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3823-3826 ExactMatcher::withoutLatinCredit	3826	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3974-3974 ExactMatcher::titleIn	3974	changed conditional boundary	1
+ExactMatcher.kt:3513-3513 ExactMatcher::deezerNames	3513	replaced return value with Collections.emptyList for com/astrovm/crosstune/ExactMatcher::deezerNames	1
+ExactMatcher.kt:3762-3762 ExactMatcher::anotherScriptSong	3762	changed conditional boundary	1
+ExactMatcher.kt:3825-3828 ExactMatcher::withoutLatinCredit	3825	changed conditional boundary	1
+ExactMatcher.kt:3825-3828 ExactMatcher::withoutLatinCredit	3825	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3825-3828 ExactMatcher::withoutLatinCredit	3826	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3825-3828 ExactMatcher::withoutLatinCredit	3828	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3976-3976 ExactMatcher::titleIn	3976	changed conditional boundary	1
 Feedback.kt:410-410 ComposableSingletons$FeedbackKt::lambda_1839583395$lambda$0	410	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 Feedback.kt:534-535 FeedbackKt::SendDialog$lambda$2$1	534	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 Feedback.kt:534-535 FeedbackKt::SendDialog$lambda$2$1	535	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1

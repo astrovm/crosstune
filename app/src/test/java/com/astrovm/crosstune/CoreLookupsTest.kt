@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -206,7 +207,10 @@ class CoreLookupsTest {
         val differ = written.zip(plays(scene)).mapNotNull { (one, played) ->
             val given = JSONObject(played.getJSONObject("given").toString())
                 .put("ask", played.getString("ask")).put("is_timed", played.optBoolean("is_timed"))
-            val found = runBlocking { play(given, Web(played), Told(played)) } ?: JSONObject.NULL
+            val told = Told(played)
+            val answer = runBlocking { play(given, Web(played), told) } ?: JSONObject.NULL
+            // A song for whoever picks to choose from is a guess the scene doesn't have, though no one picked it here.
+            val found = if (told.neverPicked.isEmpty()) answer else JSONObject().put("found", answer).put("never picked from", JSONArray(told.neverPicked))
             val said = played.get("said")
             if (sorted(found) == sorted(said)) return@mapNotNull null
             one.put("said", found)
@@ -274,12 +278,18 @@ class CoreLookupsTest {
     private class Told(scene: JSONObject) {
         private val answers = scene.getJSONArray("told").objects().groupByTo(HashMap()) { it.getString("what") to sorted(it.opt("asked")) }
 
+        /** What whoever picks was asked and the scene doesn't have. */
+        val neverPicked = CopyOnWriteArrayList<String>()
+
         fun has(what: String, asked: Any): Boolean = what to sorted(asked) in answers
 
         /** The answer when it comes, or null for a question the scene doesn't have too. */
         suspend fun known(what: String, asked: Any): Any? {
             val heard = synchronized(answers) {
-                val told = answers[what to sorted(asked)] ?: return null
+                val told = answers[what to sorted(asked)] ?: run {
+                    if (what == "pick") neverPicked += asked.toString()
+                    return null
+                }
                 if (told.size > 1) told.removeAt(0) else told.first()
             }
             if (heard.optBoolean("never")) awaitCancellation()

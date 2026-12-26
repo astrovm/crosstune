@@ -2929,7 +2929,7 @@ internal class ExactMatcher(
     private fun requestedRecording(link: MusicMetadata): RequestedRecording {
         val named = requestedRecording(link.title)
         val album = link.album?.takeIf { !saysATake(link.title) } ?: return named
-        val onAlbum = takesOf(album, link.title, link.artist) - Takes.looseTakes(link.title)
+        val onAlbum = allTakesOf(album, link.title, link.artist) - Takes.looseTakes(link.title)
         val words = onAlbum.mapNotNull(SAID_OF_A_SONG::get).joinToString("")
         return RequestedRecording(named.live, named.part, named.title, named.arrangement, onAlbum, album + words)
     }
@@ -2948,7 +2948,7 @@ internal class ExactMatcher(
      */
     private fun isTheAlbumsTake(wanted: RequestedRecording, name: String, album: String, artist: String): Boolean {
         if (wanted.onAlbum.isEmpty()) return true
-        val theirs = takesOf(album, name, artist)
+        val theirs = allTakesOf(album, name, artist)
         fun isSaid(take: Takes.Take) = namesTake(name, take) || take in theirs
         val (concert, others) = wanted.onAlbum.partition { it in OF_A_CONCERT }
         val more = theirs - wanted.onAlbum - if (concert.isEmpty()) emptySet() else OF_A_CONCERT
@@ -3382,16 +3382,18 @@ internal class ExactMatcher(
      * The takes [album] says its songs are: live, by its name or a tag, or karaoke, a remix or another, by a tag. An
      * unplugged concert is both live and acoustic, as its rows may be tagged "(Live)", "(Unplugged)" or "(アンプラグド)".
      */
-    private fun takesOf(album: String, title: String, artist: String): Set<Takes.Take> {
-        val others = Takes.albumVersions(album)
-        // One of another take too says so by a tag alone: "Hits (Live) (Instrumental)".
-        val isLiveToo = others.isNotEmpty() && Takes.Take.LIVE in Takes.takesInTags(album, includeUnclearLive = false)
-        return others + setOfNotNull(
-            Takes.Take.LIVE.takeIf { isLiveToo || liveAlbum(album, title, artist) || Takes.saysLiveOnAlbum(album) },
-            Takes.Take.ACOUSTIC.takeIf { Takes.namesUnpluggedShow(album.trim(), artist) ||
-                Takes.saysLiveOnAlbum(album) && Takes.Take.ACOUSTIC in Takes.takesInTags(album) }
-        )
-    }
+    private fun takesOf(album: String, title: String, artist: String): Set<Takes.Take> = Takes.albumVersions(album) + setOfNotNull(
+        Takes.Take.LIVE.takeIf { liveAlbum(album, title, artist) || Takes.saysLiveOnAlbum(album) },
+        Takes.Take.ACOUSTIC.takeIf { Takes.namesUnpluggedShow(album.trim(), artist) ||
+            Takes.saysLiveOnAlbum(album) && Takes.Take.ACOUSTIC in Takes.takesInTags(album) }
+    )
+
+    /**
+     * [takesOf], and live too when a tag says so beside another take, as "Hits (Live) (Instrumental)" does. Elsewhere a live remix
+     * is a remix, so a store's album of them excuses no live row.
+     */
+    private fun allTakesOf(album: String, title: String, artist: String): Set<Takes.Take> =
+        takesOf(album, title, artist) + Takes.takesInTags(album, includeUnclearLive = false).filter { it == Takes.Take.LIVE }
 
     private fun primaryEdition(metadata: MusicMetadata, found: AppleSong?): LinkedEdition? {
         val song = found?.song ?: return null

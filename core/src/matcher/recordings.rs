@@ -61,14 +61,20 @@ pub(super) fn is_live_release(album: &str, title: &str, artist: &str) -> bool {
 pub(super) fn takes_of_album(album: &str, title: &str, artist: &str) -> BTreeSet<Take> {
     let mut takes = album_versions(album);
     let is_live_on_album = says_live_on_album(album);
-    // One of another take too says so by a tag alone: "Hits (Live) (Instrumental)".
-    let is_live_too = || !takes.is_empty() && in_tags(album, false).contains(&Take::Live);
-    if is_live_on_album || is_live_too() || is_live_album(album, title, artist) {
+    if is_live_on_album || is_live_album(album, title, artist) {
         takes.insert(Take::Live);
     }
     if names_unplugged_show(trim(album), artist) || is_live_on_album && in_tags(album, true).contains(&Take::Acoustic) {
         takes.insert(Take::Acoustic);
     }
+    takes
+}
+
+/// The same, and live too when a tag says so beside another take, as "Hits (Live) (Instrumental)" does. Elsewhere a live remix is a
+/// remix, so a store's album of them excuses no live row.
+fn all_takes_of_album(album: &str, title: &str, artist: &str) -> BTreeSet<Take> {
+    let mut takes = takes_of_album(album, title, artist);
+    takes.extend(in_tags(album, false).into_iter().filter(|take| *take == Take::Live));
     takes
 }
 
@@ -345,7 +351,7 @@ impl Recording {
         let named = Self::of(&song.title);
         let Some(album) = song.album.as_ref().filter(|_| !says_a_take(&song.title)) else { return named };
         let said = loose(&song.title);
-        let on_album: BTreeSet<Take> = takes_of_album(album, &song.title, &song.artist).difference(&said).copied().collect();
+        let on_album: BTreeSet<Take> = all_takes_of_album(album, &song.title, &song.artist).difference(&said).copied().collect();
         let words = on_album.iter().filter_map(|take| Some(SAID_OF_A_SONG.iter().find(|(said, _)| said == take)?.1));
         let album = std::iter::once(album.as_str()).chain(words).collect();
         Self { on_album, album, ..named }
@@ -368,7 +374,7 @@ impl Recording {
         if self.on_album.is_empty() {
             return true;
         }
-        let theirs = takes_of_album(album, name, artist);
+        let theirs = all_takes_of_album(album, name, artist);
         let is_said = |take: &&Take| names_take(name, **take) || theirs.contains(take);
         let (concert, others): (Vec<&Take>, Vec<&Take>) = self.on_album.iter().partition(|take| OF_A_CONCERT.contains(take));
         let mut more = theirs.difference(&self.on_album).filter(|take| concert.is_empty() || !OF_A_CONCERT.contains(take));

@@ -256,6 +256,8 @@ fn a_device_with_no_network_doesnt_wait_for_a_busy_lrclib() {
     let kept = Song { length_ms: Some(320_000), ..song() };
     let offline = Finder::new(Arc::new(Offline(web.clone())), Arc::new(NoGuide), "test").remembering(Arc::new(Paper::default()));
     offline.keep(&kept, &Lyrics::Found(Found { words: "Kept".to_string(), ..Found::default() }));
+    // Those kept are another recording's, which are only shown as no one answers.
+    assert!(offline.is_kept(&kept) && !offline.is_kept(&song()));
     assert_eq!(words(&web.run(offline.lyrics_of(&song()))), Some("Kept"));
     assert_eq!(web.now_ms(), 0);
 }
@@ -334,6 +336,29 @@ fn words_found_before_the_time_runs_out_are_shown() {
     let late = late.waiting(Waits { total_ms: 900, ..Waits::default() });
     let first = web.run(late.first_look(&song()));
     assert_eq!((words(&first.lyrics), web.now_ms()), (Some("First line of it\nSecond line of it"), 900));
+}
+
+#[test]
+fn words_for_another_take_are_shown_when_a_busy_lrclib_may_have_this_ones() {
+    // With no length to go by, NetEase's first is found; then the store says the song is as long as its other one, with no words.
+    let recording = json!({"trackId": 7, "trackName": "Song", "artistName": "Band", "trackTimeMillis": 200_000});
+    let copies = [(1, 260_000), (2, 200_000)].map(|(id, length_ms)| {
+        json!({"id": id, "name": "Song", "duration": length_ms, "artists": [{"name": "Band"}], "album": {"name": "Album"}})
+    });
+    let looked = |lrclib: u16| {
+        let (recording, copies) = (recording.clone(), copies.clone());
+        let web = Replay::answering(0, move |request| match &request.url {
+            url if url.contains("itunes.apple.com/search") => answer(200, &json!({"results": [recording]}).to_string(), &[]),
+            url if url.contains("music.163.com/api/search") => answer(200, &json!({"result": {"songs": copies}}).to_string(), &[]),
+            url if url.contains("music.163.com/api/song/lyric") && url.contains("id=1&") => {
+                answer(200, &json!({"lrc": {"lyric": TIMED}}).to_string(), &[])
+            }
+            _ => nowhere_else(request, || answer(lrclib, "[]", &[])),
+        });
+        web.run(finder(&web).lyrics_of(&Song::new("Song", "Band")))
+    };
+    assert_eq!(words(&looked(503)), Some("First line of it\nSecond line of it"));
+    assert_eq!(looked(200), Lyrics::None);
 }
 
 #[test]
