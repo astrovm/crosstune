@@ -602,6 +602,10 @@ pub mod tests {
             of("long".into(), "far".into(), Array::from(vec![1_i64]).into()),
             (None, None, String::new())
         );
+        assert_eq!(
+            of(f64::INFINITY.into(), 1_000_000.0.into(), "One".into()),
+            (None, Some(1_000), "One".into())
+        );
         // Chrome says 0 for a song it doesn't know the length of.
         assert_eq!(
             of(0_i64.into(), 1_000_000_i64.into(), "One".into()),

@@ -12,6 +12,9 @@ use zbus::export::serde::Serialize;
 use zbus::proxy::{Builder, CacheProperties, MethodFlags};
 use zbus::wire::{DynamicDeserialize, DynamicType};
 
+/// How long the bus gets to let the app in, which it does once.
+const DOOR: Duration = Duration::from_secs(2);
+
 const PLAYER: (&str, &str) = ("/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player");
 const PROPERTIES: (&str, &str) = ("/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties");
 const BUS: &str = "org.freedesktop.DBus";
@@ -21,6 +24,8 @@ const BUS_ITSELF: (&str, &str) = ("/org/freedesktop/DBus", "org.freedesktop.DBus
 pub struct Players {
     /// The bus to look on, the session's own when None.
     address: Option<String>,
+    /// How long a player gets to say what it plays.
+    patience: Duration,
     bus: Mutex<Option<Connection>>,
     memory: Mutex<Memory>,
     started: Instant,
@@ -30,6 +35,7 @@ impl Default for Players {
     fn default() -> Self {
         Players {
             address: None,
+            patience: PATIENCE,
             bus: Mutex::default(),
             memory: Mutex::default(),
             started: Instant::now(),
@@ -43,14 +49,14 @@ impl Players {
     pub async fn sessions(&self) -> Result<Vec<Session>, Error> {
         let bus = self.bus().await?;
         let names: Result<Vec<String>, Error> =
-            call(&bus, BUS, BUS_ITSELF, "ListNames", &(), PATIENCE).await;
+            call(&bus, BUS, BUS_ITSELF, "ListNames", &(), self.patience).await;
         if names.is_err() {
             // The bus went away, as it does when the session ends. The next look connects again.
             *lock(&self.bus) = None;
         }
         let asked = lock(&self.memory).worth_asking(names?);
         let answers = join_all(asked.into_iter().map(|name| async {
-            let answer = ask(&bus, &name).await;
+            let answer = ask(&bus, &name, self.patience).await;
             (name, answer)
         }))
         .await;
@@ -101,30 +107,30 @@ impl Players {
             Some(address) => zbus::connection::Builder::address(address.as_str()),
             None => zbus::connection::Builder::session(),
         };
-        let bus = within(PATIENCE, builder.build()).await?.map_err(failed)?;
+        let bus = within(DOOR, builder.build()).await?.map_err(failed)?;
         *lock(&self.bus) = Some(bus.clone());
         Ok(bus)
     }
 }
 
 /// What the player [name] says, None when it takes too long or fails.
-async fn ask(bus: &Connection, name: &str) -> Option<Answer> {
+async fn ask(bus: &Connection, name: &str, patience: Duration) -> Option<Answer> {
     let about = call(
         bus,
         name,
         PROPERTIES,
         "GetAll",
         &"org.mpris.MediaPlayer2",
-        PATIENCE,
+        patience,
     );
-    let player = call(bus, name, PROPERTIES, "GetAll", &PLAYER.1, PATIENCE);
+    let player = call(bus, name, PROPERTIES, "GetAll", &PLAYER.1, patience);
     let pid = call(
         bus,
         BUS,
         BUS_ITSELF,
         "GetConnectionUnixProcessID",
         &name,
-        PATIENCE,
+        patience,
     );
     let ((about, player), pid) = join(join(about, player), pid).await;
     // A player can do without its name or its process, not without what it plays.
@@ -184,6 +190,14 @@ mod tests {
     use zbus::MessageStream;
     use zbus::wire::{OwnedObjectPath, Variant};
 
+    /// Players that get long enough on a computer that's busy with other tests.
+    fn patient() -> Players {
+        Players {
+            patience: Duration::from_secs(20),
+            ..Players::default()
+        }
+    }
+
     /// A bus that ends with the test.
     struct Bus {
         daemon: Child,
@@ -210,7 +224,7 @@ mod tests {
         fn players(&self) -> Players {
             Players {
                 address: Some(self.address.clone()),
-                ..Players::default()
+                ..patient()
             }
         }
 
@@ -369,7 +383,7 @@ mod tests {
     #[test]
     fn looks_on_the_sessions_own_bus() {
         if again::inside() {
-            assert_eq!(apps(&Players::default()), ["vlc"]);
+            assert_eq!(apps(&patient()), ["vlc"]);
             return;
         }
         let bus = Bus::start();
@@ -384,7 +398,10 @@ mod tests {
     #[test]
     fn a_player_that_hangs_does_not_hold_back_the_others() {
         let bus = Bus::start();
-        let players = bus.players();
+        let players = Players {
+            patience: PATIENCE,
+            ..bus.players()
+        };
         let _fakes = [
             bus.play("vlc", spotify()),
             bus.hang("hung"),

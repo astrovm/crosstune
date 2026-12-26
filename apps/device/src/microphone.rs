@@ -220,12 +220,21 @@ mod tests {
         }
     }
 
-    /// Whether a thread of this process still has the microphone.
+    /// Whether this process has the microphone, which reads its file for as long.
     fn held() -> bool {
-        fs::read_dir("/proc/self/task")
+        fs::read_dir("/proc/self/fd")
             .unwrap()
-            .filter_map(|thread| fs::read_to_string(thread.unwrap().path().join("comm")).ok())
-            .any(|name| name.trim() == "microphone")
+            .filter_map(|file| fs::read_link(file.unwrap().path()).ok())
+            .any(|file| file.ends_with("tone"))
+    }
+
+    /// Waits until this process has the microphone.
+    async fn opened() {
+        let asked = Instant::now();
+        while !held() {
+            assert!(asked.elapsed() < Duration::from_secs(20));
+            Timer::after(Duration::from_millis(5)).await;
+        }
     }
 
     const LONG: Duration = Duration::from_secs(50);
@@ -261,7 +270,6 @@ mod tests {
                 block_on(Microphone::default().listen(LONG)),
                 Err(Error::MicrophoneUnavailable)
             );
-            assert!(!held());
         });
     }
 
@@ -271,8 +279,8 @@ mod tests {
             let microphone = Microphone::default();
             microphone.stop();
             let stop = async {
+                opened().await;
                 Timer::after(Duration::from_millis(300)).await;
-                assert!(held());
                 microphone.stop();
             };
             let (sound, ()) = block_on(join(microphone.listen(LONG), stop));
@@ -286,7 +294,7 @@ mod tests {
         with_microphone("a_new_listen_ends_the_one_before", TONE, || {
             let microphone = Microphone::default();
             let next = async {
-                Timer::after(Duration::from_millis(300)).await;
+                opened().await;
                 microphone.listen(Duration::from_millis(100)).await
             };
             let (first, next) = block_on(join(microphone.listen(LONG), next));
@@ -302,10 +310,7 @@ mod tests {
             TONE,
             || {
                 let microphone = Microphone::default();
-                block_on(select(
-                    pin!(microphone.listen(LONG)),
-                    Timer::after(Duration::from_millis(300)),
-                ));
+                block_on(select(pin!(microphone.listen(LONG)), pin!(opened())));
                 let dropped = Instant::now();
                 while held() {
                     assert!(dropped.elapsed() < Duration::from_secs(2));

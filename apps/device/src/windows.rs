@@ -326,9 +326,11 @@ mod tests {
             (first.can.play, first.can.next, first.can.previous),
             (true, true, false)
         );
+        let looked = Instant::now();
         thread::sleep(Duration::from_secs(1));
         let moved = listed(&players).position_ms.unwrap() - first.position_ms.unwrap();
-        assert!((900..2_500).contains(&moved), "{moved}");
+        let passed = looked.elapsed().as_millis() as u64;
+        assert!((900..passed + 1_000).contains(&moved), "{moved}, {passed}");
 
         let press = |action| {
             async_io::block_on(players.control(&first.id, action)).unwrap();
