@@ -2,7 +2,7 @@ import Foundation
 
 /// The app's own clock, which tests move by hand.
 @MainActor
-protocol AppClock {
+protocol AppClock: Sendable {
   var nowMs: Int64 { get }
   /// Returns sooner when its task is cancelled.
   func sleep(ms: UInt64) async

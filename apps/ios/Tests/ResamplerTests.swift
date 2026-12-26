@@ -4,16 +4,20 @@ import XCTest
 @testable import CrosstuneApp
 
 final class ResamplerTests: XCTestCase {
-  /// `seconds` of a tone, each channel as loud as `levels` says, in the pieces a microphone would give it in.
-  private func tone(_ hertz: Double, _ seconds: Double, rate: Double, levels: [Float]) throws -> [AVAudioPCMBuffer] {
-    let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: AVAudioChannelCount(levels.count)))
+  /// `seconds` of a tone, each channel as loud as `levels` says, in the pieces a microphone would give it in, the channels one
+  /// after the other or a sample of each in turn.
+  private func tone(_ hertz: Double, _ seconds: Double, rate: Double, levels: [Float], inTurn: Bool = false) throws -> [AVAudioPCMBuffer] {
+    let format = try XCTUnwrap(
+      AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: AVAudioChannelCount(levels.count), interleaved: inTurn))
     let piece = 4096
     return try stride(from: 0, to: Int(seconds * rate), by: piece).map { start in
       let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(piece)))
       buffer.frameLength = AVAudioFrameCount(piece)
       let channels = try XCTUnwrap(buffer.floatChannelData)
       for (channel, level) in levels.enumerated() {
-        for frame in 0..<piece { channels[channel][frame] = level * Float(sin(2 * .pi * hertz * Double(start + frame) / rate)) }
+        for frame in 0..<piece {
+          channels[channel][frame * buffer.stride] = level * Float(sin(2 * .pi * hertz * Double(start + frame) / rate))
+        }
       }
       return buffer
     }
@@ -38,9 +42,13 @@ final class ResamplerTests: XCTestCase {
   }
 
   func testHearsEveryChannel() throws {
-    let resampler = Resampler()
-    let samples = try tone(440, 1, rate: 48_000, levels: [0, 0.8]).flatMap(resampler.samples)
-    XCTAssertGreaterThan(measure(samples).peak, 0.3)
+    for inTurn in [false, true] {
+      let resampler = Resampler()
+      let samples = try tone(440, 1, rate: 48_000, levels: [0, 0.8], inTurn: inTurn).flatMap(resampler.samples)
+      XCTAssertEqual(Double(samples.count), 16_000, accuracy: 1600)
+      XCTAssertEqual(measure(samples).hertz, 440, accuracy: 3)
+      XCTAssertGreaterThan(measure(samples).peak, 0.3)
+    }
   }
 
   func testGoesOnWhenTheMicrophoneChanges() throws {

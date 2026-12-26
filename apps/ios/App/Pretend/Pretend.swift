@@ -1,16 +1,20 @@
 #if DEBUG
 import Foundation
+import os
 
 // What tests put in place of the web, the player and the microphone, so nothing leaves the phone and each answer is known.
 
 /// A phone whose web gives the first answer whose address is in what's asked, and has nothing else.
-final class PretendPhone: Phone, @unchecked Sendable {
+final class PretendPhone: Phone {
+  private struct State: Sendable {
+    var unreachable: [String] = []
+    var slow: (part: String, ms: UInt64)?
+    var count = 0
+  }
+
   private let answers: [(at: String, says: String)]
   private let clock: any AppClock
-  private let lock = NSLock()
-  private var unreachable: [String] = []
-  private var slow: (part: String, ms: UInt64)?
-  private var count = 0
+  private let state = OSAllocatedUnfairLock(initialState: State())
   /// A file that says what else can't be reached, for a test that isn't in the app.
   private let cutOffFile: URL?
 
@@ -22,25 +26,25 @@ final class PretendPhone: Phone, @unchecked Sendable {
 
   /// Addresses with one of these in them can't be reached.
   func cutOff(_ parts: String...) {
-    lock.withLock { unreachable = parts }
+    state.withLock { $0.unreachable = parts }
   }
 
   /// Addresses with this in them take a while to answer.
   func slowDown(_ part: String, byMs ms: UInt64) {
-    lock.withLock { slow = (part, ms) }
+    state.withLock { $0.slow = (part, ms) }
   }
 
   /// How many times something was asked of it.
-  var asked: Int { lock.withLock { count } }
+  var asked: Int { state.withLock { $0.count } }
 
   func send(request: WebRequest) async throws -> WebAnswer {
-    let slow = lock.withLock {
-      count += 1
-      return self.slow
+    let slow = state.withLock {
+      $0.count += 1
+      return $0.slow
     }
     if let slow, request.url.contains(slow.part) { await clock.sleep(ms: slow.ms) }
     let listed = cutOffFile.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-    let parts = lock.withLock { unreachable } + listed.split(separator: "\n").map(String.init)
+    let parts = state.withLock { $0.unreachable } + listed.split(separator: "\n").map(String.init)
     if parts.contains(where: request.url.contains) { throw WebError.Unreachable }
     let found = answers.first { request.url.contains($0.at) }
     return WebAnswer(status: found == nil ? 404 : 200, url: request.url, headers: [], body: found?.says ?? "")
