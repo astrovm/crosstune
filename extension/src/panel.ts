@@ -4,12 +4,12 @@
 // letters, worked out here, and translated, which sends them to Google Translate only once someone
 // turns that on, and never when they're in the language they'd go into.
 
-import { HOST_PERMISSIONS } from "./hosts.ts";
-import { realFetcher, Unreachable, type Fetcher, type Reply } from "./http.ts";
+import { host, type Layers } from "./host.ts";
+import { Unreachable, type Fetcher, type Reply } from "./http.ts";
 import { findLyrics, hasTiming, type Lyrics } from "./lyrics.ts";
 import { activeLine, fitsLength, follows, translates, viewOf, withKnownLength, type View } from "./panelview.ts";
 import { isKorean, latinLine, scriptOf, type Script } from "./readings.ts";
-import { POSITION_MESSAGE, currentSong, sameRecording, songsIn, type PlayerPosition, type TabSong } from "./song.ts";
+import { currentSong, sameRecording, type PlayerPosition, type TabSong } from "./song.ts";
 import { linesToSend, sungIn, translate, translationTarget, untoldChinese, wordsToDetect, type Detected, type Kept } from "./translation.ts";
 
 const REQUEST_TIMEOUT_MS = 5_000;
@@ -31,7 +31,7 @@ function icon(id: string): SVGElement {
   return found;
 }
 
-const say = (key: string) => chrome.i18n.getMessage(key);
+const say = (key: string) => host.message(key);
 
 for (const node of document.querySelectorAll<HTMLElement>("[data-i18n]")) node.textContent = say(node.dataset["i18n"] ?? "");
 for (const node of document.querySelectorAll<HTMLElement>("[data-i18n-label]")) {
@@ -39,7 +39,7 @@ for (const node of document.querySelectorAll<HTMLElement>("[data-i18n-label]")) 
   node.setAttribute("aria-label", label);
   node.title = label;
 }
-document.documentElement.lang = chrome.i18n.getUILanguage();
+document.documentElement.lang = host.language();
 
 const nodes = {
   song: element("song"),
@@ -92,8 +92,8 @@ let remembered: { song: TabSong; answer: Lyrics; heardMs: number | undefined; sh
 let view: View = "noSong";
 
 /** What's added under each line, off until someone turns it on, as in the app; kept on this device. */
-const layers = { latin: false, translate: false };
-const target = translationTarget(chrome.i18n.getUILanguage());
+const layers: Layers = { latin: false, translate: false };
+const target = translationTarget(host.language());
 /** Lines translated lately, so a song heard again isn't sent again. */
 const kept: Kept = new Map();
 /** The lines shown, and what's worked out from them. */
@@ -189,7 +189,7 @@ async function readLanguage(key: string): Promise<void> {
 /** What the browser tells of [text]'s language, on the device; null when it can't say. */
 async function tell(text: string): Promise<Detected | null> {
   try {
-    return await chrome.i18n.detectLanguage(text);
+    return await host.detectLanguage(text);
   } catch {
     return null;
   }
@@ -211,7 +211,7 @@ async function translateWords(): Promise<void> {
   // A line the browser is sure is in the reader's own language stays here, even in a song it can't tell.
   const sending = await linesToSend(texts, target, tell);
   if (mine.signal.aborted || drawn !== key) return;
-  const rows = await translate(sending, target, realFetcher(REQUEST_TIMEOUT_MS, mine.signal), kept);
+  const rows = await translate(sending, target, host.fetcher(REQUEST_TIMEOUT_MS, mine.signal), kept);
   if (mine.signal.aborted || drawn !== key) return;
   if (rows === null) translations = null;
   else {
@@ -224,7 +224,7 @@ async function translateWords(): Promise<void> {
   drawTools();
 }
 
-function setLayers(change: Partial<typeof layers>): void {
+function setLayers(change: Partial<Layers>): void {
   Object.assign(layers, change);
   if (!layers.translate && translating === "asking") {
     translatingFor?.abort();
@@ -405,7 +405,7 @@ async function look(forSong: TabSong, visible: Lyrics | null = null): Promise<vo
 // still reach the site, so match each attempt separately.
 async function selectLyrics(forSong: TabSong, visible: Lyrics | null, selection: Lookup): Promise<void> {
   looking = selection;
-  const fetch = realFetcher(REQUEST_TIMEOUT_MS, selection.controller.signal);
+  const fetch = host.fetcher(REQUEST_TIMEOUT_MS, selection.controller.signal);
   const attempts = new Map<string, number>();
   const ask: Fetcher = async (url, init) => {
     if (looking !== selection) throw new Unreachable("The player changed");
@@ -467,7 +467,7 @@ function recordingFor(previous: TabSong | null, selected: TabSong | null): TabSo
 }
 
 async function readSong(): Promise<void> {
-  const selected = currentSong(songsIn(await chrome.storage.session.get(null)));
+  const selected = currentSong(await host.songs());
   const previous = song;
   const next = recordingFor(previous, selected);
   const sameSong = next !== null && previous !== null && sameRecording(next, previous);
@@ -493,7 +493,7 @@ async function readSong(): Promise<void> {
 
 async function askPosition(tabId: number): Promise<PlayerPosition | null> {
   try {
-    return ((await chrome.tabs.sendMessage(tabId, { type: POSITION_MESSAGE })) as PlayerPosition | null | undefined) ?? null;
+    return (await host.position(tabId)) ?? null;
   } catch {
     return null;
   }
@@ -565,20 +565,20 @@ async function followMusic(): Promise<void> {
 }
 
 async function readAccess(): Promise<void> {
-  access = await chrome.permissions.contains({ origins: HOST_PERMISSIONS });
+  access = await host.access();
   draw();
 }
 
-element("settings").addEventListener("click", () => void chrome.runtime.openOptionsPage());
+element("settings").addEventListener("click", () => host.openSettings());
 nodes.action.addEventListener("click", () => {
-  if (nodes.action.dataset["view"] === "access") void chrome.permissions.request({ origins: HOST_PERMISSIONS }).then(readAccess);
+  if (nodes.action.dataset["view"] === "access") void host.requestAccess().then(readAccess);
   else retry();
 });
 for (const kind of ["latin", "translate"] as const) {
   nodes[kind].addEventListener("click", () => {
     const change = { [kind]: !layers[kind] };
     setLayers(change);
-    void chrome.storage.local.set(change);
+    host.saveLayers(change);
   });
 }
 nodes.translateFailed.addEventListener("click", () => {
@@ -594,20 +594,11 @@ window.addEventListener("online", () => {
   void translateWords();
 });
 window.addEventListener("offline", draw);
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "session") void readSong();
-  // Turned on or off in another window's panel.
-  if (area === "local" && ("latin" in changes || "translate" in changes)) {
-    const now = (kind: keyof typeof layers) => (kind in changes ? changes[kind]?.newValue === true : layers[kind]);
-    setLayers({ latin: now("latin"), translate: now("translate") });
-  }
-});
-chrome.permissions.onAdded?.addListener(() => void readAccess());
-chrome.permissions.onRemoved?.addListener(() => void readAccess());
+host.onChange(() => void readSong(), setLayers);
+host.onAccess(() => void readAccess());
 setInterval(() => void followMusic(), POSITION_MS);
 
-void chrome.storage.local
-  .get({ latin: false, translate: false })
-  .then((stored) => setLayers({ latin: stored["latin"] === true, translate: stored["translate"] === true }))
+void host.layers()
+  .then(setLayers)
   .then(readAccess)
   .then(readSong);

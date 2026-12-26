@@ -31,10 +31,15 @@ export class Unreachable extends Error {}
 const MAX_BYTES = 8 * 1024 * 1024;
 
 export function realFetcher(timeoutMs: number, signal?: AbortSignal): Fetcher {
+  return fetcherOver((url, init) => fetch(url, init), timeoutMs, signal);
+}
+
+/** A fetcher over [ask], the browser's own fetch or one that answers like it. */
+export function fetcherOver(ask: (url: string, init: RequestInit) => Promise<Response>, timeoutMs: number, signal?: AbortSignal): Fetcher {
   return async (url, init = {}) => {
     const limit = AbortSignal.timeout(timeoutMs);
     try {
-      const response = await fetch(url, {
+      const response = await ask(url, {
         method: init.method ?? "GET",
         headers: init.headers,
         body: init.body,
