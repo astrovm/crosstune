@@ -440,7 +440,7 @@ try {
   await step("a site with no media element, SoundCloud: the words follow its progress bar, within the second", async () => {
     lyricsSites = nothing();
     lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Barely Audible"') });
-    // SoundCloud's own page is asked about the song too, for its cover.
+    // SoundCloud is also asked whose song the page is, to find it on other services.
     lyricsSites.set("https://soundcloud.com/oembed", { contentType: "application/json", body: "{}" });
     const sound = await context.newPage();
     await sound.goto("https://soundcloud.com/some-uploader/barely-audible");

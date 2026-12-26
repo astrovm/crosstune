@@ -65,6 +65,8 @@ pub struct ServiceOption {
 }
 
 /// The services the extension may ask, so links can open in them. The other four would need the browser to allow more sites.
+/// How much a page can take off or add to a length by saying it in whole seconds.
+const ROUNDED_MS: u64 = 1_000;
 const OFFERED: [Service; 8] = [
     Service::Spotify,
     Service::YoutubeMusic,
@@ -137,6 +139,13 @@ fn whole(ms: f64) -> u64 {
 #[must_use]
 pub fn fits_length(one: Option<f64>, other: Option<f64>) -> bool {
     is_same_length(one.map(whole), other.map(whole))
+}
+
+/// Whether two lengths are one, said to another second.
+#[wasm_bindgen(js_name = isRounded)]
+#[must_use]
+pub fn is_rounded(one: Option<f64>, other: Option<f64>) -> bool {
+    one.map(whole).zip(other.map(whole)).is_some_and(|(one, other)| one.abs_diff(other) <= ROUNDED_MS)
 }
 
 /// A song a page plays.
@@ -219,11 +228,18 @@ impl Look {
         self.is_fallback
     }
 
-    /// Whether the words say they're for a recording this long, so they aren't another's.
+    /// Whether the words say they're for a recording this very long, so no others are nearer.
     #[wasm_bindgen(js_name = isFor)]
     #[must_use]
     pub fn is_for(&self, length_ms: Option<f64>) -> bool {
-        matches!(&self.lyrics, Lyrics::Found(found) if found.length_ms.is_some() && found.is_timed_for(length_ms.map(whole)))
+        matches!(&self.lyrics, Lyrics::Found(found) if is_rounded(found.length_ms.map(|own| own as f64), length_ms))
+    }
+
+    /// Whether they're words that say they're for a recording of another length.
+    #[wasm_bindgen(js_name = isAnothers)]
+    #[must_use]
+    pub fn is_anothers(&self, length_ms: Option<f64>) -> bool {
+        matches!(&self.lyrics, Lyrics::Found(found) if !found.is_timed_for(length_ms.map(whole)))
     }
 
     /// The words as they're shown for a recording this long, with no lines when there are none.

@@ -5,7 +5,7 @@
 // turns that on, and never when they're in the language they'd go into. The shared core finds the words
 // and says which line is sung; this page tells it what plays, and draws.
 
-import { Song, Work, fitsLength, load, theCore, translatedInto, type Line, type Look, type Sheet } from "./core.ts";
+import { Song, Work, fitsLength, isRounded, load, theCore, translatedInto, type Line, type Look, type Sheet } from "./core.ts";
 import { host, type Layers } from "./host.ts";
 import { viewOf, type View } from "./panelview.ts";
 import { currentSong, sameRecording, type PlayerPosition, type TabSong } from "./song.ts";
@@ -117,6 +117,7 @@ function stopFollowing(): void {
 function clearWords(): void {
   stopFollowing();
   translatingWork?.end();
+  translatingWork = undefined;
   drawn = undefined;
   lines = [];
   isTranslatable = false;
@@ -262,7 +263,7 @@ function fit(): void {
  * song. Another recording's words, by their length or by what they were looked up for, only stay while no one says anything of this one's.
  */
 function show(answer: Look): void {
-  const isAnothers = cannotFollow() || !fitsLength(foundMs, askedMs);
+  const isAnothers = cannotFollow() || found?.isAnothers(lengthMs) === true || !fitsLength(foundMs, askedMs);
   const isWorse = isAnothers ? answer.outcome === "unavailable" : answer.outcome !== "words" || (sheet?.isTimed === true && !answer.sheet(lengthMs).isTimed);
   if (found?.outcome === "words" && isWorse) return;
   found = answer;
@@ -296,12 +297,12 @@ async function look(playing: TabSong): Promise<void> {
   lookForLength();
 }
 
-/** Looks again once the recording is known to be another than the one the words were looked up for, or that they may not follow it. */
+/** Looks again once the recording is known to be another than the one that was looked up, or that they may not follow it. */
 function lookForLength(): void {
-  if (song === null || lengthMs === askedMs) return;
+  if (song === null || lengthMs === askedMs || lengthMs === undefined) return;
   const isOther = askedMs !== undefined && !fitsLength(askedMs, lengthMs);
-  // Looked up with no length to go by, words that don't say they're for one as long may be another recording's.
-  const isUnsure = askedMs === undefined && found?.outcome === "words" && !found.isFor(lengthMs);
+  // Unless the words say they're for one this long, another copy can be nearer, or have words where the one found had none.
+  const isUnsure = !isRounded(askedMs, lengthMs) && found?.isFor(lengthMs) !== true;
   if (isOther || (looking === undefined && (isUnsure || cannotFollow()))) void look(song);
 }
 
