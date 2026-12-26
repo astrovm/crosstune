@@ -182,6 +182,16 @@ impl Found {
         self.source.as_ref().is_some_and(|from| from.ends_with(OF_THE_ORIGINAL))
     }
 
+    /// These, as the words of the song `cover` covers: timed only when that recording is as long as this one, as a cover is sung in
+    /// its own time.
+    fn of_the_original(mut self, cover: &Song) -> Self {
+        if self.length_ms.is_none() || cover.length_ms.is_none() || !self.is_timed_for(cover.length_ms) {
+            self.lines.clear();
+        }
+        self.source = Some(format!("{}{OF_THE_ORIGINAL}", self.source.unwrap_or_default()));
+        self
+    }
+
     fn timing(&self) -> Timing {
         if self.lines.is_empty() {
             Timing::None
@@ -383,9 +393,14 @@ impl Finder {
         // On the heap, here and in each step of it, as all it holds while it waits is too much for the stacks of iOS's threads.
         let pick = Box::pin(self.pick(song, in_a_miss.is_some(), &look, &tie, &mut before));
         let picked = within(&*self.outside, self.waits.total_ms, pick).await;
+        let is_late = picked.is_none();
         let Best { lyrics, is_own } = picked.unwrap_or(before);
-        // One place that never answers doesn't take away what another found long before.
-        let lyrics = if lyrics == Lyrics::Unavailable { look.best_seen(song) } else { lyrics };
+        // One place that never answers doesn't take away what another found long before, under any of the song's names. The time only
+        // runs out while there are no words to show.
+        let lyrics = match look.best_seen(song) {
+            Lyrics::Found(seen) if is_late || lyrics == Lyrics::Unavailable => Lyrics::Found(seen),
+            _ => lyrics,
+        };
         let lyrics = match (lyrics, in_a_miss) {
             (Lyrics::None, Some(earlier)) => Lyrics::Found(earlier),
             (lyrics, _) => lyrics,

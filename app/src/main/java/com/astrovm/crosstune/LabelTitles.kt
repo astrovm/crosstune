@@ -51,7 +51,7 @@ internal object LabelTitles {
         val name = withoutVideoNote(title)
         if (name == title) return null
         val parts = name.split(" - ", limit = 3).map(String::trim)
-        if (parts.size != 2 || parts.any { part -> part.none(Char::isLetterOrDigit) }) return null
+        if (parts.size != 2 || parts.any { part -> part.codePoints().noneMatch(Character::isLetterOrDigit) }) return null
         return parts.first() to parts.last()
     }
 

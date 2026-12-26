@@ -386,13 +386,16 @@ class LyricsFinderTest {
 
     /** LRCLIB's and NetEase's words are there at once, and YouTube Music never says which video the song is. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun foundInTime(lrclib: String, netEase: String, song: MusicMetadata): Lyrics {
+    private fun foundInTime(lrclib: String, netEase: String, song: MusicMetadata, busyTimes: Int = 0): Lyrics {
         var look: Lyrics? = null
+        var busy = busyTimes
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
             fake.handler = { request ->
                 FakeSpotify.html(request, when {
+                    request.url.host == "lrclib.net" && busy-- > 0 -> """{"message":"The server is busy","statusCode":503}"""
                     request.url.host == "lrclib.net" -> lrclib
+                    request.url.encodedPath == "/api/search/get" && netEase.isEmpty() -> """{"result":{}}"""
                     request.url.encodedPath == "/api/search/get" ->
                         """{"result":{"songs":[{"id":2,"name":"Song","artists":[{"name":"Band"}],"duration":200000}]}}"""
                     request.url.encodedPath == "/api/song/lyric" -> """{"lrc":{"lyric":${quote(netEase)}}}"""
@@ -415,6 +418,8 @@ class LyricsFinderTest {
         val plain = answer("Song", "Band", "Plain line\nAnother line")
         assertEquals(Lyrics.Unavailable, foundInTime("[]", "", played))
         assertEquals("Plain line\nAnother line", (foundInTime("[${lasting(plain, 200.0)}]", "", played) as Lyrics.Found).words)
+        // LRCLIB's too when it was busy until the other places had said they have none.
+        assertEquals("Plain line\nAnother line", (foundInTime("[${lasting(plain, 200.0)}]", "", played, busyTimes = 5) as Lyrics.Found).words)
         // The best timed, whichever came first.
         assertEquals("Timed line\nAnother line", (foundInTime("[${lasting(plain, 200.0)}]", timed, played) as Lyrics.Found).words)
         val timedLine = answer("Song", "Band", "", synced = "[00:01.00]LRCLIB's line\n[00:09.00]Another line")
@@ -1055,6 +1060,41 @@ class LyricsFinderTest {
         }
     }
 
+    /** LRCLIB has the original's words under its own name, and is busy when it's asked for the store's, to better them. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aCoverSaysItsWordsAreTheOriginalsWhenTheTimeRunsOutToo() {
+        val rushed = (10..15).joinToString("\n") { "[00:01.$it]沈むように溶けてゆくように" }
+        fun shown(title: String, artist: String, seconds: Double): Pair<String?, Int> {
+            val copy = lasting(answer("夜に駆ける", "ヨアソビ", "", synced = rushed), seconds)
+            var look: Lyrics? = null
+            runTest {
+                fake.handler = { request ->
+                    val artist = request.url.queryParameter("artist_name")
+                    when {
+                        request.url.host == "itunes.apple.com" ->
+                            FakeSpotify.html(request, """{"results":[{"kind":"song","trackId":7,"trackName":"夜に駆ける","artistName":"YOASOBI","trackTimeMillis":200000}]}""")
+                        request.url.host != "lrclib.net" -> FakeSpotify.html(request, "{}")
+                        artist == "YOASOBI" -> FakeSpotify.html(request, """{"message":"The server is busy","statusCode":503}""")
+                        else -> FakeSpotify.html(request, if (artist == "ヨアソビ") "[$copy]" else "[]")
+                    }
+                }
+                val clock = StandardTestDispatcher(testScheduler)
+                val finder = LyricsFinder(fake.inlineClient(), "test", clock, busyPauseMs = 5_000, matching = clock, totalTimeoutMs = 900)
+                look = finder.lyricsOf(MusicMetadata(title, artist, lengthMs = 200_000))
+                assertEquals(900L, testScheduler.currentTime)
+            }
+            return (look as Lyrics.Found).let { it.source to it.lines.size }
+        }
+        // As when there was time: with the original's times only when it's as long.
+        val cover = "夜に駆ける (In the Style of ヨアソビ)"
+        assertEquals("lrclib, the original's" to 6, shown(cover, "Singer", 200.0))
+        assertEquals("lrclib, the original's" to 0, shown(cover, "Singer", 261.0))
+        // With none for the original, those of the singer its artist field names are its own.
+        val ofNoOne = "夜に駆ける (In the Style of No One)"
+        assertEquals("lrclib" to 6, shown(ofNoOne, "$ofNoOne - ヨアソビ", 200.0))
+    }
+
     @Test
     fun aCoverWithNoWordsOfItsOwnHasTheOriginals() {
         // Auto report #21: an instrumental cover no one keeps words for, of a song whose first singer most of the store's songs of that name are by.
@@ -1416,7 +1456,12 @@ class LyricsFinderTest {
         val first = runBlocking { kept.lyricsOf(MusicMetadata("Song", "Band", lengthMs = 200_000)) }
         // Played from another app, as another recording, with nothing reachable.
         fake.handler = { throw IOException("offline") }
-        assertEquals(first, runBlocking { kept.lyricsOf(MusicMetadata("song", "BAND", lengthMs = 201_000, recordingId = "app:7")) })
+        // They're timed for it, as long as its app said, which tells whether they can follow this one.
+        val lent = (first as Lyrics.Found).copy(lengthMs = 200_000)
+        assertEquals(lent, runBlocking { kept.lyricsOf(MusicMetadata("song", "BAND", lengthMs = 201_000, recordingId = "app:7")) })
+        assertEquals(lent, runBlocking { kept.lyricsOf(MusicMetadata("Song", "Band", lengthMs = 400_000)) })
+        // Its own words are as they were found.
+        assertEquals(first, runBlocking { kept.lyricsOf(MusicMetadata("Song", "Band", lengthMs = 200_000)) })
         // Said to be another recording's, so they aren't shown as if they were this one's own.
         assertTrue(runBlocking { kept.firstLook(MusicMetadata("song", "BAND", lengthMs = 201_000, recordingId = "app:7")) }.fallback)
         // Not another song whose name starts the same.

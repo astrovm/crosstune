@@ -10,6 +10,9 @@ pub(crate) trait Json {
     /// The text at `key`, when it's text with something in it.
     fn filled(&self, key: &str) -> Option<&str>;
 
+    /// Whether `key` is said to be so, as text too.
+    fn is(&self, key: &str) -> bool;
+
     /// A whole number, or text that says one.
     fn whole(&self, key: &str) -> Option<i64>;
 
@@ -43,6 +46,11 @@ impl Json for Value {
 
     fn filled(&self, key: &str) -> Option<&str> {
         self[key].as_str().filter(|text| !text.chars().all(is_blank))
+    }
+
+    fn is(&self, key: &str) -> bool {
+        let said = &self[key];
+        said.as_bool().unwrap_or_else(|| said.as_str().is_some_and(|said| said.eq_ignore_ascii_case("true")))
     }
 
     fn whole(&self, key: &str) -> Option<i64> {
@@ -95,6 +103,11 @@ mod tests {
         let said = json!({"a": "x", "n": 3, "f": true, "none": null, "blank": " ", "said": "12", "half": "12.5", "neg": -1, "part": 3.5, "list": [1, {"id": 2}], "o": {}});
         assert_eq!(["a", "n", "f", "none", "gone", "o"].map(|key| said.text(key)), ["x", "3", "true", "", "", "{}"]);
         assert_eq!(["a", "blank", "n", "none"].map(|key| said.filled(key)), [Some("x"), None, None, None]);
+        let flags = json!({"yes": true, "said": "True", "no": false, "denied": "false", "one": 1, "spaced": " true"});
+        assert_eq!(
+            ["yes", "said", "no", "denied", "one", "spaced", "gone"].map(|key| flags.is(key)),
+            [true, true, false, false, false, false, false]
+        );
         assert_eq!(["n", "said", "neg", "a", "gone"].map(|key| said.positive(key)), [Some(3), Some(12), None, None, None]);
         let long = json!({"n": 3, "odd": i64::MAX});
         assert_eq!(["n", "odd", "gone"].map(|key| long.seconds(key)), [Some(3000), None, None]);

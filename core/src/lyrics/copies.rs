@@ -4,6 +4,7 @@ use super::recording::is_same_album;
 use super::timed::{could_be_sung, lines_of, parse, usable, with_pauses};
 use super::{Line, is_same_length};
 use crate::Song;
+use crate::json::Json as _;
 use crate::names::{
     album_of_instrumentals, artist_names, artists, bare_title, lead_inside, same, same_artist, same_version, says_another_version,
     says_instrumental, with_guests, without_edition_tag, without_featuring, words_match,
@@ -67,7 +68,7 @@ impl Copy {
 
     /// Whether it says the song has no words.
     pub(super) fn is_instrumental(&self) -> bool {
-        self.said["instrumental"] == true
+        self.said.is("instrumental")
     }
 
     /// How long the recording it's for lasts, when it says.

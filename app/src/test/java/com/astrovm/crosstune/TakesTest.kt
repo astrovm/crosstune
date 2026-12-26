@@ -112,6 +112,11 @@ class TakesTest {
         assertEquals(setOf(Takes.Take.KARAOKE, Takes.Take.REMIX), Takes.albumVersions("Hits (Live) (Karaoke) [Remix]"))
         assertEquals(setOf(Takes.Take.REMIX), Takes.albumVersions("Hits (Unplugged) (Remix)"))
         assertEquals(setOf(Takes.Take.ACOUSTIC), Takes.albumVersions("Hits (Acústico)"))
+        // What an album says of every song on it, which a song's own title doesn't, nor an album that may start with the song itself.
+        assertEquals(setOf(Takes.Take.INSTRUMENTAL), Takes.albumVersions("Hits (Instrumentals)"))
+        assertEquals(setOf(Takes.Take.DEMO), Takes.albumVersions("Hits [Demos]"))
+        assertEquals(setOf(Takes.Take.A_CAPPELLA), Takes.albumVersions("Hits (Acapellas)"))
+        assertTrue(Takes.albumVersions("Hits (Remixes)").isEmpty() && Takes.looseTakes("Hits Instrumentals Demos").isEmpty())
         assertEquals(setOf(Takes.Take.ACOUSTIC), Takes.albumVersions("Hits (Live (Acústica))"))
         for (name in listOf("Live Forever", "Hits (Live & Unplugged)", "Hits - Radio Edit", "Hits (Short Version)", "Hits (Album Version)",
             "Hits (Acústico MTV)", "Hits (MTV Acústico)")) {

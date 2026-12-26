@@ -1,7 +1,7 @@
 //! The letters a page writes by number or by name: "&#237;" and "&iacute;" for "í".
 
 use crate::pattern::{Pattern, pattern};
-use crate::text::digit_value;
+use crate::text;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -33,7 +33,7 @@ fn by_hex(number: &str) -> Option<char> {
 fn code(number: &str) -> Option<u32> {
     match number.strip_prefix(['x', 'X']) {
         Some(hex) => u32::from_str_radix(hex, 16).ok(),
-        None => number.chars().try_fold(0_u32, |read, digit| read.checked_mul(10)?.checked_add(digit_value(digit)?)),
+        None => text::number(number).and_then(|code| u32::try_from(code).ok()),
     }
 }
 

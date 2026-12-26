@@ -232,7 +232,7 @@ impl Finder {
                 alternates.first().copied().filter(|_| alternates.len() == 1)
             });
             let Some(chosen) = chosen else { return Some(Lyrics::None) };
-            if chosen["instrumental"] == true {
+            if chosen.is("instrumental") {
                 return Some(Lyrics::Instrumental);
             }
             let path = chosen.text("path");

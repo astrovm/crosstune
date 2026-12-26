@@ -47,6 +47,8 @@ pub(super) struct Look {
     /// The words found, wherever they were.
     copies: Mutex<Vec<Found>>,
     names: Mutex<Names>,
+    /// The cover whose original's words are being looked for, as it has none of its own.
+    cover: Mutex<Option<Song>>,
     /// What each address answered, and whose turn it is to ask it.
     asked: Mutex<HashMap<String, Arc<Turn<Option<Value>>>>>,
 }
@@ -58,7 +60,16 @@ fn locked<T>(kept: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Look {
     /// Keeps words for a song in capitals to take its names from, as they've been fetched anyway.
     pub(super) fn saw(&self, found: &Found) {
-        locked(&self.copies).push(found.clone());
+        let found = match &*locked(&self.cover) {
+            Some(cover) => found.clone().of_the_original(cover),
+            None => found.clone(),
+        };
+        locked(&self.copies).push(found);
+    }
+
+    /// Whether the words found from now on are of the song `cover` covers, so they say so if the time runs out.
+    pub(super) fn is_for_the_cover(&self, cover: Option<&Song>) {
+        *locked(&self.cover) = cover.cloned();
     }
 
     pub(super) fn copies(&self) -> Vec<Found> {

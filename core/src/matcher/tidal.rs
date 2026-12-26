@@ -7,7 +7,7 @@ use super::recordings::{is_titled_on, matches_on};
 use super::same::{as_long_first, is_as_long, matches, of_whole_credit, opening_first, whole_credit};
 use super::search::{Search, distinct, is_deezer_busy, or_gone};
 use super::songs::only;
-use super::stores::link_to;
+use super::stores::{link_to, those_on_deezer};
 use crate::Song;
 use crate::apis::tidal_track;
 use crate::json::Json;
@@ -324,15 +324,16 @@ impl Search {
         let parts: Vec<String> = band.split(['/', '&']).filter(|_| !band.is_empty()).map(|part| whole_artist(trim(part))).collect();
         let kind = if song.item == ItemType::Track { "track" } else { "album" };
         let search = self.search_deezer(kind, &search_query(song)).await?;
-        let is_it = |found: &Value| {
-            let is_other_edition = song.item == ItemType::Track
-                && found["explicit_lyrics"].as_bool().zip(song.explicit).is_some_and(|(said, wanted)| said != wanted);
-            let (title, album, artist) = (found.text("title"), found["album"].text("title"), deezer_artist(found));
-            !is_other_edition
-                && (matches_on(song, &title, &album, &artist, deezer_length(found))
-                    || parts.contains(&whole_artist(&artist)) && is_titled_on(song, &title, &album, &artist))
+        let is_other_edition = |found: &&Value| {
+            song.item == ItemType::Track
+                && found["explicit_lyrics"].as_bool().zip(song.explicit).is_some_and(|(said, wanted)| said != wanted)
         };
-        let found: Vec<&Value> = search.iter().filter(|found| is_it(found)).collect();
+        let is_it = |found: &Value| {
+            let (title, album, artist) = (found.text("title"), found["album"].text("title"), deezer_artist(found));
+            matches_on(song, &title, &album, &artist, deezer_length(found))
+                || parts.contains(&whole_artist(&artist)) && is_titled_on(song, &title, &album, &artist)
+        };
+        let found = those_on_deezer(song, search.iter().filter(|found| !is_other_edition(found)).collect(), is_it);
         let whole = lead.or_else(|| whole_credit(song, found.iter().filter(|found| opens(found)).map(|found| deezer_artist(found))));
         let named = opening_first(found.clone(), whole.as_deref(), |found| opens(found), |found| deezer_artist(found));
         let others = found.into_iter().filter(|found| !named.iter().any(|named| std::ptr::eq(*named, *found))).cloned().collect();

@@ -237,6 +237,22 @@ fn a_song_lrclib_stays_busy_for_isnt_said_to_have_no_words() {
 }
 
 #[test]
+fn words_lrclib_gives_at_last_are_shown_when_the_time_runs_out() {
+    let tries = Mutex::new(0);
+    let web = Replay::answering(0, move |request| {
+        nowhere_else(request, || {
+            let mut tries = tries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            *tries += 1;
+            if *tries <= 5 { answer(503, "", &[]) } else { copy("First line of it", "") }
+        })
+    });
+    let slow = Finder::new(web.clone(), Arc::new(Slow(web.clone(), 60_000)), "test");
+    let waits = Waits { service_ms: 5_000, busy_ms: 10, total_ms: 900 };
+    assert_eq!(words(&web.run(slow.waiting(waits).lyrics_of(&song()))), Some("First line of it"));
+    assert_eq!(web.now_ms(), 900);
+}
+
+#[test]
 fn a_web_that_never_answers_ends_a_lookup_in_time() {
     let waits = Waits::default();
     assert_eq!((waits.service_ms, waits.busy_ms, waits.total_ms), (5_000, 1_000, 30_000));
@@ -283,6 +299,33 @@ fn words_found_before_the_time_runs_out_are_shown() {
     let late = late.waiting(Waits { total_ms: 900, ..Waits::default() });
     let first = web.run(late.first_look(&song()));
     assert_eq!((words(&first.lyrics), web.now_ms()), (Some("First line of it\nSecond line of it"), 900));
+}
+
+#[test]
+fn a_cover_says_its_words_are_the_originals_when_the_time_runs_out_too() {
+    // Timed too fast to sing, so others are asked for better.
+    let rushed: Vec<String> = (10..16).map(|at| format!("[00:01.{at}]Line {at} of the words to sing")).collect();
+    let rushed = rushed.join("\n");
+    let web = Replay::answering(0, move |request| {
+        nowhere_else(request, || if request.url.contains("artist_name=Band") { copy("", &rushed) } else { answer(200, "[]", &[]) })
+    });
+    // NetEase is slow to say it has none for the original.
+    let is_late = |request: &Request| request.url.contains("music.163.com") && request.url.contains("s=Song%20Band&");
+    let shown = |title: &str, artist: &str, length_ms: u64| {
+        let late = Finder::new(Arc::new(Late(web.clone(), is_late)), Arc::new(NoGuide), "test");
+        let started = web.now_ms();
+        let cover = Song { length_ms: Some(length_ms), ..Song::new(title, artist) };
+        let lyrics = web.run(late.waiting(Waits { total_ms: 900, ..Waits::default() }).lyrics_of(&cover));
+        assert_eq!(web.now_ms() - started, 900);
+        found(&lyrics).map(|found| (found.source.clone().unwrap_or_default(), found.lines.len()))
+    };
+    // As when there was time: with the original's times only when it's as long.
+    let cover = "Song (In the Style of Band)";
+    assert_eq!(shown(cover, "Singer", 200_000), Some(("lrclib, the original's".to_string(), 6)));
+    assert_eq!(shown(cover, "Singer", 261_000), Some(("lrclib, the original's".to_string(), 0)));
+    // With none for the original, those of the singer its artist field names are its own.
+    let of_no_one = "Song (In the Style of No One)";
+    assert_eq!(shown(of_no_one, &format!("{of_no_one} - Band"), 200_000), Some(("lrclib".to_string(), 6)));
 }
 
 #[test]
@@ -341,10 +384,13 @@ fn words_kept_by_an_app_are_the_ones_shown() {
     assert_eq!(kept(false), FirstLook { lyrics: shown.clone(), is_final: true, is_fallback: false });
     assert_eq!(kept(true), FirstLook { lyrics: shown.clone(), is_final: false, is_fallback: false });
     assert_eq!(web.now_ms(), 0);
-    // With nothing else reachable, another recording of the song shows them too.
-    let other = Song { length_ms: Some(300_000), ..song() };
+    // With nothing else reachable, another recording of the song shows them too, timed for one as long as this one's app said.
     let finder = finder(&web).remembering(paper);
-    assert_eq!(web.run(finder.first_look(&other)), FirstLook { lyrics: shown, is_final: true, is_fallback: true });
+    let lent = Lyrics::Found(Found { length_ms: Some(200_000), ..mine.clone() });
+    for length_ms in [Some(300_000), None] {
+        let look = web.run(finder.first_look(&Song { length_ms, ..song() }));
+        assert_eq!(look, FirstLook { lyrics: lent.clone(), is_final: true, is_fallback: true });
+    }
 }
 
 #[test]

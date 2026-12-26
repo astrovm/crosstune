@@ -2,7 +2,7 @@
 
 use super::Matcher;
 use super::apple::{deezer_artist, deezer_length, kind_of};
-use super::recordings::matches_on;
+use super::recordings::{is_on_its_unmarked_album, matches_on};
 use super::same::{as_long_first, by_whole_credit, is_as_long, is_by_the_artist, is_one_of_the_artists, matches};
 use super::search::Search;
 use crate::apis::soundcloud_track;
@@ -116,6 +116,20 @@ fn is_on_the_artists_page(song: &Song, credit: &str, page: &str) -> bool {
     names.any(|name| is_named(&name) || is_named(&without_article(&name)))
 }
 
+/// What `is_it` says is asked for, of what Deezer found. When none is as long, also the song on the link's live album that Deezer
+/// doesn't say is live.
+pub(super) fn those_on_deezer<'f>(song: &Song, found: Vec<&'f Value>, is_it: impl Fn(&Value) -> bool) -> Vec<&'f Value> {
+    let mut those: Vec<&Value> = found.iter().copied().filter(|found| is_it(found)).collect();
+    if !those.iter().any(|found| is_as_long(song, deezer_length(found))) {
+        let is_unmarked = |found: &&Value| {
+            let (title, album) = (found.text("title"), found["album"].text("title"));
+            is_on_its_unmarked_album(song, &title, &album, &deezer_artist(found), deezer_length(found))
+        };
+        those.extend(found.into_iter().filter(is_unmarked));
+    }
+    those
+}
+
 impl Search {
     /// A radio's song needs its own title check.
     pub(super) async fn on_apple_music(&self, song: &Song, is_on_radio: bool) -> Result<Option<Found>, Trouble> {
@@ -152,10 +166,10 @@ impl Search {
         let artist = |found: &Value| if found["artist"].is_object() { deezer_artist(found) } else { name(found) };
         let link = |found: &Value| link_to(found.text("link"), Service::Deezer);
         let found = self.search_deezer(kind_of(song.item, ["track", "album", "artist"]), &search_query(song)).await?;
-        let is_it = |found: &&Value| matches_on(song, &name(found), &found["album"].text("title"), &artist(found), deezer_length(found));
+        let is_it = |found: &Value| matches_on(song, &name(found), &found["album"].text("title"), &artist(found), deezer_length(found));
         let named = by_whole_credit(
             song,
-            found.iter().filter(is_it).collect(),
+            those_on_deezer(song, found.iter().collect(), is_it),
             |found| is_as_long(song, deezer_length(found)) && link(found).is_some(),
             |found| artist(found),
         );
@@ -191,7 +205,7 @@ impl Search {
         let found = self.apis.soundcloud_search(kind, &search_query(song)).await?;
         let link = |found: &Value| link_to(found.text("permalink_url"), Service::Soundcloud);
         if song.item == ItemType::Artist {
-            let own = found.iter().find(|user| user["verified"] == true && matches(song, &user.text("username"), "", None));
+            let own = found.iter().find(|user| user.is("verified") && matches(song, &user.text("username"), "", None));
             return Ok(own.and_then(link));
         }
         let row = |found: &Value| {
@@ -203,7 +217,7 @@ impl Search {
             }
             let user = Some(&found["user"]).filter(|user| user.is_object())?;
             let uploader = user.text("username");
-            if user["verified"] != true && !is_one_of_the_artists(song, &uploader) {
+            if !user.is("verified") && !is_one_of_the_artists(song, &uploader) {
                 return None;
             }
             let read = if is_track { soundcloud_track(found)? } else { Song::new(&found.text("title"), &uploader) };
@@ -227,7 +241,7 @@ impl Search {
             matches_on(song, &found.text("title"), &found.text("album"), &found.text("artist"), None)
                 && uploader.is_object()
                 && (uploader["verified"] == "yes" || is_one_of_the_artists(song, &uploader.text("name")))
-                && !(found["geo_restricted"] == true || found["geo_restricted"] == "true")
+                && !found.is("geo_restricted")
         });
         let opens = |found: &Value| found.filled("url_slug").is_some() && found["uploader"].filled("url_slug").is_some();
         let named = by_whole_credit(song, found, opens, |found| found.text("artist"));
@@ -331,6 +345,36 @@ impl Matcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_song_of_a_live_album_is_found_where_deezer_doesnt_say_its_live() {
+        const NONE: [usize; 0] = [];
+        let link = Song { album: Some("Hits (Remastered) [Live]".to_string()), length_ms: Some(243_500), ..Song::new("Song", "Band") };
+        let on = |title: &str, album: &str, seconds: u64| json!({"title": title, "artist": {"name": "Band"}, "album": {"title": album}, "duration": seconds});
+        let found = |song: &Song, kept: &[Value]| -> Vec<usize> {
+            let those = those_on_deezer(song, kept.iter().collect(), |found| {
+                matches_on(song, &found.text("title"), &found["album"].text("title"), &deezer_artist(found), deezer_length(found))
+            });
+            those.iter().filter_map(|one| kept.iter().position(|kept| std::ptr::eq(kept, *one))).collect()
+        };
+        let own = on("Song", "Hits (Remastered 2018)", 243);
+        assert_eq!(found(&link, std::slice::from_ref(&own)), [0]);
+        // One that says it's live is the link's when it's as long, and otherwise comes first but isn't alone.
+        assert_eq!(found(&link, &[own.clone(), on("Song (Live)", "Best", 245)]), [1]);
+        assert_eq!(found(&link, &[own.clone(), on("Song (Live)", "Best", 300)]), [1, 0]);
+        // The studio's has another length, or is on another album; another take says so.
+        let others = [("Song", "Hits", 245), ("Song", "Hits", 242), ("Song", "Hits", 0), ("Song", "Best", 243), ("Other", "Hits", 243)];
+        for (title, album, seconds) in others.into_iter().chain([("Song", "Hits (Acoustic)", 243)]) {
+            assert_eq!(found(&link, &[on(title, album, seconds)]), NONE, "{title}, {album}, {seconds}");
+        }
+        let by_another = json!({"title": "Song", "artist": {"name": "Other"}, "album": {"title": "Hits"}, "duration": 243});
+        assert_eq!(found(&link, &[by_another]), NONE);
+        // An instrumental may be as long as the sung song, a link may not say its length, and an album isn't on one.
+        let own = [own];
+        assert_eq!(found(&Song { album: Some("Hits (Instrumental)".to_string()), ..link.clone() }, &own), NONE);
+        assert_eq!(found(&Song { album: Some("Hits (Unplugged)".to_string()), ..link.clone() }, &own), NONE);
+        assert_eq!(found(&Song { length_ms: None, ..link }, &own), NONE);
+    }
 
     #[test]
     fn a_radios_wave_dash_after_kana_is_a_long_vowel() {

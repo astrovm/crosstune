@@ -16,6 +16,11 @@ pub(crate) fn host(url: &Url) -> &str {
     url.host_str().unwrap_or_default()
 }
 
+/// An address's whole path, decoded.
+pub(crate) fn path(url: &Url) -> String {
+    percent_decode_str(url.path()).decode_utf8_lossy().into_owned()
+}
+
 /// The parts of an address's path that say anything, decoded.
 pub(crate) fn segments(url: &Url) -> Vec<String> {
     let parts = url.path_segments().into_iter().flatten().filter(|part| !part.is_empty());

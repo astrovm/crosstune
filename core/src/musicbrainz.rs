@@ -242,7 +242,7 @@ impl MusicBrainz {
         let answer = self.ask("url", &asked).await?.unwrap_or_default();
         let urls: Vec<&Value> = if answer["urls"].is_array() { answer.objects("urls").collect() } else { vec![&answer] };
         // Only a page MusicBrainz keeps as the artist's own, as their Spotify page or YouTube channel, and still theirs.
-        let is_own = |relation: &&Value| PAGE_KINDS.contains(&relation.text("type").as_str()) && relation["ended"] != true;
+        let is_own = |relation: &&Value| PAGE_KINDS.contains(&relation.text("type").as_str()) && !relation.is("ended");
         let owners = urls.into_iter().flat_map(|url| url.objects("relations")).filter(is_own).map(|relation| &relation["artist"]);
         let mut owners: Vec<&Value> = owners.filter(|artist| artist.filled("id").is_some()).collect();
         owners.dedup_by(|one, other| one["id"] == other["id"]);

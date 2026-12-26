@@ -10,7 +10,7 @@ use super::recording::is_local_file;
 use super::scripts::{has_japanese, has_latin, romanized_script};
 use super::store::ArtistTie;
 use super::timed::lines_of;
-use super::{Finder, Found, Lyrics, OF_THE_ORIGINAL, Timing, distinct_by};
+use super::{Finder, Found, Lyrics, Timing, distinct_by};
 use crate::Song;
 use crate::json::Json;
 use crate::labels;
@@ -118,12 +118,10 @@ impl Finder {
     async fn original(&self, cover: &Song, look: &Look, tie: &ArtistTie<'_>) -> Option<Found> {
         let artist = self.covered_artist(cover, look, tie).await?;
         let title = cover_of(&cover.title).map_or_else(|| cover.title.clone(), |covered| covered.title);
-        let mut found = self.anywhere(&renamed(cover, &title, &artist), look, None).await.found()?;
-        if found.length_ms.is_none() || cover.length_ms.is_none() || !found.is_timed_for(cover.length_ms) {
-            found.lines.clear();
-        }
-        found.source = Some(format!("{}{OF_THE_ORIGINAL}", found.source.unwrap_or_default()));
-        Some(found)
+        look.is_for_the_cover(Some(cover));
+        let found = self.anywhere(&renamed(cover, &title, &artist), look, None).await.found();
+        look.is_for_the_cover(None);
+        Some(found?.of_the_original(cover))
     }
 
     /// Who first sang the song a cover covers: named in its title, or the first singer of a song of its name. A title that doesn't say

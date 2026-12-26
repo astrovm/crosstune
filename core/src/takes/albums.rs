@@ -11,6 +11,12 @@ const TAG_OPENS: [char; 6] = ['(', '[', '【', '〔', '（', '［'];
 /// The album or the song's known name can tell which arrangement it is. A translated label alone must not let the picker
 /// take an unrelated title by an unknown artist for the song.
 const TRANSLATED: Kinds = &[(Take::Acoustic, "acustico acustica")];
+/// What only an album says, of every song on it: "(Instrumentals)". "(Remixes)" and "(Covers)" say nothing of each one, as such
+/// a release often starts with the song itself.
+const OF_EVERY_SONG: Kinds =
+    &[(Take::Instrumental, "instrumentals"), (Take::Demo, "demos"), (Take::ACappella, "acapellas acappellas cappellas")];
+/// What can join a new mix and its remaster, or end them, in an album's name: "Remix and Remaster Edition".
+const NEW_MIX_JOINS: [&str; 3] = ["and", "edition", "version"];
 /// How or where the live take was played is not another arrangement.
 const PRESENTATION: [&str; 6] = ["unplugged", "mtv", "session", "sessions", "concert", "tour"];
 const UNPLUGGED: &str = "unplugged";
@@ -103,9 +109,17 @@ pub fn says_live_on_album(album: &str) -> bool {
 #[must_use]
 pub fn album_versions(album: &str) -> BTreeSet<Take> {
     let untagged = without_edition_tag(&narrow(album));
-    let first_words: Vec<_> = FIRST_WORDS.iter().chain(TRANSLATED).copied().collect();
-    let own = tags_of(&untagged).into_iter().filter(|tag| !(is_unplugged(tag) || is_unplugged_show(tag) && !says_another_than_live(tag)));
+    let first_words: Vec<_> = FIRST_WORDS.iter().chain(TRANSLATED).chain(OF_EVERY_SONG).copied().collect();
+    let own = tags_of(&untagged)
+        .into_iter()
+        .filter(|tag| !(is_unplugged(tag) || is_unplugged_show(tag) && !says_another_than_live(tag) || is_new_mix_and_master(tag)));
     own.flat_map(|tag| others_of(tag, &first_words, 0)).collect()
+}
+
+/// Whether a tag names an edition of the whole album, "2019 Remix & Remaster", and not remixes of its songs.
+fn is_new_mix_and_master(tag: &str) -> bool {
+    let words: Vec<String> = word_list(tag).into_iter().filter(|word| !is_number(word) && !is(word, &NEW_MIX_JOINS)).collect();
+    matches!(words.as_slice(), [mix, master] if mix == "remix" && is(master, &["remaster", "remastered"]))
 }
 
 /// Where a title leaves a take outside its brackets, read the same words and marks as in a tag.

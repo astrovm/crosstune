@@ -2354,6 +2354,8 @@ class ExactMatcherTest {
             Triple("Miles de Voces en Vivo (Live)", "Song (En Vivo)", "Miles de Voces"), Triple("Live at Budokan", "Song (Live at Budokan)", "Budokan"),
             Triple("Hits (MTV Unplugged)", "Song (Live)", "Best"), Triple("Hits (MTV Unplugged)", "Song (Unplugged)", "Best"),
             Triple("Hits (Instrumental)", "Song", "Hits (Instrumental)"), Triple("Hits (Instrumental)", "Song (Instrumental)", "Hits"),
+            Triple("Hits (Instrumentals)", "Song", "Hits (Instrumentals)"), Triple("Hits (Instrumentals)", "Song (Instrumental)", "Hits"),
+            Triple("Hits (Demos)", "Song (Demo)", "Best"), Triple("Hits (Acapellas)", "Song (Acapella)", "Best"),
             Triple("Hits (Karaoke Version)", "Song (Karaoke Version)", "Best"), Triple("Hits (Acoustic)", "Song (Acoustic)", "Best"),
             Triple("Hits (Acoustic)", "Song", "Best (Acoustic)"), Triple("Hits (Remixes)", "Song", "Hits (Remixes)")
         )) {
@@ -2363,7 +2365,7 @@ class ExactMatcherTest {
         }
         // With only the studio song there, or another take, it's searched for.
         val remix = youTubeMusicRow("Song (Remix)", "Artist • Best • 1:30", videoId = "remix000000")
-        for (album in listOf("Hits (Live)", "Live at Budokan", "Hits (MTV Unplugged)", "Hits (Instrumental)", "Hits (Acoustic)", "Hits (Karaoke Version)")) {
+        for (album in listOf("Hits (Live)", "Live at Budokan", "Hits (MTV Unplugged)", "Hits (Instrumental)", "Hits (Instrumentals)", "Hits (Acoustic)", "Hits (Karaoke Version)")) {
             assertEquals(album, listOf(null, null, null), listOf(opens(album, studio), opens(album, remix), opens(album, studio, remix)))
         }
         // An album that says no take, or a title that says one itself, changes nothing.

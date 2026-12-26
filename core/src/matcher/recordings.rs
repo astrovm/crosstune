@@ -1,7 +1,9 @@
 //! Which recording of a song a title or an album says it is: a part, a live take, a new performance.
 
 use super::rows::{Row, part_on_album};
-use super::same::{album_key, disco_album_key, is_by_the_artist, is_same_recording_length, is_titled, link_length};
+use super::same::{
+    SHOWN_MS, album_key, disco_album_key, is_by_the_artist, is_same_album, is_same_recording_length, is_titled, link_length, within,
+};
 use crate::Song;
 use crate::names::{bare_title, narrow_name, same, same_version, with_guests, without_edition_tag};
 use crate::notes::word_list;
@@ -20,6 +22,15 @@ static RERECORDINGS: LazyLock<[String; 2]> = LazyLock::new(|| ["From THE FIRST T
 const LIVE_ALBUM_STARTS: [&str; 3] = ["live at ", "live in ", "live from "];
 const NEUTRAL_NOTES: [&str; 4] = ["mono", "stereo", "original", "album version"];
 const REMASTERS: [&str; 4] = ["remaster", "remastered", "remasterizado", "remasterizada"];
+
+/// How a song's name says a take that its album can say in other words: an unplugged concert is a live one, whichever it says,
+/// and "(Instrumentals)" are each an "(Instrumental)".
+const SAID_OF_A_SONG: [(Take, &str); 4] = [
+    (Take::Live, " Live Unplugged"),
+    (Take::Instrumental, " Instrumental"),
+    (Take::Demo, " Demo"),
+    (Take::ACappella, " Acapella Acappella"),
+];
 
 /// Whether an album of `title` by `artist` says it's a live one: by a live note, "Live at ...", an unplugged concert's name,
 /// or a live word and nothing else, as "En Vivo" is. Not when that word is the title's own name too: "Live" on "Live" is a
@@ -250,7 +261,7 @@ pub(super) struct Recording {
     /// The takes only the link's album says it is: "Song" on "Hits (Live)". The studio recording has the same name, and often lasts
     /// as long, so a row has to say one of them, by its name or its album.
     on_album: BTreeSet<Take>,
-    /// That album's name. An unplugged concert is a live one, whichever it says.
+    /// That album's name, with how a song's own name says those takes.
     album: String,
 }
 
@@ -285,6 +296,17 @@ pub(super) fn matches_on(song: &Song, name: &str, album: &str, artist: &str, len
     is_titled_on(song, name, album, artist) && is_by_the_artist(song, artist, length)
 }
 
+/// Whether a store's song is the one on the link's live album, by an album the store doesn't say is live: "Song" on "Hits" for
+/// "Song" on "Hits (Live)". Only as long as the link's, to the second it's shown to, as the studio's may have those names too.
+pub(super) fn is_on_its_unmarked_album(song: &Song, name: &str, album: &str, artist: &str, length: Option<u64>) -> bool {
+    takes_by_its_album(song) == BTreeSet::from([Take::Live])
+        && is_titled(song, name, "")
+        && is_by_the_artist(song, artist, length)
+        && link_length(song).is_some_and(|wanted| within(length, wanted, SHOWN_MS))
+        && song.album.as_deref().is_some_and(|own| is_same_album(&bare_title(own), &bare_title(album)))
+        && takes_of_album(album, name, artist).is_empty()
+}
+
 /// The takes of a title that says it's live and something else too.
 pub(super) fn live_arrangement(title: &str) -> Option<BTreeSet<Take>> {
     Some(in_tags(title, true)).filter(|takes| takes.len() > 1 && takes.contains(&Take::Live))
@@ -305,8 +327,9 @@ impl Recording {
         let Some(album) = song.album.as_ref().filter(|_| !is_titled_a_take) else { return named };
         let said = loose(&song.title);
         let on_album: BTreeSet<Take> = takes_of_album(album, &song.title, &song.artist).difference(&said).copied().collect();
-        let concert = if on_album.contains(&Take::Live) { " Live Unplugged" } else { "" };
-        Self { on_album, album: format!("{album}{concert}"), ..named }
+        let words = on_album.iter().filter_map(|take| Some(SAID_OF_A_SONG.iter().find(|(said, _)| said == take)?.1));
+        let album = std::iter::once(album.as_str()).chain(words).collect();
+        Self { on_album, album, ..named }
     }
 
     /// Whether the link's album says it's another take than a live one, which a live row isn't.

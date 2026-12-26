@@ -67,8 +67,14 @@ internal object Takes {
     /** Non-live notes on the release. An unplugged concert is a live recording, not a competing arrangement. */
     fun albumVersions(album: String): Set<Take> {
         val tags = tagsOf(SongNames.withoutEditionTag(SongNames.narrow(album)))
-        return tags.filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) }
-            .flatMap { otherTakesOf(it, VERSION_WORDS) }.toSet()
+        return tags.filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) || newMixAndMaster(it) }
+            .flatMap { otherTakesOf(it, ALBUM_WORDS) }.toSet()
+    }
+
+    /** Whether [tag] names an edition of the whole album, "2019 Remix & Remaster", and not remixes of its songs. */
+    private fun newMixAndMaster(tag: String): Boolean {
+        val words = SongNames.wordList(tag).filterNot { it.all(Char::isDigit) || it in NEW_MIX_JOINS }
+        return words.size == 2 && words[0] == "remix" && words[1] in setOf("remaster", "remastered")
     }
 
     /** Where a title leaves a take outside its brackets, read the same words and marks as in a tag. */
@@ -350,6 +356,15 @@ internal object Takes {
     // The album or the song's known name can tell which arrangement it is. A translated label alone
     // must not let the picker take an unrelated title by an unknown artist for the song.
     private val VERSION_WORDS = OTHER_FIRST_WORDS + kinds(Take.ACOUSTIC to "acustico acustica")
+
+    // What only an album says, of every song on it: "(Instrumentals)". "(Remixes)" and "(Covers)" say nothing of each one, as
+    // such a release often starts with the song itself.
+    private val ALBUM_WORDS = VERSION_WORDS + kinds(
+        Take.INSTRUMENTAL to "instrumentals", Take.DEMO to "demos", Take.A_CAPPELLA to "acapellas acappellas cappellas"
+    )
+
+    /** What can join a new mix and its remaster, or end them, in an album's name: "Remix and Remaster Edition". */
+    private val NEW_MIX_JOINS = setOf("and", "edition", "version")
 
     /** "Off Vocal", "TV Size": no word of its own says it, but both together do. */
     private val OTHER_PAIRS = kinds(Take.INSTRUMENTAL to "offvocal offvoice", Take.SHORT to "tvsize tvedit tvver opsize edsize")

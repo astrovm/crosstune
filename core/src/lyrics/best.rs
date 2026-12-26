@@ -235,6 +235,9 @@ impl Finder {
             // LRCLIB, which has most songs' words, busy all along while the others had none: asked once more, as they took a while.
             // Still busy, it isn't known that the song has none.
             best = self.words_on_lrclib(song, asked, marks).await;
+            if let Lyrics::Found(best) = &best {
+                look.saw(best);
+            }
         }
         // No service has words for a song the store files as classical or jazz, and a note hears nothing sung either: it's most likely
         // an instrumental, which isn't a problem to report, unless someone's heard singing it. Words anywhere still win, as above.

@@ -641,6 +641,12 @@ mod tests {
         silent.id = None;
         assert!(is_it(&[on("Song (Live)", "Live at Hall")]));
         assert!(!is_it(&[on("Song", "Live at Hall")]) && !is_it(&[silent]));
+        // An album of another take than a live one has none of its live rows.
+        for (album, is_it) in [("Hits", true), ("Hits (Live)", true), ("Hits (Instrumental)", false)] {
+            let song = Song { length_ms: Some(200 * SECOND), album: Some(album.to_string()), ..Song::new("Song", "Band") };
+            let judge = Judge { asked: &Asked::of(&song, &NoOne), names: &Names::default().read() };
+            assert_eq!(judge.linked_live_edition(&[on("Song (Live)", "Live at Hall")], Some(240 * SECOND)).is_some(), is_it, "{album}");
+        }
     }
 
     #[test]

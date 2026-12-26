@@ -249,6 +249,30 @@ mod tests {
     }
 
     #[test]
+    fn an_album_says_the_take_of_every_song_on_it() {
+        for (album, takes) in [
+            ("Hits (Instrumentals)", vec![Take::Instrumental]),
+            ("Hits [Demos]", vec![Take::Demo]),
+            ("Hits (Acapellas)", vec![Take::ACappella]),
+            ("Hits (Live) (Acústico)", vec![Take::Acoustic]),
+            ("Hits (Remix)", vec![Take::Remix]),
+            ("Hits (Remastered Remix)", vec![Take::Remix]),
+            ("Hits (Remix Remaster by Artist)", vec![Take::Remix]),
+            // A new mix of the whole album is its edition.
+            ("Hits (Deluxe) [2019 Remix & Remaster]", vec![]),
+            ("Hits (Remix and Remastered Version)", vec![]),
+            ("Hits (Remix & Remaster) [Demos]", vec![Take::Demo]),
+            // It may start with the song itself.
+            ("Hits (Remixes)", vec![]),
+            ("Instrumentals", vec![]),
+        ] {
+            assert_eq!(album_versions(album).into_iter().collect::<Vec<_>>(), takes, "{album}");
+        }
+        // Nor does a song's own title say so.
+        assert!(loose("Hits Instrumentals Demos").is_empty());
+    }
+
+    #[test]
     fn a_tag_too_deep_inside_others_says_nothing() {
         let demo = |depth: usize| in_tags(&format!("Song {}(Demo){}", "(a ".repeat(depth), " b)".repeat(depth)), false);
         assert!(demo(16).contains(&Take::Demo));

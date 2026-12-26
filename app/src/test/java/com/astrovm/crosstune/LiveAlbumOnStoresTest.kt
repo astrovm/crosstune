@@ -24,8 +24,8 @@ class LiveAlbumOnStoresTest {
     private val live = MusicMetadata("Song", "Band", album = "Hits (Live)")
     private val studio = MusicMetadata("Song", "Band", album = "Hits")
 
-    /** The number of a song in a store, its name and its album, blank or null when the store doesn't say. */
-    private data class Kept(val id: Int, val name: String = "Song", val album: String? = "") {
+    /** The number of a song in a store, its name, its album, blank or null when the store doesn't say, and its length on Deezer. */
+    private data class Kept(val id: Int, val name: String = "Song", val album: String? = "", val seconds: Int = 0, val artist: String = "Band") {
         val albumJson = album?.let { "\"$it\"" }
     }
 
@@ -41,7 +41,7 @@ class LiveAlbumOnStoresTest {
                 """{"trackName":"${it.name}","artistName":"Band","collectionName":${it.albumJson},"trackViewUrl":"https://music.apple.com/us/song/${it.id}"}"""
             }}]}"""
             "api.deezer.com" -> """{"data":[${each {
-                """{"title":"${it.name}","artist":{"name":"Band"},"album":{"title":${it.albumJson}},"isrc":"X${it.id}","link":"https://www.deezer.com/track/${it.id}"}"""
+                """{"title":"${it.name}","artist":{"name":"${it.artist}"},"album":{"title":${it.albumJson}},"duration":${it.seconds},"isrc":"X${it.id}","link":"https://www.deezer.com/track/${it.id}"}"""
             }}]}"""
             "api.tidal.com" -> songs.filter { "X${it.id}" == request.url.queryParameter("isrc") }.joinToString(",", """{"items":[""", "]}") {
                 """{"id":${it.id},"title":"${it.name}","artists":[{"name":"Band"}],"album":{"title":"Best"}}"""
@@ -105,6 +105,42 @@ class LiveAlbumOnStoresTest {
         // An album the store doesn't say is no evidence against the song.
         assertEquals(everywhere(1), opened(live, Kept(1)))
         assertEquals(everywhere(1), opened(live, Kept(1, album = null)))
+    }
+
+    /** Apple Music adds a live note to an album's name that Deezer, which finds TIDAL's song too, may leave out. */
+    @Test
+    fun theSongOfTheLinksLiveAlbumOpensWhereDeezerDoesNotSayItsLive() {
+        val long = live.copy(lengthMs = 243_500)
+        fun onDeezer(link: MusicMetadata, vararg songs: Kept) = opened(link, *songs).filterKeys { it == MusicService.DEEZER || it == MusicService.TIDAL }
+        fun both(id: Int?) = mapOf(MusicService.DEEZER to id, MusicService.TIDAL to id)
+        val own = Kept(1, album = "Hits", seconds = 243)
+        assertEquals(both(1), onDeezer(long, own))
+        assertEquals(both(1), onDeezer(long.copy(album = "Hits (Remastered) [Live]"), own.copy(album = "Hits (Remastered 2018)")))
+        // Another length, another album or another take says it's the studio's, and one not as long as the link is no better.
+        assertEquals(both(1), onDeezer(long, Kept(2, "Song (Live)", "Best", seconds = 300), own))
+        for (other in listOf(own.copy(seconds = 245), own.copy(seconds = 242), own.copy(seconds = 0), own.copy(album = "Best"),
+            own.copy(album = "Hits (Acoustic)"), own.copy(name = "Other"), own.copy(artist = "Other"))) {
+            assertEquals("$other", both(null), onDeezer(long, other))
+        }
+        // One that says it's live is the link's, when it's as long.
+        assertEquals(both(2), onDeezer(long, own, Kept(2, "Song (Live)", "Best", seconds = 245)))
+        assertEquals(both(2), onDeezer(long, own, Kept(2, album = "Hits (Live)", seconds = 245)))
+        // An instrumental or an acoustic album's song may be as long as the sung one.
+        for (album in listOf("Hits (Instrumental)", "Hits (Acoustic)", "Hits (Unplugged)")) {
+            assertEquals(album, both(null), onDeezer(long.copy(album = album), own))
+        }
+    }
+
+    /** "2019 Remix & Remaster" is the album's edition: its songs are no remixes. */
+    @Test
+    fun theSongOfARemixedAndRemasteredAlbumOpens() {
+        for (edition in listOf("2019 Remix & Remaster", "Remix / Remastered", "Remix and Remaster Edition")) {
+            assertEquals(edition, everywhere(1), opened(studio.copy(album = "Hits (Deluxe) [$edition]"), Kept(1, album = "Hits (Deluxe)")))
+            assertEquals(edition, everywhere(1), opened(studio, Kept(1, album = "Hits [$edition]")))
+        }
+        for (remix in listOf("Remix", "Remastered Remix", "Remix Remaster by Artist", "Club Remix")) {
+            assertEquals(remix, everywhere(null), opened(studio.copy(album = "Hits ($remix)"), Kept(1, album = "Hits")))
+        }
     }
 
     @Test

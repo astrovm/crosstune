@@ -205,6 +205,9 @@ fn under_name(song: &Song, entries: &[(&str, &str)]) -> Option<Found> {
     let (words, _) = read(words)?;
     // A different recording can lend its words. Its instrumental votes apply to that recording, unless both are on the one
     // instrumental album: then the mark is the album's, whatever each app says the length is.
-    let is_marked = *of == recording || song.instrumental_album().is_some() || says_instrumental(&song.title, &song.artist);
-    Some(Found { marked_instrumental: words.marked_instrumental && is_marked, ..words })
+    let is_its_own = *of == recording;
+    let is_marked = is_its_own || song.instrumental_album().is_some() || says_instrumental(&song.title, &song.artist);
+    // Nor do its times, unless it's as long: where the words don't say how long theirs is, its app did.
+    let length_ms = words.length_ms.or_else(|| length_in(of).filter(|_| !is_its_own));
+    Some(Found { marked_instrumental: words.marked_instrumental && is_marked, length_ms, ..words })
 }

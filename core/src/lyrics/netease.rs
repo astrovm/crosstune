@@ -79,7 +79,7 @@ pub(super) fn read(answer: &Value, song: &Song, length_ms: Option<u64>) -> Lyric
     let (lrc, by_word) = (said("lrc"), said("yrc"));
     // It flags an instrumental itself, and its note takes the words' place. Its credits go on to name the players, so they're not
     // looked at once it says so.
-    if answer["pureMusic"].as_bool() == Some(true) || lrc.contains(INSTRUMENTAL) {
+    if answer.is("pureMusic") || lrc.contains(INSTRUMENTAL) {
         return Lyrics::Instrumental;
     }
     match word_by_word(by_word, lrc, song).or_else(|| line_by_line(lrc, song)) {

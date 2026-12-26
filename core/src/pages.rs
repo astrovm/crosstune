@@ -5,7 +5,7 @@ use crate::json::{self, Json};
 use crate::page_parts::PageParts;
 use crate::pattern::{Pattern, caseless, pattern};
 use crate::services::ItemType;
-use crate::text::{digit_value, filled, is_blank, trim};
+use crate::text::{digit_value, filled, is_blank, number, trim};
 use crate::videos::video;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -159,12 +159,12 @@ fn spotify_with(html: &str, item: ItemType, tags: &Tags) -> Option<Song> {
     };
     let mut song = Song::of(item, title, artist);
     song.artwork = tag(tags, "og:image");
-    song.track_count = group(&SPOTIFY_SONG_COUNT, html).and_then(|count| count.parse::<u32>().ok()).map(u64::from);
+    song.track_count = spotify_song_count(html);
     match item {
         // A song's page says how long it is, in seconds. One with no album says "Artist · Song · Year", and a music video can
         // put its own name in the album's place.
         ItemType::Track => {
-            song.length_ms = group(&SPOTIFY_SONG_LENGTH, html).and_then(|length| length.parse::<u64>().ok()?.checked_mul(1000));
+            song.length_ms = group(&SPOTIFY_SONG_LENGTH, html).and_then(|length| number(&length)?.checked_mul(1000));
             song.album = description.get(1).filter(|_| description.get(2) == Some(&"Song")).and_then(|name| filled(trim(name).to_string()));
         }
         ItemType::Album => song.release_type = description.get(1).and_then(|kind| release_type(kind)),
@@ -207,11 +207,15 @@ pub(crate) fn spotify_embed_songs(html: &str) -> Option<u64> {
     u64::try_from(listed).ok().filter(|_| listed < SPOTIFY_EMBED_SONGS)
 }
 
+/// The songs a Spotify page counts. More than a phone's whole number holds isn't a count.
+fn spotify_song_count(html: &str) -> Option<u64> {
+    group(&SPOTIFY_SONG_COUNT, html).and_then(|count| number(&count)).filter(|count| i32::try_from(*count).is_ok())
+}
+
 /// How many songs a Spotify album's page says it has: its "music:song_count", or else the album's total in its own data, which
 /// stays when the page lists only some of them, unlike the embed page's list, which can be cut.
 pub(crate) fn spotify_album_songs(html: &str) -> Option<u64> {
-    let counted = group(&SPOTIFY_SONG_COUNT, html).and_then(|count| count.parse::<u32>().ok()).map(u64::from);
-    counted.or_else(|| {
+    spotify_song_count(html).or_else(|| {
         let entities = spotify_entities(html)?;
         let albums = entities.as_object()?.iter().filter(|(key, _)| key.starts_with("spotify:album:"));
         albums.into_iter().find_map(|(_, album)| album["tracksV2"].positive("totalCount"))
@@ -621,12 +625,29 @@ mod recorded;
 
 #[cfg(test)]
 mod tests {
-    use super::{clock_ms, without_entities};
+    use super::{clock_ms, spotify, spotify_album_songs, without_entities};
+    use crate::services::ItemType;
 
     #[test]
     fn a_page_writes_some_letters_by_name() {
         assert_eq!(without_entities("&amp;&lt;&GT;&quot;&Apos;&nbsp;|&#233;&#XE9;"), "&<>\"' |éé");
         assert_eq!(without_entities("&eacute; &amp &;"), "&eacute; &amp &;");
+    }
+
+    #[test]
+    fn a_spotify_page_counts_in_any_scripts_digits() {
+        let page = |said: &str| {
+            let html = format!(
+                r#"<meta property="og:title" content="Song"/><meta name="music:duration" content="{said}"/><meta name="music:song_count" content="{said}"/>"#
+            );
+            let song = spotify(&html, ItemType::Track);
+            (song.as_ref().and_then(|song| song.length_ms), song.and_then(|song| song.track_count), spotify_album_songs(&html))
+        };
+        assert_eq!(page("120"), (Some(120_000), Some(120), Some(120)));
+        assert_eq!(page("١٢٠"), (Some(120_000), Some(120), Some(120)));
+        assert_eq!(page("2147483647"), (Some(2_147_483_647_000), Some(2_147_483_647), Some(2_147_483_647)));
+        assert_eq!(page("2147483648"), (Some(2_147_483_648_000), None, None));
+        assert_eq!(page(&u64::MAX.to_string()), (None, None, None));
     }
 
     #[test]

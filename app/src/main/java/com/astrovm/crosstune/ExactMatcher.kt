@@ -712,7 +712,7 @@ internal class ExactMatcher(
     private suspend fun findOnDeezer(metadata: MusicMetadata, apple: MusicLink?): String? {
         fun artist(result: JSONObject) = result.optJSONObject("artist")?.optString("name") ?: result.optString("title").ifEmpty { result.optString("name") }
         val search = searchDeezer(metadata)
-        val named = byWholeCredit(metadata, search.filter { result ->
+        val named = byWholeCredit(metadata, thoseOnDeezer(metadata, search) { result ->
             matchesOn(metadata, result.optString("title").ifEmpty { result.optString("name") }, deezerAlbum(result), artist(result), durationMs(result))
         }, opens = { asLong(metadata, it, ::durationMs) && it.optString("link").linkTo(MusicService.DEEZER) != null }, artist = ::artist)
         // Rank only the releases we can check. A later row can still open if all three have been removed.
@@ -726,6 +726,18 @@ internal class ExactMatcher(
         // Only a confirmed removal rules out a search hit. Deezer can still open an album without a barcode.
         val found = preferred ?: ranked.firstOrNull { codes.getOrDefault(it.optLong("id"), "") != null }
         return found?.let { it.optString("link").linkTo(MusicService.DEEZER) }
+    }
+
+    /**
+     * What [isIt] says is asked for, of what Deezer [found]. When none is as long, also the song on the link's live album that
+     * Deezer doesn't say is live.
+     */
+    private fun thoseOnDeezer(metadata: MusicMetadata, found: List<JSONObject>, isIt: (JSONObject) -> Boolean): List<JSONObject> {
+        val those = found.filter(isIt)
+        if (those.any { asLong(metadata, it, ::durationMs) }) return those
+        return those + found.filter {
+            onItsUnmarkedAlbum(metadata, it.optString("title"), deezerAlbum(it), it.optJSONObject("artist")?.optString("name").orEmpty(), durationMs(it))
+        }
     }
 
     /** The album a song in Deezer's search is on. */
@@ -982,12 +994,14 @@ internal class ExactMatcher(
         // A solo listing can still supply the band's code. Only TIDAL can confirm it belongs to the band.
         val parts = SongNames.bandName(metadata.artist)?.let { SongNames.narrowName(it).split('/', '&').map { part -> SongNames.wholeArtist(part.trim()) } }.orEmpty()
         val search = searchDeezer(metadata)
-        val found = search.filter {
+        val ofTheEdition = search.filterNot {
             val explicit = it.opt("explicit_lyrics") as? Boolean
-            val otherEdition = metadata.type == ItemType.TRACK && explicit != null && metadata.explicit != null && explicit != metadata.explicit
+            metadata.type == ItemType.TRACK && explicit != null && metadata.explicit != null && explicit != metadata.explicit
+        }
+        val found = thoseOnDeezer(metadata, ofTheEdition) {
             val title = it.optString("title")
-            !otherEdition && (matchesOn(metadata, title, deezerAlbum(it), artist(it), durationMs(it)) ||
-                SongNames.wholeArtist(artist(it)) in parts && titledOn(metadata, title, deezerAlbum(it), artist(it)))
+            matchesOn(metadata, title, deezerAlbum(it), artist(it), durationMs(it)) ||
+                SongNames.wholeArtist(artist(it)) in parts && titledOn(metadata, title, deezerAlbum(it), artist(it))
         }
         val whole = lead ?: wholeCredit(metadata, found.filter(opens).map(::artist))
         val named = byWholeCredit(found, whole, opens, ::artist)
@@ -2861,7 +2875,7 @@ internal class ExactMatcher(
     private class RequestedRecording(
         val live: Boolean, val part: NumberedPart?, val title: String, val arrangement: Set<Takes.Take>?,
         val onAlbum: Set<Takes.Take> = emptySet(),
-        /** That album's name. An unplugged concert is a live one, whichever it says. */
+        /** That album's name, with how a song's own name says those takes. */
         val album: String = ""
     )
 
@@ -2911,8 +2925,8 @@ internal class ExactMatcher(
         val titledTake = saysLive(link.title) || Takes.saysAnotherTake(link.title) != null
         val album = link.album?.takeIf { !titledTake } ?: return named
         val onAlbum = takesOf(album, link.title, link.artist) - Takes.looseTakes(link.title)
-        val concert = if (Takes.Take.LIVE in onAlbum) " Live Unplugged" else ""
-        return RequestedRecording(named.live, named.part, named.title, named.arrangement, onAlbum, album + concert)
+        val words = onAlbum.mapNotNull(SAID_OF_A_SONG::get).joinToString("")
+        return RequestedRecording(named.live, named.part, named.title, named.arrangement, onAlbum, album + words)
     }
 
     /** Whether [title] says what only the link's album does: "Song (Live)" for "Song" on "Hits (Live)". */
@@ -3988,6 +4002,18 @@ internal class ExactMatcher(
     private fun matchesOn(metadata: MusicMetadata, name: String, album: String, artist: String, lengthMs: Long? = null): Boolean =
         titledOn(metadata, name, album, artist) && byTheArtist(metadata, artist, lengthMs)
 
+    /**
+     * Whether a store's song is the one on [link]'s live album, by an album the store doesn't say is live: "Song" on "Hits" for
+     * "Song" on "Hits (Live)". Only as long as the link's, to the second it's shown to, as the studio's may have those names too.
+     */
+    private fun onItsUnmarkedAlbum(link: MusicMetadata, name: String, album: String, artist: String, lengthMs: Long?): Boolean {
+        val own = link.album ?: return false
+        val wanted = link.linkLengthMs ?: return false
+        return takesByItsAlbum(link) == setOf(Takes.Take.LIVE) && matches(link, name, artist, lengthMs = lengthMs) &&
+            lengthMs != null && kotlin.math.abs(lengthMs - wanted) <= SHOWN_LENGTH_MS &&
+            sameAlbum(SongNames.bareTitle(own), SongNames.bareTitle(album)) && takesOf(album, name, artist).isEmpty()
+    }
+
     private fun byTheArtist(metadata: MusicMetadata, artist: String, lengthMs: Long?): Boolean {
         if (metadata.type == ItemType.ARTIST) return true
         // With no artist to check, e.g. a Google link that only names the song, any song of that name
@@ -4327,6 +4353,15 @@ internal class ExactMatcher(
 
         /** How far a row's length, shown to the second, may be from the recording's, rounded either way. */
         private const val SHOWN_LENGTH_MS = 1_000L
+
+        /**
+         * How a song's name says a take that its album can say in other words: an unplugged concert is a live one, whichever it
+         * says, and "(Instrumentals)" are each an "(Instrumental)".
+         */
+        private val SAID_OF_A_SONG = mapOf(
+            Takes.Take.LIVE to " Live Unplugged", Takes.Take.INSTRUMENTAL to " Instrumental", Takes.Take.DEMO to " Demo",
+            Takes.Take.A_CAPPELLA to " Acapella Acappella"
+        )
 
         /** The fewest letters of a word a reading shares with a title to say something: not "no", "wa" or "ga". */
         private const val READ_WORD = 3

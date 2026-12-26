@@ -4,7 +4,7 @@ use crate::Song;
 use crate::pattern::{Pattern, caseless, pattern};
 use crate::services::{ItemType, Service};
 use crate::text::{is_blank, is_digit, is_line_break, trim};
-use crate::web::{address, asking, host, is_on, query, segments};
+use crate::web::{address, asking, host, is_on, path, query, segments};
 use std::sync::LazyLock;
 use url::Url;
 
@@ -194,7 +194,7 @@ pub(crate) fn search_by_name(song: &Song) -> String {
 /// A Google result for one thing, such as a song its song search found: a search with the thing's Knowledge Graph ID,
 /// "kgmid". It only says the song's title, so it's searched by that.
 pub(crate) fn google_song(url: &Url) -> Option<Input> {
-    if !GOOGLE_HOST.is_all(host(url)) || url.path() != "/search" {
+    if !GOOGLE_HOST.is_all(host(url)) || path(url) != "/search" {
         return None;
     }
     let id = query(url, "kgmid").filter(|id| !trim(id).is_empty())?;
