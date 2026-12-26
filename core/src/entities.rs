@@ -51,7 +51,7 @@ mod tests {
     fn letters_are_read_by_number_and_by_name() {
         assert_eq!(read("r&iacute;ver &amp;amp; &lt;b&gt;&nbsp;&bdquo;we&szlig;&ldquo;"), "ríver &amp; <b>\u{a0}„weß“");
         assert_eq!(read("&#237;&#x1F3B5;&#xed;&#２３７;"), "í🎵íí");
-        assert_eq!(read("so&shy;ft&Tab;x&NewLine;y&ensp;z"), "soft\tx y\u{2002}z");
+        assert_eq!(read("so&shy;ft&Tab;x&NewLine;y&ensp;z"), "soft\tx\ny\u{2002}z");
         // Too far for a letter, or for a number, and none at all.
         for kept in ["&#1114112;", "&#99999999999;", "&#x110000;", "&#xFFFFFFFFF;", "&#xD800;", "&none;", "&Iacute", "&#X41;", "&;", "& ;"]
         {

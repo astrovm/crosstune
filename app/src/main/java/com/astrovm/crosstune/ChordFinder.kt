@@ -900,8 +900,8 @@ internal class ChordFinder(
         private val titleWords = phoneRegex("""[\p{L}\p{N}]+""")
 
         val entity = phoneRegex("""&(#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);""")
-        /** The entities pages use most, and one read otherwise than HTML says: a hidden hyphen is no letter of the word. */
-        val named = mapOf("quot" to "\"", "amp" to "&", "lt" to "<", "gt" to ">", "apos" to "'", "nbsp" to " ", "shy" to "")
+        /** The entities pages use most, two that [android.text.Html] drops, and one read otherwise than HTML says: a hidden hyphen is no letter of the word. */
+        val named = mapOf("quot" to "\"", "amp" to "&", "lt" to "<", "gt" to ">", "apos" to "'", "nbsp" to " ", "Tab" to "\t", "NewLine" to "\n", "shy" to "")
 
         /** An HTML attribute's text as written, spaces and all, which [android.text.Html] would run together. */
         fun unescape(text: String): String = entity.replaceEach(text) { match ->
@@ -909,8 +909,8 @@ internal class ChordFinder(
             when {
                 name.startsWith("#x") -> codePoint(name.substring(2).toIntOrNull(16), match.value)
                 name.startsWith("#") -> codePoint(name.substring(1).toIntOrNull(), match.value)
-                // Any other by name, as Ultimate Guitar writes "wei&szlig;", "c&oelig;ur" and "&bdquo;". After a letter, as a space alone, "&ensp;", would be read as none.
-                else -> named[name] ?: Html.fromHtml("x${match.value}", Html.FROM_HTML_MODE_LEGACY).toString().substring(1)
+                // Any other by name, as Ultimate Guitar writes "wei&szlig;", "c&oelig;ur" and "&bdquo;". Between letters, as a space alone, "&ensp;", would be read as none.
+                else -> named[name] ?: Html.fromHtml("x${match.value}x", Html.FROM_HTML_MODE_LEGACY).toString().removeSurrounding("x")
             }
         }
 

@@ -8,6 +8,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
+#[cfg(test)]
+mod tests;
+
 static LYRIC_WORD: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*"));
 
 /// How long a word is for each letter another copy may spell otherwise and it still be the same name.

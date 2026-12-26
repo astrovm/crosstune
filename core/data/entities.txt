@@ -1,6 +1,6 @@
 - shy
 9 Tab
-20 NewLine
+a NewLine
 21 excl
 22 quot
 23 num
