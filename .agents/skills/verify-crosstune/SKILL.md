@@ -5,17 +5,17 @@ description: Verify Android playback, ad transitions, lyrics timing and the brow
 
 # Verify Crosstune
 
-Start at the checkout root. Pick the affected rows below. For a regression, use the same input on the base and the fix. Record the revision, test name, expected and observed behavior and any skips. Keep recordings, lyrics and personal playback data out of the report.
+Start at the checkout root with Python 3.12 or newer. The [verification command](../../../scripts/verify-crosstune/verify.py) uses only the standard library. Pick the affected rows below. For a regression, use the same input on the base and the fix. Record the revision, test name, expected and observed behavior and any skips. Keep recordings, lyrics and personal playback data out of the report.
 
 ## Android playback and lyrics
 
 Follow [Android setup](../../../CONTRIBUTING.md#building). Run the focused tests before the [full checks](../../../CONTRIBUTING.md#checks).
 
 ```sh
-./gradlew :app:testDebugUnitTest --tests '*PlaybackTest' --tests '*LyricsSyncTest'
+python3 scripts/verify-crosstune/verify.py android
 ```
 
-Read the current run's XML in `app/build/test-results/testDebugUnitTest/`. Check that the relevant cases ran and passed. A second filter can still match when the first misses.
+Use `box` instead of `android` for Gradle Box. Keep this checkout free of other Gradle runs. The command reruns the three cases below and requires one fresh XML pass per case in `app/build/test-results/testDebugUnitTest/`. A second filter can still match when the first misses. For wider changes run the full affected classes too.
 
 | Change | Case to check | Expected result |
 | --- | --- | --- |
@@ -32,14 +32,13 @@ For **drift against singing**, use a prepared recording from [Replaying songs](.
 Keep the full checkout. Store disclosure tests read the root README and site translations. Use [the extension's Node version](../../../extension/README.md). In a fresh checkout install the locked packages and Playwright's Chromium. Rebuild before checking the panel.
 
 ```sh
-cd extension &&
-npm ci --ignore-scripts && npx playwright install chromium &&
-npm test && npm run build && npm run e2e:panel
+(cd extension && npm ci --ignore-scripts && npx playwright install chromium) &&
+python3 scripts/verify-crosstune/verify.py panel
 ```
 
-1. Check the unit test totals and the final panel state count. Require the affected steps to pass. Screenshots in `dist/panel-shots/` can survive a failed run.
+1. The command checks the unit totals (all passed), rebuilds the extension and requires the sync and ad steps in the panel run. Check any additional affected steps in the harness. Screenshots in `dist/panel-shots/` can survive a failed run.
 2. For sync, the simulated player advances to 15.4 seconds and the panel highlights line two. During an ad, the title stays on the song and no new lyrics lookup starts.
 3. The [panel harness](../../../extension/scripts/e2e-panel.mjs) supplies recorded responses and toggles connectivity. Chromium must start online. In an isolated container use an internal bridge with no external access. Loopback alone can make the first lookup appear offline.
 4. For link routing, `npm run e2e` and `npm run e2e:firefox` need internet access. Firefox also needs geckodriver. Check that the Spotify link opens a YouTube Music song and Back stays on Spotify. Confirm the recording separately if matching changed. The scripts check the URL pattern, not the song identity.
 
-When a command, fixture or observable changes, rerun that path and update its row with the same change.
+When a command, fixture or observable changes, rerun that path and update its check and row together. Test the checker with `python3 scripts/unittests.py verify-crosstune`.
