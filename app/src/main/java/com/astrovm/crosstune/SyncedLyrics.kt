@@ -1,5 +1,7 @@
 package com.astrovm.crosstune
 
+import java.text.Normalizer
+
 /**
  * One line of a song's words, and when in the song it's sung; with when each of its [words] is,
  * when the words are timed that closely, and when it ends, when that's known. The words, put
@@ -72,11 +74,17 @@ internal object SyncedLyrics {
     /** The time in ms [text] says, or null for one longer than any song has. */
     fun millis(text: String): Long? = text.toLongOrNull()?.takeIf { it in -MAX_MS..MAX_MS }
 
+    /** Whether a line is a contributor's mark where nothing is sung: notes alone, or around "Music" in any lettering, "♪♪𝓜𝓾𝓼𝓲𝓬♪♪". */
+    private fun isMusicMark(text: String): Boolean {
+        val bare = text.filterNot { it in '♩'..'♬' }
+        return bare != text && (bare.isBlank() || Normalizer.normalize(bare, Normalizer.Form.NFKC).trim().equals("music", ignoreCase = true))
+    }
+
     /**
      * The timed lines in [lrc], in the order they're sung, moved as its offset tag says. A line sung
      * more than once carries a stamp for each time; tags such as "[ar: Artist]" and lines with no
-     * stamp aren't words, and are left out. A sheet with more words or lines than any
-     * song is no song's, and has no lines.
+     * stamp aren't words, and are left out. One that only marks music is blank. A sheet with more
+     * words or lines than any song is no song's, and has no lines.
      */
     fun parse(lrc: String): List<LyricLine> {
         val offset = lrc.lineSequence().firstNotNullOfOrNull { offsetTag.matchAt(it, 0) }?.let { millis(it.groupValues[1]) } ?: 0L
@@ -85,7 +93,7 @@ internal object SyncedLyrics {
         return lrc.lineSequence().asIterable().flatMap { raw ->
             val stamps = generateSequence(stamp.matchAt(raw, 0)) { stamp.matchAt(raw, it.range.last + 1) }.toList()
             val last = stamps.lastOrNull() ?: return@flatMap emptySequence()
-            val rest = raw.substring(last.range.last + 1)
+            val rest = raw.substring(last.range.last + 1).let { if (isMusicMark(it)) "" else it }
             // Enhanced LRC times each word too; a line sung more than once can't say which time they're for.
             val words = if (stamps.size == 1) timedWords(rest, wordStamp) { it.toMillis() - offset } else emptyList()
             val text = wordStamp.replace(rest, "").trim()

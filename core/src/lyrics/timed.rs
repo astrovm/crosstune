@@ -2,7 +2,7 @@
 
 use super::{Line, Word};
 use crate::pattern::{Pattern, caseless, pattern};
-use crate::text::{digit_value, filled, is_blank, trim};
+use crate::text::{anycase, digit_value, filled, is_blank, narrow, trim};
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -75,9 +75,15 @@ fn offset_in(lrc: &str) -> i64 {
     starts.and_then(millis).unwrap_or(0)
 }
 
+/// Whether a line is a contributor's mark where nothing is sung: notes alone, or around "Music" in any lettering, "♪♪𝓜𝓾𝓼𝓲𝓬♪♪".
+fn is_music_mark(text: &str) -> bool {
+    let bare: String = text.chars().filter(|letter| !('♩'..='♬').contains(letter)).collect();
+    bare != text && (bare.chars().all(is_blank) || trim(&narrow(&bare)).chars().map(anycase).eq("music".chars()))
+}
+
 /// The timed lines in `lrc`, in the order they're sung, moved as its offset tag says. A line sung more than once carries a
-/// stamp for each time; tags such as "[ar: Artist]" and lines with no stamp aren't words, and are left out. A sheet with more
-/// words or lines than any song is no song's, and has no lines.
+/// stamp for each time; tags such as "[ar: Artist]" and lines with no stamp aren't words, and are left out. One that only
+/// marks music is blank. A sheet with more words or lines than any song is no song's, and has no lines.
 pub(super) fn parse(lrc: &str) -> Vec<Line> {
     let offset = offset_in(lrc);
     let moved = |ms: i64| (ms - offset).max(0);
@@ -92,6 +98,9 @@ pub(super) fn parse(lrc: &str) -> Vec<Line> {
         }
         if stamps.is_empty() {
             continue;
+        }
+        if is_music_mark(rest) {
+            rest = "";
         }
         // Enhanced LRC times each word too; a line sung more than once can't say which time they're for.
         let words = if stamps.len() == 1 {
@@ -232,6 +241,17 @@ mod tests {
         let times = ["1500", "+7", "-20", "２０", "1000000000000", "-1000000000000"].map(millis);
         assert_eq!(times, [Some(1_500), Some(7), Some(-20), Some(20), Some(MAX_MS), Some(-MAX_MS)]);
         assert_eq!(["", "-", "1x", "1000000000001", "99999999999999999999"].map(millis), [None; 5]);
+    }
+
+    #[test]
+    fn a_line_that_only_marks_music_is_blank() {
+        let sung = |line: &str| parse(&format!("[00:01.00]{line}")).remove(0).text;
+        for mark in ["♪", " ♫ ♬\u{3000}♩", "♪♪𝓜𝓾𝓼𝓲𝓬♪♪", "♪ MUSIC ♪"] {
+            assert_eq!(sung(mark), "", "{mark}");
+        }
+        for words in ["Music", "♪ Music takes me", "♪ La la ♪", "♨", "♭"] {
+            assert_eq!(sung(words), words);
+        }
     }
 
     #[test]

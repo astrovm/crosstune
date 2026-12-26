@@ -50,6 +50,13 @@ class SyncedLyricsTest {
     }
 
     @Test
+    fun aLineThatOnlyMarksMusicIsBlank() {
+        fun sung(line: String) = SyncedLyrics.parse("[00:01.00]$line").single().text
+        for (mark in listOf("♪", " ♫ ♬\u3000♩", "♪♪𝓜𝓾𝓼𝓲𝓬♪♪", "♪ MUSIC ♪")) assertEquals(mark, "", sung(mark))
+        for (words in listOf("Music", "♪ Music takes me", "♪ La la ♪", "♨", "♭")) assertEquals(words, sung(words))
+    }
+
+    @Test
     fun aSheetSingsNoMoreThanASongCan() {
         // Each of its letters is two to a phone.
         fun sheet(times: Int, length: Int) = "[00:02.00]".repeat(times) + "𠮷".repeat(length)
