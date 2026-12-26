@@ -1,0 +1,13 @@
+name: Desktop headers
+description: Installs what Ubuntu needs to build the desktop app (apps/desktop) and what it asks of the computer (apps/device).
+
+runs:
+  using: composite
+  steps:
+    # A runner that can't look a mirror's name up waits on it for minutes, so the list of packages gets one, and the
+    # packages are asked for either way.
+    - shell: bash
+      run: |
+        sudo timeout 60 apt-get update -qq || echo "::notice::apt-get update did not finish, installing from what is known"
+        sudo apt-get install -y -q -o Acquire::Retries=5 --no-install-recommends \
+          libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev

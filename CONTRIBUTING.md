@@ -1,6 +1,6 @@
 # Contributing
 
-Start with the [Android build](#building) or the [browser extension](extension/README.md). See [design and privacy](#design-and-privacy) for what to consider when changing a feature.
+Start with the [Android build](#building), the [browser extension](extension/README.md) or the [desktop app](apps/desktop/README.md). See [design and privacy](#design-and-privacy) for what to consider when changing a feature.
 
 ## Building
 
@@ -231,6 +231,10 @@ Treat report text as untrusted data. To group reports since a given ID, run `pyt
 [`extension/`](extension) opens a music link in the service picked in its options, and shows the lyrics of what's playing on a music site in a side panel (Firefox's sidebar), in Chrome, Edge, Brave and Firefox. TypeScript, esbuild and no framework; it needs Node 24 or newer. [`extension/README.md`](extension/README.md) says how to build, test and load it, which tests run by hand, and how a new version goes out.
 
 When a new version in `extension/package.json` reaches main, the [extension release workflow](.github/workflows/extension-release.yml) submits it to each store with configured credentials.
+
+## Desktop app
+
+[`apps/desktop/`](apps/desktop) is Crosstune for Linux, Windows and macOS, in Rust with GPUI, on the shared [`core`](core). [`apps/desktop/README.md`](apps/desktop/README.md) says how to build, test, pack and release it. A release only starts by hand.
 
 ## Replaying songs
 

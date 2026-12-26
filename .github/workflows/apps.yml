@@ -1,9 +1,18 @@
 name: Apps
 
-# What the desktop app asks of the computer (apps/device), built, linted and tested on each system it's for.
+# The desktop app (apps/desktop) and what it asks of the computer (apps/device), linted, tested and packed on each system
+# they're for.
 on:
   pull_request:
-    paths: [apps/device/**, .github/workflows/apps.yml]
+    paths:
+      - apps/desktop/**
+      - apps/device/**
+      - core/**
+      # The app's texts are Android's (apps/desktop/build.rs).
+      - app/src/main/res/values*/strings.xml
+      - .github/actions/desktop-headers/**
+      - .github/workflows/apps.yml
+      - .github/workflows/desktop-packages.yml
 
 permissions:
   contents: read
@@ -20,12 +29,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  device:
-    name: device on ${{ matrix.system }}
+  test:
+    name: ${{ matrix.crate }} on ${{ matrix.system }}
     strategy:
       # One system's failure leaves the others running, so a run says all that is wrong.
       fail-fast: false
       matrix:
+        crate: [desktop, device]
+        system: [Linux, Windows, macOS]
         include:
           - system: Linux
             runner: ubuntu-26.04
@@ -34,22 +45,17 @@ jobs:
           - system: macOS
             runner: macos-latest
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     defaults:
       run:
-        working-directory: apps/device
+        working-directory: apps/${{ matrix.crate }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # The sound library's headers. A runner that can't look a mirror's name up waits on it for minutes, so the
-      # list of packages gets one, and the package is asked for either way.
-      - name: Install ALSA's headers
+      - uses: ./.github/actions/desktop-headers
         if: runner.os == 'Linux'
-        run: |
-          sudo timeout 60 apt-get update -qq || echo "::notice::apt-get update did not finish, installing from what is known"
-          sudo apt-get install -y -q -o Acquire::Retries=5 libasound2-dev
 
       # The version in rust-toolchain.toml, with its linter and formatter.
       - name: Install Rust
@@ -61,3 +67,6 @@ jobs:
         run: cargo clippy --locked --all-targets
       - name: Test
         run: cargo test --locked
+
+  packages:
+    uses: ./.github/workflows/desktop-packages.yml

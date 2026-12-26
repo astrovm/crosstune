@@ -29,6 +29,7 @@ concurrency:
 
 jobs:
   # A pull request that only changes the site, docs, store listing, the reports' Worker, the browser extension or their scripts skips the app's jobs.
+  # So does one of the apps for computers and iPhones, or of the core they share, as its answers (core/tests/answers) are all this app reads there.
   # One that leaves .github/play alone skips its tests. Main runs them all.
   # One that changes the YouTube Music matcher, what it reads names and links with, its MatcherCasesTest or what main
   # opened in it runs that test in full. This also covers the weekly workflow's pull requests.
@@ -65,7 +66,7 @@ jobs:
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[] | .filename, (.previous_filename // empty)')
           printf '%s\n' "$files"
           # Any file outside these makes it the app's change.
-          if grep -vE '^(README\.md$|CONTRIBUTING\.md$|AGENTS\.md$|LICENSE$|docs/|fastlane/|site/|report/|extension/|ruff\.toml$|scripts/(ruff-requirements\.txt$|build-site\.py$|test-site-[^/]*\.cjs$|shots/|milkdrop-render/|record/|gradle-box/|reports/|ci-warnings/|perf/))' <<< "$files" > /dev/null; then
+          if grep -vE '^(README\.md$|CONTRIBUTING\.md$|AGENTS\.md$|LICENSE$|docs/|fastlane/|site/|report/|extension/|apps/|bridge/|core/([^/]+$|src/|data/|tests/shazam/)|\.github/(actions/desktop-headers/|workflows/(apps|apps-ios|core|desktop-packages|desktop-release)\.yml$)|ruff\.toml$|scripts/(ruff-requirements\.txt$|build-site\.py$|test-site-[^/]*\.cjs$|shots/|milkdrop-render/|record/|gradle-box/|reports/|ci-warnings/|perf/))' <<< "$files" > /dev/null; then
             echo "app=true" >> "$GITHUB_OUTPUT"
           else
             echo "app=false" >> "$GITHUB_OUTPUT"
