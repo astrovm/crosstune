@@ -184,7 +184,7 @@
     ],
     [
       "p",
-      "Crosstune per computer e per iPhone leggono i link, trovano brani e testi, traducono i versi e riconoscono i brani con i servizi indicati sopra, e inviano loro le stesse cose. Non hanno accordi, schede di esercizio, ChatGPT o segnalazioni di problemi, quindi per questi non parte nulla. Le tue impostazioni e ciò che è stato trovato restano sul dispositivo. Su un computer l'app vede quale brano è in riproduzione dai controlli multimediali del sistema, o in Spotify e Musica su un Mac. Su un iPhone vede ciò che riproduce l'app Musica, se lo permetti. Il titolo e l'artista del brano vanno ai servizi dei testi, come sopra. All'apertura, al massimo una volta al giorno, l'app per computer chiede anche a GitHub il numero della sua versione più recente."
+      "Crosstune per computer e per iPhone leggono i link, trovano brani e testi, traducono i versi e riconoscono i brani con i servizi indicati sopra, e inviano loro le stesse cose. Non hanno accordi, schede di esercizio, ChatGPT o segnalazioni di problemi, quindi per questi non parte nulla. Le tue impostazioni e ciò che è stato trovato restano sul dispositivo. Su un computer l'app vede quale brano è in riproduzione dai controlli multimediali del sistema, o in Spotify e Musica su un Mac. Su un iPhone vede ciò che riproduce l'app Musica, se lo permetti. Il titolo e l'artista del brano vanno ai servizi dei testi, come sopra, e a Deezer e Apple per la copertina. All'apertura, al massimo una volta al giorno, l'app per computer chiede anche a GitHub il numero della sua versione più recente."
     ],
     [
       "h2",
