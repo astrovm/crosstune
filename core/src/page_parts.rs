@@ -1,0 +1,136 @@
+//! The parts of a web page between two marks, as `open[^>]*>(.*?)close` reads them, in time in step with the page: each mark
+//! is looked for once, from where it was last found, as every try after a failed one only finds them further on.
+
+use crate::pattern::Pattern;
+use crate::text::is_line_break;
+use std::ops::Range;
+
+pub(crate) struct PageParts {
+    /// Where a part starts.
+    open: Pattern,
+    /// What ends it, or none for a tag alone.
+    close: Option<Pattern>,
+    /// What ends its opening tag: the first of its first letter, which the rest has to follow. None when what's between
+    /// starts right after `open`.
+    tag_end: Option<&'static str>,
+    /// What the opening tag has in it.
+    holds: Option<&'static str>,
+    /// What's between has none of these in it.
+    without: Option<char>,
+    /// What's between has no line break.
+    one_line: bool,
+}
+
+/// A part's whole range, and that of what's between its opening tag and what closes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Part {
+    pub(crate) whole: Range<usize>,
+    pub(crate) between: Range<usize>,
+}
+
+/// Where a mark is next, remembered: asked of places in order, what it found stays the answer until a place past it is asked.
+#[derive(Default)]
+struct Next(Option<Option<usize>>);
+
+impl Next {
+    fn from(&mut self, at: usize, find: impl FnOnce(usize) -> Option<usize>) -> Option<usize> {
+        match self.0 {
+            Some(None) => None,
+            Some(Some(found)) if found >= at => Some(found),
+            _ => *self.0.insert(find(at)),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Marks {
+    tag_end: Next,
+    held: Next,
+    stop: Next,
+    line_break: Next,
+    close: Option<Range<usize>>,
+}
+
+/// What a place holds that a part could start at.
+enum Found<T> {
+    Here(T),
+    NotHere,
+    /// Nor anywhere after it.
+    NoMore,
+}
+
+impl PageParts {
+    /// A tag, from `open` to its ">", and all up to `close`.
+    pub(crate) fn of_tag(open: Pattern, close: Pattern) -> Self {
+        Self { open, close: Some(close), tag_end: Some(">"), holds: None, without: None, one_line: false }
+    }
+
+    /// All between `open` and `close`.
+    pub(crate) fn between(open: Pattern, close: Pattern) -> Self {
+        Self { tag_end: None, ..Self::of_tag(open, close) }
+    }
+
+    pub(crate) fn without(self, letter: char) -> Self {
+        Self { without: Some(letter), ..self }
+    }
+
+    /// Each part of a page, in order: the next from where the last one ended.
+    pub(crate) fn all_in<'p>(&'p self, page: &'p str) -> impl Iterator<Item = Part> + 'p {
+        let mut marks = Marks::default();
+        let mut from = 0;
+        std::iter::from_fn(move || {
+            loop {
+                let open = self.open.find_from(page, from)?;
+                from = open.end;
+                let start = match self.start_of(page, open.end, &mut marks) {
+                    Found::Here(start) => start,
+                    Found::NotHere => continue,
+                    Found::NoMore => return None,
+                };
+                let close = match self.close_of(page, start, &mut marks) {
+                    Found::Here(close) => close,
+                    Found::NotHere => continue,
+                    Found::NoMore => return None,
+                };
+                from = close.end;
+                return Some(Part { whole: open.start..close.end, between: start..close.start });
+            }
+        })
+    }
+
+    /// What's between in the first part of a page.
+    pub(crate) fn first_in<'p>(&self, page: &'p str) -> Option<&'p str> {
+        self.all_in(page).next().map(|part| &page[part.between])
+    }
+
+    /// Where what's between starts, for an open that ends at `end`: past its opening tag.
+    fn start_of(&self, page: &str, end: usize, marks: &mut Marks) -> Found<usize> {
+        let Some(tag_end) = self.tag_end else { return Found::Here(end) };
+        let Some(first) = tag_end.chars().next() else { return Found::Here(end) };
+        // A tag nothing closes, nor any after it.
+        let Some(closed) = marks.tag_end.from(end, |at| page[at..].find(first).map(|found| at + found)) else { return Found::NoMore };
+        if !page[closed..].starts_with(tag_end) {
+            return Found::NotHere;
+        }
+        if let Some(holds) = self.holds {
+            let Some(held) = marks.held.from(end, |at| page[at..].find(holds).map(|found| at + found)) else { return Found::NoMore };
+            if held + holds.len() > closed {
+                return Found::NotHere;
+            }
+        }
+        Found::Here(closed + tag_end.len())
+    }
+
+    /// The first `close` from `start` on.
+    fn close_of(&self, page: &str, start: usize, marks: &mut Marks) -> Found<Range<usize>> {
+        let Some(close) = &self.close else { return Found::Here(start..start) };
+        if marks.close.as_ref().is_none_or(|close| close.start < start) {
+            marks.close = close.find_from(page, start);
+        }
+        let Some(close) = marks.close.clone() else { return Found::NoMore };
+        let is_cut = |stop: Option<usize>| stop.is_some_and(|stop| stop < close.start);
+        let stopped = self.without.is_some_and(|stop| is_cut(marks.stop.from(start, |at| page[at..].find(stop).map(|found| at + found))));
+        let broken = self.one_line && is_cut(marks.line_break.from(start, |at| page[at..].find(is_line_break).map(|found| at + found)));
+        if stopped || broken { Found::NotHere } else { Found::Here(close) }
+    }
+}

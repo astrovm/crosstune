@@ -1,0 +1,46 @@
+name: Core
+
+# What every Crosstune app shares (core), built, linted and held to the Android app's answers.
+on:
+  pull_request:
+    paths:
+      - core/**
+      - app/src/test/resources/names-golden.tsv.gz
+      - .github/workflows/core.yml
+
+permissions:
+  contents: read
+
+# Every checkout prints Git's hint to name the initial branch. This is what it asks for.
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+# A newer push to the same pull request makes an in-progress run pointless.
+concurrency:
+  group: core-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The version in rust-toolchain.toml, with its linter and formatter.
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
+
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --locked --all-targets
+      - name: Test
+        run: cargo test --locked

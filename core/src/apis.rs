@@ -1,0 +1,308 @@
+//! The APIs behind TIDAL's, SoundCloud's, Audiomack's and Presto Music's own sites, which need no account: what each website
+//! itself asks with, for songs, albums, artists and playlists' songs. None is a public API, so any of them may stop answering;
+//! everything that uses them falls back to what it did before.
+
+use crate::Song;
+use crate::json::{self, Json};
+use crate::pages::{SpotifyTrack, spotify_track, spotify_track_list};
+use crate::pattern::{Pattern, pattern};
+use crate::presto;
+use crate::services::ItemType;
+use crate::text::is_blank;
+use crate::web::asking;
+use crate::web_access::{Answer, MAX_ANSWER_BYTES, Outside, Request, Trouble};
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
+use hmac::{Hmac, KeyInit, Mac};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use serde_json::{Value, json};
+use sha1::Sha1;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+
+const TIDAL_API: &str = "https://api.tidal.com/v1";
+/// The token TIDAL's own web player asks its API with.
+const TIDAL_TOKEN: &str = "CzET4vdadNUFQ5JU";
+const LISTENBRAINZ_SPOTIFY_IDS: &str = "https://labs.api.listenbrainz.org/spotify-id-from-metadata/json";
+const SOUNDCLOUD_URL: &str = "https://soundcloud.com/";
+const SOUNDCLOUD_API: &str = "https://api-v2.soundcloud.com";
+const AUDIOMACK_API: &str = "https://api.audiomack.com/v1";
+/// The key and secret Audiomack's own website signs its requests with.
+const AUDIOMACK_KEY: &str = "audiomack-web";
+const AUDIOMACK_SECRET: &str = "bd8a07e9f23fbe9d808646b730f89b8e";
+const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
+/// As many of a list's songs as are worth listing; a queue plays 50 at a time.
+const MAX_TRACKS: usize = 500;
+const PAGE: usize = 100;
+const SOUNDCLOUD_BATCH: usize = 50;
+
+static SOUNDCLOUD_SCRIPT: LazyLock<Pattern> =
+    LazyLock::new(|| pattern(r#"<script crossorigin src="(https://a-v2\.sndcdn\.com/assets/[^"]+\.js)""#));
+static SOUNDCLOUD_ID: LazyLock<Pattern> = LazyLock::new(|| pattern(r#"client_id:"([A-Za-z0-9]{32})""#));
+/// What OAuth 1.0 leaves as it is.
+const OAUTH: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
+
+/// A text with something in it.
+fn filled(text: String) -> Option<String> {
+    (!text.chars().all(is_blank)).then_some(text)
+}
+
+pub(crate) struct Apis {
+    outside: Arc<dyn Outside>,
+    /// The user's country, two letters.
+    country: String,
+    /// The key SoundCloud's website asks its API with.
+    soundcloud_id: Mutex<Option<String>>,
+}
+
+impl Apis {
+    pub(crate) fn new(outside: Arc<dyn Outside>, country: &str) -> Self {
+        let country = if country.chars().count() == 2 { country } else { "US" };
+        Self { outside, country: country.to_string(), soundcloud_id: Mutex::default() }
+    }
+
+    async fn page(&self, request: Request) -> Result<Answer, Trouble> {
+        let answer = self.outside.send(request).await?;
+        if answer.is_success() { Ok(answer) } else { Err(Trouble::Refused(answer.status)) }
+    }
+
+    async fn read(&self, request: Request) -> Result<Value, Trouble> {
+        json::read(&self.page(request).await?.body).ok_or(Trouble::Unreadable)
+    }
+
+    /// An answer as the object it should be; anything else, such as an error page, is none.
+    async fn object(&self, request: Request) -> Result<Value, Trouble> {
+        self.read(request).await.and_then(|answer| if answer.is_object() { Ok(answer) } else { Err(Trouble::Unreadable) })
+    }
+
+    async fn tidal(&self, path: &str, asked: &[(&str, &str)]) -> Result<Value, Trouble> {
+        let url = asking(&format!("{TIDAL_API}/{path}"), &[asked, &[("countryCode", &self.country)]].concat());
+        self.object(Request::get(url).with("x-tidal-token", TIDAL_TOKEN)).await
+    }
+
+    /// TIDAL's copies of a recording by its code, one on each release it's on, the first 100 of them: TIDAL gives 10 unless
+    /// asked. Its search answers only a signed-in user; its lookups by code answer anyone.
+    pub(crate) async fn tidal_tracks_by_isrc(&self, isrc: &str) -> Result<Vec<Value>, Trouble> {
+        Ok(self.tidal("tracks", &[("isrc", isrc), ("limit", "100")]).await?.objects("items").cloned().collect())
+    }
+
+    /// TIDAL's albums with a barcode.
+    pub(crate) async fn tidal_albums_by_upc(&self, upc: &str) -> Result<Vec<Value>, Trouble> {
+        Ok(self.tidal("albums", &[("upc", upc)]).await?.objects("items").cloned().collect())
+    }
+
+    /// An album's or a playlist's songs, a page at a time.
+    pub(crate) async fn tidal_tracks(&self, item: ItemType, id: &str) -> Result<Vec<Song>, Trouble> {
+        let kind = if item == ItemType::Album { "albums" } else { "playlists" };
+        let mut tracks = Vec::new();
+        // Each page starts after the last one's songs, those with no name too, so none is asked for twice.
+        for offset in (0..MAX_TRACKS).step_by(PAGE) {
+            let page = self.tidal(&format!("{kind}/{id}/tracks"), &[("limit", &PAGE.to_string()), ("offset", &offset.to_string())]).await?;
+            let listed = page.objects("items").count();
+            tracks.extend(page.objects("items").filter_map(tidal_track));
+            let total = page.positive("totalNumberOfItems").and_then(|total| usize::try_from(total).ok()).unwrap_or(0);
+            if listed < PAGE || offset + listed >= total {
+                break;
+            }
+        }
+        Ok(tracks)
+    }
+
+    fn kept_soundcloud_id(&self) -> Option<String> {
+        self.soundcloud_id.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The key SoundCloud's website asks its API with, read from the website's own code.
+    async fn read_soundcloud_id(&self) -> Result<String, Trouble> {
+        let page = self.outside.send(Request::get(SOUNDCLOUD_URL).with("User-Agent", BROWSER)).await?.body;
+        // The key sits in one of the last scripts the page loads.
+        for (_, script) in SOUNDCLOUD_SCRIPT.all_with_group(&page).into_iter().rev() {
+            let code = self.outside.send(Request { max_bytes: MAX_ANSWER_BYTES, ..Request::get(script) }).await?.body;
+            if let Some((_, id)) = SOUNDCLOUD_ID.all_with_group(&code).first() {
+                *self.soundcloud_id.lock().unwrap_or_else(PoisonError::into_inner) = Some((*id).to_string());
+                return Ok((*id).to_string());
+            }
+        }
+        Err(Trouble::Unreadable)
+    }
+
+    async fn soundcloud(&self, path: &str, asked: &[(&str, &str)]) -> Result<Value, Trouble> {
+        let ask = async |id: &str| {
+            self.read(Request::get(asking(&format!("{SOUNDCLOUD_API}/{path}"), &[asked, &[("client_id", id)]].concat()))).await
+        };
+        if let Some(id) = self.kept_soundcloud_id() {
+            match ask(&id).await {
+                // An old key is turned away; the website's code has the new one.
+                Err(Trouble::Refused(401 | 403)) => {}
+                answered => return answered,
+            }
+        }
+        ask(&self.read_soundcloud_id().await?).await
+    }
+
+    /// What SoundCloud finds for `query` among its "tracks", "albums" or "users".
+    pub(crate) async fn soundcloud_search(&self, kind: &str, query: &str) -> Result<Vec<Value>, Trouble> {
+        let found = self.soundcloud(&format!("search/{kind}"), &[("q", query), ("limit", "10")]).await?;
+        Ok(found.objects("collection").cloned().collect())
+    }
+
+    /// What a SoundCloud link is, a track, a set or an account.
+    pub(crate) async fn soundcloud_item(&self, url: &str) -> Result<Value, Trouble> {
+        self.soundcloud("resolve", &[("url", url)]).await
+    }
+
+    /// A set's songs. Its own answer has the first few in full and only the others' numbers, which are asked for in batches;
+    /// they come back in any order, so they're put back in the set's.
+    pub(crate) async fn soundcloud_tracks(&self, url: &str) -> Result<Vec<Song>, Trouble> {
+        let set = self.soundcloud_item(url).await?;
+        let listed: Vec<&Value> = set.objects("tracks").take(MAX_TRACKS).collect();
+        let id = |track: &Value| track.whole("id").unwrap_or(0);
+        let mut known: HashMap<i64, Value> =
+            listed.iter().filter(|track| track.get("title").is_some()).map(|track| (id(track), (*track).clone())).collect();
+        let missing: Vec<String> =
+            listed.iter().map(|track| id(track)).filter(|id| !known.contains_key(id)).map(|id| id.to_string()).collect();
+        for ids in missing.chunks(SOUNDCLOUD_BATCH) {
+            let found = self.soundcloud("tracks", &[("ids", &ids.join(","))]).await?;
+            known.extend(found.as_array().into_iter().flatten().filter(|track| track.is_object()).map(|track| (id(track), track.clone())));
+        }
+        Ok(listed.iter().filter_map(|track| known.get(&id(track)).and_then(soundcloud_track)).collect())
+    }
+
+    /// The Spotify songs ListenBrainz knows by title and artist, the likeliest first: Spotify's own search needs an account.
+    pub(crate) async fn spotify_ids(&self, title: &str, artist: &str) -> Result<Vec<String>, Trouble> {
+        let asked = json!([{"artist_name": artist, "release_name": "", "track_name": title}]).to_string();
+        let answer = self.read(Request::post(LISTENBRAINZ_SPOTIFY_IDS, asked)).await?;
+        let ids = answer[0]["spotify_track_ids"].as_array().ok_or(Trouble::Unreadable)?;
+        Ok(ids.iter().filter_map(Value::as_str).filter(|id| !id.chars().all(is_blank)).map(str::to_string).collect())
+    }
+
+    /// A missing page is final. A rate limit or an unreadable answer must not hide a song for half an hour.
+    async fn spotify_page<T>(&self, url: String, read: impl FnOnce(&str) -> Option<T>) -> Result<Option<T>, Trouble> {
+        let answer = self.outside.send(Request::get(url)).await?;
+        match answer.status {
+            404 | 410 => Ok(None),
+            200 => read(&answer.body).map(Some).ok_or(Trouble::Unreadable),
+            status => Err(Trouble::Refused(status)),
+        }
+    }
+
+    /// A Spotify song's name, artist, length and kind, from its public page.
+    pub(crate) async fn spotify_song(&self, id: &str) -> Result<Option<SpotifyTrack>, Trouble> {
+        let url = format!("https://open.spotify.com/track/{id}");
+        self.spotify_page(url.clone(), |page| spotify_track(page, id, &url)).await
+    }
+
+    /// An artist's most played songs on Spotify, or an album's, from the embed page anyone can read.
+    pub(crate) async fn spotify_songs(&self, item: ItemType, id: &str) -> Result<Vec<Song>, Trouble> {
+        let page = self.spotify_page(format!("https://open.spotify.com/embed/{}/{id}", item.path()), spotify_track_list).await?;
+        Ok(page.unwrap_or_default())
+    }
+
+    /// Audiomack's API wants each request signed, OAuth 1.0 style, with the key its website signs with; no account, so no token.
+    async fn audiomack(&self, path: &str, asked: &[(&str, &str)]) -> Result<Value, Trouble> {
+        let url = format!("{AUDIOMACK_API}/{path}");
+        let signed = signed("GET", &url, asked, &self.outside.nonce(), self.outside.now_ms() / 1000);
+        let values: Vec<(&str, &str)> = signed.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
+        self.object(Request::get(asking(&url, &values))).await
+    }
+
+    /// What Audiomack finds for `query` among its "songs", "albums" or "artists".
+    pub(crate) async fn audiomack_search(&self, kind: &str, query: &str) -> Result<Vec<Value>, Trouble> {
+        let found = self.audiomack("search", &[("q", query), ("show", kind), ("limit", "10")]).await?;
+        Ok(found.objects("results").cloned().collect())
+    }
+
+    /// An album's or a playlist's songs; `id` is "artist/name", as its link has it.
+    pub(crate) async fn audiomack_tracks(&self, item: ItemType, id: &str) -> Result<Vec<Song>, Trouble> {
+        let path = if item == ItemType::Album { format!("music/album/{id}") } else { format!("playlist/{id}") };
+        let list = self.audiomack(&path, &[]).await?;
+        let list = &list["results"];
+        // An album's songs share its cover and uploader.
+        let (cover, uploader) = (filled(list.text("image")), list["uploader"].text("url_slug"));
+        let tracks = list.objects("tracks").take(MAX_TRACKS);
+        Ok(tracks.filter_map(|track| audiomack_track(track, &uploader, cover.as_deref())).collect())
+    }
+
+    /// Presto's album results, or none when the page doesn't show every one.
+    pub(crate) async fn presto_albums(&self, query: &str) -> Result<Option<Vec<Value>>, Trouble> {
+        let asked = [("search", query), ("limit", "50"), ("offset", "0"), ("sort", "recommended"), ("type", "album")];
+        let answer = self.object(Request::get(asking(&format!("{}/explore/search", presto::API), &asked))).await?;
+        if answer["status"] != "ok" {
+            return Err(Trouble::Network);
+        }
+        let found =
+            answer["payload"]["results"].as_array().filter(|found| found.iter().all(Value::is_object)).ok_or(Trouble::Unreadable)?;
+        let is_whole = answer["payload"].text("totalCount").parse() == Ok(found.len());
+        Ok(is_whole.then(|| found.clone()))
+    }
+
+    /// The songs of the Presto Music album with this code, by its leader where they play, with its cover.
+    pub(crate) async fn presto_tracks(&self, code: &str, album: &Song) -> Result<Vec<Song>, Trouble> {
+        let answer = self.object(Request::get(format!("{}/tracks/{code}", presto::API))).await?;
+        let mut tracks = presto::tracks(&answer, album);
+        tracks.truncate(MAX_TRACKS);
+        Ok(tracks)
+    }
+}
+
+/// What's asked, with OAuth's fields and their signature, as Audiomack checks them.
+fn signed(method: &str, url: &str, asked: &[(&str, &str)], nonce: &str, now: u64) -> Vec<(String, String)> {
+    let now = now.to_string();
+    let fields = [
+        ("oauth_consumer_key", AUDIOMACK_KEY),
+        ("oauth_nonce", nonce),
+        ("oauth_signature_method", "HMAC-SHA1"),
+        ("oauth_timestamp", &now),
+        ("oauth_version", "1.0"),
+    ];
+    let encode = |text: &str| utf8_percent_encode(text, OAUTH).to_string();
+    let mut all: Vec<(String, String)> =
+        asked.iter().chain(&fields).map(|(name, value)| ((*name).to_string(), (*value).to_string())).collect();
+    let mut sorted: Vec<String> = all.iter().map(|(name, value)| format!("{}={}", encode(name), encode(value))).collect();
+    sorted.sort();
+    let base = [method.to_string(), encode(url), encode(&sorted.join("&"))].join("&");
+    // Any key works for HMAC, whatever its length.
+    if let Ok(mut mac) = Hmac::<Sha1>::new_from_slice(format!("{}&", encode(AUDIOMACK_SECRET)).as_bytes()) {
+        mac.update(base.as_bytes());
+        all.push(("oauth_signature".to_string(), BASE64_STANDARD.encode(mac.finalize().into_bytes())));
+    }
+    all
+}
+
+/// A TIDAL song, with its version, such as "Remix", as TIDAL shows it, and its album's cover.
+pub(crate) fn tidal_track(answer: &Value) -> Option<Song> {
+    let title = filled(answer.text("title"))?;
+    let title = answer.filled("version").map_or_else(|| title.clone(), |version| format!("{title} ({version})"));
+    let artists: Vec<&str> = answer.objects("artists").filter_map(|artist| artist.filled("name")).collect();
+    let artist = if artists.is_empty() { answer["artist"].text("name") } else { artists.join(", ") };
+    let url = Some(format!("https://tidal.com/browse/track/{}", answer.whole("id").unwrap_or(0)));
+    Some(Song { artwork: answer["album"].filled("cover").map(tidal_cover), url, ..Song::new(&title, &artist) })
+}
+
+/// TIDAL names a cover by an id, whose dashes are folders on its image server.
+pub(crate) fn tidal_cover(id: &str) -> String {
+    format!("https://resources.tidal.com/images/{}/320x320.jpg", id.replace('-', "/"))
+}
+
+/// A SoundCloud upload, by the artist it credits, or else by whoever uploaded it.
+pub(crate) fn soundcloud_track(answer: &Value) -> Option<Song> {
+    let title = filled(answer.text("title"))?;
+    let artist = filled(answer["publisher_metadata"].text("artist")).unwrap_or_else(|| answer["user"].text("username"));
+    // SoundCloud's covers come small; the same picture is there bigger.
+    let artwork = answer.filled("artwork_url").map(|cover| cover.replace("-large.", "-t500x500."));
+    Some(Song { artwork, url: filled(answer.text("permalink_url")), ..Song::new(&title, &artist) })
+}
+
+pub(crate) fn audiomack_track(answer: &Value, uploader: &str, cover: Option<&str>) -> Option<Song> {
+    let title = filled(answer.text("title"))?;
+    let own = &answer["uploader"];
+    let owner = if own.is_object() {
+        own.text("url_slug")
+    } else {
+        filled(answer.text("uploader_url_slug")).unwrap_or_else(|| uploader.to_string())
+    };
+    let slug = answer.text("url_slug");
+    let url = (!owner.is_empty() && !slug.is_empty()).then(|| format!("https://audiomack.com/{owner}/song/{slug}"));
+    let artwork = answer.filled("image").or(cover).map(str::to_string);
+    Some(Song { artwork, url, ..Song::new(&title, &answer.text("artist")) })
+}

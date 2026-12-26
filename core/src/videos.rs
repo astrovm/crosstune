@@ -1,0 +1,436 @@
+//! The song and the artist a video's title and its channel name.
+
+use crate::Song;
+use crate::labels;
+use crate::names;
+use crate::pattern::{Pattern, SPACES_START, caseless, pattern};
+use crate::players;
+use crate::text::delimiters::{Pairs, SPACED_DASHES, TAG, TAG_DASHES, VERSION};
+use crate::text::{
+    bracket_tags, digit_value, is_blank, is_digit, is_japanese, is_letter, is_line_break, is_space, last_line_start, letter_at,
+    letter_before, line_end, spaces_end, spaces_start, trim,
+};
+use std::ops::Range;
+use std::sync::LazyLock;
+
+/// What YouTube adds to an artist's name for the channel of their songs, "Singer - Topic".
+pub(crate) const TOPIC: &str = " - Topic";
+const SONG_CLOSES: [char; 2] = ['」', '』'];
+const MUSIC_TAG_WORDS: &str = r"\b(?:official|oficial|officiel|offiziell\w*|ufficiale|oficjalny|resmi|videoclip|videoclipe|clipe|audio|lyrics?|letra|visuali[sz]er|mv|m/v)\b|клип|официальн|رسمي|كليب|公式|官方|歌詞|歌词|가사|뮤직비디오";
+const MAX_FILE_TRACK_DIGITS: usize = 3;
+
+/// The artist on the first line, and the song in the first 「」 or 『』 after them with something in it: "YOASOBI「アイドル」".
+static BRACKETED_SONG: LazyLock<Pattern> =
+    LazyLock::new(|| pattern(&format!(r"^(?>(.*?){SPACES_START}\s*+[「『](?![」』]))([^」』]++)[」』](?s:.*)")));
+static MUSIC_TAG: LazyLock<Pattern> = LazyLock::new(|| caseless(&format!("(?:{MUSIC_TAG_WORDS})")));
+static VIDEO_NOISE: LazyLock<Pattern> =
+    LazyLock::new(|| caseless(&format!(r"{MUSIC_TAG_WORDS}|\b(?:video|subtitulado|sub\.?\s*esp\w*|sub\.?\s+español|hd|hq|4k)\b")));
+/// The same said without brackets at the end, "Song Official Music Video", maybe after a "|" or a dash.
+static TRAILING_VIDEO_NOISE: LazyLock<Pattern> = LazyLock::new(|| {
+    caseless(
+        r"(?<!\s)\s*(?:[|\-–]\s*)?\b(?:official\s+(?:music\s+|lyric\s+)?(?:video|audio|visuali[sz]er)|lyric\s+video|music\s+video|animated\s+video|video\s*oficial|video\s*clip(?:\s+oficial)?|audio\s+oficial)\s*$",
+    )
+});
+/// What a title may end on after its song: "- Lyrics |HD|", a bare "Lyrics", "HD" or "4K".
+static TRAILING_QUALITY: LazyLock<Pattern> =
+    LazyLock::new(|| caseless(r"(?<!\s)(?:(?:\s*[|\-–]\s*|\s+)lyrics?\s*(?:\|?\s*(?:hd|4k)\s*\|?)?|\s+(?:full\s+)?(?:hd|hq|4k))\s*$"));
+/// A subtitles tag and what follows it, "Song // Sub Español + Lyrics // Video Oficial".
+static SUBTITLES: LazyLock<Pattern> = LazyLock::new(|| caseless(r"(?<!\s)\s*+(?://|\|\|?)\s*+sub\.?\s*+(?:esp|español).*$"));
+/// A track number before "Artist - Song" on an album upload, "07 - Song - Artist" but not "2814 - Song".
+static TRACK_NUMBER: LazyLock<Pattern> = LazyLock::new(|| pattern(r"^\d{1,2}\s*-\s+(?=.*\s-\s)"));
+/// A zero-padded track number glued to the song, "06 Una señal".
+static PADDED_TRACK: LazyLock<Pattern> = LazyLock::new(|| pattern(r"^0\d\s+"));
+static MUSIC_SIGN: LazyLock<Pattern> =
+    LazyLock::new(|| caseless(r"\b(official|lyrics?|visuali[sz]er|mv|m/v|audio|music\s+video|remaster(ed)?|remix|feat\.|ft\.)(\b|\s|$)"));
+static AUDIO_EXTENSION: LazyLock<Pattern> = LazyLock::new(|| caseless(r"\.(?:mp3|m4a|aac|flac|ogg|opus|wav|wma|aiff|ape)$"));
+/// A dash after a name's last letter and before a space, "Artist- Song"; one in a name has none after it.
+static GLUED_DASH: LazyLock<Pattern> = LazyLock::new(|| pattern(r"(?<=[\p{L}\p{N}.])[-–—]\s+(?=\S)"));
+/// No artist, or a compilation's many, as music stores and taggers name them.
+static NO_ONE: LazyLock<Pattern> = LazyLock::new(|| {
+    caseless(
+        "<unknown>|unknown(?: artist)?|various(?: artists?)?|v\\.?\\s?a\\.?|v/a|varios(?: artistas)?|vários artistas|\
+         verschiedene(?: interpreten| künstler)?|artistes (?:divers|variés)|artisti vari|diverse artiesten|różni wykonawcy|\
+         çeşitli sanatçılar|разные исполнители|विभिन्न कलाकार|berbagai artis|ヴァリアス・アーティスト|여러 아티스트|群星|羣星",
+    )
+});
+
+pub(crate) fn names_no_artist(artist: &str) -> bool {
+    let artist = trim(artist);
+    artist.is_empty() || NO_ONE.is_all(artist)
+}
+
+/// Whether `word` is one a caption says, "Lyrics" or "Official Video", with no arbitrary word beside it.
+pub(crate) fn is_caption_word(word: &str) -> bool {
+    MUSIC_TAG.is_in(word) || TRAILING_VIDEO_NOISE.is_in(&format!("x {word}"))
+}
+
+/// Keep title words when reading a file's name. Recording captions are classified separately.
+pub(crate) fn comparison_title(title: &str) -> String {
+    without_audio_extension(&without_subtitles(title))
+}
+
+pub(crate) fn without_audio_extension(title: &str) -> String {
+    AUDIO_EXTENSION.replaced(title, "")
+}
+
+/// A video's title says it's music: by a word for it, a "- Topic" or VEVO channel, a song in 「」, or a dash if `by_dash`.
+pub(crate) fn says_music(title: &str, channel: &str, by_dash: bool) -> bool {
+    channel.ends_with(TOPIC)
+        || channel.ends_with("VEVO")
+        || MUSIC_SIGN.is_in(title)
+        || bracketed_song(title).is_some()
+        || by_dash && spaced_separator(title).is_some_and(|dash| dash.start > 0)
+        || bracket_tags(title, &TAG).into_iter().any(|tag| MUSIC_TAG.is_in(&title[tag]))
+        || TRAILING_VIDEO_NOISE.is_in(title)
+}
+
+/// A title, with no blank song, to the end of the line its song in 「」 or 『』 closes on: the lines after it say nothing of
+/// the song, so a Spotify page's title on that line is read as one.
+pub(crate) fn song_line(title: &str) -> &str {
+    let song = BRACKETED_SONG.groups_from(title, 0).and_then(|groups| groups.get(2).cloned().flatten());
+    let Some(song) = song.filter(|song| names_one(&title[song.clone()])) else { return title };
+    let after = song.end + '」'.len_utf8();
+    title[after..].find(is_line_break).map_or(title, |at| &title[..after + at])
+}
+
+/// Read the track prefix after captions, so a song named "01 (Audio)" keeps its numeric title.
+pub(crate) fn without_file_number(title: &str) -> &str {
+    let rest = title.trim_start_matches(is_digit);
+    let digits = title.len() - rest.len();
+    let count = title[..digits].chars().count();
+    if !(1..=MAX_FILE_TRACK_DIGITS).contains(&count) {
+        return title;
+    }
+    let punctuation = rest.starts_with(['.', ')', '-']);
+    let padded = count > 1 && title.starts_with(|letter| digit_value(letter) == Some(0));
+    let after = digits + usize::from(punctuation);
+    if !punctuation && !padded || !letter_at(title, after).is_some_and(is_space) {
+        return title;
+    }
+    let start = spaces_end(title, after);
+    let dashed = padded && title[start..].starts_with('-') && letter_at(title, start + 1).is_some_and(is_space);
+    &title[if dashed { spaces_end(title, start + 1) } else { start }..]
+}
+
+/// A title without a subtitles tag and what follows it. Only the last line may follow it.
+fn without_subtitles(title: &str) -> String {
+    /// How many letters, not counting spaces, the tag reads before the rest of the line: "|| sub. español".
+    const LETTERS: usize = 16;
+    match SUBTITLES.find_from(title, before_letters(title, last_line_start(title), LETTERS)) {
+        Some(found) => without(title, &found),
+        None => title.to_string(),
+    }
+}
+
+fn without(text: &str, range: &Range<usize>) -> String {
+    format!("{}{}", &text[..range.start], &text[range.end..])
+}
+
+/// Where `text` is `letters` letters before `end`, not counting spaces: a pattern that reads no more of them from where it
+/// starts starts after there.
+fn before_letters(text: &str, end: usize, letters: usize) -> usize {
+    let mut counted = text[..end].char_indices().rev().filter(|(_, letter)| !is_space(*letter));
+    counted.nth(letters - 1).map_or(0, |(at, _)| at)
+}
+
+/// A title without the tags that say what the video is, and the spaces before each: "Song (Official Video)" is "Song".
+fn without_video_noise(text: &str, pairs: &Pairs) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut from = 0;
+    for tag in bracket_tags(text, pairs) {
+        kept.push_str(&text[from..tag.start]);
+        if VIDEO_NOISE.is_in(&text[tag.clone()]) {
+            kept.truncate(spaces_start(&kept, kept.len()));
+        } else {
+            kept.push_str(&text[tag.clone()]);
+        }
+        from = tag.end;
+    }
+    kept.push_str(&text[from..]);
+    kept
+}
+
+/// A title without what it ends on after the song, again until it ends on none: "Song Official Video HD" is "Song".
+fn without_trailing_noise(text: &str) -> String {
+    /// How many letters each pattern reads before the end, not counting spaces: "|Lyrics|HD|", "|OfficialMusicVisualizer".
+    const QUALITY: usize = 12;
+    const VIDEO: usize = 25;
+    let mut kept = text.to_string();
+    loop {
+        let before = kept.len();
+        for (noise, letters) in [(&TRAILING_QUALITY, QUALITY), (&TRAILING_VIDEO_NOISE, VIDEO)] {
+            if let Some(found) = noise.find_from(&kept, before_letters(&kept, line_end(&kept), letters)) {
+                kept.replace_range(found, "");
+            }
+        }
+        if let Some(dash) = dangling_dash(&kept, &TAG_DASHES) {
+            kept.replace_range(dash, "");
+        }
+        kept.truncate(kept.trim_end_matches(is_blank).len());
+        if kept.len() == before {
+            return kept;
+        }
+    }
+}
+
+/// Where a dash `text` ends on starts, with the spaces before it, "Song -".
+pub(crate) fn dangling_dash(text: &str, dashes: &[char]) -> Option<Range<usize>> {
+    let after = spaces_start(text, line_end(text));
+    let dash = after - letter_before(text, after).filter(|letter| dashes.contains(letter))?.len_utf8();
+    let start = spaces_start(text, dash);
+    (start < dash).then(|| start..spaces_end(text, after))
+}
+
+/// A title without the 「」 or 『』 its song would be read in while that has only spaces, "A「 」『Song』" being "A『Song』".
+pub(crate) fn without_blank_song(title: &str) -> String {
+    let mut kept = String::new();
+    let mut from = 0;
+    let mut at = 0;
+    // Past the first line, a song's bracket opens only after spaces.
+    let mut past_line = false;
+    while let Some(letter) = letter_at(title, at) {
+        let after = at + letter.len_utf8();
+        let mut next = after;
+        if matches!(letter, '「' | '『') {
+            // From the open, which isn't a close.
+            let Some(close) = title[after..].find(SONG_CLOSES).map(|found| after + found) else { break };
+            let end = close + '」'.len_utf8();
+            if close > after {
+                if !title[after..close].chars().all(is_blank) {
+                    break;
+                }
+                kept.push_str(&title[from..at]);
+                from = end;
+                at = end;
+                continue;
+            }
+            next = end;
+        }
+        past_line = past_line || is_line_break(letter);
+        if past_line && !is_space(letter) {
+            break;
+        }
+        at = next;
+    }
+    kept + &title[from..]
+}
+
+/// Whether `song`, in 「」 or 『』, names one: anything but spaces and the bar that parts a title, "「|」".
+fn names_one(song: &str) -> bool {
+    song.chars().any(|letter| letter != '|' && !is_blank(letter))
+}
+
+/// The artist and the song of a title that names the song in 「」 or 『』. A "|" alone names none.
+pub(crate) fn bracketed_song(title: &str) -> Option<(String, String)> {
+    let text = without_blank_song(title);
+    let (artist, song) = BRACKETED_SONG.two_groups(&text)?;
+    let (artist, song) = if names_one(song) { (artist, song) } else { song_read_whole(&text)? };
+    names_one(song).then(|| (artist.to_string(), song.to_string()))
+}
+
+/// The artist and the song in the first 「 or 『 on the first line, or after only spaces past it, whose song isn't empty and
+/// closes with no line after it.
+fn song_read_whole(text: &str) -> Option<(&str, &str)> {
+    let last_line = text.rfind(is_line_break).map_or(0, |at| at + letter_at(text, at).map_or(1, char::len_utf8));
+    let mut past_line = false;
+    for (at, letter) in text.char_indices() {
+        if matches!(letter, '「' | '『') {
+            let song = at + letter.len_utf8();
+            let close = song + text[song..].find(SONG_CLOSES)?;
+            if close > song && close >= last_line {
+                return Some((&text[..spaces_start(text, at)], &text[song..close]));
+            }
+        }
+        past_line = past_line || is_line_break(letter);
+        if past_line && !is_space(letter) {
+            return None;
+        }
+    }
+    None
+}
+
+/// A song from a video's title and channel, which often put "Artist - Song" in the title.
+pub(crate) fn video(title: &str, channel: &str) -> Option<Song> {
+    read(title, channel, false)
+}
+
+/// The same, where a media session's title may be a station's caption or a recording's note, when `session_caption`.
+pub(crate) fn read(title: &str, channel: &str, session_caption: bool) -> Option<Song> {
+    // Removing one suffix can expose another: "Song Official Video HD" or "Song HD (Lyrics)". A blank song goes wherever
+    // the title is cut down to one: as it's read, then once trimmed and cut of its noise.
+    let quiet = without_video_noise(&without_subtitles(&without_blank_song(title)), &TAG);
+    let raw = without_blank_song(&without_trailing_noise(trim(&quiet)));
+    let raw = TRACK_NUMBER.replaced(trim(&raw), "");
+    (!raw.is_empty()).then(|| named_with(&raw, channel, session_caption))
+}
+
+/// Split an artist credit without first discarding the title's bracketed words.
+pub(crate) fn named(title: &str, channel: &str) -> Song {
+    named_with(title, channel, false)
+}
+
+fn named_with(title: &str, channel: &str, session_caption: bool) -> Song {
+    let author = channel.strip_suffix(TOPIC).unwrap_or(channel);
+    let author = trim(author.strip_suffix("VEVO").unwrap_or(author));
+    // Japanese videos name the song in brackets after the artist: "YOASOBI「アイドル」 Official Music Video".
+    if let Some((artist, song)) = bracketed_song(title) {
+        let artist = trim(&artist);
+        return Song::new(trim(&song), if artist.is_empty() { author } else { artist });
+    }
+    // Topic channels title songs by name alone, so a dash there is part of it, "Song - Remastered 2011"; anywhere, a dash
+    // before only such a tag is. The tag is read past what a full-width bracket says of the video.
+    let read = without_video_noise(title, &VERSION);
+    let untagged = names::without_video_tags(&read);
+    let tag_only = untagged != read && !SPACED_DASHES.iter().any(|dash| untagged.contains(dash));
+    let splits = !channel.ends_with(TOPIC) && (!tag_only || session_caption);
+    let Some(dash) = separator(title).filter(|_| splits) else { return Song::new(title, author) };
+    let (left, right) = (trim(&title[..dash.start]), trim(&title[dash.end..]));
+    if session_caption && players::is_caption(left, right) {
+        return Song { unnamed: true, ..Song::new(title, "") };
+    }
+    if tag_only { Song::new(title, author) } else { credited(title, author, left, right) }
+}
+
+fn credited(title: &str, author: &str, left: &str, right: &str) -> Song {
+    /// Two sounds are enough here, as "アイドル - Idol", since a dash pairing two names is already a sign.
+    const SOUNDS: usize = 2;
+    // One song by two names, as YouTube Music titles Japanese ones, "プラスティック・ラブ - Plastic Love": by the channel.
+    if names::sounds_alike(right, left, SOUNDS) || names::sounds_alike(left, right, SOUNDS) {
+        return Song::new(title, author);
+    }
+    let left_is_author = names::same(left, author);
+    // A label's multi-part upload ("Song - Film | Actors | Singers") names the song before the dash, not an artist.
+    if labels::is_multi_part(title) && !left_is_author {
+        return Song::new(title, author);
+    }
+    // "Song - Artist" when the artist is the channel and the left isn't: "Luz - Ciro y los Persas".
+    let named_last = right.split_once(" - ").map_or(right, |(first, _)| first);
+    if !author.is_empty() && names::same(trim(named_last), author) && !left_is_author {
+        return Song::new(left, author);
+    }
+    let song = before_it_in_japanese(right).unwrap_or(right);
+    let song = PADDED_TRACK.replaced(song, "");
+    let quoted = song.strip_prefix('"').and_then(|song| song.strip_suffix('"'));
+    Song::new(trim(quoted.unwrap_or(&song)), left)
+}
+
+/// The song, when the title says it all again in Japanese after it, artist and all: "Plastic Love 竹内まりや -
+/// プラスティック・ラブ 1984" is "Plastic Love".
+pub(crate) fn before_it_in_japanese(title: &str) -> Option<&str> {
+    let dash = spaced_separator(title).filter(|dash| dash.start > 0)?.start;
+    let (first, rest) = title.split_at(dash);
+    let artist = first.find(is_japanese).filter(|&at| at > 0)?;
+    if !first[artist..].chars().all(|letter| is_japanese(letter) || is_blank(letter) || letter == '・') || !rest.contains(is_japanese) {
+        return None;
+    }
+    let song = trim(&first[..artist]);
+    song.contains(is_letter).then_some(song)
+}
+
+/// Where "Artist - Song" splits, or else at a dash typed right after the artist, "Artist- Song", as uploads often have it.
+fn separator(title: &str) -> Option<Range<usize>> {
+    spaced_separator(title).filter(|dash| dash.start > 0).or_else(|| match GLUED_DASH.all_in(&credit_dashes(title, false)).as_slice() {
+        [dash] => Some(dash.clone()),
+        _ => None,
+    })
+}
+
+/// Where "Artist - Song" splits, but not at a dash inside brackets: "NOFX [Reggae & Ska - 2014 Mixtape]" is one name.
+pub(crate) fn spaced_separator(title: &str) -> Option<Range<usize>> {
+    let credit = credit_dashes(title, true);
+    SPACED_DASHES.iter().filter_map(|dash| credit.find(dash).map(|at| at..at + dash.len())).min_by_key(|dash| dash.start)
+}
+
+/// A title with what's inside matched brackets hidden, and when `open_ascii` is set, what's inside unclosed ASCII ones too,
+/// each byte in its place.
+fn credit_dashes(title: &str, open_ascii: bool) -> String {
+    let mut opens = vec![Vec::new(); VERSION.opens.len()];
+    let mut opened = vec![0usize; title.len() + 1];
+    let mut closed = vec![0usize; title.len() + 1];
+    for (at, letter) in title.char_indices() {
+        if let Some(kind) = VERSION.opens.iter().position(|&bracket| bracket == letter) {
+            opens[kind].push(at + letter.len_utf8());
+        } else if let Some(start) = VERSION.closes.iter().position(|&bracket| bracket == letter).and_then(|kind| opens[kind].pop()) {
+            opened[start] += 1;
+            closed[at] += 1;
+        }
+    }
+    let mut credit = String::with_capacity(title.len());
+    let (mut depth, mut ascii_depth) = (0, 0usize);
+    for (at, letter) in title.char_indices() {
+        depth = depth + opened[at] - closed[at];
+        if open_ascii {
+            ascii_depth = match letter {
+                '[' | '(' => ascii_depth + 1,
+                ']' | ')' => ascii_depth.saturating_sub(1),
+                _ => ascii_depth,
+            };
+        }
+        if depth > 0 || ascii_depth > 0 {
+            credit.extend(std::iter::repeat_n('_', letter.len_utf8()));
+        } else {
+            credit.push(letter);
+        }
+    }
+    credit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text::delimiters::DASHES;
+
+    #[test]
+    fn a_video_names_its_song_and_artist() {
+        for (title, channel, song, artist) in [
+            ("YOASOBI「アイドル」 Official Music Video", "Ayase / YOASOBI", "アイドル", "YOASOBI"),
+            ("「アイドル」", "Band - Topic", "アイドル", "Band"),
+            ("Band「 」『Song』", "", "Song", "Band"),
+            ("Band - Song (Official Video) [HD]", "BandVEVO", "Song", "Band"),
+            ("Song - Remastered 2011", "Band - Topic", "Song - Remastered 2011", "Band"),
+            ("Song - Remastered 2011", "Band", "Song - Remastered 2011", "Band"),
+            ("Luz - Ciro", "Ciro", "Luz", "Ciro"),
+            ("07 - Song - Artist", "", "Artist", "Song"),
+            ("Artist- Song", "", "Song", "Artist"),
+            ("NOFX [Reggae & Ska - 2014 Mixtape]", "x", "NOFX [Reggae & Ska - 2014 Mixtape]", "x"),
+            ("プラスティック・ラブ - Plastic Love", "竹内まりや", "プラスティック・ラブ - Plastic Love", "竹内まりや"),
+            ("Mariya - Plastic Love 竹内まりや - プラスティック・ラブ 1984", "", "Plastic Love", "Mariya"),
+            ("Song - Film | Actor | Singer", "Label", "Song - Film | Actor | Singer", "Label"),
+            ("Band - \"06 Song\" - Lyrics |HD|", "", "06 Song", "Band"),
+            ("Band - 06 Song // Sub Español + Lyrics", "", "Song", "Band"),
+            ("Band - Song Official Video HD\n", "", "Song", "Band"),
+        ] {
+            assert_eq!(video(title, channel), Some(Song::new(song, artist)), "{title}");
+        }
+        assert_eq!(video("(Official Video)", "Band"), None);
+    }
+
+    #[test]
+    fn a_bar_or_a_blank_in_brackets_is_no_song() {
+        assert_eq!(bracketed_song("A「|」\n「B」"), Some(("A「|」".into(), "B".into())));
+        assert_eq!(bracketed_song("「|」\nQ"), None);
+        assert_eq!(bracketed_song("「|」"), None);
+        assert_eq!(without_blank_song("A「」B「 」\nC「 」"), "A「」B\nC「 」");
+        assert_eq!(without_blank_song("A「"), "A「");
+    }
+
+    #[test]
+    fn a_files_name_loses_its_number_and_extension() {
+        assert_eq!(comparison_title("Song || Sub Español.mp3"), "Song");
+        for (file, name) in [
+            ("01 Song", "Song"),
+            ("1. Song", "Song"),
+            ("01 - Song", "Song"),
+            ("99 Luftballons", "99 Luftballons"),
+            ("1999 Song", "1999 Song"),
+            ("01", "01"),
+            ("٠١ Song", "Song"),
+            ("0１ Song", "Song"),
+            ("Song", "Song"),
+        ] {
+            assert_eq!(without_file_number(file), name, "{file}");
+        }
+        assert!(names_no_artist(" Various Artists ") && names_no_artist("") && !names_no_artist("Band"));
+        assert_eq!(dangling_dash("Song - \n", &DASHES), Some(4..8));
+    }
+}

@@ -1,0 +1,250 @@
+//! Plays back what the web said in the Android app's own tests, `tests/answers/*.jsonl.gz`: what was asked, each answer and
+//! what came of it. Time passes only when nothing else can happen, so a timeout ends a lookup the same way each run.
+
+use crate::Song;
+use crate::json::Json;
+use crate::links::{Frontend, Link};
+use crate::services::{ItemType, Service};
+use crate::web_access::{Answer, Outside, Request, Trouble, Waiting};
+use flate2::read::GzDecoder;
+use serde_json::{Value, json};
+use std::collections::{HashMap, VecDeque};
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::pin::pin;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::{Context, Poll, Wake, Waker};
+
+fn locked<T>(kept: &Mutex<T>) -> MutexGuard<'_, T> {
+    kept.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The scenes in a file.
+pub(crate) fn scenes(name: &str) -> std::io::Result<Vec<Value>> {
+    let file = File::open(format!("{}/tests/answers/{name}.jsonl.gz", env!("CARGO_MANIFEST_DIR")))?;
+    BufReader::new(GzDecoder::new(file)).lines().map(|line| Ok(serde_json::from_str(&line?)?)).collect()
+}
+
+/// The web as one scene has it.
+#[derive(Default)]
+pub(crate) struct Replay {
+    web: Mutex<HashMap<String, VecDeque<Value>>>,
+    now: AtomicU64,
+    sleeping: Mutex<Vec<(u64, Waker)>>,
+    /// What was asked that the app didn't ask.
+    unheard: Mutex<Vec<String>>,
+}
+
+/// A request by its address and what it sends, whatever the order of that. Not how it's signed, which no two are alike in.
+fn key(url: &str, body: Option<&str>) -> String {
+    let (page, asked) = url.split_once('?').unwrap_or((url, ""));
+    let asked: Vec<&str> = asked.split('&').filter(|asked| !asked.starts_with("oauth_")).collect();
+    let url = format!("{page}?{}", asked.join("&"));
+    let read = body.map(|body| serde_json::from_str::<Value>(body).map_or_else(|_| body.to_string(), |read| sorted(&read).to_string()));
+    format!("{url} {}", read.unwrap_or_default())
+}
+
+fn sorted(value: &Value) -> Value {
+    match value {
+        Value::Object(object) => {
+            let mut keys: Vec<&String> = object.keys().collect();
+            keys.sort();
+            keys.into_iter().map(|key| (key.clone(), sorted(&object[key]))).collect::<serde_json::Map<_, _>>().into()
+        }
+        Value::Array(list) => list.iter().map(sorted).collect(),
+        _ => value.clone(),
+    }
+}
+
+impl Replay {
+    pub(crate) fn of(scene: &Value) -> Arc<Self> {
+        let replay = Self::default();
+        for heard in scene.objects("web") {
+            let key = key(&heard.text("url"), heard["body"].as_str());
+            locked(&replay.web).entry(key).or_default().push_back(heard.clone());
+        }
+        Arc::new(replay)
+    }
+
+    pub(crate) fn unheard(&self) -> Vec<String> {
+        locked(&self.unheard).clone()
+    }
+
+    /// Runs a lookup to its end.
+    pub(crate) fn run<T>(&self, lookup: impl Future<Output = T>) -> T {
+        struct Woken(AtomicBool);
+        impl Wake for Woken {
+            fn wake(self: Arc<Self>) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+        let woken = Arc::new(Woken(AtomicBool::new(false)));
+        let waker = Waker::from(woken.clone());
+        let mut lookup = pin!(lookup);
+        loop {
+            if let Poll::Ready(answer) = lookup.as_mut().poll(&mut Context::from_waker(&waker)) {
+                return answer;
+            }
+            if woken.0.swap(false, Ordering::AcqRel) {
+                continue;
+            }
+            // Nothing else can happen now, so the next to wake does.
+            let mut sleeping = locked(&self.sleeping);
+            let next = sleeping.iter().map(|(at, _)| *at).min();
+            assert!(next.is_some(), "a lookup waits for nothing");
+            self.now.store(next.unwrap_or_default(), Ordering::Release);
+            let (awake, asleep) = std::mem::take(&mut *sleeping).into_iter().partition(|(at, _)| Some(*at) == next);
+            *sleeping = asleep;
+            drop(sleeping);
+            Vec::into_iter(awake).for_each(|(_, waker)| waker.wake());
+        }
+    }
+}
+
+impl Outside for Replay {
+    fn send(&self, request: Request) -> Waiting<'_, Result<Answer, Trouble>> {
+        let key = key(&request.url, request.json.as_deref());
+        let mut web = locked(&self.web);
+        // The last answer stays, for a question asked again.
+        let heard = web.get_mut(&key).and_then(|heard| if heard.len() > 1 { heard.pop_front() } else { heard.front().cloned() });
+        let answer = match heard {
+            Some(heard) if heard.get("status").is_some() => Ok(Answer {
+                status: heard.whole("status").and_then(|status| u16::try_from(status).ok()).unwrap_or_default(),
+                url: heard["landed"].as_str().map_or(request.url, str::to_string),
+                headers: heard["location"].as_str().map(|to| ("location".to_string(), to.to_string())).into_iter().collect(),
+                body: heard.text("body_back"),
+            }),
+            Some(_) => Err(Trouble::Network),
+            None => {
+                locked(&self.unheard).push(key);
+                Err(Trouble::Network)
+            }
+        };
+        Box::pin(std::future::ready(answer))
+    }
+
+    fn sleep(&self, ms: u64) -> Waiting<'_, ()> {
+        let until = self.now_ms() + ms;
+        Box::pin(std::future::poll_fn(move |context| {
+            if self.now_ms() >= until {
+                return Poll::Ready(());
+            }
+            locked(&self.sleeping).push((until, context.waker().clone()));
+            Poll::Pending
+        }))
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.now.load(Ordering::Acquire)
+    }
+
+    fn nonce(&self) -> String {
+        "0123456789abcdef0123456789abcdef".to_string()
+    }
+}
+
+fn some_text(value: &Value, key: &str) -> Option<String> {
+    value[key].as_str().map(str::to_string)
+}
+
+pub(crate) fn read_item(value: &Value) -> ItemType {
+    ItemType::from_path(&value.text("item")).unwrap_or_default()
+}
+
+/// A song as the app wrote it down.
+pub(crate) fn read_song(value: &Value) -> Song {
+    Song {
+        title: value.text("title"),
+        artist: value.text("artist"),
+        item: read_item(value),
+        artwork: some_text(value, "artwork"),
+        tracks: value.objects("tracks").map(read_song).collect(),
+        track_count: value.positive("track_count"),
+        url: some_text(value, "url"),
+        length_ms: value["length_ms"].as_u64(),
+        heard_length_ms: value["heard_length_ms"].as_u64(),
+        recording_id: some_text(value, "recording_id"),
+        unnamed: value["unnamed"] == true,
+        album: some_text(value, "album"),
+        explicit: value["explicit"].as_bool(),
+        edition_unread: value["edition_unread"] == true,
+        isrc: some_text(value, "isrc"),
+        upc: some_text(value, "upc"),
+        release_type: some_text(value, "release_type"),
+        played_by: some_text(value, "played_by"),
+    }
+}
+
+/// An object without what's none, false or an empty list in it.
+fn said(value: Value) -> Value {
+    let Value::Object(object) = value else { return value };
+    let kept =
+        object.into_iter().filter(|(_, value)| !value.is_null() && *value != false && value.as_array().is_none_or(|list| !list.is_empty()));
+    Value::Object(kept.collect())
+}
+
+pub(crate) fn write_song(song: &Song) -> Value {
+    let mut written = said(json!({
+        "title": song.title, "artist": song.artist, "item": song.item.path().to_uppercase(), "artwork": song.artwork,
+        "tracks": song.tracks.iter().map(write_song).collect::<Vec<_>>(), "track_count": song.track_count, "url": song.url,
+        "length_ms": song.length_ms, "heard_length_ms": song.heard_length_ms, "recording_id": song.recording_id, "unnamed": song.unnamed,
+        "album": song.album, "edition_unread": song.edition_unread, "isrc": song.isrc, "upc": song.upc, "release_type": song.release_type,
+        "played_by": song.played_by,
+    }));
+    if let Some(explicit) = song.explicit {
+        written["explicit"] = explicit.into();
+    }
+    written
+}
+
+pub(crate) fn read_link(value: &Value) -> Option<Link> {
+    let frontend = match value["frontend"].as_str() {
+        Some("INVIDIOUS") => Some(Frontend::Invidious),
+        Some("PIPED") => Some(Frontend::Piped),
+        _ => None,
+    };
+    Some(Link {
+        service: Service::from_key(value["service"].as_str()?)?,
+        item: read_item(value),
+        id: value.text("id"),
+        url: value.text("url"),
+        region: some_text(value, "region"),
+        frontend_url: some_text(value, "frontend_url"),
+        frontend,
+    })
+}
+
+pub(crate) fn write_link(link: &Link) -> Value {
+    said(json!({
+        "service": link.service.key(), "item": link.item.path().to_uppercase(), "id": link.id, "url": link.url, "region": link.region,
+        "frontend_url": link.frontend_url, "frontend": link.frontend.map(|frontend| format!("{frontend:?}").to_uppercase()),
+    }))
+}
+
+/// Holds what comes of each scene to what came of it in the app: `play` says it, or none for a scene that isn't its own.
+pub(crate) fn compare(name: &str, play: impl Fn(&Value, &Arc<Replay>) -> Option<Value>) -> std::io::Result<()> {
+    let mut wrong = Vec::new();
+    let mut played = 0;
+    for scene in scenes(name)? {
+        let web = Replay::of(&scene);
+        let Some(ours) = play(&scene, &web) else { continue };
+        played += 1;
+        if ours != scene["said"] {
+            wrong.push(format!(
+                "{}\n  given {}\n  core  {ours}\n  app   {}\n  unheard {:?}",
+                scene["test"],
+                scene["given"],
+                scene["said"],
+                web.unheard()
+            ));
+        }
+    }
+    assert!(
+        played > 0 && wrong.is_empty(),
+        "{} of {played} differ:\n{}",
+        wrong.len(),
+        wrong.iter().take(20).cloned().collect::<Vec<_>>().join("\n")
+    );
+    Ok(())
+}

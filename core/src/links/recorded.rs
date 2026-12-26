@@ -1,0 +1,58 @@
+//! What the core reads in every kind of link, against what the Android app reads in them: `tests/answers/links.tsv.gz`.
+
+use super::*;
+use crate::recorded::{cell, compare, escaped, flag, list};
+use crate::services::search_query;
+
+fn answers(text: &str, next: &str) -> Vec<String> {
+    let read = parse(text);
+    let link = if let Some(Input::Link(link)) = &read { Some(link) } else { None };
+    let other = match &read {
+        Some(Input::ShortLink(url)) => Some(vec!["short", url]),
+        Some(Input::ShazamTrack(key)) => Some(vec!["shazam", key]),
+        Some(Input::Song { url, song }) => Some(vec!["song", url, &song.title, &song.artist]),
+        _ => None,
+    };
+    let by_name = [(Song::new(text, ""), None), (Song::new(text, next), None), (Song::new(text, next), Some(413_000))];
+    let named = by_name.iter().map(|(song, length)| match song_by_name(song, *length) {
+        Input::Song { url, .. } => url,
+        other => format!("{other:?}"),
+    });
+    let on_youtube = [Service::YoutubeMusic, Service::Youtube, Service::Spotify]
+        .map(|service| link.and_then(|link| link.on_youtube(service)).unwrap_or_else(|| "-".to_string()));
+    let of = |answer: Option<&str>| cell(answer, text);
+    let url = |link: Option<Link>| of(link.as_ref().map(|link| link.url.as_str()));
+    vec![
+        escaped(text),
+        of(link.map(parts).as_deref()),
+        of(other.map(|parts| parts.join("\u{1f}")).as_deref()),
+        of(service_for(text).map(Service::key)),
+        url(link_for(text)),
+        of(first_url(text)),
+        url(from_page(text)),
+        list(on_youtube),
+        list(Service::ALL.map(|service| service.search_url(text))),
+        of(Some(&search_query(&Song::new(text, next)))),
+        list(named),
+        flag(looks_like_a_link(text)).to_string(),
+    ]
+}
+
+fn parts(link: &Link) -> String {
+    let frontend = link.frontend.map(|frontend| format!("{frontend:?}").to_uppercase());
+    let parts = [
+        Some(link.service.key().to_string()),
+        Some(format!("{:?}", link.item).to_uppercase()),
+        Some(link.id.clone()),
+        Some(link.url.clone()),
+        link.region.clone(),
+        link.frontend_url.clone(),
+        frontend,
+    ];
+    parts.map(|part| part.unwrap_or_else(|| "-".to_string())).join("\u{1f}")
+}
+
+#[test]
+fn every_link_reads_as_the_android_app_reads_it() -> std::io::Result<()> {
+    compare("links", answers)
+}

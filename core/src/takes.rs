@@ -1,0 +1,232 @@
+//! The take of a song a name says it is: live, karaoke, a TV size.
+
+mod albums;
+
+pub use albums::*;
+
+use crate::names::artist_names;
+use crate::notes::{LIVE_WORDS, NORMALIZED_LIVE_MARKS, word_list};
+use crate::text::delimiters::DASHES;
+use crate::text::{is_blank, is_digit, letter_at, letter_before, narrow, normalize};
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
+/// What a song's tag can say its recording is, when it isn't the studio one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Take {
+    Live,
+    Karaoke,
+    Instrumental,
+    Acoustic,
+    Cover,
+    Remix,
+    Demo,
+    Piano,
+    Guitar,
+    MusicBox,
+    ACappella,
+    Short,
+    Medley,
+    Practice,
+}
+
+type Kinds = &'static [(Take, &'static str)];
+
+const FIRST_WORDS: Kinds = &[
+    (Take::Karaoke, "karaoke ktv"),
+    (Take::Instrumental, "instrumental inst"),
+    (Take::Acoustic, "acoustic unplugged"),
+    (Take::Demo, "demo"),
+    (Take::Cover, "cover"),
+    (Take::Piano, "piano"),
+    (Take::Guitar, "guitar"),
+    (Take::Remix, "remix"),
+    (Take::MusicBox, "orgel musicbox"),
+    (Take::ACappella, "acapella acappella cappella"),
+    (Take::Short, "short"),
+];
+
+/// "Off Vocal", "TV Size": no word of its own says it, but both together do.
+const PAIRS: Kinds = &[(Take::Instrumental, "offvocal offvoice"), (Take::Short, "tvsize tvedit tvver opsize edsize")];
+const LAST_WORDS: Kinds =
+    &[(Take::Remix, "remix"), (Take::Cover, "cover"), (Take::Karaoke, "karaoke"), (Take::Instrumental, "instrumental")];
+const QUALIFIERS: [&str; 4] = ["version", "ver", "edit", "edition"];
+const LIVE_PAIRS: [&str; 3] = ["envivo", "aovivo", "endirecto"];
+const LIVE_NOTE_WORDS: [&str; 14] =
+    ["at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session", "sessions", "concert", "tour"];
+
+/// How a tag of another take starts. Singing, or playing, a song "てみた" is a fan's cover of it.
+static MARKS: LazyLock<Vec<(Take, String)>> = LazyLock::new(|| {
+    let marks: Kinds = &[
+        (Take::Karaoke, "カラオケ 伴唱 卡拉ok 노래방"),
+        (Take::Instrumental, "伴奏 オフボーカル オフヴォーカル オフボ インスト 纯音乐 純音樂 伴奏版 인스트"),
+        (Take::Acoustic, "弾き語り アコースティック アンプラグド 어쿠스틱"),
+        (Take::Cover, "歌ってみた 演奏してみた 弾いてみた 叩いてみた カバー カヴァー 翻唱 커버"),
+        (Take::Remix, "リミックス 리믹스 混音"),
+        (Take::Piano, "ピアノ"),
+        (Take::Guitar, "ギター"),
+        (Take::MusicBox, "オルゴール"),
+        (Take::ACappella, "アカペラ"),
+        (Take::Medley, "メドレー"),
+        (Take::Practice, "練習"),
+        (Take::Short, "ショートバージョン ショートver ショートサイズ tvサイズ tvバージョン tvヴァージョン"),
+    ];
+    marks.iter().flat_map(|(take, marks)| marks.split(' ').map(|mark| (*take, normalize(mark)))).collect()
+});
+
+fn take_of(kinds: &[(Take, &str)], word: &str) -> Option<Take> {
+    kinds.iter().find(|(_, words)| words.split(' ').any(|one| one == word)).map(|(take, _)| *take)
+}
+
+/// The takes the tags of `name` say it is: "(ライブ)", "(Live from Budokan)", "- Live", "(TV Size)". Only how a tag starts,
+/// or ends in a remix or a cover, counts, so a show's name inside one, and a credit, "(with Live Crew)", say nothing. A
+/// caller can look into an unclear credit, "(Live Crew)", itself.
+pub(crate) fn in_tags(name: &str, include_unclear_live: bool) -> BTreeSet<Take> {
+    in_tags_by(name, &[], include_unclear_live)
+}
+
+/// The same, but a tag that is one of the `artists`' own names, "(Live Crew)", says nothing.
+#[must_use]
+pub fn in_tags_by(name: &str, artists: &[&str], include_unclear_live: bool) -> BTreeSet<Take> {
+    in_order(name, artists, include_unclear_live).into_iter().collect()
+}
+
+/// When a caller needs one label, a non-live take takes precedence over live.
+#[must_use]
+pub fn says_another(name: &str) -> Option<Take> {
+    in_order(name, &[], true).into_iter().next()
+}
+
+/// The takes in the order the tags say them, and then live.
+fn in_order(name: &str, artists: &[&str], include_unclear_live: bool) -> Vec<Take> {
+    let named: Vec<String> = artists.iter().flat_map(|credit| artist_names(credit)).map(|name| normalize(&narrow(&name))).collect();
+    let name = narrow(name);
+    let tags: Vec<&str> = tags_of(&name).into_iter().filter(|tag| !named.contains(&normalize(tag))).collect();
+    let mut takes: Vec<Take> = tags.iter().flat_map(|tag| others_of(tag, FIRST_WORDS)).collect();
+    if tags.iter().any(|tag| is_live(tag, include_unclear_live)) {
+        takes.push(Take::Live);
+    }
+    takes
+}
+
+/// The text of each tag in `name`: what's inside brackets, and what follows a dash set apart by spaces.
+fn tags_of(name: &str) -> Vec<&str> {
+    let mut tags = Vec::new();
+    let mut depth = 0;
+    let mut start = 0;
+    for (at, letter) in name.char_indices() {
+        if "([【〔（［".contains(letter) {
+            if depth == 0 {
+                start = at + letter.len_utf8();
+            }
+            depth += 1;
+        } else if ")]】〕）］".contains(letter) && depth > 0 {
+            depth -= 1;
+            if depth == 0 {
+                tags.push(&name[start..at]);
+            }
+        }
+    }
+    let spaced = |(at, letter): &(usize, char)| {
+        DASHES.contains(letter)
+            && letter_before(name, *at).is_some_and(is_blank)
+            && letter_at(name, at + letter.len_utf8()).is_some_and(is_blank)
+    };
+    let mut cuts: Vec<usize> = name.char_indices().filter(spaced).map(|(at, _)| at).collect();
+    cuts.push(name.len());
+    tags.extend(cuts.windows(2).map(|cut| &name[cut[0]..cut[1]]));
+    tags
+}
+
+fn is_number(word: &str) -> bool {
+    word.chars().all(is_digit)
+}
+
+/// A tag's words, but the numbers it starts with.
+fn words_of(tag: &str) -> Vec<String> {
+    word_list(tag).into_iter().skip_while(|word| is_number(word)).collect()
+}
+
+fn pair_of(words: &[String]) -> String {
+    words.iter().take(2).map(String::as_str).collect()
+}
+
+fn letters_of(tag: &str) -> String {
+    normalize(tag).trim_start_matches(is_digit).to_string()
+}
+
+fn is_live(tag: &str, include_unclear: bool) -> bool {
+    let words = words_of(tag);
+    let named = words.first().is_some_and(|first| {
+        LIVE_WORDS.contains(&first.as_str())
+            && (first != "live"
+                || include_unclear
+                || words.get(1).is_none_or(|next| LIVE_NOTE_WORDS.contains(&next.as_str()) || is_number(next)))
+    });
+    let letters = letters_of(tag);
+    named || LIVE_PAIRS.contains(&pair_of(&words).as_str()) || NORMALIZED_LIVE_MARKS.iter().any(|mark| letters.starts_with(mark))
+}
+
+fn others_of(tag: &str, first_words: &[(Take, &str)]) -> Vec<Take> {
+    let words = words_of(tag);
+    // A live note can also name a take, as "Live Karaoke" or "ライブカラオケ" does.
+    let live = if words.first().is_some_and(|first| LIVE_WORDS.contains(&first.as_str())) {
+        1
+    } else if LIVE_PAIRS.contains(&pair_of(&words).as_str()) {
+        2
+    } else {
+        0
+    };
+    let others = &words[live..];
+    let letters = letters_of(tag);
+    let after_live = NORMALIZED_LIVE_MARKS.iter().find_map(|mark| letters.strip_prefix(mark.as_str())).unwrap_or(&letters);
+    let start = MARKS
+        .iter()
+        .find(|(_, mark)| after_live.starts_with(mark))
+        .map(|(take, _)| *take)
+        .or_else(|| take_of(first_words, others.first()?))
+        .or_else(|| take_of(PAIRS, &pair_of(others)));
+    // The last take word names the take the words before it describe: "(Piano Karaoke Version)" is karaoke.
+    let mut takes: Vec<Take> = last_of(others, start.is_some()).or(start).into_iter().collect();
+    takes.extend(tags_of(tag).into_iter().flat_map(|tag| others_of(tag, first_words)));
+    takes
+}
+
+fn last_of(words: &[String], already_take: bool) -> Option<Take> {
+    let by = words.iter().position(|word| word == "by").unwrap_or(words.len());
+    if already_take {
+        return words[..by].iter().rev().find_map(|word| take_of(LAST_WORDS, word));
+    }
+    trailing(words).or_else(|| trailing(&words[..by]))
+}
+
+fn trailing(words: &[String]) -> Option<Take> {
+    let last = words.iter().rev().find(|word| !QUALIFIERS.contains(&word.as_str()) && !is_number(word))?;
+    take_of(LAST_WORDS, last)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tag_says_the_take_it_starts_or_ends_with() {
+        for (name, takes) in [
+            ("Song (Live from Budokan)", vec![Take::Live]),
+            ("Song (ライブ)", vec![Take::Live]),
+            ("Song (Live Crew)", vec![]),
+            ("Song (with Live Crew)", vec![]),
+            ("Song - Piano Karaoke Version", vec![Take::Karaoke]),
+            ("Song (Acoustic Cover by Artist)", vec![Take::Cover]),
+            ("Song (Band Remix by Artist)", vec![Take::Remix]),
+            ("Song [TV Size]", vec![Take::Short]),
+            ("Song (2024 En Vivo Karaoke)", vec![Take::Live, Take::Karaoke]),
+            ("Song (Off Vocal (Demo))", vec![Take::Instrumental, Take::Demo]),
+            ("Song (ライブカラオケ)", vec![Take::Live, Take::Karaoke]),
+            ("Song-Live", vec![]),
+        ] {
+            assert_eq!(in_tags(name, false).into_iter().collect::<Vec<_>>(), takes, "{name}");
+        }
+        assert!(in_tags("Song (Live Crew)", true).contains(&Take::Live));
+    }
+}

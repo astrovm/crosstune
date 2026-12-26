@@ -752,12 +752,14 @@ internal object MetadataParsers {
     fun beforeItInJapanese(title: String): String? {
         val dash = artistSeparator(title).takeIf { it > 0 } ?: return null
         val first = title.substring(0, dash)
-        val artist = first.indexOfFirst(::japanese).takeIf { it > 0 } ?: return null
-        if (!first.substring(artist).all { japanese(it) || it.isWhitespace() || it == '・' } || title.substring(dash).none(::japanese)) return null
-        return first.substring(0, artist).trim().takeIf { song -> song.any(Char::isLetter) && song.none(::japanese) }
+        val artist = first.indices.firstOrNull { japanese(first.codePointAt(it)) }?.takeIf { it > 0 } ?: return null
+        val besideIt = first.substring(artist).filterNot { it.isWhitespace() || it == '・' }
+        if (!besideIt.codePoints().allMatch(::japanese) || title.substring(dash).codePoints().noneMatch(::japanese)) return null
+        return first.substring(0, artist).trim().takeIf { song -> song.any(Char::isLetter) }
     }
 
-    private fun japanese(letter: Char) = Character.UnicodeScript.of(letter.code) in JAPANESE
+    /** By whole characters: a rare kanji, 𠮷, is two of Kotlin's. */
+    private fun japanese(letter: Int) = Character.UnicodeScript.of(letter) in JAPANESE
 
     private const val TWO_NAMES_SOUNDS = 2
 
