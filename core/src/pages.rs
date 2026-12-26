@@ -1,11 +1,12 @@
 //! Reads an item's name, artist and songs in each service's page, oEmbed or API answer. None means it can't be used.
 
 use crate::Song;
+use crate::entities::Read;
 use crate::json::{self, Json};
 use crate::page_parts::PageParts;
 use crate::pattern::{Pattern, caseless, pattern};
 use crate::services::ItemType;
-use crate::text::{digit_value, filled, is_blank, number, trim};
+use crate::text::{filled, is_blank, number, short_digit_value, trim};
 use crate::videos::video;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -53,14 +54,13 @@ static BANDCAMP_DATA: LazyLock<PageParts> =
 /// The letters a page writes as "&amp;" and the like.
 #[must_use]
 pub fn without_entities(text: &str) -> String {
-    let mut read = String::with_capacity(text.len());
+    let mut read = Read::default();
     let mut from = 0;
     for (whole, named) in ENTITY.all_with_group(text) {
         let letter = if let Some(number) = named.strip_prefix('#') {
-            let code = number.strip_prefix(['x', 'X']).map_or_else(|| number.parse().ok(), |hex| u32::from_str_radix(hex, 16).ok());
-            code.and_then(char::from_u32)
+            number.strip_prefix(['x', 'X']).map_or_else(|| number.parse().ok(), |hex| u32::from_str_radix(hex, 16).ok())
         } else {
-            match named.to_ascii_lowercase().as_str() {
+            let letter = match named.to_ascii_lowercase().as_str() {
                 "amp" => Some('&'),
                 "lt" => Some('<'),
                 "gt" => Some('>'),
@@ -68,16 +68,15 @@ pub fn without_entities(text: &str) -> String {
                 "apos" => Some('\''),
                 "nbsp" => Some(' '),
                 _ => None,
-            }
+            };
+            letter.map(u32::from)
         };
-        read.push_str(&text[from..whole.start]);
-        match letter {
-            Some(letter) => read.push(letter),
-            None => read.push_str(&text[whole.clone()]),
-        }
-        from = whole.end;
+        read.push(&text[from..whole.start]);
+        let is_read = letter.is_some_and(|code| read.push_code(code));
+        from = if is_read { whole.end } else { whole.start };
     }
-    read + &text[from..]
+    read.push(&text[from..]);
+    read.text()
 }
 
 /// A page's "og:" tags, whatever order and quotes their attributes come in. The first of a name counts.
@@ -342,7 +341,7 @@ pub(crate) fn youtube_music_video(answer: &Value, id: &str) -> Option<Song> {
 /// How long "3:45" or "1:02:03" is, as a clock shows a song's length, in any script's digits.
 #[must_use]
 pub fn clock_ms(text: &str) -> Option<u64> {
-    let plain = |letter: char| digit_value(letter).and_then(|digit| char::from_digit(digit, 10)).unwrap_or(letter);
+    let plain = |letter: char| short_digit_value(letter).and_then(|digit| char::from_digit(digit, 10)).unwrap_or(letter);
     let text: String = text.chars().map(plain).collect();
     let parts: Vec<u32> = text.split(':').map(str::parse).collect::<Result<_, _>>().ok()?;
     matches!(parts.len(), 2..=3).then(|| parts.iter().fold(0, |total, part| total * 60 + u64::from(*part)) * 1000)
@@ -631,7 +630,9 @@ mod tests {
     #[test]
     fn a_page_writes_some_letters_by_name() {
         assert_eq!(without_entities("&amp;&lt;&GT;&quot;&Apos;&nbsp;|&#233;&#XE9;"), "&<>\"' |éé");
-        assert_eq!(without_entities("&eacute; &amp &;"), "&eacute; &amp &;");
+        assert_eq!(without_entities("&eacute; &amp &; &#1114112; &#99999999999;"), "&eacute; &amp &; &#1114112; &#99999999999;");
+        // A letter as the two halves UTF-16 has of it, and one alone.
+        assert_eq!(without_entities("&#55356;&#xDFB5; &#55356;"), "🎵 \u{fffd}");
     }
 
     #[test]
@@ -645,6 +646,7 @@ mod tests {
         };
         assert_eq!(page("120"), (Some(120_000), Some(120), Some(120)));
         assert_eq!(page("١٢٠"), (Some(120_000), Some(120), Some(120)));
+        assert_eq!(page("𝟙𝟚𝟘"), (None, None, None));
         assert_eq!(page("2147483647"), (Some(2_147_483_647_000), Some(2_147_483_647), Some(2_147_483_647)));
         assert_eq!(page("2147483648"), (Some(2_147_483_648_000), None, None));
         assert_eq!(page(&u64::MAX.to_string()), (None, None, None));
@@ -657,6 +659,8 @@ mod tests {
             ("1:02:03", Some(3_723_000)),
             ("٣:٤٥", Some(225_000)),
             ("३:४५", Some(225_000)),
+            // Java reads no number from a digit it takes two characters for.
+            ("𝟛:𝟜𝟝", None),
             ("45", None),
             ("1:2:3:4", None),
             ("3:4a", None),

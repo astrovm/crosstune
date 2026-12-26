@@ -2797,14 +2797,20 @@ internal class ExactMatcher(
     /**
      * [text], an album of [title] by [artist], says it's a live one: by a live note, "Live at ...", an unplugged concert's
      * name, or a live word and nothing else, as "Live" and "En Vivo" are, which is almost always a live album. Not when
-     * that word is [title]'s own name too: "Live" on "Live" is a single named after its song, in wide letters, "ＬＩＶＥ",
-     * or with a sign, "Live™", too.
+     * that's [title]'s own name too: "Live" on "Live" is a single named after its song, in wide letters, "ＬＩＶＥ",
+     * or with a sign, "Live™", too, as "Live in Harmony" on "Live in Harmony - Single" is.
      */
     private fun liveAlbum(text: String, title: String, artist: String): Boolean {
         val album = text.trim().lowercase(Locale.ROOT)
         if (Takes.albumVersions(album).isNotEmpty()) return false
-        return saysLive(album) || liveAlbumStarts.any(album::startsWith) || Takes.namesUnpluggedShow(album, artist) ||
-            Takes.namesOnlyLive(album) && SongNames.normalize(SongNames.narrowName(album)) != SongNames.normalize(SongNames.narrowName(SongNames.bareTitle(title)))
+        return saysLive(album) || Takes.namesUnpluggedShow(album, artist) ||
+            (Takes.namesOnlyLive(album) || liveAlbumStarts.any(album::startsWith)) && !namedAfter(title, album)
+    }
+
+    /** Whether [album] is the release of the song [title], by its name, with what Apple Music adds to it, " - Single", or without. */
+    private fun namedAfter(title: String, album: String): Boolean {
+        fun letters(name: String) = SongNames.normalize(SongNames.narrowName(SongNames.bareTitle(name)))
+        return letters(album.removeSuffix(" - single").removeSuffix(" - ep")) == letters(title)
     }
 
     /** A live album as a link names it, with its edition: "Hits (Live) (2019 Remaster)". */
@@ -4011,7 +4017,13 @@ internal class ExactMatcher(
         val wanted = link.linkLengthMs ?: return false
         return takesByItsAlbum(link) == setOf(Takes.Take.LIVE) && matches(link, name, artist, lengthMs = lengthMs) &&
             lengthMs != null && kotlin.math.abs(lengthMs - wanted) <= SHOWN_LENGTH_MS &&
-            sameAlbum(SongNames.bareTitle(own), SongNames.bareTitle(album)) && takesOf(album, name, artist).isEmpty()
+            sameAlbum(SongNames.bareTitle(own), SongNames.bareTitle(album)) && saysNoMore(album, own) && takesOf(album, name, artist).isEmpty()
+    }
+
+    /** Whether an album's tags, but for its edition, are all the [other]'s too: not "Hits (Studio Version)" for "Hits (Live)". */
+    private fun saysNoMore(album: String, other: String): Boolean {
+        val named = SongNames.withoutEditionTag(album).trim()
+        return SongNames.normalize(other).contains(SongNames.normalize(named.removePrefix(SongNames.bareTitle(named))))
     }
 
     private fun byTheArtist(metadata: MusicMetadata, artist: String, lengthMs: Long?): Boolean {

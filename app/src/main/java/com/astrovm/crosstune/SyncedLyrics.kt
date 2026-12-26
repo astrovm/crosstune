@@ -93,7 +93,7 @@ internal object SyncedLyrics {
         return lrc.lineSequence().asIterable().flatMap { raw ->
             val stamps = generateSequence(stamp.matchAt(raw, 0)) { stamp.matchAt(raw, it.range.last + 1) }.toList()
             val last = stamps.lastOrNull() ?: return@flatMap emptySequence()
-            val rest = raw.substring(last.range.last + 1).let { if (isMusicMark(it)) "" else it }
+            val rest = raw.substring(last.range.last + 1).let { if (isMusicMark(wordStamp.replace(it, ""))) "" else it }
             // Enhanced LRC times each word too; a line sung more than once can't say which time they're for.
             val words = if (stamps.size == 1) timedWords(rest, wordStamp) { it.toMillis() - offset } else emptyList()
             val text = wordStamp.replace(rest, "").trim()

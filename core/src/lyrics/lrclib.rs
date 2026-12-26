@@ -1,7 +1,7 @@
 //! LRCLIB, which has most songs' words, and is often busy.
 
 use super::copies::{Copy, names_take};
-use super::look::Marks;
+use super::look::{Look, Marks};
 use super::{Finder, Found, LRCLIB, Lyrics, SAME_LENGTH_MS, Timing};
 use crate::Song;
 use crate::names::{artists, lead_artist};
@@ -100,12 +100,14 @@ impl Finder {
     /// A song LRCLIB is busy for is asked about again, a moment later, as it asks, since it often turns away many lookups in a row; an
     /// answer of "none" is final. When a credit of many artists has no well-timed copy fitting the recording under the full credit,
     /// LRCLIB is also asked under the lead artist while still checking every answer against the full song. `asked` is the song as it
-    /// was asked about, under its whole title.
-    pub(super) async fn words_on_lrclib(&self, song: &Song, asked: &Song, marks: &Marks) -> Lyrics {
+    /// was asked about, under its whole title. `look` sees words as soon as they're found, as the time of the whole lookup can run out
+    /// while the lead artist's are asked for.
+    pub(super) async fn words_on_lrclib(&self, song: &Song, asked: &Song, marks: &Marks, look: &Look) -> Lyrics {
         let mut kept = None;
         let looked = async {
             let first = self.tried_on_lrclib(song, song, marks).await;
             if let Lyrics::Found(found) = &first {
+                look.saw(found);
                 kept = Some(found.clone());
             }
             let Some(lead) = lead_artist(&song.artist).filter(|_| needs_lead_artist(&first, song)) else { return first };
@@ -120,6 +122,9 @@ impl Finder {
             if lead_marks.is_marked() {
                 marks.mark();
             }
+            if let Lyrics::Found(found) = &by_lead {
+                look.saw(found);
+            }
             by_lead
         };
         let looked = within(&*self.outside, TOTAL_MS, looked).await;
@@ -132,13 +137,10 @@ impl Finder {
             if earlier_tries > 0 {
                 self.outside.sleep(self.waits.busy_ms).await;
             }
-            let looked = async {
-                // No list at all means it wouldn't answer, which is not a song without words.
-                let copies = self.copies_of(query).await.ok().flatten()?;
-                Some(self.words_among(&copies, song, query.artist != song.artist, true, marks).await.unwrap_or(Lyrics::None))
-            };
-            if let Some(answer) = self.in_time(looked).await.flatten() {
-                return answer;
+            // No list at all means it wouldn't answer, which is not a song without words.
+            if let Some(copies) = self.in_time(self.copies_of(query)).await.and_then(Result::ok).flatten() {
+                // The store gets a time of its own to say how long the song is, so it being slow loses no copy.
+                return self.words_among(&copies, song, query.artist != song.artist, true, marks).await.unwrap_or(Lyrics::None);
             }
         }
         Lyrics::Unavailable

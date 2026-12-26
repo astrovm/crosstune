@@ -119,15 +119,49 @@ class LiveAlbumOnStoresTest {
         // Another length, another album or another take says it's the studio's, and one not as long as the link is no better.
         assertEquals(both(1), onDeezer(long, Kept(2, "Song (Live)", "Best", seconds = 300), own))
         for (other in listOf(own.copy(seconds = 245), own.copy(seconds = 242), own.copy(seconds = 0), own.copy(album = "Best"),
-            own.copy(album = "Hits (Acoustic)"), own.copy(name = "Other"), own.copy(artist = "Other"))) {
+            own.copy(album = "Hits (Acoustic)"), own.copy(album = "Hits (Studio Version)"), own.copy(album = "Hits (Deluxe)"), own.copy(name = "Other"), own.copy(artist = "Other"))) {
             assertEquals("$other", both(null), onDeezer(long, other))
         }
+        // An album's note is its own when the link's has it too, wherever it's put.
+        val deluxe = long.copy(album = "Hits (Live) [Deluxe]")
+        assertEquals(both(1), onDeezer(deluxe, own.copy(album = "Hits (Deluxe) [2018 Remaster]")))
+        assertEquals(both(null), onDeezer(deluxe, own.copy(album = "Hits (Studio)")))
         // One that says it's live is the link's, when it's as long.
         assertEquals(both(2), onDeezer(long, own, Kept(2, "Song (Live)", "Best", seconds = 245)))
         assertEquals(both(2), onDeezer(long, own, Kept(2, album = "Hits (Live)", seconds = 245)))
         // An instrumental or an acoustic album's song may be as long as the sung one.
         for (album in listOf("Hits (Instrumental)", "Hits (Acoustic)", "Hits (Unplugged)")) {
             assertEquals(album, both(null), onDeezer(long.copy(album = album), own))
+        }
+    }
+
+    /** Deezer has "Live in Harmony" only on an album of other songs. */
+    @Test
+    fun aSingleNamedAfterItsSongIsNoLiveAlbum() {
+        for (title in listOf("Live in Harmony", "Live at Last", "Live from Within")) {
+            for (album in listOf(title, "$title - Single", "$title - EP", "$title (feat. Other) - Single")) {
+                val link = MusicMetadata(title, "Band", album = album)
+                assertEquals(album, everywhere(1), opened(link, Kept(1, title, "Best")))
+                // Nor is it a live album's in a store.
+                assertEquals(album, everywhere(1), opened(link.copy(album = "Best"), Kept(1, title, album)))
+            }
+        }
+        // Another song on it may be from a concert, and so is one on a live album named otherwise.
+        for (album in listOf("Live in Harmony - Single", "Live in Harmony")) {
+            assertEquals(album, everywhere(null), opened(live.copy(album = album), Kept(1, album = "Best")))
+        }
+        assertEquals(everywhere(null), opened(MusicMetadata("Live in Harmony", "Band", album = "Live in Paris"), Kept(1, "Live in Harmony", "Best")))
+    }
+
+    /** They're for the piano in the first place, whichever album they're on. */
+    @Test
+    fun aPieceOnAnAlbumOfPianoWorksOpens() {
+        for (album in listOf("Band - Piano Works", "Band - Piano Sonatas, Vol. 1", "Band - Guitar Concerto")) {
+            assertEquals(album, everywhere(1), opened(studio.copy(album = album), Kept(1, album = "Best")))
+            assertEquals(album, everywhere(1), opened(studio, Kept(1, album = album)))
+        }
+        for (album in listOf("Hits - Piano Covers", "Hits (Piano)", "Hits - Guitar Version")) {
+            assertEquals(album, everywhere(null), opened(studio.copy(album = album), Kept(1, album = "Hits")))
         }
     }
 

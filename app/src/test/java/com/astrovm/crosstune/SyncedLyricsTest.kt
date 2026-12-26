@@ -54,6 +54,10 @@ class SyncedLyricsTest {
         fun sung(line: String) = SyncedLyrics.parse("[00:01.00]$line").single().text
         for (mark in listOf("♪", " ♫ ♬\u3000♩", "♪♪𝓜𝓾𝓼𝓲𝓬♪♪", "♪ MUSIC ♪")) assertEquals(mark, "", sung(mark))
         for (words in listOf("Music", "♪ Music takes me", "♪ La la ♪", "♨", "♭")) assertEquals(words, sung(words))
+        // A sheet that times each word times the mark too, which is no word to light up.
+        for (mark in listOf("<00:01.00>♪", "<00:01.00>♪ <00:01.50>Music<00:02.00> ♪")) {
+            assertEquals(mark, listOf(LyricLine(1_000, "")), SyncedLyrics.parse("[00:01.00]$mark"))
+        }
     }
 
     @Test

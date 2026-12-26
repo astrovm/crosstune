@@ -1109,7 +1109,7 @@ internal object MetadataParsers {
         }
     }
 
-    fun decodeEntities(text: String): String = entityRegex.replaceEach(text) { match ->
+    fun decodeEntities(text: String): String = ChordFinder.withoutHalves(entityRegex.replaceEach(text) { match ->
         val entity = match.groupValues[1]
         val codePoint = when {
             entity.startsWith("#x", ignoreCase = true) -> entity.drop(2).toIntOrNull(16)
@@ -1119,5 +1119,5 @@ internal object MetadataParsers {
         codePoint?.takeIf { Character.isValidCodePoint(it) }
             ?.let { String(Character.toChars(it)) }
             ?: match.value
-    }
+    })
 }

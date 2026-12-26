@@ -67,7 +67,7 @@ internal object Takes {
     /** Non-live notes on the release. An unplugged concert is a live recording, not a competing arrangement. */
     fun albumVersions(album: String): Set<Take> {
         val tags = tagsOf(SongNames.withoutEditionTag(SongNames.narrow(album)))
-        return tags.filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) || newMixAndMaster(it) }
+        return tags.filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) || newMixAndMaster(it) || namesWorks(it) }
             .flatMap { otherTakesOf(it, ALBUM_WORDS) }.toSet()
     }
 
@@ -75,6 +75,12 @@ internal object Takes {
     private fun newMixAndMaster(tag: String): Boolean {
         val words = SongNames.wordList(tag).filterNot { it.all(Char::isDigit) || it in NEW_MIX_JOINS }
         return words.size == 2 && words[0] == "remix" && words[1] in setOf("remaster", "remastered")
+    }
+
+    /** Whether [tag] names what's written for an instrument in the first place, as "Satie - Piano Works" does, and no arrangement of a song. */
+    private fun namesWorks(tag: String): Boolean {
+        val words = SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }
+        return words.firstOrNull() in setOf("piano", "guitar") && words.getOrNull(1) in WORKS
     }
 
     /** Where a title leaves a take outside its brackets, read the same words and marks as in a tag. */
@@ -361,6 +367,11 @@ internal object Takes {
     // such a release often starts with the song itself.
     private val ALBUM_WORDS = VERSION_WORDS + kinds(
         Take.INSTRUMENTAL to "instrumentals", Take.DEMO to "demos", Take.A_CAPPELLA to "acapellas acappellas cappellas"
+    )
+
+    /** What's written for a piano or a guitar: "Piano Works", "Guitar Concertos". */
+    private val WORKS = setOf(
+        "works", "music", "pieces", "sonata", "sonatas", "concerto", "concertos", "trio", "trios", "quartet", "quartets", "quintet", "quintets"
     )
 
     /** What can join a new mix and its remaster, or end them, in an album's name: "Remix and Remaster Edition". */

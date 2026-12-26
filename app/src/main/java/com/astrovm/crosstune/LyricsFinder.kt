@@ -1466,7 +1466,7 @@ internal class LyricsFinder(
      * way to timed ones, which can follow the song.
      */
     private suspend fun underName(metadata: MusicMetadata, requested: MusicMetadata, timeoutMs: Long, tie: ArtistTie?, marks: Marks): Lyrics {
-        val first = fromLrclib(metadata, timeoutMs, requested).seen()
+        val first = fromLrclib(metadata, timeoutMs, requested)
         val check = UnderNameCheck.of(first, metadata) ?: return first
         val answers = mutableListOf(first)
         val recording = withTimeoutOrNull(timeoutMs) { inStore(metadata, tie) }
@@ -1482,7 +1482,7 @@ internal class LyricsFinder(
         val best = answers.reduce(::better)
         // LRCLIB, which has most songs' words, busy all along while the others had none: asked once
         // more, as they took a while. Still busy, it isn't known that the song has none.
-        val last = if (first !is Lyrics.Unavailable || best !is Lyrics.None) best else fromLrclib(metadata, timeoutMs, requested).seen()
+        val last = if (first !is Lyrics.Unavailable || best !is Lyrics.None) best else fromLrclib(metadata, timeoutMs, requested)
         // No service has words for a song the store files as classical or jazz, and a note hears nothing sung either:
         // it's most likely an instrumental, which isn't a problem to report, unless someone's heard singing it. Words anywhere still win, as above.
         val original = tie.takeIf { metadata.title == requested.title }
@@ -1534,12 +1534,13 @@ internal class LyricsFinder(
         check: UnderNameCheck,
         answers: MutableList<Lyrics>
     ): Lyrics? {
-        suspend fun tried(answer: Lyrics, netEase: Boolean = false): Lyrics? {
-            val seen = answer.seen().also { answers += it }
-            val ok = if (netEase) check.acceptsNetEase(seen, ::timedApart) else check.accepts(seen, ::timedApart)
-            return if (ok) seen else null
+        fun judged(answer: Lyrics, netEase: Boolean = false): Lyrics? {
+            answers += answer
+            val ok = if (netEase) check.acceptsNetEase(answer, ::timedApart) else check.accepts(answer, ::timedApart)
+            return if (ok) answer else null
         }
-        own?.let { tried(fromLrclib(it, timeoutMs)) }?.let { return it }
+        suspend fun tried(answer: Lyrics, netEase: Boolean = false): Lyrics? = judged(answer.seen(), netEase)
+        own?.let { judged(fromLrclib(it, timeoutMs)) }?.let { return it }
         // Under its own names the artist may still be credited as the music app names them, as
         // "I Re'in For Re'in" is, rather than "アイリーン・フォーリーン".
         tried(fromNetEase(own ?: metadata, lengthMs, timeoutMs, alsoBy = metadata.artist), netEase = true)?.let { return it }
@@ -1696,12 +1697,13 @@ internal class LyricsFinder(
      * away many lookups in a row; an answer of "none" is final. When a multi-artist credit has no
      * well-timed copy fitting the recording under the full credit, LRCLIB is also asked under the lead
      * artist while still checking every answer against the full [metadata]. All the tries together get
-     * [LRCLIB_TIMEOUT_MS], so the other places still get their turn.
+     * [LRCLIB_TIMEOUT_MS], so the other places still get their turn. Words found are kept as seen at once,
+     * as the time of the whole lookup can run out while the lead artist's are asked for.
      */
     private suspend fun fromLrclib(metadata: MusicMetadata, timeoutMs: Long, requested: MusicMetadata = metadata): Lyrics {
         var kept: Lyrics.Found? = null
         return withTimeoutOrNull(LRCLIB_TIMEOUT_MS) {
-            val first = lrclib(metadata, metadata, timeoutMs) ?: return@withTimeoutOrNull Lyrics.Unavailable
+            val first = lrclib(metadata, metadata, timeoutMs)?.seen() ?: return@withTimeoutOrNull Lyrics.Unavailable
             kept = first as? Lyrics.Found
             if (!needsLeadArtist(first, metadata)) return@withTimeoutOrNull first
             val lead = SongNames.leadArtist(metadata.artist) ?: return@withTimeoutOrNull first
@@ -1712,7 +1714,10 @@ internal class LyricsFinder(
                 lrclib(metadata.copy(artist = lead), take, timeoutMs)
             } ?: Lyrics.Unavailable
             val chosen = betterLrclib(first, fallback, metadata)
-            if (chosen === fallback && fallbackMarks.marked) currentCoroutineContext()[Marks]?.marked = true
+            if (chosen === fallback) {
+                if (fallbackMarks.marked) currentCoroutineContext()[Marks]?.marked = true
+                fallback.seen()
+            }
             chosen
         } ?: kept ?: Lyrics.Unavailable
     }
@@ -1740,14 +1745,10 @@ internal class LyricsFinder(
     private suspend fun lrclib(query: MusicMetadata, metadata: MusicMetadata, timeoutMs: Long): Lyrics? {
         for (pause in generateSequence(0L) { busyPauseMs }.take(TRIES)) {
             delay(pause)
-            val answer = withTimeoutOrNull(timeoutMs) {
-                answeredOr(Lyrics.Unavailable) {
-                    // No list at all means it wouldn't answer, which is not a song without words.
-                    val answers = answersFor(query) ?: return@answeredOr Lyrics.Unavailable
-                    wordsOf(answers, metadata, lead = query.artist != metadata.artist) { withTimeoutOrNull(timeoutMs) { inStore(metadata) }?.lengthMs } ?: Lyrics.None
-                }
-            } ?: Lyrics.Unavailable
-            if (answer !is Lyrics.Unavailable) return answer
+            // No list at all means it wouldn't answer, which is not a song without words.
+            val answers = withTimeoutOrNull(timeoutMs) { answeredOr(null) { answersFor(query) } } ?: continue
+            // The store gets a time of its own to say how long the song is, so it being slow loses no copy.
+            return wordsOf(answers, metadata, lead = query.artist != metadata.artist) { withTimeoutOrNull(timeoutMs) { inStore(metadata) }?.lengthMs } ?: Lyrics.None
         }
         return null
     }

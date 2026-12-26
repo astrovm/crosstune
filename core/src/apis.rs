@@ -281,7 +281,7 @@ pub(crate) fn tidal_track(answer: &Value) -> Option<Song> {
     let title = filled(answer.text("title"))?;
     let title = answer.filled("version").map_or_else(|| title.clone(), |version| format!("{title} ({version})"));
     let artists: Vec<&str> = answer.objects("artists").filter_map(|artist| artist.filled("name")).collect();
-    let artist = if artists.is_empty() { answer["artist"].text("name") } else { artists.join(", ") };
+    let artist = if artists.is_empty() { filled(answer["artist"].text("name")).unwrap_or_default() } else { artists.join(", ") };
     let url = Some(format!("https://tidal.com/browse/track/{}", answer.whole("id").unwrap_or(0)));
     Some(Song { artwork: answer["album"].filled("cover").map(tidal_cover), url, ..Song::new(&title, &artist) })
 }
@@ -294,7 +294,8 @@ pub(crate) fn tidal_cover(id: &str) -> String {
 /// A SoundCloud upload, by the artist it credits, or else by whoever uploaded it.
 pub(crate) fn soundcloud_track(answer: &Value) -> Option<Song> {
     let title = filled(answer.text("title"))?;
-    let artist = filled(answer["publisher_metadata"].text("artist")).unwrap_or_else(|| answer["user"].text("username"));
+    let artist =
+        filled(answer["publisher_metadata"].text("artist")).or_else(|| filled(answer["user"].text("username"))).unwrap_or_default();
     // SoundCloud's covers come small; the same picture is there bigger.
     let artwork = answer.filled("artwork_url").map(|cover| cover.replace("-large.", "-t500x500."));
     Some(Song { artwork, url: filled(answer.text("permalink_url")), ..Song::new(&title, &artist) })
@@ -311,7 +312,7 @@ pub(crate) fn audiomack_track(answer: &Value, uploader: &str, cover: Option<&str
     let slug = answer.text("url_slug");
     let url = (!owner.is_empty() && !slug.is_empty()).then(|| format!("https://audiomack.com/{owner}/song/{slug}"));
     let artwork = answer.filled("image").or(cover).map(str::to_string);
-    Some(Song { artwork, url, ..Song::new(&title, &answer.text("artist")) })
+    Some(Song { artwork, url, ..Song::new(&title, &filled(answer.text("artist")).unwrap_or_default()) })
 }
 
 #[cfg(test)]

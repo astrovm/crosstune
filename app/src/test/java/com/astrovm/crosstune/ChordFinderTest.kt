@@ -2462,4 +2462,10 @@ Singing to the morning light</div>"""
         assertEquals("one two\u2002three\u2003four\u2009five\tsix\nseven", ChordFinder.unescape("one two&ensp;three&emsp;four&thinsp;five&Tab;six&NewLine;seven"))
         assertEquals("\u00A0 &none; „weiß“", ChordFinder.unescape("&nbsp; &none; &bdquo;wei&szlig;&ldquo;"))
     }
+
+    /** Some pages write a letter as the two numbers UTF-16 has of it. Half of one alone is no letter. */
+    @Test
+    fun aLetterCanBeWrittenAsTwoNumbers() {
+        assertEquals("🎵 \uFFFD \uFFFDx", ChordFinder.unescape("&#55356;&#xDFB5; &#55356; &#xDFB5;x"))
+    }
 }

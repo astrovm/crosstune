@@ -125,6 +125,12 @@ class MetadataParsersTest {
         )
     }
 
+    /** Some pages write a letter as the two numbers UTF-16 has of it. Half of one alone is no letter. */
+    @Test
+    fun aLetterCanBeWrittenAsTwoNumbers() {
+        assertEquals("🎵 \uFFFD \uFFFDx", MetadataParsers.decodeEntities("&#55356;&#xDFB5; &#55356; &#xDFB5;x"))
+    }
+
     @Test
     fun albumTitleDropsTheAlbumByArtistSuffix() {
         val html = """

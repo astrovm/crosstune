@@ -904,7 +904,7 @@ internal class ChordFinder(
         val named = mapOf("quot" to "\"", "amp" to "&", "lt" to "<", "gt" to ">", "apos" to "'", "nbsp" to " ", "Tab" to "\t", "NewLine" to "\n", "shy" to "")
 
         /** An HTML attribute's text as written, spaces and all, which [android.text.Html] would run together. */
-        fun unescape(text: String): String = entity.replaceEach(text) { match ->
+        fun unescape(text: String): String = withoutHalves(entity.replaceEach(text) { match ->
             val name = match.groupValues[1]
             when {
                 name.startsWith("#x") -> codePoint(name.substring(2).toIntOrNull(16), match.value)
@@ -912,6 +912,11 @@ internal class ChordFinder(
                 // Any other by name, as Ultimate Guitar writes "wei&szlig;", "c&oelig;ur" and "&bdquo;". Between letters, as a space alone, "&ensp;", would be read as none.
                 else -> named[name] ?: Html.fromHtml("x${match.value}x", Html.FROM_HTML_MODE_LEGACY).toString().removeSurrounding("x")
             }
+        })
+
+        /** [text] with "\uFFFD", as browsers show it, for half of a letter that takes two numbers, "&#55356;" of "&#55356;&#57269;". */
+        fun withoutHalves(text: String): String = if (text.none(Char::isSurrogate)) text else buildString {
+            text.codePoints().forEach { code -> appendCodePoint(if (code in 0xD800..0xDFFF) 0xFFFD else code) }
         }
 
         /** The character of a numbered entity, or the entity as it is when the number is no character. */

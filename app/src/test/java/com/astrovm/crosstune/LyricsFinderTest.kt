@@ -11,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import okhttp3.HttpUrl
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -5480,6 +5481,46 @@ class LyricsFinderTest {
         } finally {
             file.delete()
         }
+    }
+
+    /** What's found for [song] in [totalTimeoutMs] when [waitMs] go by before a request [answers] has none for is given up on, and NetEase has no words. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun foundWhenSomeNeverAnswer(song: MusicMetadata, waitMs: Long, totalTimeoutMs: Long, answers: (HttpUrl) -> String?): Lyrics {
+        var look: Lyrics? = null
+        kotlinx.coroutines.test.runTest {
+            fake.handler = { request ->
+                val answer = if (request.url.host == "music.163.com") """{"result":{}}""" else answers(request.url)
+                // One millisecond more, as what's due right then isn't run.
+                if (answer == null) testScheduler.advanceTimeBy(waitMs + 1)
+                FakeSpotify.html(request, answer.orEmpty())
+            }
+            val clock = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+            look = LyricsFinder(fake.inlineClient(), "test", clock, busyPauseMs = 0, matching = clock, totalTimeoutMs = totalTimeoutMs).firstLook(song).lyrics
+        }
+        return checkNotNull(look)
+    }
+
+    @Test
+    fun aStoreThatNeverSaysHowLongASongIsLosesNoWords() {
+        val copies = listOf(200, 260).joinToString(",", "[", "]") {
+            lasting(answer("Song", "Band", "", synced = "[00:10.00]Sung for $it\n[00:20.00]Second line of it"), it.toDouble())
+        }
+        val look = foundWhenSomeNeverAnswer(song.copy(lengthMs = null), 5_000, 30_000) { if (it.host == "lrclib.net") copies else null }
+        assertEquals("Sung for 200\nSecond line of it", (look as? Lyrics.Found)?.words)
+    }
+
+    @Test
+    fun wordsLrclibHasAreShownWhenTheTimeRunsOutAfterThem() {
+        val song = MusicMetadata("Kite", "Lake Choir, Second, Third", lengthMs = 200_000)
+        fun copy(artist: String) = "[${lasting(answer("Kite", artist, "First line of it"), 200.0)}]"
+        // Found under the whole credit, and nothing said of the lead artist's.
+        val whole = foundWhenSomeNeverAnswer(song, 900, 900) { if (it.queryParameter("artist_name") == song.artist) copy(song.artist) else null }
+        assertEquals("First line of it", (whole as? Lyrics.Found)?.words)
+        // Found under the lead artist, and the store says nothing.
+        val lead = foundWhenSomeNeverAnswer(song, 900, 900) {
+            if (it.host != "lrclib.net") null else if (it.queryParameter("artist_name") == "Lake Choir") copy("Lake Choir") else "[]"
+        }
+        assertEquals("First line of it", (lead as? Lyrics.Found)?.words)
     }
 
     @Test

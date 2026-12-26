@@ -262,6 +262,13 @@ mod tests {
             ("Hits (Deluxe) [2019 Remix & Remaster]", vec![]),
             ("Hits (Remix and Remastered Version)", vec![]),
             ("Hits (Remix & Remaster) [Demos]", vec![Take::Demo]),
+            // What's written for an instrument is no arrangement of a song.
+            ("Satie - Piano Works", vec![]),
+            ("Satie - 3 Piano Pieces (Demos)", vec![Take::Demo]),
+            ("Band - Guitar Concertos, Vol. 1", vec![]),
+            ("Hits - Piano", vec![Take::Piano]),
+            ("Hits - Guitar Covers", vec![Take::Guitar]),
+            ("Hits - Karaoke Music", vec![Take::Karaoke]),
             // It may start with the song itself.
             ("Hits (Remixes)", vec![]),
             ("Instrumentals", vec![]),

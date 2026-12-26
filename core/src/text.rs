@@ -36,9 +36,14 @@ pub(crate) fn digit_value(letter: char) -> Option<u32> {
     phone::DIGIT.place_in_run(letter).map(|place| place % 10)
 }
 
+/// The same where Java reads a number, which it does from no digit that takes it two characters, such as "𝟙".
+pub(crate) fn short_digit_value(letter: char) -> Option<u32> {
+    digit_value(letter).filter(|_| letter.len_utf16() == 1)
+}
+
 /// The number written in `text` with digits alone, in any script, or none for one too long to count.
 pub(crate) fn number(text: &str) -> Option<u64> {
-    let read = |total: u64, digit: char| total.checked_mul(10)?.checked_add(digit_value(digit)?.into());
+    let read = |total: u64, digit: char| total.checked_mul(10)?.checked_add(short_digit_value(digit)?.into());
     (!text.is_empty()).then(|| text.chars().try_fold(0, read)).flatten()
 }
 
@@ -341,7 +346,8 @@ mod tests {
     #[test]
     fn a_number_is_read_in_any_scripts_digits() {
         assert_eq!(["42", "٤٢", "४२", "１0"].map(number), [Some(42), Some(42), Some(42), Some(10)]);
-        assert_eq!(["", "4x", "-4", "+4", " 4"].map(number), [None; 5]);
+        // Java reads none from digits it takes two characters for.
+        assert_eq!(["", "4x", "-4", "+4", " 4", "𝟜𝟚"].map(number), [None; 6]);
         assert_eq!([u64::MAX.to_string(), format!("{}0", u64::MAX)].map(|text| number(&text)), [Some(u64::MAX), None]);
         assert_eq!(number(&(u128::from(u64::MAX) + 1).to_string()), None);
     }

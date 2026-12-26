@@ -302,6 +302,43 @@ fn words_found_before_the_time_runs_out_are_shown() {
 }
 
 #[test]
+fn a_store_slow_to_say_how_long_a_song_is_loses_no_words() {
+    let copies = json!([200, 260].map(|seconds| {
+        let timed = format!("[00:10.00]Sung for {seconds}\n[00:20.00]Second line of it");
+        json!({"trackName": "Song", "artistName": "Band", "duration": seconds, "syncedLyrics": timed})
+    }));
+    let copies = copies.to_string();
+    let web = Replay::answering_after(0, move |request| {
+        let is_store = request.url.contains("itunes.apple.com");
+        (!is_store).then(|| (100, nowhere_else(request, || answer(200, &copies, &[]))))
+    });
+    let lyrics = web.run(finder(&web).lyrics_of(&Song::new("Song", "Band")));
+    assert_eq!(words(&lyrics), Some("Sung for 200\nSecond line of it"));
+}
+
+#[test]
+fn words_under_the_whole_credit_are_kept_while_the_lead_artists_are_asked_for() {
+    // LRCLIB is busy at first, the others take their time to have none, and it never answers for the lead artist.
+    let tries = Mutex::new(0);
+    let web = Replay::answering_after(0, move |request| {
+        if !is_lrclib(request) {
+            return Some((4_000, nowhere_else(request, || answer(200, "[]", &[]))));
+        }
+        if !request.url.contains("Second") {
+            return None;
+        }
+        let mut tries = tries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *tries += 1;
+        let copy =
+            json!([{"trackName": "Kite", "artistName": "Lake Choir, Second, Third", "duration": 200, "plainLyrics": "First line of it"}]);
+        Some(if *tries <= 5 { (1_000, answer(503, "", &[])) } else { (100, answer(200, &copy.to_string(), &[])) })
+    });
+    let song = Song { length_ms: Some(200_000), ..Song::new("Kite", "Lake Choir, Second, Third") };
+    let first = web.run(finder(&web).first_look(&song));
+    assert_eq!((words(&first.lyrics), web.now_ms()), (Some("First line of it"), 30_000));
+}
+
+#[test]
 fn a_cover_says_its_words_are_the_originals_when_the_time_runs_out_too() {
     // Timed too fast to sing, so others are asked for better.
     let rushed: Vec<String> = (10..16).map(|at| format!("[00:01.{at}]Line {at} of the words to sing")).collect();
@@ -562,7 +599,7 @@ fn under_the_lead_artist_a_copy_is_chosen_by_the_name_looked_up() {
     let web = web_with([("artist_name=Lake%20Choir%2C", json!([])), ("artist_name=Lake%20Choir", copies)]);
     let sung = |whole: &str| {
         let asked = Song { title: whole.to_string(), ..song.clone() };
-        web.run(finder(&web).words_on_lrclib(&song, &asked, &Marks::default()))
+        web.run(finder(&web).words_on_lrclib(&song, &asked, &Marks::default(), &Look::default()))
     };
     // A guest names no other take, so the song's bare name is still the one checked.
     assert_eq!(words(&sung("Kite (feat. Second)")), Some("As it's sung"));

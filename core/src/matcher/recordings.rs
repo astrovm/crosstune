@@ -20,6 +20,8 @@ use std::sync::LazyLock;
 /// These labels name a new performance, even when it runs as long as the original.
 static RERECORDINGS: LazyLock<[String; 2]> = LazyLock::new(|| ["From THE FIRST TAKE", "重生版"].map(normalize));
 const LIVE_ALBUM_STARTS: [&str; 3] = ["live at ", "live in ", "live from "];
+/// What Apple Music adds to a release named after its song.
+const RELEASE_KINDS: [&str; 2] = [" - single", " - ep"];
 const NEUTRAL_NOTES: [&str; 4] = ["mono", "stereo", "original", "album version"];
 const REMASTERS: [&str; 4] = ["remaster", "remastered", "remasterizado", "remasterizada"];
 
@@ -33,18 +35,17 @@ const SAID_OF_A_SONG: [(Take, &str); 4] = [
 ];
 
 /// Whether an album of `title` by `artist` says it's a live one: by a live note, "Live at ...", an unplugged concert's name,
-/// or a live word and nothing else, as "En Vivo" is. Not when that word is the title's own name too: "Live" on "Live" is a
-/// single named after its song, in wide letters or with a sign, "Live™", too.
+/// or a live word and nothing else, as "En Vivo" is. Not when that's the title's own name too: "Live" on "Live" is a single
+/// named after its song, in wide letters or with a sign, "Live™", too, as "Live in Harmony" on "Live in Harmony - Single" is.
 pub(super) fn is_live_album(album: &str, title: &str, artist: &str) -> bool {
     let album = trim(album).to_lowercase();
     if !album_versions(&album).is_empty() {
         return false;
     }
-    let is_the_title = || normalize(&narrow_name(&album)) == normalize(&narrow_name(&bare_title(title)));
-    says_live(&album)
-        || LIVE_ALBUM_STARTS.iter().any(|start| album.starts_with(start))
-        || names_unplugged_show(&album, artist)
-        || names_only_live(&album) && !is_the_title()
+    let named = RELEASE_KINDS.iter().find_map(|kind| album.strip_suffix(kind)).unwrap_or(&album);
+    let is_the_title = || normalize(&narrow_name(&bare_title(named))) == normalize(&narrow_name(&bare_title(title)));
+    let starts_live = || LIVE_ALBUM_STARTS.iter().any(|start| album.starts_with(start));
+    says_live(&album) || names_unplugged_show(&album, artist) || (names_only_live(&album) || starts_live()) && !is_the_title()
 }
 
 /// A live album as a link names it, with its edition: "Hits (Live) (2019 Remaster)".
@@ -303,8 +304,15 @@ pub(super) fn is_on_its_unmarked_album(song: &Song, name: &str, album: &str, art
         && is_titled(song, name, "")
         && is_by_the_artist(song, artist, length)
         && link_length(song).is_some_and(|wanted| within(length, wanted, SHOWN_MS))
-        && song.album.as_deref().is_some_and(|own| is_same_album(&bare_title(own), &bare_title(album)))
+        && song.album.as_deref().is_some_and(|own| is_same_album(&bare_title(own), &bare_title(album)) && says_no_more(album, own))
         && takes_of_album(album, name, artist).is_empty()
+}
+
+/// Whether an album's tags, but for its edition, are all the `other`'s too: not "Hits (Studio Version)" for "Hits (Live)".
+fn says_no_more(album: &str, other: &str) -> bool {
+    let named = without_edition_tag(album);
+    let (named, bare) = (trim(&named), bare_title(&named));
+    normalize(other).contains(&normalize(named.strip_prefix(bare.as_str()).unwrap_or(named)))
 }
 
 /// The takes of a title that says it's live and something else too.

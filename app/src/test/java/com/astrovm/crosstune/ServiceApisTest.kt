@@ -48,15 +48,32 @@ class ServiceApisTest {
     private fun fixture(name: String) = requireNotNull(javaClass.getResource("/tidal/$name.json")) { name }.readText()
 
     @Test
-    fun missingVersionsAndCoversIncludeBlankTextAndBothFormsOfNull() {
-        for (missing in listOf(" ", "null", JSONObject.NULL)) {
+    fun whatAServiceLeavesBlankOrNullIsNotThere() {
+        val tidalUrl = "https://tidal.com/browse/track/0"
+        for (missing in listOf(" ", JSONObject.NULL)) {
+            fun named(key: String) = JSONObject().put(key, missing)
             val song = JSONObject().put("title", "One").put("version", missing).put("artwork_url", missing).put("image", missing)
-            assertEquals("One", ServiceApis.tidalTrack(song)?.title)
+                .put("artist", missing).put("permalink_url", missing).put("url_slug", missing).put("uploader_url_slug", missing)
+                .put("album", named("cover")).put("publisher_metadata", named("artist")).put("user", named("username"))
+            assertEquals(MusicMetadata("One", "", url = tidalUrl), ServiceApis.tidalTrack(song))
             assertEquals(MusicMetadata("One", ""), ServiceApis.soundCloudTrack(song))
             assertEquals(MusicMetadata("One", "", artworkUrl = "cover"), ServiceApis.audiomackTrack(song, "", "cover"))
+            // Whoever is named where another isn't is the artist, and the owner of its page.
+            assertEquals("Band", ServiceApis.soundCloudTrack(song.put("user", JSONObject().put("username", "Band")))?.artist)
+            song.put("artists", JSONArray(listOf(named("name"), JSONObject().put("name", "Singer")))).put("artist", named("name"))
+            assertEquals("Singer", ServiceApis.tidalTrack(song)?.artist)
+            assertEquals("", ServiceApis.tidalTrack(song.put("artists", JSONArray(listOf(named("name")))))?.artist)
+            song.put("url_slug", "one")
+            assertEquals("https://audiomack.com/band/song/one", ServiceApis.audiomackTrack(song, "band", null)?.url)
+            assertNull(ServiceApis.audiomackTrack(song.put("uploader", named("url_slug")), "band", null)?.url)
+            assertNull(ServiceApis.tidalTrack(named("title")))
+            assertNull(ServiceApis.soundCloudTrack(named("title")))
+            assertNull(ServiceApis.audiomackTrack(named("title"), "band", null))
         }
         val numbered = JSONObject().put("title", "One").put("version", 2)
         assertEquals("One (2)", ServiceApis.tidalTrack(numbered)?.title)
+        // By that very name, it's a name.
+        assertEquals("null", ServiceApis.soundCloudTrack(JSONObject().put("title", "null"))?.title)
     }
 
     @Test
@@ -79,7 +96,6 @@ class ServiceApisTest {
         }
         assertEquals(listOf(MusicMetadata("Song (Remix)", "Solo", url = "https://tidal.com/browse/track/7")), runBlocking { apis().tidalTracks(ItemType.ALBUM, "42") })
         assertTrue(fake.requestedUrls.last().contains("/v1/albums/42/tracks"))
-        assertNull(ServiceApis.tidalCover("null"))
     }
 
     @Test

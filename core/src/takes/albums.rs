@@ -1,6 +1,8 @@
 //! What an album, a video or a link says of the take it has: live, unplugged, a disco version.
 
-use super::{FIRST_WORDS, Kinds, LIVE_PAIRS, MARKS, PAIRS, Take, in_tags, is_live, is_number, others_of, pair_of, tags_of, take_of};
+use super::{
+    FIRST_WORDS, Kinds, LIVE_PAIRS, MARKS, PAIRS, Take, in_tags, is_live, is_number, others_of, pair_of, tags_of, take_of, words_of,
+};
 use crate::names::{artist_names, bare_title, says_another_version, without_edition_tag, without_featuring};
 use crate::notes::{LIVE_WORDS, NORMALIZED_LIVE_MARKS, word_list, written_words};
 use crate::text::{is_blank, narrow, normalize, trim};
@@ -17,6 +19,10 @@ const OF_EVERY_SONG: Kinds =
     &[(Take::Instrumental, "instrumentals"), (Take::Demo, "demos"), (Take::ACappella, "acapellas acappellas cappellas")];
 /// What can join a new mix and its remaster, or end them, in an album's name: "Remix and Remaster Edition".
 const NEW_MIX_JOINS: [&str; 3] = ["and", "edition", "version"];
+/// What's written for an instrument in the first place, and is no arrangement of a song: "Piano Works", "Guitar Concertos".
+const WORKS: [&str; 13] = [
+    "works", "music", "pieces", "sonata", "sonatas", "concerto", "concertos", "trio", "trios", "quartet", "quartets", "quintet", "quintets",
+];
 /// How or where the live take was played is not another arrangement.
 const PRESENTATION: [&str; 6] = ["unplugged", "mtv", "session", "sessions", "concert", "tour"];
 const UNPLUGGED: &str = "unplugged";
@@ -110,9 +116,10 @@ pub fn says_live_on_album(album: &str) -> bool {
 pub fn album_versions(album: &str) -> BTreeSet<Take> {
     let untagged = without_edition_tag(&narrow(album));
     let first_words: Vec<_> = FIRST_WORDS.iter().chain(TRANSLATED).chain(OF_EVERY_SONG).copied().collect();
-    let own = tags_of(&untagged)
-        .into_iter()
-        .filter(|tag| !(is_unplugged(tag) || is_unplugged_show(tag) && !says_another_than_live(tag) || is_new_mix_and_master(tag)));
+    let is_no_take = |tag: &str| {
+        is_unplugged(tag) || is_unplugged_show(tag) && !says_another_than_live(tag) || is_new_mix_and_master(tag) || names_works(tag)
+    };
+    let own = tags_of(&untagged).into_iter().filter(|tag| !is_no_take(tag));
     own.flat_map(|tag| others_of(tag, &first_words, 0)).collect()
 }
 
@@ -120,6 +127,11 @@ pub fn album_versions(album: &str) -> BTreeSet<Take> {
 fn is_new_mix_and_master(tag: &str) -> bool {
     let words: Vec<String> = word_list(tag).into_iter().filter(|word| !is_number(word) && !is(word, &NEW_MIX_JOINS)).collect();
     matches!(words.as_slice(), [mix, master] if mix == "remix" && is(master, &["remaster", "remastered"]))
+}
+
+/// Whether a tag names what's written for an instrument, as "Satie - Piano Works" does.
+fn names_works(tag: &str) -> bool {
+    matches!(words_of(tag).as_slice(), [first, second, ..] if is(first, &["piano", "guitar"]) && is(second, &WORKS))
 }
 
 /// Where a title leaves a take outside its brackets, read the same words and marks as in a tag.

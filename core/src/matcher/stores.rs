@@ -364,9 +364,14 @@ mod tests {
         assert_eq!(found(&link, &[own.clone(), on("Song (Live)", "Best", 300)]), [1, 0]);
         // The studio's has another length, or is on another album; another take says so.
         let others = [("Song", "Hits", 245), ("Song", "Hits", 242), ("Song", "Hits", 0), ("Song", "Best", 243), ("Other", "Hits", 243)];
-        for (title, album, seconds) in others.into_iter().chain([("Song", "Hits (Acoustic)", 243)]) {
+        let other_takes = [("Song", "Hits (Acoustic)", 243), ("Song", "Hits (Studio Version)", 243), ("Song", "Hits (Deluxe)", 243)];
+        for (title, album, seconds) in others.into_iter().chain(other_takes) {
             assert_eq!(found(&link, &[on(title, album, seconds)]), NONE, "{title}, {album}, {seconds}");
         }
+        // An album's note is its own when the link's has it too, wherever it's put.
+        let deluxe = Song { album: Some("Hits (Live) [Deluxe]".to_string()), ..link.clone() };
+        assert_eq!(found(&deluxe, &[on("Song", "Hits (Deluxe) [2018 Remaster]", 243)]), [0]);
+        assert_eq!(found(&deluxe, &[on("Song", "Hits (Studio)", 243)]), NONE);
         let by_another = json!({"title": "Song", "artist": {"name": "Other"}, "album": {"title": "Hits"}, "duration": 243});
         assert_eq!(found(&link, &[by_another]), NONE);
         // An instrumental may be as long as the sung song, a link may not say its length, and an album isn't on one.

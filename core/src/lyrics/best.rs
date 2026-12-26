@@ -110,9 +110,14 @@ impl<'s> Tries<'s> {
     fn better(&mut self, answer: Lyrics, accepts: impl Fn(&Check<'s>, &Found) -> bool) -> Option<Lyrics> {
         if let Lyrics::Found(found) = &answer {
             self.look.saw(found);
-            if accepts(&self.check, found) {
-                return Some(answer);
-            }
+        }
+        self.better_seen(answer, accepts)
+    }
+
+    /// The same for one `look` has seen.
+    fn better_seen(&mut self, answer: Lyrics, accepts: impl Fn(&Check<'s>, &Found) -> bool) -> Option<Lyrics> {
+        if matches!(&answer, Lyrics::Found(found) if accepts(&self.check, found)) {
+            return Some(answer);
         }
         self.best = better(std::mem::replace(&mut self.best, Lyrics::Unavailable), answer);
         None
@@ -205,10 +210,7 @@ impl Finder {
     /// LRCLIB's words first. Words only there in Latin letters, Japanese in romaji or Korean, give way to the song's own, in its
     /// script, from wherever else has them; words with no timings give way to timed ones, which can follow the song.
     async fn under_name(&self, song: &Song, asked: &Song, look: &Look, tie: Option<&ArtistTie<'_>>, marks: &Marks) -> Lyrics {
-        let first = self.words_on_lrclib(song, asked, marks).await;
-        if let Lyrics::Found(first) = &first {
-            look.saw(first);
-        }
+        let first = self.words_on_lrclib(song, asked, marks, look).await;
         let Some(check) = Check::of(&first, song) else { return first };
         let recording = self.in_time(self.in_store(song, tie)).await.flatten();
         if recording.as_ref().is_some_and(|recording| WORDLESS_GENRES.contains(&recording.genre.as_str())) {
@@ -234,10 +236,7 @@ impl Finder {
         if is_unanswered && best == Lyrics::None {
             // LRCLIB, which has most songs' words, busy all along while the others had none: asked once more, as they took a while.
             // Still busy, it isn't known that the song has none.
-            best = self.words_on_lrclib(song, asked, marks).await;
-            if let Lyrics::Found(best) = &best {
-                look.saw(best);
-            }
+            best = self.words_on_lrclib(song, asked, marks, look).await;
         }
         // No service has words for a song the store files as classical or jazz, and a note hears nothing sung either: it's most likely
         // an instrumental, which isn't a problem to report, unless someone's heard singing it. Words anywhere still win, as above.
@@ -256,7 +255,7 @@ impl Finder {
         // The recording playing is the one to time them for; the store's may be another take.
         let length_ms = song.length_ms.or(recording.and_then(|recording| recording.length_ms));
         if let Some(own) = own {
-            let better = tries.better(self.words_on_lrclib(own, own, marks).await, Check::accepts);
+            let better = tries.better_seen(self.words_on_lrclib(own, own, marks, tries.look).await, Check::accepts);
             if better.is_some() {
                 return better;
             }

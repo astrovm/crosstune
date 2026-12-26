@@ -99,7 +99,7 @@ pub(super) fn parse(lrc: &str) -> Vec<Line> {
         if stamps.is_empty() {
             continue;
         }
-        if is_music_mark(rest) {
+        if is_music_mark(&WORD_STAMP.replaced(rest, "")) {
             rest = "";
         }
         // Enhanced LRC times each word too; a line sung more than once can't say which time they're for.
@@ -249,6 +249,8 @@ mod tests {
         for mark in ["♪", " ♫ ♬\u{3000}♩", "♪♪𝓜𝓾𝓼𝓲𝓬♪♪", "♪ MUSIC ♪"] {
             assert_eq!(sung(mark), "", "{mark}");
         }
+        // Timed as a word is, it's still no word.
+        assert_eq!(parse("[00:01.00]<00:01.00>♪ <00:02.00>\n[00:03.00]Next"), [Line::new(1_000, ""), Line::new(3_000, "Next")]);
         for words in ["Music", "♪ Music takes me", "♪ La la ♪", "♨", "♭"] {
             assert_eq!(sung(words), words);
         }
