@@ -262,6 +262,24 @@ test("a length that comes late times the words, with no word lost meanwhile", as
   assert.ok(panel.words.children.every((line, at) => line === drawn[at]), "the same words stay on the page");
 });
 
+test("a length corrected by a second gets the copy that still follows it", async (t) => {
+  const longer = "[00:12.00]Uno\n[00:15.00]Dos\n[00:18.00]Tres";
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 197, syncedLyrics: WORDS }, { duration: 204, syncedLyrics: longer }) });
+  const panel = await open(t, known);
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+  const asked = known.asked.length;
+  // Still as long as the copy that's shown.
+  panel.play({ lengthMs: 199_000 });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(known.asked.length, asked);
+  panel.play({ lengthMs: 201_000 });
+  await panel.shows(() => {
+    panel.at(16_000, 201_000);
+    assert.deepEqual([panel.lines(), panel.lit()], [["Uno", "Dos", "Tres"], "Dos"]);
+  });
+});
+
 test("a preview's words are read whole, and follow once the whole song plays", async (t) => {
   const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: `${WORDS}\n[03:00.00]End` }) });
   const panel = await open(t, known);

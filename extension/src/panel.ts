@@ -289,11 +289,11 @@ async function look(playing: TabSong): Promise<void> {
   lookForLength();
 }
 
-/** Looks again once the recording is known to last longer or less than the one the words were looked up for. */
+/** Looks again once the recording is known to be another than the one the words were looked up for, or that they don't follow it. */
 function lookForLength(): void {
-  if (song === null) return;
-  const isOther = askedMs === undefined ? looking === undefined && cannotFollow() : !fitsLength(askedMs, lengthMs);
-  if (isOther) void look(song);
+  if (song === null || lengthMs === askedMs) return;
+  const isOther = askedMs !== undefined && !fitsLength(askedMs, lengthMs);
+  if (isOther || (looking === undefined && cannotFollow())) void look(song);
 }
 
 /** Whether the words are timed, but for another recording than the one that plays. */
