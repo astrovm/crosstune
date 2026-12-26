@@ -38,4 +38,4 @@ Neither the Windows nor the macOS package is signed by a developer those systems
 1. Raise `version` in `Cargo.toml` and build once, so `Cargo.lock` has it too, and merge that.
 2. Run **Actions** → **Desktop release** → **Run workflow** on `main`, with what's new.
 
-[`desktop-release.yml`](../../.github/workflows/desktop-release.yml) builds the packages, tags `desktop-<version>` and releases them. It never becomes the repository's latest release, as the Android app looks for its own updates there. The desktop app asks GitHub for these tags once a day and says when there's a newer one.
+[`desktop-release.yml`](../../.github/workflows/desktop-release.yml) builds the packages, tags `desktop-<version>` and releases them. It never becomes the repository's latest release, as the Android app looks for its own updates there. When the desktop app opens, it asks GitHub for these tags, at most once a day, and says when there's a newer one.
