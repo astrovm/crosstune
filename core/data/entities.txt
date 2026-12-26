@@ -48,14 +48,19 @@ ae circledR reg
 af OverBar macr strns
 b0 deg
 b1 PlusMinus plusmn pm
+b2 sup2
+b3 sup3
 b4 DiacriticalAcute acute
 b5 micro
 b6 para
 b7 centerdot middot
 b8 Cedilla cedil
+b9 sup1
 ba ordm
 bb raquo
-bd half
+bc frac14
+bd frac12 half
+be frac34
 bf iquest
 c0 Agrave
 c1 Aacute
@@ -426,6 +431,8 @@ ff yuml
 45f dzcy
 2002 ensp
 2003 emsp
+2004 emsp13
+2005 emsp14
 2007 numsp
 2008 puncsp
 2009 ThinSpace thinsp
@@ -515,6 +522,18 @@ ff yuml
 2146 DifferentialD dd
 2147 ee exponentiale
 2148 ImaginaryI ii
+2153 frac13
+2154 frac23
+2155 frac15
+2156 frac25
+2157 frac35
+2158 frac45
+2159 frac16
+215a frac56
+215b frac18
+215c frac38
+215d frac58
+215e frac78
 2190 ShortLeftArrow larr leftarrow slarr
 2191 ShortUpArrow uarr uparrow
 2192 ShortRightArrow rarr rightarrow srarr
@@ -636,7 +655,7 @@ ff yuml
 2231 cwint
 2232 ClockwiseContourIntegral cwconint
 2233 CounterClockwiseContourIntegral awconint
-2234 therefore
+2234 there4 therefore
 2235 becaus because
 2236 ratio
 2237 Colon Proportion
@@ -904,6 +923,9 @@ ff yuml
 2580 uhblk
 2584 lhblk
 2588 block
+2591 blk14
+2592 blk12
+2593 blk34
 25a1 squ square
 25aa FilledVerySmallSquare blacksquare squarf squf
 25ab EmptyVerySmallSquare

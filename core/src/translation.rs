@@ -2,10 +2,10 @@
 //! account; MyMemory only translates so much a day. Each line is kept once translated, so a chorus, or a song read again,
 //! costs nothing more. A song already in the reader's language is never sent.
 
+use crate::entities;
 use crate::json;
 use crate::kept::{Answers, DAY_MS, Shelf};
 use crate::languages::{Linguist, as_sung, has_words, song_language, to_send};
-use crate::pages::without_entities;
 use crate::pattern::{Pattern, caseless, pattern};
 use crate::text::{anycase, is_blank, is_letter, nfc, trim};
 use crate::web::asking;
@@ -52,9 +52,9 @@ static BREAK: LazyLock<Pattern> = LazyLock::new(|| caseless(r"</?(?:br|p|div|ul|
 
 /// A row as MyMemory writes it, for a page: "I&#39;m &lt;3", at times with the tags of whoever translated it first.
 fn text_of(row: &str) -> String {
-    let text = TAG.replaced(&BREAK.replaced(row, " "), "");
-    let words: Vec<&str> = text.split([' ', '\r']).filter(|word| !word.is_empty()).collect();
-    trim(&without_entities(&words.join(" "))).to_string()
+    let text = entities::read_as_page(&TAG.replaced(&BREAK.replaced(row, " "), ""));
+    let words: Vec<&str> = text.split([' ', '\t', '\r', '\n']).filter(|word| !word.is_empty()).collect();
+    trim(&words.join(" ")).to_string()
 }
 
 /// Whether a translation is only the line again, which is no use under itself.

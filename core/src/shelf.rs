@@ -1,8 +1,12 @@
 //! Files the app keeps: its settings, and what was found for songs.
 
 use crate::kept::Shelf;
+use std::fs;
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
-use std::{fs, io};
+
+/// More than the app ever keeps in a file. One changed since is only read this far, which leaves it broken: as if there were none.
+const MOST_BYTES: u64 = 64 * 1024 * 1024;
 
 /// One file, written whole each time.
 pub struct FileShelf {
@@ -27,7 +31,9 @@ impl FileShelf {
 
 impl Shelf for FileShelf {
     fn read(&self) -> Option<String> {
-        fs::read_to_string(&self.path).ok()
+        let mut text = String::new();
+        fs::File::open(&self.path).ok()?.take(MOST_BYTES).read_to_string(&mut text).ok()?;
+        Some(text)
     }
 
     /// With no room for it, or no right to, it's only known until the app closes.
@@ -51,6 +57,9 @@ mod tests {
         shelf.write("two");
         assert_eq!(shelf.read().as_deref(), Some("two"));
         assert_eq!(fs::read_dir(folder.join("deeper"))?.count(), 1);
+        // One that would fill the memory is left at that.
+        fs::File::options().write(true).open(folder.join("deeper/songs.json"))?.set_len(MOST_BYTES * 1_000)?;
+        assert_eq!(shelf.read().map(|text| text.len() as u64), Some(MOST_BYTES));
         // A folder where the file goes: it can't be kept, and that's no reason to stop.
         let taken = FileShelf::new(&folder, "deeper");
         taken.write("three");

@@ -9,6 +9,7 @@ use crate::json::Json;
 use crate::kept::{Answers, DAY_MS, Shelf};
 use crate::links::Link;
 use crate::services::{ItemType, Service};
+use crate::web::address;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -143,8 +144,10 @@ impl Memory {
         Self { answers: shelf.map(|shelf| Answers::on(shelf, MOST, now / DAY_MS)), ..Self::default() }
     }
 
+    /// What was kept for `key`. What's no web address, from a file changed since, is looked for again.
     pub(super) fn saved(&mut self, key: &str, now: u64) -> Option<Saved> {
-        self.answers.as_mut()?.get(key, now / DAY_MS).and_then(Saved::read)
+        let saved = self.answers.as_mut()?.get(key, now / DAY_MS).and_then(Saved::read)?;
+        saved.url.as_ref().is_none_or(|url| address(url).is_some()).then_some(saved)
     }
 
     fn write(&mut self) {
@@ -388,12 +391,18 @@ mod tests {
         // No answer isn't remembered.
         let later = START + HALF_AN_HOUR;
         assert_eq!(look(&mut memory, None, later, Some(Match::Failed.into())), Some(Match::Failed.into()));
-        assert_eq!(look(&mut memory, None, later, Some(found("own", true).into())), Some(found("own", true).into()));
-        assert_eq!(look(&mut memory, None, later, None), Some(found("own", true).into()));
-        assert_eq!(look(&mut restarted(&paper, later), None, later, None), Some(found("own", true).into()));
+        assert_eq!(
+            look(&mut memory, None, later, Some(found("https://a.b/own", true).into())),
+            Some(found("https://a.b/own", true).into())
+        );
+        assert_eq!(look(&mut memory, None, later, None), Some(found("https://a.b/own", true).into()));
+        assert_eq!(look(&mut restarted(&paper, later), None, later, None), Some(found("https://a.b/own", true).into()));
         // Without a shelf, only a miss is.
         let mut forgetful = Memory::default();
-        assert_eq!(look(&mut forgetful, None, START, Some(found("own", true).into())), Some(found("own", true).into()));
+        assert_eq!(
+            look(&mut forgetful, None, START, Some(found("https://a.b/own", true).into())),
+            Some(found("https://a.b/own", true).into())
+        );
         assert_eq!(look(&mut forgetful, None, START, Some(Match::Missing.into())), Some(Match::Missing.into()));
     }
 
@@ -408,21 +417,24 @@ mod tests {
     fn a_store_gets_one_hold_even_across_restarts() {
         let paper = Arc::new(Paper::default());
         let hold = Some(waiting(START));
-        assert_eq!(look(&mut restarted(&paper, START), None, START, Some(nameless(found("fan", false)))), hold);
+        assert_eq!(look(&mut restarted(&paper, START), None, START, Some(nameless(found("https://a.b/fan", false)))), hold);
         let almost = START + UNSURE_FOR_MS - 1;
         assert_eq!(look(&mut restarted(&paper, almost), None, almost, None), hold);
         // After it, the upload opens, to be tried again later.
         let over = START + UNSURE_FOR_MS;
-        let upload = Some(Lookup { found: found("fan", false), retry: retry(Some(START)) });
-        assert_eq!(look(&mut restarted(&paper, over), None, over, Some(nameless(found("fan", false)))), upload);
+        let upload = Some(Lookup { found: found("https://a.b/fan", false), retry: retry(Some(START)) });
+        assert_eq!(look(&mut restarted(&paper, over), None, over, Some(nameless(found("https://a.b/fan", false)))), upload);
         // Another upload found later doesn't take its place while the store is still down.
         let later = START + 60 * 60_000;
-        assert_eq!(look(&mut restarted(&paper, later), None, later, Some(nameless(found("other", false)))), upload);
+        assert_eq!(look(&mut restarted(&paper, later), None, later, Some(nameless(found("https://a.b/other", false)))), upload);
         // Once it answers, the artist's own does.
-        assert_eq!(look(&mut restarted(&paper, later), None, later, Some(found("own", true).into())), Some(found("own", true).into()));
         assert_eq!(
-            look(&mut restarted(&paper, later), previous(retry(Some(START)), Some("fan")), later, None),
-            Some(found("own", true).into())
+            look(&mut restarted(&paper, later), None, later, Some(found("https://a.b/own", true).into())),
+            Some(found("https://a.b/own", true).into())
+        );
+        assert_eq!(
+            look(&mut restarted(&paper, later), previous(retry(Some(START)), Some("https://a.b/fan")), later, None),
+            Some(found("https://a.b/own", true).into())
         );
     }
 
@@ -449,8 +461,8 @@ mod tests {
             assert_eq!(look(&mut restarted(&paper, back + gone), asked(), back + gone, None), Some(waiting(back)));
         }
         let over = back + UNSURE_FOR_MS;
-        let upload = Some(Lookup { found: found("fan", false), retry: retry(Some(back)) });
-        assert_eq!(look(&mut restarted(&paper, over), asked(), over, Some(nameless(found("fan", false)))), upload);
+        let upload = Some(Lookup { found: found("https://a.b/fan", false), retry: retry(Some(back)) });
+        assert_eq!(look(&mut restarted(&paper, over), asked(), over, Some(nameless(found("https://a.b/fan", false)))), upload);
     }
 
     #[test]
@@ -460,8 +472,8 @@ mod tests {
         assert_eq!(look(&mut restarted(&paper, now), previous(retry(Some(START)), None), now, None), Some(waiting(START)));
         assert_eq!(paper.take(), None);
         // With the upload it left, there's nothing to wait for.
-        let asked = previous(retry(Some(START)), Some("fan"));
-        let upload = Some(Lookup { found: found("fan", false), retry: retry(Some(START)) });
+        let asked = previous(retry(Some(START)), Some("https://a.b/fan"));
+        let upload = Some(Lookup { found: found("https://a.b/fan", false), retry: retry(Some(START)) });
         assert_eq!(look(&mut restarted(&paper, now), asked, now, Some(Match::Failed.into())), upload);
     }
 
@@ -469,13 +481,13 @@ mod tests {
     fn whats_found_for_now_is_held_a_while_and_kept_to_be_tried_again() {
         let paper = Arc::new(Paper::default());
         let mut memory = restarted(&paper, START);
-        let upload = Some(Lookup { found: found("fan", false), retry: retry(None) });
-        assert_eq!(look(&mut memory, None, START, Some(unsure(found("fan", false)))), upload);
+        let upload = Some(Lookup { found: found("https://a.b/fan", false), retry: retry(None) });
+        assert_eq!(look(&mut memory, None, START, Some(unsure(found("https://a.b/fan", false)))), upload);
         assert_eq!(look(&mut memory, None, START + UNSURE_FOR_MS - 1, None), upload);
         // A service down keeps it, too.
         assert_eq!(look(&mut memory, None, START + UNSURE_FOR_MS, Some(Match::Failed.into())), upload);
         // Recent supplies it when what's kept was cleared.
-        let asked = previous(retry(None), Some("fan"));
+        let asked = previous(retry(None), Some("https://a.b/fan"));
         assert_eq!(look(&mut Memory::default(), asked, START, Some(Match::Failed.into())), upload);
         // A store that answers and has none of it ends the retries.
         let over = START + UNSURE_FOR_MS;
@@ -494,33 +506,36 @@ mod tests {
 
     #[test]
     fn a_store_that_comes_back_only_in_part_gives_the_artists_video_after_an_outage() {
-        let late = || Looked { artist_video: Some("own".to_string()), ..found("closer", true).into() };
-        assert_eq!(look(&mut Memory::default(), None, START, Some(late())), Some(found("closer", true).into()));
+        let late = || Looked { artist_video: Some("https://a.b/own".to_string()), ..found("https://a.b/closer", true).into() };
+        assert_eq!(look(&mut Memory::default(), None, START, Some(late())), Some(found("https://a.b/closer", true).into()));
         let mut memory = Memory::default();
-        look(&mut memory, None, START, Some(unsure(found("fan", false))));
-        assert_eq!(look(&mut memory, None, START + UNSURE_FOR_MS, Some(late())), Some(found("own", true).into()));
+        look(&mut memory, None, START, Some(unsure(found("https://a.b/fan", false))));
+        assert_eq!(look(&mut memory, None, START + UNSURE_FOR_MS, Some(late())), Some(found("https://a.b/own", true).into()));
     }
 
     #[test]
     fn an_upload_found_earlier_opens_when_the_store_is_down_again() {
         // Found for now without waiting for names, then a lookup that would wait for them.
         let mut memory = Memory::default();
-        look(&mut memory, None, START, Some(unsure(found("fan", false))));
-        let upload = Some(Lookup { found: found("fan", false), retry: retry(None) });
-        assert_eq!(look(&mut memory, None, START + UNSURE_FOR_MS, Some(nameless(found("other", false)))), upload);
+        look(&mut memory, None, START, Some(unsure(found("https://a.b/fan", false))));
+        let upload = Some(Lookup { found: found("https://a.b/fan", false), retry: retry(None) });
+        assert_eq!(look(&mut memory, None, START + UNSURE_FOR_MS, Some(nameless(found("https://a.b/other", false)))), upload);
         // One that found nothing leaves nothing to open.
         let mut memory = Memory::default();
         look(&mut memory, None, START, Some(unsure(Match::Failed)));
         let now = START + UNSURE_FOR_MS;
-        assert_eq!(look(&mut memory, None, now, Some(nameless(found("other", false)))), Some(waiting(now)));
+        assert_eq!(look(&mut memory, None, now, Some(nameless(found("https://a.b/other", false)))), Some(waiting(now)));
     }
 
     #[test]
     fn audio_found_again_beats_a_video_kept_for_now() {
         let mut memory = Memory::default();
-        let video = previous(retry(None), Some("video"));
-        let audio = Looked { is_audio: true, ..unsure(found("audio", false)) };
-        assert_eq!(look(&mut memory, video, START, Some(audio)), Some(Lookup { found: found("audio", false), retry: retry(None) }));
+        let video = previous(retry(None), Some("https://a.b/video"));
+        let audio = Looked { is_audio: true, ..unsure(found("https://a.b/audio", false)) };
+        assert_eq!(
+            look(&mut memory, video, START, Some(audio)),
+            Some(Lookup { found: found("https://a.b/audio", false), retry: retry(None) })
+        );
     }
 
     #[test]
@@ -533,13 +548,13 @@ mod tests {
         assert_eq!(hold, waiting(START));
         // One that failed, and one that would start a hold of its own, share the one saved.
         assert_eq!(memory.after("song", second, Match::Failed.into(), START + 10), hold);
-        assert_eq!(memory.after("song", third, nameless(found("fan", false)), START + 10), hold);
+        assert_eq!(memory.after("song", third, nameless(found("https://a.b/fan", false)), START + 10), hold);
         // The artist's video, once saved, stays.
-        let asked = previous(retry(Some(4_000)), Some("fan"));
+        let asked = previous(retry(Some(4_000)), Some("https://a.b/fan"));
         let Err(late) = memory.before("song", asked, HALF_AN_HOUR, START + 20) else { panic!("something was remembered") };
         let over = START + UNSURE_FOR_MS;
-        assert_eq!(look(&mut memory, None, over, Some(found("own", true).into())), Some(found("own", true).into()));
-        assert_eq!(memory.after("song", late, unsure(found("fan", false)), over), found("own", true).into());
+        assert_eq!(look(&mut memory, None, over, Some(found("https://a.b/own", true).into())), Some(found("https://a.b/own", true).into()));
+        assert_eq!(memory.after("song", late, unsure(found("https://a.b/fan", false)), over), found("https://a.b/own", true).into());
     }
 
     #[test]
@@ -547,14 +562,14 @@ mod tests {
         let day = |day: u64| day * DAY_MS + 5;
         let paper = Arc::new(Paper::default());
         let mut memory = restarted(&paper, day(10));
-        look(&mut memory, None, day(10), Some(found("own", true).into()));
-        assert_eq!(paper.take().as_deref(), Some(r#"[["song","own",1,10,[]]]"#));
+        look(&mut memory, None, day(10), Some(found("https://a.b/own", true).into()));
+        assert_eq!(paper.take().as_deref(), Some(r#"[["song","https://a.b/own",1,10,[]]]"#));
         look(&mut memory, None, day(12), None);
-        assert_eq!(paper.take().as_deref(), Some(r#"[["song","own",2,12,[]]]"#));
+        assert_eq!(paper.take().as_deref(), Some(r#"[["song","https://a.b/own",2,12,[]]]"#));
         // One kept before days counted was last used today.
-        let paper = Paper::saying(r#"[["song","own"]]"#);
+        let paper = Paper::saying(r#"[["song","https://a.b/own"]]"#);
         look(&mut restarted(&paper, day(20)), None, day(20), None);
-        assert_eq!(paper.take().as_deref(), Some(r#"[["song","own",1,20,[]]]"#));
+        assert_eq!(paper.take().as_deref(), Some(r#"[["song","https://a.b/own",1,20,[]]]"#));
     }
 
     #[test]
@@ -571,5 +586,14 @@ mod tests {
         assert_eq!(Saved::read(r#"{"heldAtMs":-1,"url":""}"#), Some(Saved { url: None, retry: retry(None) }));
         assert_eq!(Saved::read("{"), None);
         assert_eq!(Saved::default().written(), "");
+    }
+
+    #[test]
+    fn whats_kept_and_is_no_web_address_is_looked_for_again() {
+        for kept in ["file:///etc/passwd", "own", "", r#"{\"url\":\"file:///etc/passwd\"}"#] {
+            let paper = Paper::saying(&format!(r#"[["song","{kept}"]]"#));
+            let own = found("https://a.b/own", true);
+            assert_eq!(look(&mut restarted(&paper, START), None, START, Some(own.clone().into())), Some(own.into()), "{kept}");
+        }
     }
 }

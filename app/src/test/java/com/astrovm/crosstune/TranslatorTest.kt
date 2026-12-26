@@ -468,6 +468,20 @@ class TranslatorTest {
     }
 
     @Test
+    fun aBreakWrittenAsAPageDoesIsAGapBetweenWords() {
+        myMemory { "Uno&#10;dos&#13;&#10;tres&#x9;cuatro&NewLine;cinco&#100;&#109;" }
+        assertEquals(listOf("Uno dos tres cuatro cincodm"), translate(listOf("Five")))
+    }
+
+    /** Were each copied into the last, a row of nothing but them would take minutes and fill the memory. */
+    @Test(timeout = 30_000)
+    fun aRowOfNothingButBracketsIsReadAtOnce() {
+        val brackets = "<".repeat(300_000)
+        myMemory { brackets }
+        assertEquals(listOf(brackets), translate(listOf("Loose")))
+    }
+
+    @Test
     fun outOfTheDaysTranslationsOrOfflineItCantTranslate() {
         myMemory(status = 429)
         assertNull(translate(listOf("Stars")))

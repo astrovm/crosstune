@@ -175,7 +175,8 @@ internal class Translator(
         val translated = json.getJSONObject("responseData").opt("translatedText") as? String ?: return null
         return translated.split("\n").map { row ->
             // A line of a song stays one, whatever tags break it.
-            HtmlCompat.fromHtml(withLooseBrackets(row), HtmlCompat.FROM_HTML_MODE_LEGACY).split('\n', ' ').filter(String::isNotEmpty).joinToString(" ").trim()
+            val html = withLooseBrackets(row).replace(NAMED_GAP, " ")
+            HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_LEGACY).split('\n', '\t', ' ').filter(String::isNotEmpty).joinToString(" ").trim()
         }
     }
 
@@ -185,9 +186,9 @@ internal class Translator(
      */
     private fun withLooseBrackets(row: String): String {
         val parts = row.split('<')
-        return parts.drop(1).fold(parts.first()) { text, part ->
+        return parts.first() + parts.drop(1).joinToString("") { part ->
             val startsTag = part.removePrefix("/").take(1).hasLatin() && '>' in part
-            text + (if (startsTag) "<" else "&lt;") + part
+            (if (startsTag) "<" else "&lt;") + part
         }
     }
 
@@ -237,6 +238,9 @@ internal class Translator(
         private const val ENGLISH = "en"
         /** Letters Yoruba writes and English doesn't, e.g. "ọmọ", "ṣé". */
         private val yorubaLetters = phoneRegex("[ẹọṣẸỌṢ]")
+
+        /** A line break or a tab as a page can write it, which [HtmlCompat] leaves out, making one word of the two around it. */
+        private val NAMED_GAP = phoneRegex("&(?:#0*(?:9|10|13)|#[xX]0*[9aAdD]|Tab|NewLine)(?![0-9a-zA-Z]);?")
 
         /** The last of the letters English borrows, as in café and Pérignon. */
         private const val LATIN_1 = 0xFF
