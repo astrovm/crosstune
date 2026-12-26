@@ -1,5 +1,8 @@
 //! The iTunes Store, which says how long a recording is, what it's called where it comes from, and which genres have no words.
 
+#[cfg(test)]
+mod tests;
+
 use super::look::Look;
 use super::scripts::has_latin;
 use super::{Finder, SAME_LENGTH_MS, distinct_by};

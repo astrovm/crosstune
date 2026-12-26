@@ -1,9 +1,12 @@
 //! The other places with songs' words: YouTube Music, NetEase Cloud Music, Letras and Genius.
 
+#[cfg(test)]
+mod tests;
+
 use super::boxes::{genius, letras};
 use super::look::Look;
 use super::recording::youtube_id;
-use super::scripts::{has_hangul, has_japanese, has_latin};
+use super::scripts::{has_hangul, has_latin};
 use super::timed::{millis, with_pauses};
 use super::{Finder, Found, GENIUS, Line, Lyrics, SAME_LENGTH_MS, YOUTUBE_MUSIC, distinct_by, netease};
 use crate::Song;
@@ -93,8 +96,8 @@ fn is_same_in_latin(one: &str, other: &str) -> bool {
         // NetEase uses the Japanese spelling of the band's name.
         "パイパー" => "Piper".to_string(),
         name if has_hangul(name) => romaja(name),
-        name if has_japanese(name) => romaji(name),
-        _ => return false,
+        // Letters that aren't kana stay as they are, which no name in Latin letters is.
+        name => romaji(name),
     };
     normalize(&latin) == normalize(&reading)
 }

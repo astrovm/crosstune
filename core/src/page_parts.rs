@@ -2,7 +2,6 @@
 //! is looked for once, from where it was last found, as every try after a failed one only finds them further on.
 
 use crate::pattern::Pattern;
-use crate::text::is_line_break;
 use std::ops::Range;
 
 /// A page's text with each tag, from a "<" to the first ">" after it with something between, put as `with`. Read in time in
@@ -36,8 +35,6 @@ pub(crate) struct PageParts {
     holds: Option<&'static str>,
     /// What's between has none of these in it.
     without: Option<char>,
-    /// What's between has no line break.
-    one_line: bool,
 }
 
 /// A part's whole range, and that of what's between its opening tag and what closes it.
@@ -66,7 +63,6 @@ struct Marks {
     tag_end: Next,
     held: Next,
     stop: Next,
-    line_break: Next,
     close: Option<Range<usize>>,
 }
 
@@ -81,7 +77,7 @@ enum Found<T> {
 impl PageParts {
     /// A tag, from `open` to its ">", and all up to `close`.
     pub(crate) fn of_tag(open: Pattern, close: Pattern) -> Self {
-        Self { open, close: Some(close), tag_end: Some(">"), holds: None, without: None, one_line: false }
+        Self { open, close: Some(close), tag_end: Some(">"), holds: None, without: None }
     }
 
     /// All between `open` and `close`.
@@ -91,7 +87,7 @@ impl PageParts {
 
     /// An opening tag alone, from `open` to its ">", with `holds` in it.
     pub(crate) fn tag_with(open: Pattern, holds: &'static str) -> Self {
-        Self { open, close: None, tag_end: Some(">"), holds: Some(holds), without: None, one_line: false }
+        Self { open, close: None, tag_end: Some(">"), holds: Some(holds), without: None }
     }
 
     /// Its opening tag has to end with `tag_end`, at the first of its first letter.
@@ -157,10 +153,8 @@ impl PageParts {
             marks.close = close.find_from(page, start);
         }
         let Some(close) = marks.close.clone() else { return Found::NoMore };
-        let is_cut = |stop: Option<usize>| stop.is_some_and(|stop| stop < close.start);
-        let stopped = self.without.is_some_and(|stop| is_cut(marks.stop.from(start, |at| page[at..].find(stop).map(|found| at + found))));
-        let broken = self.one_line && is_cut(marks.line_break.from(start, |at| page[at..].find(is_line_break).map(|found| at + found)));
-        if stopped || broken { Found::NotHere } else { Found::Here(close) }
+        let stop = self.without.and_then(|stop| marks.stop.from(start, |at| page[at..].find(stop).map(|found| at + found)));
+        if stop.is_some_and(|stop| stop < close.start) { Found::NotHere } else { Found::Here(close) }
     }
 }
 
@@ -183,5 +177,14 @@ mod tests {
         let marked = PageParts::tag_with(pattern("<p"), "sung");
         let whole: Vec<Part> = marked.all_in("<p>sung</p><p class=sung>words</p>").collect();
         assert_eq!(whole, [Part { whole: 11..25, between: 25..25 }]);
+    }
+
+    #[test]
+    fn a_part_may_be_one_without_a_letter() {
+        let page = "i <b>a</b> i <b>b</b><b>c i</b><b>i d</b> <b>e</b><b>f</b>";
+        let whole = |parts: PageParts| parts.all_in(page).map(|part| page[part.between].to_string()).collect::<Vec<String>>();
+        let parts = || PageParts::between(pattern("<b>"), pattern("</b>"));
+        assert_eq!(whole(parts()), ["a", "b", "c i", "i d", "e", "f"]);
+        assert_eq!(whole(parts().without('i')), ["a", "b", "e", "f"]);
     }
 }

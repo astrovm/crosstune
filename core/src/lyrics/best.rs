@@ -327,4 +327,17 @@ mod tests {
         assert_eq!(accepts(&in_korean, &words("사랑해", Some(1), None)), Some(true));
         assert_eq!(accepts(&in_korean, &words("愛してる", Some(1), None)), Some(false));
     }
+
+    #[test]
+    fn neteases_words_need_times_only_where_nothing_else_was_found() {
+        let song = Song::new("Song", "Band");
+        let untimed = Found { words: "Sung".to_string(), ..Found::default() };
+        let timed = Found { lines: vec![Line::new(1, "Sung")], ..untimed.clone() };
+        let accepts = |first: &Lyrics, found: &Found| Check::of(first, &song).map(|check| check.accepts_from_netease(found));
+        assert_eq!(accepts(&Lyrics::None, &timed), Some(true));
+        assert_eq!(accepts(&Lyrics::None, &untimed), Some(false));
+        let in_letters = Found { words: "kimi wa boku no sora ni\nanata wo matte iru yo".to_string(), ..timed };
+        let in_kana = Found { words: "風の中で夢を見た".to_string(), ..untimed };
+        assert_eq!(accepts(&Lyrics::Found(in_letters), &in_kana), Some(true));
+    }
 }

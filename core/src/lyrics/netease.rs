@@ -333,4 +333,11 @@ mod tests {
         // Everything has the name of an artist with none.
         assert_eq!(heading_lines(&["Kite", "Summer of 1972", "Fly on"], &Song::new("Kite", "!!!")), 0);
     }
+
+    #[test]
+    fn guests_under_a_heading_are_part_of_it() {
+        let song = Song::new("Kite", "Lake Choir");
+        assert_eq!(heading_lines(&["Kite - Lake Choir", "Fly on"], &song), 1);
+        assert_eq!(heading_lines(&["Kite - Lake Choir", "(feat. Someone)", "(feat. Another)", "Fly on"], &song), 3);
+    }
 }
