@@ -15,6 +15,8 @@ const LINK: &str = "https://www.deezer.com/track/3135556";
 const ALBUM: &str = r#"{"id":7,"title":"Album","artist":{"id":1,"name":"Band"},"nb_tracks":2,"tracks":{"data":[
     {"id":3135556,"title":"Song","duration":200,"artist":{"name":"Band"}},{"id":8,"title":"Other","duration":100,"artist":{"name":"Band"}}]}}"#;
 
+const SELECT_ALL: &str = if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" };
+
 /// The words of the song that plays, a line every two seconds from 40 seconds in.
 fn tune() -> String {
     let words = ["Привет, мир", "Это моя песня", "Всё хорошо"];
@@ -74,7 +76,7 @@ impl App {
             Root::new(view, window, cx)
         });
         let Some(app) = app else { panic!("no window") };
-        let this = Self { window, app, web, desk, settings: paper, folder: folder };
+        let this = Self { window, app, web, desk, settings: paper, folder };
         this.settle(cx);
         this
     }
@@ -110,7 +112,7 @@ impl App {
     fn type_in(&self, text: &str, cx: &mut TestAppContext) {
         self.on(cx, |window, cx| {
             window.click("find", cx);
-            window.press("ctrl-a", cx);
+            window.press(SELECT_ALL, cx);
             window.input(text, cx);
             window.press("enter", cx);
         });
@@ -448,7 +450,7 @@ fn emptying_the_field_goes_back_to_the_words(cx: &mut TestAppContext) {
     let app = App::open("empty", "", cx);
     app.type_in("song band", cx);
     app.on(cx, |window, cx| {
-        window.press("ctrl-a", cx);
+        window.press(SELECT_ALL, cx);
         window.press("backspace", cx);
     });
     app.settle(cx);
@@ -662,7 +664,7 @@ fn a_song_with_no_words_says_so(cx: &mut TestAppContext) {
     app.web.answer(
         "lrclib.net/api/search?track_name=Tune",
         200,
-        &format!("[{}]", vec![r#"{"trackName":"Tune","artistName":"Singer","duration":200,"instrumental":true}"#; 3].join(",")),
+        &format!("[{}]", [r#"{"trackName":"Tune","artistName":"Singer","duration":200,"instrumental":true}"#; 3].join(",")),
     );
     app.desk.plays(vec![session(true)]);
     app.look(cx);

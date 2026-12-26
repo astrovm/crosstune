@@ -20,13 +20,12 @@ use computer::ThisComputer;
 use crosstune_core::shelf::FileShelf;
 use directories::ProjectDirs;
 use finder::{country, finder};
-use futures_util::StreamExt;
-use futures_util::stream;
+use futures_util::future::ready;
+use futures_util::{StreamExt, TryStreamExt, stream};
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 use one::{link_in, or_hand_over};
 use std::path::PathBuf;
-use std::pin::pin;
 use std::sync::Arc;
 use web::Web;
 
@@ -73,14 +72,14 @@ fn main() -> std::io::Result<()> {
         cx.spawn(async move |cx| {
             let (window, app) = opened.await?;
             app.update(cx, |app, cx| app.find(&link, true, cx));
-            let mut links = pin!(stream::select(handed, asked));
-            while let Some(link) = links.next().await {
+            let links = stream::select(handed, asked).map(|link| {
                 window.update(cx, |_, window, cx| {
                     window.activate_window();
                     app.update(cx, |app, cx| app.find(&link, true, cx));
-                })?;
-            }
-            anyhow::Ok(())
+                })
+            });
+            // Until the window closes.
+            links.try_for_each(|()| ready(Ok(()))).await
         })
         .detach_and_log_err(cx);
     });
