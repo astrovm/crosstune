@@ -13,14 +13,15 @@ internal class LyricSpacing(copies: List<String>) {
         val agreed = agreed[compact(line)].orEmpty()
         val additions = if (compact(text) == compact(line) && agreed.containsAll(existing)) agreed - existing else emptySet()
         var at = 0
-        var previous: Char? = null
+        var index = 0
         return parts.map { part ->
             buildString {
                 for (letter in part) {
-                    if (letter.isLetter() && at in additions && previous?.isLetter() == true) append(' ')
+                    // Whole letters, as a rare kanji takes two characters.
+                    if (at in additions && Character.isLetter(text.codePointAt(index)) && Character.isLetter(text.codePointBefore(index))) append(' ')
                     append(letter)
                     if (!letter.isWhitespace()) at++
-                    previous = letter
+                    index++
                 }
             }
         }
