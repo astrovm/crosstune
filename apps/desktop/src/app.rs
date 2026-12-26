@@ -390,6 +390,10 @@ impl Crosstune {
 
     /// Shows an item over what's shown, and looks for it in the service chosen.
     fn show_card(&mut self, item: Resolved, heard: Option<Place>, opens: bool, cx: &mut Context<Self>) {
+        // One picked from an album takes the album's place, which no longer opens by itself.
+        if let Some(under) = self.card() {
+            under.opens = false;
+        }
         let service = self.settings.service();
         self.shown.push(Finding::Card(Box::new(Card { item, heard, service, opening: None, opens })));
         self.look_for_opening(cx);
@@ -438,11 +442,12 @@ impl Crosstune {
         cx.notify();
     }
 
+    /// The card shown, or the one its words are shown over: it's still looked for there, and opens when that was asked.
     fn card(&mut self) -> Option<&mut Card> {
-        match self.shown.last_mut() {
-            Some(Finding::Card(card)) => Some(card),
+        self.shown.iter_mut().rev().find_map(|shown| match shown {
+            Finding::Card(card) => Some(&mut **card),
             _ => None,
-        }
+        })
     }
 
     /// Looks for the card's item in its service, unless that's known.

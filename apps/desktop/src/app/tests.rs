@@ -271,6 +271,41 @@ fn a_song_can_be_opened_before_its_known_where(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn one_asked_to_open_does_so_when_its_found_and_no_later(cx: &mut TestAppContext) {
+    let app = App::open("later", r#"{"service":"DEEZER"}"#, cx);
+    let opened_before = |link: &str, then: ElementId, cx: &mut TestAppContext| {
+        cx.update(|cx| cx.open_url("about:blank"));
+        app.type_in(link, cx);
+        app.app.update(cx, |this, cx| {
+            if let Some(card) = this.card() {
+                card.opening = None;
+            }
+            this.look_for_opening(cx);
+        });
+        for id in ["open".into(), then] {
+            app.on(cx, |window, cx| {
+                window.render_frame(cx);
+                window.click(id, cx);
+            });
+        }
+        app.settle(cx);
+        cx.opened_url()
+    };
+    // The words are read meanwhile, and it's still where they came from.
+    assert_eq!(opened_before(LINK, "words".into(), cx).as_deref(), Some(LINK));
+    assert_eq!(app.song(cx), None);
+    cx.update(|cx| cx.open_url("about:blank"));
+    app.click("back", cx);
+    assert_eq!(app.song(cx).as_deref(), Some("Song"));
+    assert_eq!(cx.opened_url().as_deref(), Some("about:blank"));
+    // A song picked from an album is what's wanted now, so the album doesn't open, not even once it's back.
+    assert_eq!(opened_before("https://www.deezer.com/album/7", ("song", 1_usize).into(), cx).as_deref(), Some("about:blank"));
+    app.click("back", cx);
+    assert_eq!(app.song(cx).as_deref(), Some("Album"));
+    assert_eq!(cx.opened_url().as_deref(), Some("about:blank"));
+}
+
+#[gpui_kit::test]
 fn an_albums_songs_open_on_their_own(cx: &mut TestAppContext) {
     let app = App::open("album", r#"{"service":"DEEZER"}"#, cx);
     app.type_in("https://www.deezer.com/album/7", cx);
