@@ -23,9 +23,12 @@ use crosstune_core::shazam::{Heard, Listen, Outcome, SAMPLE_RATE, SAMPLES};
 use crosstune_core::shelf::FileShelf;
 use crosstune_core::translation::Translation;
 use crosstune_core::web_access::MAX_ANSWER_BYTES;
+use futures_util::FutureExt;
+use futures_util::future::{AbortHandle, Abortable, Either, Pending, Shared, pending, select};
 use futures_util::lock::Mutex;
 use phone::ThisPhone;
 use std::path::PathBuf;
+use std::pin::pin;
 use std::sync::Arc;
 
 uniffi::setup_scaffolding!();
@@ -104,7 +107,9 @@ impl Crosstune {
 
     /// A new listen, for one opening of the microphone.
     pub fn listening(&self) -> Arc<Listening> {
-        Arc::new(Listening { finder: self.finder.clone(), listen: Mutex::default() })
+        let (stop, registration) = AbortHandle::new_pair();
+        let stopped = Abortable::new(pending(), registration).shared();
+        Arc::new(Listening { finder: self.finder.clone(), listen: Mutex::default(), stop, stopped })
     }
 }
 
@@ -125,21 +130,31 @@ pub enum Naming {
 pub struct Listening {
     finder: Arc<Finder>,
     listen: Mutex<Listen>,
+    stop: AbortHandle,
+    /// Ready once it's told to stop, for all that wait for it then and later.
+    stopped: Shared<Abortable<Pending<()>>>,
 }
 
 #[uniffi::export]
 impl Listening {
     /// What there is to say with all the `sound` so far, or none when more of it may tell. It's 16,000 samples a second, each
-    /// two bytes, the low one first. `is_over` when no more will come.
+    /// two bytes, the low one first. `is_over` when no more will come. Always none once it's told to stop.
     pub async fn hear(&self, sound: Vec<u8>, is_over: bool) -> Option<Naming> {
         let sound: Vec<i16> = sound.as_chunks().0.iter().map(|sample| i16::from_le_bytes(*sample)).collect();
-        let outcome = self.listen.lock().await.hear(&self.finder.shazam, &sound, is_over).await?;
-        Some(match outcome {
+        let hearing = async { self.listen.lock().await.hear(&self.finder.shazam, &sound, is_over).await };
+        // What's left when it's stopped is dropped, and a request that's out with it.
+        let Either::Right((outcome, _)) = select(self.stopped.clone(), pin!(hearing)).await else { return None };
+        Some(match outcome? {
             Outcome::Named(heard) => Naming::Named { heard },
             Outcome::Nothing => Naming::Nothing,
             Outcome::Offline(_) => Naming::Offline,
             Outcome::Unavailable => Naming::Unavailable,
         })
+    }
+
+    /// Ends what it's hearing and all it's told to hear later. Nothing more is asked.
+    pub fn stop(&self) {
+        self.stop.abort();
     }
 }
 

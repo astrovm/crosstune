@@ -63,7 +63,8 @@ final class AppModel: ObservableObject {
   let choices: Choices
   private let tools: Tools
   private var looking: Task<Void, Never>?
-  private var listening: Task<Void, Never>?
+  /// The newest listen, still there once it's over or told to stop.
+  private(set) var listening: Task<Void, Never>?
   private var saying: Task<Void, Never>?
 
   init(tools: Tools) {
@@ -192,7 +193,8 @@ final class AppModel: ObservableObject {
     if wasListening { return }
     finding = .listening
     listening = Task {
-      guard let named = await name(), !Task.isCancelled else { return }
+      let named = await name()
+      guard !Task.isCancelled else { return }
       switch named {
       case .song(let song, let place):
         finding = .nothing
@@ -208,10 +210,18 @@ final class AppModel: ObservableObject {
     case none(Phrase, WayOut)
   }
 
-  /// The song the microphone hears, or why there's none. It's asked about along the way, as one named before the end needs no
-  /// more of the microphone. Nothing when it's told to stop, and then what was heard goes nowhere.
-  private func name() async -> Named? {
+  /// The song the microphone hears, or why there's none. Once it's told to stop, what was heard goes nowhere.
+  private func name() async -> Named {
     let listening = tools.core.listening()
+    return await withTaskCancellationHandler {
+      await name(by: listening)
+    } onCancel: {
+      listening.stop()
+    }
+  }
+
+  /// It's asked about along the way, as a song named before the end needs no more of the microphone.
+  private func name(by listening: Listening) async -> Named {
     var heard = Data()
     var startedMs: Int64 = 0
     do {
@@ -225,7 +235,6 @@ final class AppModel: ObservableObject {
     } catch {
       return .none(.errorRecognitionUnavailable, .listen)
     }
-    if Task.isCancelled { return nil }
     return await named(listening.hear(sound: heard, isOver: true), startedMs: startedMs)
   }
 
