@@ -65,8 +65,29 @@ fn a_text_is_a_link_a_song_or_neither() {
     let Found::Songs { songs } = now(app.find("song band".to_string())) else { panic!("not songs") };
     assert_eq!(songs[0].title, "Song");
     assert_eq!(now(app.cover(songs[0].clone())), None);
+    let covered = Song { artwork: Some("https://covers.example/1.jpg".to_string()), ..songs[0].clone() };
+    assert_eq!(now(app.cover(covered)).as_deref(), Some("https://covers.example/1.jpg"));
     assert_eq!(now(app.other_video(LINK.to_string())), None);
     assert_eq!(now(app.find("https://example.com/page".to_string())), Found::Problem { failure: Failure::InvalidUrl });
+}
+
+#[test]
+fn a_lesson_on_youtube_leads_to_its_page() {
+    let next = r#"{"currentVideoEndpoint":{"watchEndpoint":{"watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_UGC"}}}}}"#;
+    let player = r#"{"microformat":{"playerMicroformatRenderer":{"category":"Education"}}}"#;
+    let app = app(&Arc::new(phone(&[("youtubei/v1/next", next), ("youtubei/v1/player", player)])));
+    let page = now(app.other_video("https://youtu.be/dQw4w9WgXcQ".to_string()));
+    assert_eq!(page.as_deref(), Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+}
+
+#[test]
+fn the_time_is_the_phones_and_no_nonce_comes_twice() {
+    use crosstune_core::web_access::Outside;
+    let phone = phone::ThisPhone(Arc::new(Pretend::default()));
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    assert!(u128::from(phone.now_ms()).abs_diff(since.as_millis()) < 60_000);
+    let (one, other) = (phone.nonce(), phone.nonce());
+    assert!(one != other && one.len() == 32 && one.chars().all(|digit| digit.is_ascii_hexdigit()), "{one} {other}");
 }
 
 #[test]
@@ -78,7 +99,9 @@ fn a_songs_words_are_found_followed_and_translated() {
     let first = now(app.first_look(song.clone()));
     let Lyrics::Found(words) = now(app.retimed(song, first.lyrics)) else { panic!("no words") };
     let sheet = Sheet::new(words.clone(), Some(200_000));
+    let other = Sheet::new(crosstune_core::lyrics::Found { lines: vec![Line::new(Line::UNMATCHED, "Else")], ..words.clone() }, None);
     assert!(sheet.is_timed() && sheet.has_same_words(&Sheet::new(words, None)));
+    assert!(!other.is_timed() && !sheet.has_same_words(&other));
     let lines: Vec<String> = sheet.lines().iter().map(|line| line.text.clone()).collect();
     assert_eq!(lines, ["Привет", "Мир"]);
     assert!(is_line_timed(&sheet.lines()[0]) && !is_line_timed(&Line::new(Line::UNMATCHED, "")));
