@@ -187,12 +187,16 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
 /// Whether [extension], Plasma's, says what the browser [own] says itself.
 fn same_playback(extension: &Playback, own: &Playback) -> bool {
     let (theirs, its) = (&extension.session, &own.session);
-    if !its.browser {
+    // Two links are two tabs.
+    let is_another = theirs.url.is_some() && its.url.is_some() && theirs.url != its.url;
+    if !its.browser || is_another {
         return false;
     }
     if own.pid.is_some() && own.pid == extension.speaks_for {
-        // One of the two can have the page's title in it, or none yet. Two tabs' songs can have such names too, "Home" and "Home Again".
-        let is_named = theirs.title.contains(&its.title) || its.title.contains(&theirs.title);
+        // One of the two can have the page's title in it, or none yet. Two tabs' songs can have such names too, "Home" and "Home Again",
+        // and only one of them plays.
+        let is_in = theirs.title.contains(&its.title) || its.title.contains(&theirs.title);
+        let is_named = theirs.title == its.title || is_in && theirs.playing == its.playing;
         let is_anyones = theirs.artist.is_empty() || its.artist.is_empty();
         return is_named && (is_anyones || theirs.artist == its.artist);
     }
@@ -930,6 +934,45 @@ pub mod tests {
         assert_eq!(left(by("Song Again", "Someone"), plasma("Song")), both);
         assert_eq!(left(by("Song Again", "Artist"), plasma("Song")).len(), 1);
         assert_eq!(left(own("Song Again"), plasma("Song")).len(), 1);
+    }
+
+    #[test]
+    fn two_tabs_whose_songs_have_like_names_are_two() {
+        let both = ["firefox.instance_1", "plasma-browser-integration"];
+        let tab = |title, link, pid, speaks_for, plays: &'static str| {
+            move || {
+                let said = browser(title, "Artist", link, Some(pid), speaks_for);
+                Answer {
+                    player: with(said.player, [("PlaybackStatus", plays.into())]),
+                    ..said
+                }
+            }
+        };
+        let other = Some("https://music.youtube.com/watch?v=2");
+        let own = |title, link, plays| tab(title, link, 7, None, plays);
+        let plasma = |link, plays| tab("Home", link, 8, Some(7), plays);
+        // By their links, whatever each is named.
+        for title in ["Home Again", "Home"] {
+            assert_eq!(
+                left(own(title, PAGE, "Playing"), plasma(other, "Playing")),
+                both
+            );
+        }
+        // Without them, by which plays. The very same name is one song's, said by one of the two a moment later.
+        for link in [None, PAGE] {
+            assert_eq!(
+                left(own("Home Again", None, "Playing"), plasma(link, "Paused")),
+                both
+            );
+            assert_eq!(
+                left(own("Home Again", None, "Playing"), plasma(link, "Playing")),
+                both[1..]
+            );
+            assert_eq!(
+                left(own("Home", None, "Playing"), plasma(link, "Paused")),
+                both[1..]
+            );
+        }
     }
 
     #[test]

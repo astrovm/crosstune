@@ -7,6 +7,7 @@ mod finder;
 mod icons;
 mod look;
 mod one;
+mod picture;
 mod playing;
 #[cfg(test)]
 mod pretend;

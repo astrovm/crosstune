@@ -325,15 +325,18 @@ impl Crosstune {
         // To read them is to stay here.
         card.opens = false;
         let (song, heard) = (card.item.song.clone(), card.heard);
-        // One heard while the player has it paused plays somewhere else.
-        let is_it = |playing: &Playing| is_same_recording(&playing.song, &song) && (heard.is_none() || playing.session.playing);
-        if self.playing.as_ref().is_some_and(is_it) {
+        if self.is_playing(&song, heard) {
             return self.show_nothing(cx);
         }
         let sheet = self.words_of(song, window, cx);
-        sheet.update(cx, |sheet, cx| sheet.follow(heard, cx));
         self.shown.push(Finding::Words(sheet));
+        self.follow(cx);
         cx.notify();
+    }
+
+    /// Whether it's a card's song that the player plays. One heard while the player has it paused plays somewhere else.
+    fn is_playing(&self, song: &Song, heard: Option<Place>) -> bool {
+        self.playing.as_ref().is_some_and(|playing| is_same_recording(&playing.song, song) && (heard.is_none() || playing.session.playing))
     }
 
     /// Says something for a moment.
@@ -573,6 +576,11 @@ impl Crosstune {
         });
         if let Some(sheet) = &self.sheet {
             sheet.update(cx, |sheet, cx| sheet.follow(place, cx));
+        }
+        // A card's words follow the player too once it plays their song, and until then where the song was heard.
+        if let [.., Finding::Card(card), Finding::Words(sheet)] = self.shown.as_slice() {
+            let its = if self.is_playing(&card.item.song, card.heard) { place } else { card.heard };
+            sheet.update(cx, |sheet, cx| sheet.follow(its, cx));
         }
     }
 

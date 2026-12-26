@@ -1,5 +1,6 @@
 //! How this computer asks the web, for the shared core and for the covers.
 
+use crate::picture;
 use crosstune_core::web_access::{Answer, Outside, Request, Trouble, Waiting};
 use http_client::{AsyncBody, HttpClient};
 use std::sync::Arc;
@@ -125,7 +126,7 @@ impl HttpClient for Web {
             let asked = ask(&agent, &request).map_err(|_| anyhow::anyhow!("couldn't connect"))?;
             let (head, body) = asked.into_parts();
             let bytes = body.into_with_config().limit(request.max_bytes).read_to_vec()?;
-            Ok(ureq::http::Response::from_parts(head, AsyncBody::from(bytes)))
+            Ok(ureq::http::Response::from_parts(head, AsyncBody::from(picture::drawn(&bytes)?)))
         }))
     }
 }
@@ -133,6 +134,7 @@ impl HttpClient for Web {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::ImageFormat;
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
@@ -205,13 +207,17 @@ mod tests {
     }
 
     #[test]
-    fn a_cover_comes_as_it_is() -> anyhow::Result<()> {
-        let (at, _asked) = server(vec![("GET /cover", b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\n\xff\xd8\xff")])?;
+    fn a_cover_comes_as_its_drawn() -> anyhow::Result<()> {
+        let cover = [b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n", &picture::tests::of(600, 600, ImageFormat::Jpeg)?[..]].concat();
+        let page = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nPage";
+        let (at, _asked) = server(vec![("GET /cover", cover.leak()), ("GET /page", page)])?;
         let web = Web::with(false);
         let mut answer = smol::block_on(web.get(&format!("{at}/cover"), AsyncBody::empty(), true))?;
         let mut bytes = Vec::new();
         smol::block_on(smol::io::AsyncReadExt::read_to_end(answer.body_mut(), &mut bytes))?;
-        assert_eq!(bytes, [0xff, 0xd8, 0xff]);
+        let drawn = image::load_from_memory_with_format(&bytes, ImageFormat::Png)?;
+        assert_eq!((drawn.width(), drawn.height()), (512, 512));
+        assert!(smol::block_on(web.get(&format!("{at}/page"), AsyncBody::empty(), true)).is_err());
         assert!(smol::block_on(web.get("http://127.0.0.1:1/", AsyncBody::empty(), true)).is_err());
         // Both are the web's own to say.
         assert!(HttpClient::user_agent(&web).is_none() && web.proxy().is_none());

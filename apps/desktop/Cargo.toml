@@ -15,6 +15,7 @@ crosstune-device = { path = "../device" }
 directories = "6.0.0"
 futures-util = "0.3.34"
 gpui-kit = "1.1.0"
+image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 http_client = { package = "gpui_http_client", version = "0.3.0" }
 interprocess = "2.4.11"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

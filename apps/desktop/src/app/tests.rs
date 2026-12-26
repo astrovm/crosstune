@@ -465,8 +465,13 @@ fn what_goes_wrong_is_said_and_tried_again(cx: &mut TestAppContext) {
         assert_eq!(app.says("state", cx).as_deref(), Some(said), "{status}");
         assert_eq!(app.says("retry", cx).is_some(), status != 404, "{status}");
     }
-    app.web.answer("api.deezer.com/search/track", 200, r#"{"data":[]}"#);
+    // With no one to ask there can be such a song.
+    app.web.go_offline(true);
     app.type_in("nobody's song", cx);
+    assert_eq!(app.says("state", cx).as_deref(), Some("Couldn't connect."));
+    app.web.go_offline(false);
+    app.web.answer("api.deezer.com/search/track", 200, r#"{"data":[]}"#);
+    app.click("retry", cx);
     assert_eq!(app.says("state", cx).as_deref(), Some("No songs found for “nobody's song”."));
 }
 
@@ -815,6 +820,18 @@ fn settings_are_chosen_and_kept(cx: &mut TestAppContext) {
         assert_eq!(app.says(setting, cx).as_deref(), Some(said));
     }
     assert!(cx.update(|cx| cx.theme().is_dark()));
+    // Back to the system's own, the first of a menu that opens at what's chosen.
+    app.click("language", cx);
+    app.on(cx, |window, cx| {
+        let chosen = window.within("popup-menu").find_by_label("Español").path().last().cloned();
+        let Some(chosen) = chosen else { panic!("nothing is chosen") };
+        window.within("popup-menu").scroll(chosen, ScrollDelta::Pixels(point(px(0.), px(2_000.))), cx);
+    });
+    app.pick("Predeterminado del sistema", cx);
+    assert_eq!(app.says("language", cx).as_deref(), Some("Language: System default"));
+    assert_eq!(Settings::read(&*app.settings).language, None);
+    app.click("language", cx);
+    app.pick("Español", cx);
     let kept = Settings::read(&*app.settings);
     let chosen = (kept.service(), kept.link_opens, kept.not_found, kept.language.as_deref());
     assert_eq!(chosen, (Some(Service::Qobuz), LinkOpens::Here, NotFound::Search, Some("es")));
@@ -1022,6 +1039,29 @@ fn a_cards_words_are_read(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_cards_words_follow_the_player_once_it_plays_their_song(cx: &mut TestAppContext) {
+    let app = App::open("card-plays", "", cx);
+    app.web.answer("lrclib.net/api/search?track_name=Song", 200, &tune().replace("Tune", "Song").replace("Singer", "Band"));
+    app.type_in(LINK, cx);
+    app.click("words", cx);
+    assert_eq!(app.lit(cx), None);
+    let its = |playing| Session { title: "Song".to_string(), artist: "Band".to_string(), ..session(playing) };
+    app.desk.plays(vec![its(true)]);
+    app.look(cx);
+    assert_eq!(app.lit(cx), Some(5));
+    // Still the card's own, with a way back, and a line plays the song from there.
+    assert!(app.says("back", cx).is_some());
+    app.click(("line", 1_usize), cx);
+    assert_eq!((app.lit(cx), app.desk.pressed().len()), (Some(1), 1));
+    // The next song isn't theirs.
+    app.desk.plays(vec![session(true)]);
+    app.look(cx);
+    assert_eq!(app.lit(cx), None);
+    app.click("back", cx);
+    assert_eq!(app.song(cx).as_deref(), Some("Song"));
+}
+
+#[gpui_kit::test]
 fn each_line_shows_where_the_song_is(cx: &mut TestAppContext) {
     let app = App::open("shown", "", cx);
     let sung = "[00:44.00] Before\\n[00:48.00]<00:48.00>All <00:49.00>the <00:55.00>words\\n[00:58.00] After";
@@ -1102,6 +1142,10 @@ fn a_song_heard_while_the_player_has_it_paused_is_followed_as_heard(cx: &mut Tes
         app.pass(Duration::from_secs(10), cx);
         // The player is at the start of it, and what was heard was well into it.
         assert_eq!(app.lit(cx).is_some(), !playing, "{name}");
+        // Started from there, it's the player's place that counts.
+        app.desk.plays(vec![Session { title: "Heard".to_string(), position_ms: Some(0), ..session(true) }]);
+        app.look(cx);
+        assert_eq!(app.lit(cx), None, "{name}");
     }
 }
 

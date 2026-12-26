@@ -1501,6 +1501,7 @@ dependencies = [
  "futures-util",
  "gpui-kit",
  "gpui_http_client",
+ "image",
  "interprocess",
  "roxmltree",
  "rustls",
