@@ -57,7 +57,8 @@ struct WordsView: View {
       }
     }
     .padding(.horizontal, 20)
-    .padding(.top, 8)
+    // Lying down, the first line starts under the tools, which are over the words there.
+    .padding(.top, height == .compact ? 52 : 8)
     // So the last line can come up to its place too.
     .padding(.bottom, 320)
     .frame(maxWidth: 760, alignment: .leading)

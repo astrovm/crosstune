@@ -82,7 +82,7 @@ final class AppModel: ObservableObject {
     showNothing()
     let isLink = isLink(text: typed)
     // What's handed over with no music in it names no song.
-    if fromOutside, !isLink { return finding = .problem(.errorInvalidUrl, nil) }
+    if fromOutside, !isLink { return cannotFind(typed, .errorInvalidUrl, nil) }
     finding = .looking(isLink: isLink)
     looking = Task {
       // A video that isn't music isn't the app's to open elsewhere.
@@ -100,9 +100,15 @@ final class AppModel: ObservableObject {
       case .songs(let songs):
         finding = .songs(typed: typed, songs)
       case .problem(let failure):
-        finding = .problem(failure.said, failure.canChange ? .find(typed, fromOutside: fromOutside) : nil)
+        cannotFind(typed, failure.said, failure.canChange ? .find(typed, fromOutside: fromOutside) : nil)
       }
     }
+  }
+
+  /// Says why nothing came of a text, which is there to change, or to clear and go back to what plays.
+  private func cannotFind(_ text: String, _ why: Phrase, _ way: WayOut?) {
+    typed = text
+    finding = .problem(why, way)
   }
 
   /// Does what an address the app was opened with asks for.

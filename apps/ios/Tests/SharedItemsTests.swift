@@ -43,6 +43,12 @@ final class SharedItemsTests: XCTestCase {
     XCTAssertEqual(shared, "\(link)\nmore at https://example.com/a or https://example.com/b\nSong - \(link)\nhttps://example.com/c")
   }
 
+  func testSpotifysOwnAddressComesBeforeALinkInTheText() async throws {
+    let own = try XCTUnwrap(NSURL(string: "spotify:track:4uLU6hMCjMI75M1A2tKUQC"))
+    let shared = await SharedLink.inItems([item([NSItemProvider(object: own)], text: "Also https://www.deezer.com/track/3135556")])
+    XCTAssertEqual(shared, "\(link)\nAlso https://www.deezer.com/track/3135556")
+  }
+
   func testGoesOnToWhatHasALink() async throws {
     let file = try XCTUnwrap(NSURL(string: "file:///tmp/song.mp3"))
     let shared = await SharedLink.inItems([

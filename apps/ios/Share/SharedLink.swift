@@ -9,13 +9,19 @@ enum SharedLink {
   /// `text` when it has a web address in it or is Spotify's own for an item, or only its web addresses when it's too long.
   static func inText(_ text: String) -> [String] {
     let links = text.matches(of: #/https?://\S+/#.ignoresCase()).map { String($0.output) }
-    if links.isEmpty { return text.contains(#/^\s*spotify:\S+\s*$/#.ignoresCase()) ? [text] : [] }
+    if links.isEmpty { return ofSpotify(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
     return text.utf8.count < most ? [text] : links
   }
 
   /// `address` when it's a web one or Spotify's own: a file or another app's has no song Crosstune knows.
   static func whole(_ address: String) -> [String] {
-    address.wholeMatch(of: #/(?:https?://|spotify:).+/#.ignoresCase()) == nil ? [] : [address]
+    address.wholeMatch(of: #/https?://.+/#.ignoresCase()) == nil ? ofSpotify(address) : [address]
+  }
+
+  /// The web address one of Spotify's own, "spotify:track:...", stands for: of a text with more than one link, the core takes
+  /// the first web one that's music.
+  private static func ofSpotify(_ address: String) -> [String] {
+    address.wholeMatch(of: #/spotify:(\w+):(\w+)/#.ignoresCase()).map { ["https://open.spotify.com/\($0.1)/\($0.2)"] } ?? []
   }
 
   /// A text of the first of the parts that fit, each once and whole: part of a link would lead elsewhere.

@@ -154,8 +154,22 @@ final class AppModelTests: XCTestCase {
 
   func testATextFromOutsideWithNoMusicIsNoSongsName() throws {
     let world = World(settings: deezer)
-    world.app.open(try XCTUnwrap(OpenLink.address(for: "Song by Band, more at https://example.com/news")))
+    let text = "Song by Band, more at https://example.com/news"
+    world.app.open(try XCTUnwrap(OpenLink.address(for: text)))
     XCTAssertEqual(world.app.finding, .problem(.errorInvalidUrl, nil))
+    // It's there to clear, which leaves what plays.
+    XCTAssertEqual(world.app.typed, text)
+    world.app.typed = ""
+    XCTAssertEqual(world.app.finding, .nothing)
+  }
+
+  func testALinkFromOutsideThatIsntFoundIsThereToClear() async throws {
+    let world = World(settings: deezer)
+    let link = "https://www.deezer.com/track/9"
+    world.app.open(try XCTUnwrap(OpenLink.address(for: link)))
+    XCTAssertEqual(world.app.typed, "")
+    await until("it's told") { world.app.finding == .problem(.errorNotFound, nil) }
+    XCTAssertEqual(world.app.typed, link)
   }
 
   func testASongSharedByItsNameIsFound() async throws {
