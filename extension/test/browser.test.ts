@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type RequestListener } from "node:h
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import type { Sent } from "../core/pkg/core.js";
-import { browserWithKept, send, sleep } from "../src/browser.ts";
+import { browserWithKept, keepTab, send, sleep } from "../src/browser.ts";
 
 /** A server on this computer, until the test ends. */
 async function serving(t: TestContext, answer: RequestListener): Promise<string> {
@@ -108,4 +108,25 @@ test("what the core finds is kept for the session, apart from the tabs' songs", 
   assert.equal(stored["core:songs.json"], "[2]");
   assert.match(browser.nonce(), /^[0-9a-f]{32}$/);
   assert.equal((await browser.detectLanguage("es")).languages[0]?.language, "es");
+});
+
+test("what a tab plays is kept, with what was found for earlier songs gone when there's no room", async () => {
+  let stored: Record<string, unknown> = { "core:lyrics.json": "[]", "core:songs.json": "[]", "tab:1": { title: "One" } };
+  let room = 4;
+  const session = {
+    get: async () => ({ ...stored }),
+    set: async (entry: object) => {
+      const next = { ...stored, ...entry };
+      if (Object.keys(next).length > room) throw new Error("Session storage quota bytes exceeded");
+      stored = next;
+    },
+    remove: async (keys: string[]) => { for (const key of keys) delete stored[key]; },
+  };
+  Object.assign(globalThis, { chrome: { storage: { session } } });
+  await keepTab({ "tab:2": { title: "Two" } });
+  assert.deepEqual(Object.keys(stored), ["core:lyrics.json", "core:songs.json", "tab:1", "tab:2"]);
+  await keepTab({ "tab:3": { title: "Three" } });
+  assert.deepEqual(stored, { "tab:1": { title: "One" }, "tab:2": { title: "Two" }, "tab:3": { title: "Three" } });
+  room = 1;
+  await assert.rejects(keepTab({ "tab:4": { title: "Four" } }), /quota/);
 });

@@ -87,3 +87,14 @@ export async function browserWithKept(): Promise<Browser> {
     write: (name, text) => void chrome.storage.session.set({ [KEPT + name]: text }).catch(() => {}),
   };
 }
+
+/** Keeps what a tab plays. With no room left for it, what was found for earlier songs goes, and is looked up again. */
+export async function keepTab(playing: Record<string, object>): Promise<void> {
+  try {
+    await chrome.storage.session.set(playing);
+  } catch {
+    const kept = Object.keys(await chrome.storage.session.get(null));
+    await chrome.storage.session.remove(kept.filter((key) => key.startsWith(KEPT)));
+    await chrome.storage.session.set(playing);
+  }
+}

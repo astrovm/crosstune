@@ -4,6 +4,7 @@
 // asked), so it lets it start and replaces it; when anything goes wrong it does nothing, and the
 // original link opens as it would have without the extension.
 
+import { keepTab } from "./browser.ts";
 import { offered, serviceOf, theCore } from "./core.ts";
 import { AMAZON_MATCH, PLAYER_MATCHES, WATCHED_HOSTS } from "./hosts.ts";
 import { loadSettings } from "./settings.ts";
@@ -109,11 +110,11 @@ chrome.runtime.onMessage.addListener((message: Partial<SongMessage> | undefined,
     void access.then((granted) => {
       if (checking.get(tabId) !== access) return;
       checking.delete(tabId);
-      if (granted) void chrome.storage.session.set({ [tabKey(tabId)]: { ...entry, amazon: true } });
+      if (granted) void keepTab({ [tabKey(tabId)]: { ...entry, amazon: true } });
     });
   } else {
     checking.delete(tabId);
-    void chrome.storage.session.set({ [tabKey(tabId)]: entry });
+    void keepTab({ [tabKey(tabId)]: entry });
   }
 });
 
