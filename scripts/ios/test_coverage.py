@@ -28,6 +28,7 @@ class CoverageTest(unittest.TestCase):
             said = io.StringIO()
             with contextlib.redirect_stdout(said):
                 code = coverage.main(paths)
+        self.in_all = said.getvalue().split("\n")[-2]
         return code, [line for line in said.getvalue().split("\n") if line and "only compiled" not in line]
 
     def test_a_line_no_test_ran_is_named(self):
@@ -38,6 +39,11 @@ class CoverageTest(unittest.TestCase):
     def test_a_line_counts_wherever_it_ran(self):
         name = "/a/apps/ios/Shared/A.swift"
         self.assertEqual((0, ["Shared/A.swift: 2 of 2 lines"]), self.said({name: lines(1, 0)}, {name: lines(0, 1)}))
+
+    def test_all_the_files_are_counted_together(self):
+        self.said({"/a/apps/ios/App/A.swift": lines(1, 1, 0), "/a/apps/ios/Share/B.swift": lines(None, 5)})
+        left_out = len(coverage.ONLY_IOS)
+        self.assertEqual(f"In all: 3 of 4 lines, and 0 of {left_out} lines of the files only compiled", self.in_all)
 
     def test_what_a_view_starts_with_is_never_counted(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -49,6 +49,10 @@ def ran(reports: list[dict]) -> dict[str, dict[int, bool]]:
     return found
 
 
+def in_all(files: list[dict[int, bool]]) -> str:
+    return f"{sum(sum(lines.values()) for lines in files)} of {sum(map(len, files))} lines"
+
+
 def main(paths: list[str]) -> int:
     found = ran([json.loads(Path(path).read_text()) for path in paths])
     missed = 0
@@ -58,6 +62,9 @@ def main(paths: list[str]) -> int:
         for number in sorted(number for number, did in lines.items() if not did and not only_compiled):
             missed += 1
             print(f"::error file=apps/ios/{name},line={number}::No test runs line {number} of {name}")
+    tested = [lines for name, lines in found.items() if name not in ONLY_IOS]
+    compiled = [lines for name, lines in found.items() if name in ONLY_IOS]
+    print(f"In all: {in_all(tested)}, and {in_all(compiled)} of the files only compiled")
     for name in sorted(ONLY_IOS - found.keys()):
         missed += 1
         print(f"::error::{name} isn't in the app, so it can leave ONLY_IOS")
