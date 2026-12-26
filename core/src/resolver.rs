@@ -26,6 +26,14 @@ pub struct Resolved {
     pub song: Song,
 }
 
+impl Resolved {
+    /// Its address in the service it's from, when that's known.
+    #[must_use]
+    pub fn original(&self) -> Option<&str> {
+        self.link.as_ref().map(|link| link.url.as_str())
+    }
+}
+
 /// Why an item couldn't be read, and which, when that much is known.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unresolved {

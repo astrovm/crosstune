@@ -6,6 +6,7 @@ use crosstune_core::shazam::STEP;
 use crosstune_core::web_access::{Answer, Outside, Request, Trouble, Waiting};
 use crosstune_device::{Action, Error, Session};
 use gpui_kit::BackgroundExecutor;
+use smol::channel::Receiver;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -99,6 +100,8 @@ pub struct Desk {
     pub sound: Mutex<Option<Result<Vec<i16>, Error>>>,
     /// What it has heard so far, while it still listens.
     pub so_far: Mutex<Vec<i16>>,
+    /// What it waits for before that's all it hears.
+    pub waits: Mutex<Option<Receiver<()>>>,
     /// Whether the player does nothing it's asked.
     pub is_stuck: Mutex<bool>,
     /// How often it was asked what plays.
@@ -119,6 +122,12 @@ impl Desk {
 
     pub fn hears(&self, sound: Result<Vec<i16>, Error>) {
         *lock(&self.sound) = Some(sound);
+    }
+
+    /// Hears it once `waits` says.
+    pub fn hears_after(&self, waits: Receiver<()>, sound: Vec<i16>) {
+        *lock(&self.waits) = Some(waits);
+        self.hears(Ok(sound));
     }
 
     pub fn hears_so_far(&self, sound: Vec<i16>) {
@@ -152,7 +161,11 @@ impl Computer for Desk {
     /// Until told what it hears, it listens on.
     fn listen(&self, mut tell: crate::computer::SoFar) -> Waiting<'_, Result<Vec<i16>, Error>> {
         let (so_far, sound) = (std::mem::take(&mut *lock(&self.so_far)), lock(&self.sound).take());
+        let waits = lock(&self.waits).take();
         Box::pin(async move {
+            if let Some(waits) = waits {
+                let _ = waits.recv().await;
+            }
             // A step of it at a time, as it's heard.
             for heard in (STEP..=so_far.len()).step_by(STEP) {
                 tell(so_far[..heard].to_vec());

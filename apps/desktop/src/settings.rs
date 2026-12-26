@@ -1,5 +1,6 @@
 //! What the person chose.
 
+use crosstune_core::destination::Missing;
 use crosstune_core::kept::Shelf;
 use crosstune_core::services::Service;
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,16 @@ pub enum NotFound {
     Ask,
     Original,
     Search,
+}
+
+impl From<NotFound> for Missing {
+    fn from(chosen: NotFound) -> Self {
+        match chosen {
+            NotFound::Ask => Self::Ask,
+            NotFound::Original => Self::Original,
+            NotFound::Search => Self::Search,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

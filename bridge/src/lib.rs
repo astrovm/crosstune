@@ -10,7 +10,7 @@ pub use phone::{Header, Phone, WebAnswer, WebError, WebRequest};
 pub use words::{Lit, Parts, Place, Sheet, is_line_timed};
 
 use crosstune_core::Song;
-use crosstune_core::destination::{Opening, named};
+use crosstune_core::destination::{Missing, Opening, named};
 use crosstune_core::finder::{Device, Finder, Found as Item};
 use crosstune_core::languages::{TRANSLATED_INTO, target_for};
 use crosstune_core::links::parse;
@@ -150,6 +150,12 @@ pub fn seconds_to_hear() -> f64 {
 #[uniffi::export]
 pub fn item_of(song: Song) -> Resolved {
     named(song)
+}
+
+/// The address to open for an item, or none when the person is to say first what's done with one the service doesn't have.
+#[uniffi::export]
+pub fn address_of(item: &Resolved, opening: &Opening, missing: Missing) -> Option<String> {
+    opening.address(item, missing).map(str::to_string)
 }
 
 /// A song with only a name.

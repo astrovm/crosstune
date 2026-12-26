@@ -188,6 +188,38 @@ fn an_app_always_gets_somewhere_to_open() {
 }
 
 #[test]
+fn one_that_is_missing_opens_as_was_chosen() {
+    let from_deezer = item(crate::links::link_for(DEEZER));
+    let nameless = item(None);
+    let there = |is_missing| Opening { url: SEARCH.to_string(), how: How::Search, is_unsure: false, is_missing, retry: None };
+    for (item, is_missing, chosen, opens) in [
+        (&from_deezer, true, Missing::Ask, None),
+        (&from_deezer, true, Missing::Original, Some(DEEZER)),
+        (&from_deezer, true, Missing::Search, Some(SEARCH)),
+        // Nobody knows where it's from.
+        (&nameless, true, Missing::Ask, None),
+        (&nameless, true, Missing::Original, Some(SEARCH)),
+        (&from_deezer, false, Missing::Ask, Some(SEARCH)),
+        (&from_deezer, false, Missing::Original, Some(SEARCH)),
+    ] {
+        assert_eq!(there(is_missing).address(item, chosen), opens, "{is_missing} {chosen:?}");
+    }
+}
+
+#[test]
+fn only_an_address_on_the_web_is_one_to_open() {
+    let of = |url: &str| {
+        let item = named(Song { url: Some(url.to_string()), ..Song::new("Quiet Thing", "Nobody Known") });
+        (item.url.clone(), item.original().map(str::to_string))
+    };
+    assert_eq!(of(TRACK), (TRACK.to_string(), Some(TRACK.to_string())));
+    assert_eq!(of("https://example.com/song"), ("https://example.com/song".to_string(), None));
+    for no_address in ["file:///home/me/Music/tune.ogg", "/home/me/tune.ogg", "javascript:alert(1)", ""] {
+        assert_eq!(of(no_address), (String::new(), None), "{no_address}");
+    }
+}
+
+#[test]
 fn a_wait_for_a_store_goes_on_where_it_was_left() {
     let held = |url: &str| {
         let retry = Some(Retry { held_at_ms: Some(0) });

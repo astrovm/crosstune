@@ -13,7 +13,7 @@ mod words;
 use crate::computer::Computer;
 use crate::look;
 use crate::playing::Playing;
-use crate::settings::{LinkOpens, NotFound, Settings};
+use crate::settings::{LinkOpens, Settings};
 use crate::texts::{Language, Phrase};
 use crate::updates;
 use crosstune_core::Song;
@@ -25,9 +25,9 @@ use crosstune_core::links::{link_for, parse};
 use crosstune_core::pages::Failure;
 use crosstune_core::resolver::Resolved;
 use crosstune_core::services::{ItemType, Service};
-use crosstune_core::shazam::{Heard, Listen, Outcome};
+use crosstune_core::shazam::{Heard, Listen, Outcome, SAMPLE_RATE};
 use crosstune_core::web_access::Outside;
-use crosstune_device::{Action, Error};
+use crosstune_device::Action;
 use futures_util::future::{Either, select};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -35,8 +35,8 @@ use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::*;
 use sheet::{Did, Place, Reading, Sheet};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 /// How often the players are asked what they play.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
@@ -477,13 +477,10 @@ impl Crosstune {
 
     /// Opens the card's item where it was found, or does what was chosen for one that isn't there.
     fn open(&mut self, cx: &mut Context<Self>) {
-        let not_found = self.settings.not_found;
+        let missing = self.settings.not_found.into();
         let Some(card) = self.card() else { return };
-        let Some(opening) = &card.opening else { return };
-        match not_found {
-            NotFound::Ask if opening.is_missing => {}
-            NotFound::Original if opening.is_missing => cx.open_url(&card.item.url),
-            _ => cx.open_url(&opening.url),
+        if let Some(address) = card.opening.as_ref().and_then(|opening| opening.address(&card.item, missing)) {
+            cx.open_url(address);
         }
     }
 
@@ -494,8 +491,8 @@ impl Crosstune {
     }
 
     fn open_original(&mut self, cx: &mut Context<Self>) {
-        if let Some(card) = self.card() {
-            cx.open_url(&card.item.url);
+        if let Some(address) = self.card().and_then(|card| card.item.original()) {
+            cx.open_url(address);
         }
     }
 
@@ -588,14 +585,14 @@ impl Crosstune {
         self.waits.finding = None;
         self.waits.opening = None;
         let (computer, finder) = (self.tools.computer.clone(), self.tools.finder.clone());
-        let started = cx.background_executor().now();
-        let heard = cx.background_spawn(async move { name_what_plays(&*computer, &finder).await });
+        let clock = cx.background_executor().clone();
+        let heard = cx.background_spawn(async move { name_what_plays(&*computer, &finder, &clock).await });
         self.waits.listening = Some(cx.spawn(async move |this, cx| {
             let heard = heard.await;
             let _ = this.update(cx, |this, cx| {
                 this.waits.listening = None;
                 match heard {
-                    Ok(heard) => {
+                    Ok((heard, started)) => {
                         // It plays on something else, which can't be moved from here.
                         let place = heard.offset_ms.map(|position_ms| Place {
                             position_ms,
@@ -615,16 +612,20 @@ impl Crosstune {
     }
 }
 
-/// The song the microphone hears, with its cover, or why there's none.
-async fn name_what_plays(computer: &dyn Computer, finder: &Finder) -> Result<Heard, Phrase> {
+/// The song the microphone hears, with its cover, and when the sound of it starts, or why there's none.
+async fn name_what_plays(computer: &dyn Computer, finder: &Finder, clock: &BackgroundExecutor) -> Result<(Heard, Instant), Phrase> {
     let (tell, told) = smol::channel::unbounded::<Vec<i16>>();
     let listening = computer.listen(Box::new(move |sound| {
         // Nobody listens any more once it's named.
         let _ = tell.try_send(sound);
     }));
     let mut listen = Listen::default();
+    // The microphone can take a while to open, as when the person is asked first.
+    let started = OnceLock::new();
+    let starts = |sound: &[i16]| *started.get_or_init(|| started_at(clock.now(), sound.len()));
     let along = async {
         while let Ok(sound) = told.recv().await {
+            starts(&sound);
             if let Some(outcome) = listen.hear(&finder.shazam, &sound, false).await {
                 return outcome;
             }
@@ -634,13 +635,18 @@ async fn name_what_plays(computer: &dyn Computer, finder: &Finder) -> Result<Hea
     // Both go on at once; a song named before the end needs no more of the microphone.
     let outcome = match select(Box::pin(along), listening).await {
         Either::Left((outcome, _)) => outcome,
-        Either::Right((sound, _)) => heard_all(sound, finder).await?,
+        Either::Right((sound, _)) => {
+            let sound = sound.map_err(|_| Phrase::ErrorMicrophone)?;
+            starts(&sound);
+            Listen::default().hear(&finder.shazam, &sound, true).await.unwrap_or(Outcome::Nothing)
+        }
     };
     match outcome {
         Outcome::Named(heard) => {
             let mut heard = *heard;
             heard.song.artwork = finder.cover(&heard.song).await;
-            Ok(heard)
+            // The sound that named it has said when by now.
+            Ok((heard, starts(&[])))
         }
         Outcome::Nothing => Err(Phrase::ErrorNoMatch),
         Outcome::Offline(_) => Err(Phrase::ErrorNetwork),
@@ -648,10 +654,10 @@ async fn name_what_plays(computer: &dyn Computer, finder: &Finder) -> Result<Hea
     }
 }
 
-/// What all the microphone heard comes to.
-async fn heard_all(sound: Result<Vec<i16>, Error>, finder: &Finder) -> Result<Outcome, Phrase> {
-    let sound = sound.map_err(|_| Phrase::ErrorMicrophone)?;
-    Ok(Listen::default().hear(&finder.shazam, &sound, true).await.unwrap_or(Outcome::Nothing))
+/// When the first of so many `samples` was heard, the last of them `now`.
+fn started_at(now: Instant, samples: usize) -> Instant {
+    let lasted = Duration::from_millis((samples * 1000 / SAMPLE_RATE) as u64);
+    now.checked_sub(lasted).unwrap_or(now)
 }
 
 fn said_of(failure: Failure) -> Phrase {

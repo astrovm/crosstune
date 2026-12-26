@@ -266,7 +266,11 @@ internal object Takes {
             SongNames.liveMarks.any(SongNames.normalize(tag).trimStart(Char::isDigit)::startsWith)
     }
 
-    private fun otherTakesOf(tag: String, firstWords: Map<String, Take> = OTHER_FIRST_WORDS): Set<Take> {
+    /** How deep a tag inside others is still read. No name has more, and each deeper one would take more of the stack. */
+    private const val DEEPEST = 16
+
+    /** The takes [tag] says, and those in it, [depth] tags inside the name's own. */
+    private fun otherTakesOf(tag: String, firstWords: Map<String, Take> = OTHER_FIRST_WORDS, depth: Int = 0): Set<Take> {
         val words = SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }
         val first = words.firstOrNull()
         val pair = words.take(2).joinToString("")
@@ -284,7 +288,8 @@ internal object Takes {
         // The last take word names the take the words before it describe: "(Piano Karaoke Version)" is karaoke,
         // "(Acoustic Cover by Artist)" a cover.
         val direct = lastTakeOf(other, start != null) ?: start
-        return setOfNotNull(direct) + tagsOf(tag).flatMap { otherTakesOf(it, firstWords) }
+        val inside = if (depth < DEEPEST) tagsOf(tag).flatMap { otherTakesOf(it, firstWords, depth + 1) } else emptyList()
+        return setOfNotNull(direct) + inside
     }
 
     private fun lastTakeOf(words: List<String>, alreadyTake: Boolean): Take? {
