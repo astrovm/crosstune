@@ -626,6 +626,21 @@ fn the_slider_moves_only_the_song_its_held_in(cx: &mut TestAppContext) {
     app.look(cx);
     slides(SliderEvent::Release(to(0.5)), cx);
     assert_eq!(app.desk.pressed(), []);
+    // Another track, of the same name.
+    let track = |id: &str| Session { track: Some(id.to_string()), ..session(true) };
+    app.desk.plays(vec![track("1")]);
+    app.look(cx);
+    slides(SliderEvent::Change(to(0.5)), cx);
+    app.desk.plays(vec![track("2")]);
+    app.look(cx);
+    slides(SliderEvent::Release(to(0.5)), cx);
+    assert_eq!(app.desk.pressed(), []);
+    // Its player no longer says how long it is, so nobody can say where half of it is.
+    slides(SliderEvent::Change(to(0.5)), cx);
+    app.desk.plays(vec![Session { duration_ms: None, ..track("2") }]);
+    app.look(cx);
+    slides(SliderEvent::Release(to(0.5)), cx);
+    assert_eq!(app.desk.pressed(), []);
     app.desk.plays(vec![session(true)]);
     app.look(cx);
     slides(SliderEvent::Change(to(0.5)), cx);

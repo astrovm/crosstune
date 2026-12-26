@@ -2,7 +2,7 @@
 
 use crosstune_core::Song;
 use crosstune_core::links::{Input, parse, service_for};
-use crosstune_core::lyrics::{is_same_length, is_same_recording};
+use crosstune_core::lyrics::is_same_length;
 use crosstune_core::players::{music_video, names_no_song, page_song, session_song};
 use crosstune_core::services::{ItemType, Service};
 use crosstune_device::Session;
@@ -62,12 +62,6 @@ impl Playing {
             })
             .and_then(|before| before.place);
         Some(Self { session, song, place: going.or(said) })
-    }
-
-    /// What its player says by now, when it plays the song still. One can say a song's album or its length a little later.
-    pub fn still_in(&self, sessions: Vec<Session>) -> Option<Session> {
-        let its_own = sessions.into_iter().find(|session| session.id == self.session.id);
-        its_own.filter(|session| song_of(session).is_some_and(|song| is_same_recording(&self.song, &song)))
     }
 
     /// The same song, moved to a place in it, until the player says so itself.
@@ -317,29 +311,6 @@ mod tests {
         assert_eq!(length(&looked("a", "Another", Some(201_000), first.as_ref())), Some(201_000));
         assert_eq!(length(&looked("b", "Song", Some(201_000), first.as_ref())), Some(201_000));
         assert_eq!(length(&looked("a", "Song", Some(201_000), looked("a", "Song", None, None).as_ref())), Some(201_000));
-    }
-
-    #[test]
-    fn a_player_can_be_at_another_song_by_now() {
-        let shown = |length: Option<u64>| Playing::among(vec![Session { duration_ms: length, ..session("a", true) }], None, Instant::now());
-        let still_in = |shown: Option<Playing>, sessions: &[Session]| shown.and_then(|shown| shown.still_in(sessions.to_vec()));
-        let now =
-            |id: &str, title: &str, length: u64| Session { title: title.to_string(), duration_ms: Some(length), ..session(id, false) };
-        for (sessions, is_there) in [
-            (vec![now("b", "Song a", 200_000), now("a", "Song a", 200_000)], true),
-            (vec![now("a", "Song a", 203_000)], true),
-            (vec![Session { album: "Hits".to_string(), ..now("a", "Song a", 200_000) }], true),
-            (vec![now("a", "Song a", 203_001)], false),
-            (vec![now("a", "Other", 200_000)], false),
-            (vec![now("b", "Song a", 200_000)], false),
-            (vec![Session { ad: true, ..now("a", "Song a", 200_000) }], false),
-            (Vec::new(), false),
-        ] {
-            let its_own = sessions.iter().find(|session| session.id == "a").filter(|_| is_there);
-            assert_eq!(still_in(shown(Some(200_000)), &sessions).as_ref(), its_own, "{sessions:?}");
-        }
-        let unmeasured = Session { duration_ms: None, ..session("a", true) };
-        assert_eq!(still_in(shown(None), std::slice::from_ref(&unmeasured)), Some(unmeasured));
     }
 
     #[test]

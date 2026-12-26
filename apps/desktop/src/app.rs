@@ -173,11 +173,8 @@ impl Crosstune {
                 this.slides = this.slides.take().or(this.playing.clone());
             }
             SliderEvent::Release(to) => {
-                let Some((slid, playing)) = this.slides.take().zip(this.playing.as_ref()) else { return };
-                if slid.still_in(vec![playing.session.clone()]).is_none() {
-                    return;
-                }
-                let length = playing.session.duration_ms.unwrap_or_default();
+                let (Some(slid), Some(playing)) = (this.slides.take(), &this.playing) else { return };
+                let Some(length) = playing.session.duration_ms.filter(|_| playing.session.is_still(&slid.session)) else { return };
                 this.press(Action::Seek((f64::from(to.start()) * length as f64) as u64), cx);
             }
         });
@@ -577,8 +574,7 @@ impl Crosstune {
         }
     }
 
-    /// Presses a button of the player, and shows it pressed until the player says so. A place in one song is no other's, so it's
-    /// left as it is when it's at the next one by now.
+    /// Presses a button of the player, and shows it pressed until the player says so.
     fn press(&mut self, action: Action, cx: &mut Context<Self>) {
         let Some(playing) = &self.playing else { return };
         let (now, shown) = (cx.background_executor().now(), playing.clone());
@@ -590,12 +586,7 @@ impl Crosstune {
         self.follow(cx);
         let computer = self.tools.computer.clone();
         cx.background_spawn(async move {
-            let at = match action {
-                Action::Seek(_) => computer.sessions().await.ok().and_then(|sessions| shown.still_in(sessions)),
-                _ => Some(shown.session),
-            };
-            let Some(session) = at else { return };
-            if let Err(error) = computer.control(&session, action).await {
+            if let Err(error) = computer.control(&shown.session, action).await {
                 eprintln!("the player's button didn't work: {error}");
             }
         })

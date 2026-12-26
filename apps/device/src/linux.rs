@@ -82,9 +82,7 @@ impl Players {
                         .await?,
                     pid: None,
                 };
-                if !mpris::is_song_of(session, &answer) {
-                    return Err(Error::Failed(format!("{id} is at another song")));
-                }
+                mpris::session(id, &answer).or_moved_on(session)?;
                 let at = lock(&self.memory).place(id, &answer, self.started.elapsed());
                 match mpris::jump(&answer.player, position_ms, at) {
                     Some(Jump::To(track, to)) => {
@@ -541,6 +539,11 @@ mod tests {
                 artist: "Artist".into(),
                 ..playing("vlc")
             },
+            // Of the same name, but another track.
+            Session {
+                track: Some("/com/spotify/track/2".into()),
+                ..playing("vlc")
+            },
         ];
         for before in &before {
             let press = |action| block_on(players.control(before, action));
@@ -553,7 +556,7 @@ mod tests {
             // The next song is the next one of any.
             assert_eq!(press(Action::Next), Ok(()));
         }
-        assert_eq!(vlc.pressed(), ["Next", "Next"]);
+        assert_eq!(vlc.pressed(), ["Next", "Next", "Next"]);
     }
 
     #[test]

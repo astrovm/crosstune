@@ -406,7 +406,8 @@ impl Sheet {
             .role(Role::List)
             .size_full()
             .px_4()
-            .pt_3()
+            // Below the tools, which would hide the end of a long first line.
+            .pt(px(44.))
             .pb(px(240.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)

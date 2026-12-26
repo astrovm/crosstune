@@ -161,6 +161,13 @@ impl Computer for Desk {
     }
 
     fn control<'a>(&'a self, session: &'a Session, action: Action) -> Waiting<'a, Result<(), Error>> {
+        if *lock(&self.is_refused) {
+            return Box::pin(std::future::ready(Err(Error::MusicDenied)));
+        }
+        let is_there = lock(&self.sessions).iter().any(|now| now.is_still(session));
+        if matches!(action, Action::Seek(_)) && !is_there {
+            return Box::pin(std::future::ready(Err(Error::Failed("it's at another song".to_string()))));
+        }
         lock(&self.pressed).push((session.id.clone(), action));
         Box::pin(std::future::ready(if *lock(&self.is_stuck) { Err(Error::Failed("it's gone".to_string())) } else { Ok(()) }))
     }

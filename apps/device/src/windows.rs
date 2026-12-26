@@ -37,11 +37,12 @@ impl Players {
         apart("players", move || async_io::block_on(players.read())).await?
     }
 
-    /// Presses a button of the player of [session].
+    /// Presses a button of the player of [session]. A place is one in its song, so a player that's at another by now is left where
+    /// it is.
     pub async fn control(&self, session: &Session, action: Action) -> Result<(), Error> {
-        let (players, id) = (self.clone(), session.id.clone());
+        let (players, session) = (self.clone(), session.clone());
         apart("players", move || {
-            async_io::block_on(players.press(&id, action))
+            async_io::block_on(players.press(&session, action))
         })
         .await?
     }
@@ -63,7 +64,8 @@ impl Players {
             .collect())
     }
 
-    async fn press(&self, id: &str, action: Action) -> Result<(), Error> {
+    async fn press(&self, session: &Session, action: Action) -> Result<(), Error> {
+        let id = session.id.as_str();
         let player = lock(&self.read).player(id);
         let Some(player) = player else {
             return Err(Error::Failed(format!("{id} isn't a player")));
@@ -81,6 +83,10 @@ impl Players {
             Action::Next => player.TrySkipNextAsync(),
             Action::Previous => player.TrySkipPreviousAsync(),
             Action::Seek(position_ms) => {
+                let app = player.SourceAppUserModelId().map_err(failed)?.to_string();
+                self.session(id, &app, &player)
+                    .await?
+                    .or_moved_on(session)?;
                 let start = player
                     .GetTimelineProperties()
                     .and_then(|timeline| timeline.StartTime())
@@ -168,8 +174,9 @@ impl Players {
                 title: properties.Title()?.to_string(),
                 artist: properties.Artist()?.to_string(),
                 album: properties.AlbumTitle()?.to_string(),
-                // Windows has no place for a link, and players don't mark their ads.
+                // Windows has no place for a link or a track's name, and players don't mark their ads.
                 url: None,
+                track: None,
                 ad: false,
                 duration_ms: timeline.duration_ms(),
                 // One that says no speed plays at the usual one.
@@ -344,6 +351,15 @@ mod tests {
         );
         assert_eq!(press(Action::Next), "SystemMediaTransportControlsButton(6)");
         assert_eq!(press(Action::Seek(60_000)), format!("to {}", 60 * SECOND));
+        // A place in a song is no other's.
+        let before = Session {
+            title: "Song before".into(),
+            ..first.clone()
+        };
+        let moved = async_io::block_on(players.control(&before, Action::Seek(60_000)));
+        let why = format!("{} is at another song", first.id);
+        assert_eq!(moved, Err(Error::Failed(why)));
+        assert!(pressed.recv_timeout(Duration::from_secs(1)).is_err());
 
         let nobody = Session {
             id: "nobody".into(),

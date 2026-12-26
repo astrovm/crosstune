@@ -37,10 +37,10 @@ pub fn is_player(name: &str) -> bool {
     name.starts_with(PREFIX) && name != MIRROR
 }
 
-/// Whether a player that says [answer] is still at the song of [session].
-pub fn is_song_of(session: &Session, answer: &Answer) -> bool {
-    let (now, _) = read(session.id.clone(), answer);
-    now.session.title == session.title && now.session.artist == session.artist
+/// What the player [id] plays, by its [answer].
+pub fn session(id: &str, answer: &Answer) -> Session {
+    let (now, _) = read(id.to_string(), answer);
+    now.session
 }
 
 /// How to take a player to a place in its song.
@@ -57,10 +57,7 @@ pub enum Jump {
 pub fn jump(player: &Properties, position_ms: u64, at: Option<u64>) -> Option<Jump> {
     let micros = |ms: u64| i64::try_from(ms).ok()?.checked_mul(1000);
     let to = micros(position_ms)?;
-    let track = metadata(player, "mpris:trackid")
-        .and_then(text)
-        .filter(|id| *id != NO_TRACK);
-    if let Some(track) = track.and_then(|id| OwnedObjectPath::try_from(id).ok()) {
+    if let Some(track) = track(player).and_then(|id| OwnedObjectPath::try_from(id).ok()) {
         return Some(Jump::To(track, to));
     }
     Some(Jump::By(to - micros(at?)?))
@@ -229,7 +226,7 @@ fn read(name: String, answer: &Answer) -> (Playback, Said) {
             is_browser(&[identity, entry])
         };
 
-    let (title, artist, track) = (told("xesam:title"), artists(player), told("mpris:trackid"));
+    let (title, artist, track) = (told("xesam:title"), artists(player), track(player));
     let url = Some(told("xesam:url")).filter(|url| !url.is_empty());
     let status = player.get("PlaybackStatus").and_then(|status| text(status));
     let playing = status == Some("Playing");
@@ -243,7 +240,7 @@ fn read(name: String, answer: &Answer) -> (Playback, Said) {
         .and_then(|rate| number(rate))
         .filter(|rate| *rate > 0.0);
     let said = Said {
-        track: format!("{track}\n{title}\n{artist}"),
+        track: format!("{}\n{title}\n{artist}", track.unwrap_or_default()),
         playing,
         rate: speed.unwrap_or(1.0),
         position_ms: player
@@ -260,7 +257,7 @@ fn read(name: String, answer: &Answer) -> (Playback, Said) {
         position_ms: None,
         playing,
         speed,
-        ad: is_spotify_ad(&track) || url.as_deref().is_some_and(is_spotify_ad),
+        ad: track.is_some_and(is_spotify_ad) || url.as_deref().is_some_and(is_spotify_ad),
         can: Can {
             play: can(if playing { "CanPause" } else { "CanPlay" }),
             next: can("CanGoNext"),
@@ -271,6 +268,7 @@ fn read(name: String, answer: &Answer) -> (Playback, Said) {
         title,
         artist,
         url,
+        track: track.map(String::from),
     };
     let speaks_for = metadata(player, "kde:pid")
         .and_then(number)
@@ -283,6 +281,13 @@ fn read(name: String, answer: &Answer) -> (Playback, Said) {
         },
         said,
     )
+}
+
+/// What [player] calls its track, if it does.
+fn track(player: &Properties) -> Option<&str> {
+    metadata(player, "mpris:trackid")
+        .and_then(text)
+        .filter(|id| !id.is_empty() && *id != NO_TRACK)
 }
 
 /// The artists, a list by the specification and one name from some players.
@@ -443,6 +448,7 @@ pub mod tests {
                 artist: "Artist, Guest".into(),
                 album: "Album".into(),
                 url: Some("https://open.spotify.com/track/1".into()),
+                track: Some("/com/spotify/track/1".into()),
                 duration_ms: Some(200_000),
                 position_ms: Some(12_345),
                 playing: true,
@@ -456,6 +462,20 @@ pub mod tests {
                 },
             }
         );
+    }
+
+    #[test]
+    fn only_a_tracks_own_name_is_its_name() {
+        for (id, name) in [
+            (Variant::from("spotify:track:1"), Some("spotify:track:1")),
+            (ObjectPath::from_static_str_unchecked(NO_TRACK).into(), None),
+            ("".into(), None),
+            (1_i64.into(), None),
+        ] {
+            let said = track([("xesam:title", "Song".into()), ("mpris:trackid", id)]);
+            let player = with(spotify(), [("Metadata", said)]);
+            assert_eq!(one("a", answer("A", player)).track.as_deref(), name);
+        }
     }
 
     #[test]

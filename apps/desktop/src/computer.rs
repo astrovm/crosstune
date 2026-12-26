@@ -10,6 +10,7 @@ pub type SoFar = Box<dyn FnMut(Vec<i16>) + Send>;
 
 pub trait Computer: Send + Sync {
     fn sessions(&self) -> Waiting<'_, Result<Vec<Session>, Error>>;
+    /// Presses a button of the player of `session`. One that's at another song by now isn't moved, as a place in one is no other's.
     fn control<'a>(&'a self, session: &'a Session, action: Action) -> Waiting<'a, Result<(), Error>>;
     /// As much of the microphone as a song is named by. Dropped, it lets go of the microphone.
     fn listen(&self, so_far: SoFar) -> Waiting<'_, Result<Vec<i16>, Error>>;

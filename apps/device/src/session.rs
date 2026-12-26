@@ -1,5 +1,7 @@
 //! What a player says it plays, and what every desktop system's players have in common.
 
+use crate::Error;
+
 /// Something a player on this computer says it plays, as it says it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Session {
@@ -14,6 +16,8 @@ pub struct Session {
     pub album: String,
     /// The page or track playing, when the player says.
     pub url: Option<String>,
+    /// What the player calls its track, no other one's, when it says.
+    pub track: Option<String>,
     pub duration_ms: Option<u64>,
     /// Where it was when it was asked, None when it doesn't say.
     pub position_ms: Option<u64>,
@@ -23,6 +27,46 @@ pub struct Session {
     /// An ad the player marks as such.
     pub ad: bool,
     pub can: Can,
+}
+
+/// A length that's off by no more than this is the same one: a player can say it a little otherwise later on.
+const SAME_LENGTH_MS: u64 = 3_000;
+
+impl Session {
+    /// Whether this, what a player says now, is of the song it said [before]. It can say only later what it left out at first, but
+    /// two songs of one name are told apart by anything else it says of both.
+    pub fn is_still(&self, before: &Session) -> bool {
+        let named = |session: &Session| {
+            (
+                session.id.clone(),
+                session.title.clone(),
+                session.artist.clone(),
+                session.ad,
+            )
+        };
+        let album =
+            |session: &Session| Some(session.album.clone()).filter(|album| !album.is_empty());
+        let lengths = self.duration_ms.zip(before.duration_ms);
+        named(self) == named(before)
+            && can_be_same(album(self), album(before))
+            && can_be_same(self.track.as_ref(), before.track.as_ref())
+            && can_be_same(self.url.as_ref(), before.url.as_ref())
+            && lengths.is_none_or(|(now, before)| now.abs_diff(before) <= SAME_LENGTH_MS)
+    }
+
+    /// An error unless this, what its player says now, is of the song it said [before], as a place in one song is no other's.
+    pub(crate) fn or_moved_on(&self, before: &Session) -> Result<(), Error> {
+        if self.is_still(before) {
+            Ok(())
+        } else {
+            Err(Error::Failed(format!("{} is at another song", before.id)))
+        }
+    }
+}
+
+/// Whether two things said can be one: they're equal, or one isn't known.
+fn can_be_same<T: PartialEq>(one: Option<T>, other: Option<T>) -> bool {
+    one.zip(other).is_none_or(|(one, other)| one == other)
 }
 
 /// Which of the player's buttons work now.
@@ -90,6 +134,63 @@ pub fn is_spotify_ad(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_player_can_be_at_another_song_by_now() {
+        let song = Session {
+            id: "a".into(),
+            title: "Song".into(),
+            artist: "Artist".into(),
+            album: "Album".into(),
+            url: Some("https://a.b/1".into()),
+            track: Some("/1".into()),
+            duration_ms: Some(200_000),
+            ..Session::default()
+        };
+        let but = |change: fn(&mut Session)| {
+            let mut other = song.clone();
+            change(&mut other);
+            other
+        };
+        let same = [
+            song.clone(),
+            but(|now| now.duration_ms = Some(203_000)),
+            but(|now| now.duration_ms = Some(197_000)),
+            // It hasn't said all yet.
+            but(|now| now.duration_ms = None),
+            but(|now| now.album.clear()),
+            but(|now| now.url = None),
+            but(|now| now.track = None),
+            // Where it is in the song and what it's called tell no song apart.
+            but(|now| {
+                now.position_ms = Some(9);
+                now.playing = true;
+                now.app = "Player".into();
+            }),
+        ];
+        for now in &same {
+            assert!(now.is_still(&song) && song.is_still(now), "{now:?}");
+            assert_eq!(now.or_moved_on(&song), Ok(()));
+        }
+        let others = [
+            but(|now| now.id = "b".into()),
+            but(|now| now.title = "Other".into()),
+            but(|now| now.artist = "Other".into()),
+            but(|now| now.album = "Other".into()),
+            but(|now| now.url = Some("https://a.b/2".into())),
+            but(|now| now.track = Some("/2".into())),
+            but(|now| now.duration_ms = Some(203_001)),
+            but(|now| now.duration_ms = Some(196_999)),
+            but(|now| now.ad = true),
+        ];
+        for now in &others {
+            assert!(!now.is_still(&song) && !song.is_still(now), "{now:?}");
+            assert_eq!(
+                now.or_moved_on(&song),
+                Err(Error::Failed("a is at another song".into()))
+            );
+        }
+    }
 
     #[test]
     fn tells_browsers_by_any_of_their_names() {

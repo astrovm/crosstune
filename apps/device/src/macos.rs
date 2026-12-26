@@ -50,16 +50,23 @@ impl Players {
         scripted::sessions(answers)
     }
 
-    /// Presses a button of the player of [session].
+    /// Presses a button of the player of [session]. A place is one in its song, so a player that's at another by now is left where
+    /// it is. It asks on its own, also while a look is under way.
     pub async fn control(&self, session: &Session, action: Action) -> Result<(), Error> {
         let id = &session.id;
         let Some(player) = PLAYERS.iter().find(|player| player.id == id) else {
             return Err(Error::Failed(format!("{id} isn't a player")));
         };
-        let find = self.find;
+        let (find, session) = (self.find, session.clone());
         let press = apart("players", move || {
             autoreleasepool(|_| match find(player) {
-                Some(app) => press(&app, player, action),
+                Some(app) => {
+                    if let Action::Seek(_) = action {
+                        let now = scripted::session(player, ask(&app, player)?);
+                        now.unwrap_or_default().or_moved_on(&session)?;
+                    }
+                    press(&app, player, action)
+                }
                 None => Err(Error::Failed(format!("{} isn't running", player.app))),
             })
         });
@@ -518,6 +525,44 @@ mod tests {
         };
         assert_eq!(block_on(players.control(&music, Action::Next)), Ok(()));
         assert_eq!(turn.told(), ["hook Next"]);
+    }
+
+    #[test]
+    fn a_place_is_one_in_the_song_it_was_picked_in() {
+        let turn = player(&SONG);
+        let players = Players {
+            find: |_| Some(Descriptor::currentProcessDescriptor()),
+            ..Players::default()
+        };
+        let sessions = block_on(players.sessions()).unwrap();
+        let seek = |session: &Session| block_on(players.control(session, Action::Seek(60_500)));
+        // One that's asked what it plays meanwhile is moved all the same.
+        for busy in &players.busy {
+            busy.store(true, Ordering::Release);
+        }
+        for session in &sessions {
+            assert_eq!(seek(session), Ok(()));
+            assert_eq!(turn.told(), ["set pPos to 60.5"]);
+        }
+        let another = |id: &str| Err(Error::Failed(format!("{id} is at another song")));
+        let before = [
+            Session {
+                title: "Song before".into(),
+                ..sessions[0].clone()
+            },
+            // Of the same name, but another track.
+            Session {
+                url: Some("spotify:track:2".into()),
+                ..sessions[1].clone()
+            },
+        ];
+        for before in &before {
+            assert_eq!(seek(before), another(&before.id));
+        }
+        drop(turn);
+        let turn = player(&[("get pPlS", Value::State(b"kPSS"))]);
+        assert_eq!(seek(&sessions[0]), another("apple-music"));
+        assert_eq!(turn.told(), Vec::<String>::new());
     }
 
     #[test]

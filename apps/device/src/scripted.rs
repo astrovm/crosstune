@@ -77,6 +77,8 @@ pub fn session(player: &Scripted, told: Told) -> Option<Session> {
         artist: told.artist,
         album: told.album,
         url: told.url,
+        // Music has no name for it that's asked for, and Spotify's is in its link.
+        track: None,
         duration_ms,
         position_ms: told.position.map(|position| (position * 1000.0) as u64),
         playing: told.state == PLAYING,
@@ -151,6 +153,7 @@ mod tests {
             artist: "Artist".into(),
             album: "Album".into(),
             url: None,
+            track: None,
             duration_ms: Some(200_500),
             position_ms: Some(12_250),
             playing: true,
