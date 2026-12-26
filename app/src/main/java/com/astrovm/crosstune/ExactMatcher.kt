@@ -855,7 +855,7 @@ internal class ExactMatcher(
 
     private suspend fun spotifyCover(url: String): String? {
         val oEmbed = "https://open.spotify.com/oembed".toHttpUrl().newBuilder().addQueryParameter("url", url).build()
-        return fetchJson(oEmbed.toString()).optString("thumbnail_url").ifBlank { null }
+        return fetchJson(oEmbed.toString()).text("thumbnail_url").ifBlank { null }
     }
 
     /** Deezer's cover for the song, under any of its names. */
@@ -877,7 +877,7 @@ internal class ExactMatcher(
         return fetchJson(url.toString()).optJSONArray("results")?.objects()?.firstOrNull { result ->
             val name = SongNames.normalize(SongNames.withoutEditionTag(result.optString("trackName")))
             title.isNotEmpty() && name.startsWith(title) && sameArtist(metadata, result.optString("artistName"))
-        }?.let { it.optString("artworkUrl100").ifBlank { null }?.replace("100x100bb", "600x600bb") }
+        }?.let { it.text("artworkUrl100").ifBlank { null }?.replace("100x100bb", "600x600bb") }
     }
 
     private suspend fun deezerCoverNamed(metadata: MusicMetadata): String? {
@@ -890,7 +890,7 @@ internal class ExactMatcher(
             // "Song" by "A, B" is credited to just "A" on Deezer, so any one of the names will do. Being
             // inside a longer name won't: Adele Harley isn't Adele, and has a Hello of their own.
             title.isNotEmpty() && name.startsWith(title) && sameArtist(metadata, result.optJSONObject("artist")?.optString("name").orEmpty())
-        }?.optJSONObject("album")?.let { it.optString("cover_big").ifBlank { null } }
+        }?.optJSONObject("album")?.let { it.text("cover_big").ifBlank { null } }
     }
 
     /**
@@ -2928,8 +2928,7 @@ internal class ExactMatcher(
      */
     private fun requestedRecording(link: MusicMetadata): RequestedRecording {
         val named = requestedRecording(link.title)
-        val titledTake = saysLive(link.title) || Takes.saysAnotherTake(link.title) != null
-        val album = link.album?.takeIf { !titledTake } ?: return named
+        val album = link.album?.takeIf { !saysATake(link.title) } ?: return named
         val onAlbum = takesOf(album, link.title, link.artist) - Takes.looseTakes(link.title)
         val words = onAlbum.mapNotNull(SAID_OF_A_SONG::get).joinToString("")
         return RequestedRecording(named.live, named.part, named.title, named.arrangement, onAlbum, album + words)
@@ -2939,9 +2938,23 @@ internal class ExactMatcher(
     private fun titledAsTheAlbum(wanted: RequestedRecording, link: MusicMetadata, title: String): Boolean =
         wanted.onAlbum.isNotEmpty() && SongNames.sameVersion(title, link.title, wanted.album)
 
-    /** Whether a name or its album says a take the link's album does, when only that says one. */
-    private fun isTheAlbumsTake(wanted: RequestedRecording, name: String, album: String, artist: String): Boolean =
-        wanted.onAlbum.isEmpty() || wanted.onAlbum.any { namesTake(name, it) || it in takesOf(album, name, artist) }
+    /** Whether a title says it's a take, and not only its album. */
+    private fun saysATake(title: String): Boolean = saysLive(title) || Takes.saysAnotherTake(title) != null
+
+    /**
+     * Whether a name or its album says the takes the link's album does, when only that says some, and its album no more: not
+     * "Hits (Acoustic) (Instrumental)" for "Hits (Acoustic)", nor the other way. A name that says one itself may be on an album
+     * of others, as "Song (Live)" on "Song (Remix)" is.
+     */
+    private fun isTheAlbumsTake(wanted: RequestedRecording, name: String, album: String, artist: String): Boolean {
+        if (wanted.onAlbum.isEmpty()) return true
+        val theirs = takesOf(album, name, artist)
+        fun isSaid(take: Takes.Take) = namesTake(name, take) || take in theirs
+        val (concert, others) = wanted.onAlbum.partition { it in OF_A_CONCERT }
+        val more = theirs - wanted.onAlbum - OF_A_CONCERT
+        return (concert.isEmpty() || concert.any(::isSaid)) && others.all(::isSaid) &&
+            (saysATake(name) || Takes.looseTakes(name).containsAll(more))
+    }
 
     /** The takes only [link]'s album says its song is, so a store may name another recording by the same name. */
     private fun takesByItsAlbum(link: MusicMetadata): Set<Takes.Take> =
@@ -4022,8 +4035,8 @@ internal class ExactMatcher(
 
     /** Whether an album's tags, but for its edition, are all the [other]'s too: not "Hits (Studio Version)" for "Hits (Live)". */
     private fun saysNoMore(album: String, other: String): Boolean {
-        val named = SongNames.withoutEditionTag(album).trim()
-        return SongNames.normalize(other).contains(SongNames.normalize(named.removePrefix(SongNames.bareTitle(named))))
+        fun tags(name: String) = SongNames.normalize(name.trim().removePrefix(SongNames.bareTitle(name)))
+        return tags(other).contains(tags(SongNames.withoutEditionTag(album)))
     }
 
     private fun byTheArtist(metadata: MusicMetadata, artist: String, lengthMs: Long?): Boolean {
@@ -4365,6 +4378,9 @@ internal class ExactMatcher(
 
         /** How far a row's length, shown to the second, may be from the recording's, rounded either way. */
         private const val SHOWN_LENGTH_MS = 1_000L
+
+        /** The takes an unplugged concert is, whichever of them it says. */
+        private val OF_A_CONCERT = setOf(Takes.Take.LIVE, Takes.Take.ACOUSTIC)
 
         /**
          * How a song's name says a take that its album can say in other words: an unplugged concert is a live one, whichever it

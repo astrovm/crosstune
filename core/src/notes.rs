@@ -321,12 +321,12 @@ impl<'t> Notes<'t> {
     }
 }
 
-/// The words of a title in letters and digits, in order.
 /// A title's words in every script, without accents or case.
 pub(crate) fn written_words(title: &str) -> Vec<String> {
     unaccented(title).split(|letter| !is_name_letter(letter)).filter(|word| !word.is_empty()).map(str::to_string).collect()
 }
 
+/// The words of a title in ASCII letters and digits, in order.
 pub(crate) fn word_list(title: &str) -> Vec<String> {
     unaccented(title).split(|letter: char| !letter.is_ascii_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_string).collect()
 }

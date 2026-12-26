@@ -126,6 +126,10 @@ class LiveAlbumOnStoresTest {
         val deluxe = long.copy(album = "Hits (Live) [Deluxe]")
         assertEquals(both(1), onDeezer(deluxe, own.copy(album = "Hits (Deluxe) [2018 Remaster]")))
         assertEquals(both(null), onDeezer(deluxe, own.copy(album = "Hits (Studio)")))
+        // The name before the note is no note.
+        val sessions = long.copy(album = "Studio Sessions (Live)")
+        assertEquals(both(null), onDeezer(sessions, own.copy(album = "Studio Sessions (Studio)")))
+        assertEquals(both(1), onDeezer(sessions, own.copy(album = "Studio Sessions")))
         // One that says it's live is the link's, when it's as long.
         assertEquals(both(2), onDeezer(long, own, Kept(2, "Song (Live)", "Best", seconds = 245)))
         assertEquals(both(2), onDeezer(long, own, Kept(2, album = "Hits (Live)", seconds = 245)))
@@ -133,6 +137,25 @@ class LiveAlbumOnStoresTest {
         for (album in listOf("Hits (Instrumental)", "Hits (Acoustic)", "Hits (Unplugged)")) {
             assertEquals(album, both(null), onDeezer(long.copy(album = album), own))
         }
+    }
+
+    @Test
+    fun theSongOfAnAlbumOfTwoTakesIsBoth() {
+        val acoustic = Kept(1, album = "Hits (Acoustic)")
+        val both = Kept(2, album = "Hits (Acoustic) (Instrumental)")
+        val sung = studio.copy(album = acoustic.album)
+        val unsung = studio.copy(album = both.album)
+        assertEquals(everywhere(2), opened(unsung, acoustic, both))
+        assertEquals(everywhere(1), opened(sung, both, acoustic))
+        assertEquals(everywhere(null), opened(unsung, acoustic))
+        assertEquals(everywhere(null), opened(unsung, Kept(1, album = "Hits (Instrumental)")))
+        assertEquals(everywhere(null), opened(sung, both))
+        // Its name can say one of them.
+        assertEquals(everywhere(1), opened(unsung, Kept(1, "Song (Instrumental)", "Hits (Acoustic)")))
+        // A song is what its own name says, on an album of others too, and an album's word can be the song's.
+        assertEquals(everywhere(1), opened(live, Kept(1, "Song (Live)", "Song (Remix)")))
+        val piano = MusicMetadata("Piano Man", "Band", album = "Hits (Acoustic) (Piano)")
+        assertEquals(everywhere(1), opened(piano, Kept(1, piano.title, piano.album)))
     }
 
     /** Deezer has "Live in Harmony" only on an album of other songs. */

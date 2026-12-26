@@ -1137,8 +1137,12 @@ class ExactMatcherTest {
         assertTrue(fake.requestedUrls.last(), fake.requestedUrls.last().contains("country=AR"))
         // Neither having it, or a cover with no picture, is none.
         assertNull(runBlocking { matcher().cover(MusicMetadata("Linda Linda", "The Blue Hearts")) })
-        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "itunes.apple.com") """{"results":[{"trackName":"Linda Linda","artistName":"THE BLUE HEARTS","artworkUrl100":""}]}""" else "{}") }
-        assertNull(runBlocking { matcher().cover(MusicMetadata("Linda Linda", "The Blue Hearts")) })
+        for (none in listOf("\"\"", "null")) {
+            val apple = """{"results":[{"trackName":"Linda Linda","artistName":"THE BLUE HEARTS","artworkUrl100":$none}]}"""
+            val deezer = """{"data":[{"title":"Linda Linda","artist":{"name":"THE BLUE HEARTS"},"album":{"cover_big":$none}}]}"""
+            fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "itunes.apple.com") apple else deezer) }
+            assertNull(none, runBlocking { matcher().cover(MusicMetadata("Linda Linda", "The Blue Hearts")) })
+        }
         assertNull(runBlocking { matcher("").cover(MusicMetadata("Linda Linda", "The Blue Hearts")) })
     }
 
@@ -7990,7 +7994,7 @@ class ExactMatcherTest {
     @Test
     fun aCoverIsFoundByNameWhenSpotifyAnswersWithNothingUsable() {
         val deezer = """{"data":[{"title":"Song","artist":{"name":"The Band"},"album":{"cover_big":"https://cdn/song.jpg"}}]}"""
-        for (spotify in listOf("""{"thumbnail_url":""}""", """{"title":"no thumbnail"}""", "not json", "")) {
+        for (spotify in listOf("""{"thumbnail_url":""}""", """{"thumbnail_url":null}""", """{"title":"no thumbnail"}""", "not json", "")) {
             fake.handler = { request ->
                 if (request.url.host == "open.spotify.com") FakeSpotify.html(request, spotify) else FakeSpotify.html(request, deezer)
             }

@@ -372,6 +372,22 @@ mod tests {
         let deluxe = Song { album: Some("Hits (Live) [Deluxe]".to_string()), ..link.clone() };
         assert_eq!(found(&deluxe, &[on("Song", "Hits (Deluxe) [2018 Remaster]", 243)]), [0]);
         assert_eq!(found(&deluxe, &[on("Song", "Hits (Studio)", 243)]), NONE);
+        // An album can say two takes, and the song is both.
+        let both = "Hits (Acoustic) (Instrumental)";
+        for (wanted, kept, is_it) in [
+            (both, both, true),
+            (both, "Hits (Acoustic)", false),
+            (both, "Hits (Instrumental)", false),
+            ("Hits (Acoustic)", both, false),
+            ("Hits (Live)", "Hits (Live) (Instrumental)", false),
+        ] {
+            let link = Song { album: Some(wanted.to_string()), ..link.clone() };
+            assert_eq!(!found(&link, &[on("Song", kept, 243)]).is_empty(), is_it, "{wanted}, {kept}");
+        }
+        // The name before the note is no note.
+        let sessions = Song { album: Some("Studio Sessions (Live)".to_string()), ..link.clone() };
+        assert_eq!(found(&sessions, &[on("Song", "Studio Sessions (Studio)", 243)]), NONE);
+        assert_eq!(found(&sessions, &[on("Song", "Studio Sessions", 243)]), [0]);
         let by_another = json!({"title": "Song", "artist": {"name": "Other"}, "album": {"title": "Hits"}, "duration": 243});
         assert_eq!(found(&link, &[by_another]), NONE);
         // An instrumental may be as long as the sung song, a link may not say its length, and an album isn't on one.

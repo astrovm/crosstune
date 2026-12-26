@@ -25,6 +25,9 @@ const RELEASE_KINDS: [&str; 2] = [" - single", " - ep"];
 const NEUTRAL_NOTES: [&str; 4] = ["mono", "stereo", "original", "album version"];
 const REMASTERS: [&str; 4] = ["remaster", "remastered", "remasterizado", "remasterizada"];
 
+/// The takes an unplugged concert is, whichever of them it says.
+const OF_A_CONCERT: [Take; 2] = [Take::Live, Take::Acoustic];
+
 /// How a song's name says a take that its album can say in other words: an unplugged concert is a live one, whichever it says,
 /// and "(Instrumentals)" are each an "(Instrumental)".
 const SAID_OF_A_SONG: [(Take, &str); 4] = [
@@ -310,9 +313,16 @@ pub(super) fn is_on_its_unmarked_album(song: &Song, name: &str, album: &str, art
 
 /// Whether an album's tags, but for its edition, are all the `other`'s too: not "Hits (Studio Version)" for "Hits (Live)".
 fn says_no_more(album: &str, other: &str) -> bool {
-    let named = without_edition_tag(album);
-    let (named, bare) = (trim(&named), bare_title(&named));
-    normalize(other).contains(&normalize(named.strip_prefix(bare.as_str()).unwrap_or(named)))
+    let tags = |name: &str| {
+        let (name, bare) = (trim(name), bare_title(name));
+        normalize(name.strip_prefix(bare.as_str()).unwrap_or(name))
+    };
+    tags(other).contains(&tags(&without_edition_tag(album)))
+}
+
+/// Whether a title says it's a take, and not only its album.
+fn says_a_take(title: &str) -> bool {
+    says_live(title) || says_another(title).is_some()
 }
 
 /// The takes of a title that says it's live and something else too.
@@ -331,8 +341,7 @@ impl Recording {
     /// name, as in "Piano Man", only says the take it names.
     pub(super) fn of_link(song: &Song) -> Self {
         let named = Self::of(&song.title);
-        let is_titled_a_take = says_live(&song.title) || says_another(&song.title).is_some();
-        let Some(album) = song.album.as_ref().filter(|_| !is_titled_a_take) else { return named };
+        let Some(album) = song.album.as_ref().filter(|_| !says_a_take(&song.title)) else { return named };
         let said = loose(&song.title);
         let on_album: BTreeSet<Take> = takes_of_album(album, &song.title, &song.artist).difference(&said).copied().collect();
         let words = on_album.iter().filter_map(|take| Some(SAID_OF_A_SONG.iter().find(|(said, _)| said == take)?.1));
@@ -350,10 +359,20 @@ impl Recording {
         !self.on_album.is_empty() && same_version(title, &song.title, &self.album)
     }
 
-    /// Whether a name or its album says a take the link's album does, when only that says one.
+    /// Whether a name or its album says the takes the link's album does, when only that says some, and its album no more: not
+    /// "Hits (Acoustic) (Instrumental)" for "Hits (Acoustic)", nor the other way. A name that says one itself may be on an album
+    /// of others, as "Song (Live)" on "Song (Remix)" is.
     fn is_the_albums_take(&self, name: &str, album: &str, artist: &str) -> bool {
-        let is_said = |take: &Take| names_take(name, *take) || takes_of_album(album, name, artist).contains(take);
-        self.on_album.is_empty() || self.on_album.iter().any(is_said)
+        if self.on_album.is_empty() {
+            return true;
+        }
+        let theirs = takes_of_album(album, name, artist);
+        let is_said = |take: &&Take| names_take(name, **take) || theirs.contains(take);
+        let (concert, others): (Vec<&Take>, Vec<&Take>) = self.on_album.iter().partition(|take| OF_A_CONCERT.contains(take));
+        let mut more = theirs.difference(&self.on_album).filter(|take| !OF_A_CONCERT.contains(take));
+        (concert.is_empty() || concert.iter().any(is_said))
+            && others.iter().all(is_said)
+            && (says_a_take(name) || more.all(|take| loose(name).contains(take)))
     }
 
     /// Whether a name and its album say no new performance the link doesn't.
