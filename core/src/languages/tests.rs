@@ -103,9 +103,14 @@ fn chinese_is_told_by_how_its_written() {
     // Told how it's written, that's how.
     assert_eq!(told("zh-Hant", 0.99, "我们").as_deref(), Some("zh-TW"));
     assert_eq!(told("zh-Hans", 0.99, "我們").as_deref(), Some("zh-CN"));
-    // As where it's spoken does.
-    assert_eq!(told("zh-CN", 0.99, "我們").as_deref(), Some("zh-CN"));
-    assert_eq!(told("zh-TW", 0.99, "我们").as_deref(), Some("zh-TW"));
+    // As where it's spoken does, unless both are told. It's spoken elsewhere too.
+    for tag in ["zh-CN", "zh-SG", "zh-Hans-TW"] {
+        assert_eq!(told(tag, 0.99, "我們").as_deref(), Some("zh-CN"), "{tag}");
+    }
+    for tag in ["zh-TW", "zh-HK", "zh-MO", "zh-Hant-CN"] {
+        assert_eq!(told(tag, 0.99, "我们").as_deref(), Some("zh-TW"), "{tag}");
+    }
+    assert_eq!(told("zh-MY", 0.99, "我們").as_deref(), Some("zh-TW"));
     // "I miss you" is written the same in both: the reader's own, and simplified for anyone else.
     let chinese = Device::telling("zh", 0.99);
     for (target, taken) in [("zh-TW", "zh-TW"), ("zh-CN", "zh-CN"), ("es-AR", "zh-CN")] {

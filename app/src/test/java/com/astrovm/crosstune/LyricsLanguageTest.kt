@@ -91,6 +91,11 @@ class LyricsLanguageTest {
         // Told how it's written, that's how.
         assertEquals("zh-TW", language { told("zh-Hant" to 0.95f) }.of(listOf("我们")))
         assertEquals("zh-CN", language { told("zh-Hans" to 0.95f) }.of(listOf("我們")))
+        // As where it's spoken does, unless both are told.
+        for (tag in listOf("zh-CN", "zh-SG", "zh-Hans-TW")) assertEquals(tag, "zh-CN", language { told(tag to 0.95f) }.of(listOf("我們")))
+        for (tag in listOf("zh-TW", "zh-HK", "zh-MO", "zh-Hant-CN")) assertEquals(tag, "zh-TW", language { told(tag to 0.95f) }.of(listOf("我们")))
+        // It's spoken elsewhere too.
+        assertEquals("zh-TW", language { told("zh-MY" to 0.95f) }.of(listOf("我們")))
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import android.content.Context
+import android.icu.util.ULocale
 import android.os.Build
 import android.view.textclassifier.TextClassificationManager
 import android.view.textclassifier.TextClassifier
@@ -34,7 +35,7 @@ internal class AndroidLyricsLanguage(
                 val told = (classifier() ?: return@withContext null).detectLanguage(TextLanguage.Request.Builder(text).build())
                 if (told.localeHypothesisCount == 0) return@withContext null
                 val locale = told.getLocale(0)
-                tagOf(locale.language, locale.script, text).takeIf { it.isNotEmpty() && told.getConfidenceScore(locale) >= SURE }
+                tagOf(locale, text).takeIf { it.isNotEmpty() && told.getConfidenceScore(locale) >= SURE }
             } catch (_: RuntimeException) {
                 null
             }
@@ -49,12 +50,21 @@ internal class AndroidLyricsLanguage(
 }
 
 /**
- * [language], written in [script] when told, as [AppLanguage.untranslatedTags] has it: by the code
- * [AppLanguage.codeOf] gives it, and Chinese by how [text] is written.
+ * The language of [locale] as [AppLanguage.untranslatedTags] has it: by the code [AppLanguage.codeOf] gives it, and
+ * Chinese by how it's told to be written, or where it's spoken, or else by how [text] is written.
  */
-internal fun tagOf(language: String, script: String, text: String): String =
-    if (language != "zh") AppLanguage.codeOf(language)
-    else if (script == "Hant" || script.isEmpty() && traditional(text)) "zh-TW" else "zh-CN"
+internal fun tagOf(locale: ULocale, text: String): String = when {
+    locale.language != "zh" -> AppLanguage.codeOf(locale.language)
+    locale.script == "Hant" -> "zh-TW"
+    locale.script == "Hans" -> "zh-CN"
+    locale.country in TRADITIONAL_IN -> "zh-TW"
+    locale.country in SIMPLIFIED_IN -> "zh-CN"
+    else -> if (traditional(text)) "zh-TW" else "zh-CN"
+}
+
+/** Where Chinese is written in traditional characters, and in simplified ones. */
+private val TRADITIONAL_IN = setOf("TW", "HK", "MO")
+private val SIMPLIFIED_IN = setOf("CN", "SG")
 
 /** Whether [line] has words to translate, or to tell its language by. */
 internal fun hasWords(line: String): Boolean = line.codePoints().anyMatch(Character::isLetter)
