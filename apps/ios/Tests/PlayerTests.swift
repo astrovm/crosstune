@@ -130,4 +130,30 @@ final class PlayerTests: XCTestCase {
     XCTAssertEqual(world.player.pressed, ["seek 76.0"])
     XCTAssertEqual(words.lit?.line, 9)
   }
+
+  func testASongThatsOverIsNotMoved() async throws {
+    let world = World(track: .tune)
+    let player = world.app.player
+    player.look()
+    let song = try XCTUnwrap(player.playing?.song)
+    let words = try XCTUnwrap(player.words)
+    await until("its words") { !words.lines.isEmpty }
+    // The player went on to the next one, and nobody has looked yet.
+    world.player.track = Track(title: "Other", artist: "Singer", album: "Record", duration: 200)
+    words.play(from: words.lines[9])
+    player.seek(toMs: 90_000, in: song)
+    XCTAssertEqual(world.player.pressed, [])
+    XCTAssertEqual(player.playing?.song.title, "Other")
+    world.player.track = nil
+    player.seek(toMs: 90_000, in: song)
+    XCTAssertEqual(world.player.pressed, [])
+    world.player.track = .tune
+    player.seek(toMs: 90_000, in: song)
+    XCTAssertEqual(world.player.pressed, ["seek 90.0"])
+    XCTAssertEqual(player.positionMs, 90_000)
+    // It's the same song when the player says something else of it.
+    world.player.track = Track(title: "Tune", artist: "Singer", album: "Best of", duration: 200.4)
+    player.seek(toMs: 60_000, in: song)
+    XCTAssertEqual(world.player.pressed, ["seek 90.0", "seek 60.0"])
+  }
 }

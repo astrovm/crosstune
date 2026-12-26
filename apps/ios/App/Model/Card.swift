@@ -53,6 +53,11 @@ final class Card: ObservableObject {
     }
   }
 
+  /// No longer opens by itself, as something else was picked.
+  func stay() {
+    opens = false
+  }
+
   /// Ends all it waits for, once nobody sees it any more.
   func close() {
     looking?.cancel()

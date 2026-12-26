@@ -50,7 +50,7 @@ final class Player: ObservableObject {
     cover = nil
     words?.close()
     words = now.map { now in
-      SongWords(song: now.song, tools: tools, following: nil) { [weak self] position in self?.press(.seek(toMs: position)) }
+      SongWords(song: now.song, tools: tools, following: nil) { [weak self] position in self?.seek(toMs: position, in: now.song) }
     }
     guard let song = now?.song else { return }
     covering = Task {
@@ -74,6 +74,13 @@ final class Player: ObservableObject {
     }
     words?.follow(following)
     tools.music.press(action)
+  }
+
+  /// Plays a song from another place in it, unless something else plays by now. The Music app can say its album or its length a
+  /// little later.
+  func seek(toMs position: UInt64, in song: Song) {
+    look()
+    if let playing, isSameRecording(one: playing.song, other: song) { press(.seek(toMs: position)) }
   }
 
   /// Where in the song it is now.

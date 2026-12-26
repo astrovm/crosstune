@@ -43,10 +43,13 @@ final class HandClock: AppClock {
   }
 }
 
-/// Lets everything that's ready be done.
+/// Lets everything that's ready be done. What another thread hands over, on a busy computer, needs a moment too.
 @MainActor
 func settle() async {
-  for _ in 1...20 { await Task.yield() }
+  for _ in 1...3 {
+    for _ in 1...20 { await Task.yield() }
+    try? await Task.sleep(for: .milliseconds(1))
+  }
 }
 
 /// Waits until something is so, and fails when it never is.

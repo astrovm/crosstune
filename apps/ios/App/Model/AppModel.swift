@@ -142,6 +142,7 @@ final class AppModel: ObservableObject {
   // MARK: Cards
 
   private func show(_ item: Resolved, heard: Place? = nil, opens: Bool = false) {
+    if case .card(let under) = pages.last { under.stay() }
     pages.append(.card(Card(item: item, heard: heard, opens: opens, tools: tools)))
   }
 

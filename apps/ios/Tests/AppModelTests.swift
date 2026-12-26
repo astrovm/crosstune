@@ -96,6 +96,24 @@ final class AppModelTests: XCTestCase {
     XCTAssertTrue(world.card === album)
   }
 
+  func testAnAlbumDoesNotOpenOverASongPickedFromIt() async throws {
+    let world = World(settings: deezer)
+    await world.find(PretendWeb.album)
+    let album = try await world.openedCard()
+    // As it would once it's found.
+    album.move(to: .deezer)
+    album.open(in: .deezer)
+    XCTAssertTrue(album.opens)
+    world.app.show(album.item.song.tracks[1])
+    XCTAssertFalse(album.opens)
+    await until("it's found") { album.opening != nil }
+    XCTAssertEqual(world.hands.opened, [])
+    // It still opens when it's asked for.
+    world.app.pages.removeLast()
+    album.open(in: .deezer)
+    XCTAssertEqual(world.hands.opened, [PretendWeb.album])
+  }
+
   func testALinkFromOutsidePlaysWhereItsChosen() async throws {
     let address = try XCTUnwrap(OpenLink.address(for: PretendWeb.link))
     let world = World(settings: deezer)
@@ -335,6 +353,12 @@ final class AppModelTests: XCTestCase {
     world.app.player.look()
     world.app.showWords(of: card)
     XCTAssertEqual(world.words?.song.title, "Song")
+    // Nor does a singer's line up with what's played without one.
+    world.app.showNothing()
+    world.player.track = Track(title: "Song", artist: "Band", album: "Album (Instrumentals)", duration: 200)
+    world.app.player.look()
+    world.app.showWords(of: card)
+    XCTAssertEqual(world.words?.song.album, "Album")
     world.player.track = Track(title: "Song", artist: "Band", album: "Album", duration: 202)
     world.app.player.look()
     world.app.showWords(of: card)
