@@ -102,6 +102,7 @@ class Verify(unittest.TestCase):
 
     def test_incomplete_panel(self):
         for panel in ["", PANEL.replace(WORDS, AD_STEP), PANEL.replace(AD_STEP, WORDS), PANEL.replace("2 states", "3 states"),
+                      PANEL.replace("2 states", "1 states"), WORDS + "\n" + PANEL.replace("2 states", "3 states"),
                       PANEL.replace("OK: 2 states", ""), PANEL.replace(WORDS, WORDS + " more")]:
             with self.subTest(panel=panel), self.assertRaisesRegex(SystemExit, "^Missing or inconsistent panel steps$"):
                 self.panel(panel=panel)
