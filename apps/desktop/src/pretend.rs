@@ -4,9 +4,11 @@ use crate::computer::Computer;
 use crosstune_core::kept::Shelf;
 use crosstune_core::web_access::{Answer, Outside, Request, Trouble, Waiting};
 use crosstune_device::{Action, Error, Session};
+use gpui_kit::BackgroundExecutor;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// Waits for what needs no one else.
 pub fn wait<T>(future: impl Future<Output = T>) -> T {
@@ -21,12 +23,14 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Pretend {
     answers: Vec<(String, String)>,
     offline: Mutex<bool>,
+    /// Whose clock it waits by.
+    clock: BackgroundExecutor,
 }
 
 impl Pretend {
-    pub fn answering(answers: &[(&str, &str)]) -> Arc<Self> {
+    pub fn answering(clock: BackgroundExecutor, answers: &[(&str, &str)]) -> Self {
         let answers = answers.iter().map(|(at, answer)| (at.to_string(), answer.to_string())).collect();
-        Arc::new(Self { answers, offline: Mutex::default() })
+        Self { answers, offline: Mutex::default(), clock }
     }
 
     pub fn go_offline(&self, offline: bool) {
@@ -43,9 +47,8 @@ impl Outside for Pretend {
         Box::pin(std::future::ready(if is_offline { Err(Trouble::Network) } else { Ok(answer) }))
     }
 
-    /// Everything answers at once, so nothing is ever waited for.
-    fn sleep(&self, _: u64) -> Waiting<'_, ()> {
-        Box::pin(std::future::pending())
+    fn sleep(&self, ms: u64) -> Waiting<'_, ()> {
+        Box::pin(self.clock.timer(Duration::from_millis(ms)))
     }
 
     fn now_ms(&self) -> u64 {
@@ -88,6 +91,13 @@ pub struct Desk {
 impl Desk {
     pub fn plays(&self, sessions: Vec<Session>) {
         *lock(&self.sessions) = sessions;
+    }
+
+    /// Lets what plays play on.
+    pub fn plays_on(&self, span: Duration) {
+        for session in lock(&self.sessions).iter_mut().filter(|session| session.playing) {
+            session.position_ms = session.position_ms.map(|position| position + span.as_millis() as u64);
+        }
     }
 
     pub fn hears(&self, sound: Result<Vec<i16>, Error>) {

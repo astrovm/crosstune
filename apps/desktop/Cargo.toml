@@ -1,6 +1,6 @@
 [package]
 name = "crosstune"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-only"
@@ -26,10 +26,31 @@ ureq = { version = "3.6.0", default-features = false, features = ["brotli", "cha
 uuid = { version = "1.30.0", features = ["v4"] }
 
 [build-dependencies]
+embed-resource = "3.0.12"
 roxmltree = "0.21.3"
 
 [dev-dependencies]
 gpui-kit = { version = "1.1.0", features = ["test-support"] }
+
+[package.metadata.deb]
+name = "crosstune"
+maintainer = "astrovm <5521045+astrovm@users.noreply.github.com>"
+copyright = "astrovm"
+section = "sound"
+priority = "optional"
+extended-description = """\
+Paste a link from any music service and open the same song, album, artist or
+playlist in yours. Follow the lyrics of what plays on this computer, with a
+translation and in Latin letters. Find a song by its name, or name one that
+plays nearby."""
+depends = "$auto"
+recommends = "mesa-vulkan-drivers | libvulkan1, xdg-desktop-portal"
+assets = [
+  ["target/release/crosstune", "usr/bin/", "755"],
+  ["package/linux/cc.crosstune.Crosstune.desktop", "usr/share/applications/", "644"],
+  ["package/linux/cc.crosstune.Crosstune.metainfo.xml", "usr/share/metainfo/", "644"],
+  ["icons/icon.png", "usr/share/icons/hicolor/512x512/apps/cc.crosstune.Crosstune.png", "644"],
+]
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -25,24 +25,7 @@ impl Language {
 
     /// What it calls itself.
     pub fn own_name(self) -> &'static str {
-        match self.tag() {
-            "de" => "Deutsch",
-            "es" => "Español",
-            "fr" => "Français",
-            "hi" => "हिन्दी",
-            "id" => "Bahasa Indonesia",
-            "it" => "Italiano",
-            "ja" => "日本語",
-            "ko" => "한국어",
-            "nl" => "Nederlands",
-            "pl" => "Polski",
-            "pt" | "pt-BR" => "Português",
-            "ru" => "Русский",
-            "tr" => "Türkçe",
-            "zh-CN" => "简体中文",
-            "zh-TW" => "繁體中文",
-            _ => "English",
-        }
+        own_name(self.tag())
     }
 
     fn exactly(tag: &str) -> Option<Self> {
@@ -76,6 +59,37 @@ impl Language {
     pub fn say_with(self, text: Phrase, values: &[&str]) -> String {
         let said = self.say(text).to_string();
         (1..).zip(values).fold(said, |said, (place, value)| said.replace(&format!("%{place}$s"), value))
+    }
+}
+
+/// What a language calls itself, with where it's spoken when the tag says so.
+pub fn own_name(tag: &str) -> &'static str {
+    match tag {
+        "de" => "Deutsch",
+        "en-GB" => "English (United Kingdom)",
+        "en-US" => "English (United States)",
+        "es" => "Español",
+        "es-AR" => "Español (Argentina)",
+        "es-ES" => "Español (España)",
+        "es-MX" => "Español (México)",
+        "fr" => "Français",
+        "fr-CA" => "Français (Canada)",
+        "fr-FR" => "Français (France)",
+        "hi" => "हिन्दी",
+        "id" => "Bahasa Indonesia",
+        "it" => "Italiano",
+        "ja" => "日本語",
+        "ko" => "한국어",
+        "nl" => "Nederlands",
+        "pl" => "Polski",
+        "pt" => "Português",
+        "pt-BR" => "Português (Brasil)",
+        "pt-PT" => "Português (Portugal)",
+        "ru" => "Русский",
+        "tr" => "Türkçe",
+        "zh-CN" => "简体中文",
+        "zh-TW" => "繁體中文",
+        _ => "English",
     }
 }
 

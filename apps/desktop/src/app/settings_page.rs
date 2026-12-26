@@ -1,18 +1,24 @@
 //! The settings.
 
 use super::Crosstune;
-use crate::settings::{Color, LinkOpens, Look, NotFound, Settings};
-use crate::texts::{Language, Phrase};
+use crate::settings::{Color, LARGEST_WORDS, LinkOpens, Look, NotFound, SMALLEST_WORDS, Settings};
+use crate::texts::{Language, Phrase, own_name};
+use crosstune_core::languages::TRANSLATED_INTO;
 use crosstune_core::services::Service;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, Sizable};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::rc::Rc;
 
+/// The licences of all in the app, or nothing in one that isn't packed.
+const LICENSES: &str = include_str!(concat!(env!("OUT_DIR"), "/licenses.html"));
 const PRIVACY: &str = "https://crosstune.cc/privacy/";
 const CODE: &str = "https://github.com/astrovm/crosstune";
+
+const WORDS_SCALES: [f32; 6] = [SMALLEST_WORDS, 0.8, 1., 1.25, 1.5, LARGEST_WORDS];
 
 /// One thing to choose, and what choosing it changes.
 type Choice = (String, bool, Rc<dyn Fn(&mut Settings)>);
@@ -57,6 +63,17 @@ impl Crosstune {
             let is_now = now.language.as_deref() == Some(one.tag());
             choice(one.own_name(), is_now, move |settings| settings.language = Some(one.tag().to_string()))
         }));
+        let mut targets = vec![choice(self.text(Phrase::TranslateIntoAppLanguage), now.translate_into.is_none(), |settings| {
+            settings.translate_into = None
+        })];
+        targets.extend(TRANSLATED_INTO.map(|one| {
+            let is_now = now.translate_into.as_deref() == Some(one);
+            choice(own_name(one), is_now, move |settings| settings.translate_into = Some(one.to_string()))
+        }));
+        let sizes = WORDS_SCALES.map(|one| {
+            let is_now = (now.words_scale - one).abs() < 0.01;
+            choice(format!("{:.0}%", one * 100.), is_now, move |settings| settings.words_scale = one)
+        });
         div()
             .id("settings-page")
             .flex_1()
@@ -70,6 +87,8 @@ impl Crosstune {
             .child(self.setting("look", Phrase::SettingTheme, looks.into(), cx))
             .child(self.setting("color", Phrase::SettingColor, colors.into(), cx))
             .child(self.setting("language", Phrase::SettingLanguage, languages, cx))
+            .child(self.setting("translate-into", Phrase::SettingTranslateInto, targets, cx))
+            .child(self.setting("words-size", Phrase::LyricsWordsSize, sizes.into(), cx))
             .child(
                 div()
                     .flex()
@@ -81,8 +100,21 @@ impl Crosstune {
                     .text_color(cx.theme().muted_foreground)
                     .child(format!("{} {}", self.text(Phrase::SettingsVersion), env!("CARGO_PKG_VERSION")))
                     .child(leads_to("privacy", self.text(Phrase::PrivacyPolicy), PRIVACY))
+                    .when(!LICENSES.is_empty(), |row| {
+                        let licenses = Button::new("licenses").link().small().label(self.text(Phrase::SettingsLicenses));
+                        row.child(licenses.on_click(cx.listener(|this, _, _, cx| this.show_licenses(cx))))
+                    })
                     .child(leads_to("code", "GitHub", CODE)),
             )
+    }
+
+    /// Opens the licences in the person's browser, from a file.
+    fn show_licenses(&self, cx: &mut Context<Self>) {
+        let file = self.tools.folder.join("licenses.html");
+        match std::fs::create_dir_all(&self.tools.folder).and_then(|()| std::fs::write(&file, LICENSES)) {
+            Ok(()) => cx.open_with_system(&file),
+            Err(error) => eprintln!("the licenses couldn't be shown: {error}"),
+        }
     }
 
     /// A setting by its name, with a menu of what it can be.

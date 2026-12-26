@@ -4,7 +4,7 @@ use gpui_kit::assets::{Assets, icon_assets};
 use gpui_kit::{AssetSource, Result, SharedString};
 use std::borrow::Cow;
 
-icon_assets!(Added, [AudioLines, Music, SearchX, SkipBack, SkipForward, Square]);
+icon_assets!(Added, [AudioLines, Languages, MicVocal, Music, RotateCcw, SearchX, SkipBack, SkipForward, Square, X]);
 
 pub struct Icons;
 

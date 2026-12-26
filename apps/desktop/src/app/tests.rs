@@ -1,6 +1,7 @@
 //! The window as it's used: typed in, clicked, and read by what each part says it is.
 
 use super::*;
+use crate::finder::finder;
 use crate::pretend::{Desk, Folder, Paper, Pretend};
 use crosstune_device::{Can, Session};
 use gpui_kit::base::Root;
@@ -13,6 +14,14 @@ const SONG: &str = r#"{"id":3135556,"title":"Song","duration":200,"link":"https:
 const LINK: &str = "https://www.deezer.com/track/3135556";
 const ALBUM: &str = r#"{"id":7,"title":"Album","artist":{"id":1,"name":"Band"},"nb_tracks":2,"tracks":{"data":[
     {"id":3135556,"title":"Song","duration":200,"artist":{"name":"Band"}},{"id":8,"title":"Other","duration":100,"artist":{"name":"Band"}}]}}"#;
+
+/// The words of the song that plays, a line every two seconds from 40 seconds in.
+fn tune() -> String {
+    let words = ["Привет, мир", "Это моя песня", "Всё хорошо"];
+    let lines = (0..60).map(|at| format!("[{:02}:{:02}.00] {}", (40 + at * 2) / 60, (40 + at * 2) % 60, words[at % 3]));
+    let copy = |timed: &str| format!(r#"[{{"trackName":"Tune","artistName":"Singer","duration":200,"syncedLyrics":"{timed}"}}]"#);
+    copy(&lines.collect::<Vec<_>>().join("\\n"))
+}
 
 /// The app in a window, and all there is around it.
 struct App {
@@ -28,19 +37,34 @@ impl App {
     fn open(name: &str, settings: &str, cx: &mut TestAppContext) -> Self {
         cx.update(gpui_kit::init);
         let search = format!(r#"{{"data":[{SONG}]}}"#);
-        let web = Pretend::answering(&[
-            ("api.deezer.com/track/3135556", SONG),
-            ("api.deezer.com/album/7", ALBUM),
-            ("api.deezer.com/search/track", &search),
-            ("amp.shazam.com", r#"{"track":{"title":"Heard","subtitle":"Singer"}}"#),
-        ]);
+        let web = Pretend::answering(
+            cx.executor(),
+            &[
+                ("api.deezer.com/track/3135556", SONG),
+                ("api.deezer.com/album/7", ALBUM),
+                ("api.deezer.com/search/track", &search),
+                ("amp.shazam.com", r#"{"matches":[{"id":"1","offset":10.0}],"track":{"title":"Heard","subtitle":"Singer"}}"#),
+                ("api.github.com/repos/astrovm/crosstune/", r#"[{"ref":"refs/tags/desktop-99.0.0"}]"#),
+                ("lrclib.net/api/search?track_name=Tune", &tune()),
+                (
+                    "lrclib.net/api/search?track_name=Heard",
+                    r#"[{"trackName":"Heard","artistName":"Singer","syncedLyrics":"[00:09.00] One line\n[00:12.00] Another line"}]"#,
+                ),
+                ("lrclib.net/api/search", "[]"),
+                ("translate_a/t", r#"[["Hello, world","ru"],["This is my song","ru"],["All is well","ru"]]"#),
+            ],
+        );
+        let web = Arc::new(web);
         let folder = Folder::new(name);
         let (desk, paper) = (Arc::new(Desk::default()), Arc::new(Paper::default()));
         paper.write(settings);
         let tools = Tools {
-            finder: Arc::new(Finder::new(web.clone(), folder.path(), "US")),
+            finder: Arc::new(finder(web.clone(), folder.path(), "US")),
             computer: desk.clone(),
             settings: paper.clone(),
+            outside: web.clone(),
+            updates: Arc::new(Paper::default()),
+            folder: folder.path().to_path_buf(),
             locales: vec!["en-US".to_string()],
         };
         let mut app = None;
@@ -110,6 +134,33 @@ impl App {
         })
     }
 
+    /// What a line of the words says, and whether it's the one being sung.
+    fn line(&self, at: usize, cx: &mut TestAppContext) -> Option<(String, bool)> {
+        self.on(cx, |window, _| {
+            let line = window.try_find(("line", at))?;
+            Some((line.label()?.to_string(), line.selected() == Some(true)))
+        })
+    }
+
+    /// The line being sung.
+    fn lit(&self, cx: &mut TestAppContext) -> Option<usize> {
+        (0..60).find(|at| self.line(*at, cx).is_some_and(|(_, is_lit)| is_lit))
+    }
+
+    fn top_of(&self, at: usize, cx: &mut TestAppContext) -> Pixels {
+        self.on(cx, |window, _| window.find(("line", at)).bounds().top())
+    }
+
+    /// Lets a while go by, drawing as it does.
+    fn pass(&self, span: Duration, cx: &mut TestAppContext) {
+        for _ in 0..span.as_millis() / 100 {
+            let step = Duration::from_millis(100);
+            self.desk.plays_on(step);
+            cx.executor().advance_clock(step);
+            self.settle(cx);
+        }
+    }
+
     fn kept(&self) -> String {
         self.settings.read().unwrap_or_default()
     }
@@ -126,6 +177,11 @@ fn session(playing: bool) -> Session {
         can: Can { play: true, next: true, previous: false, seek: true },
         ..Session::default()
     }
+}
+
+/// Ten seconds of a sound.
+fn tone() -> Vec<i16> {
+    (0..160_000).map(|at| ((f64::from(at) * 0.3).sin() * 8000.) as i16).collect()
 }
 
 #[gpui_kit::test]
@@ -298,8 +354,7 @@ fn a_song_is_named_by_its_sound(cx: &mut TestAppContext) {
     assert_eq!(app.says("listen", cx).as_deref(), Some("Stop listening"));
     app.click("listen", cx);
     assert_eq!(app.says("listen", cx).as_deref(), Some("Recognize a song"));
-    let sound: Vec<i16> = (0..160_000).map(|at| (f64::from(at) * 0.3).sin().mul_add(8000., 0.) as i16).collect();
-    app.desk.hears(Ok(sound));
+    app.desk.hears(Ok(tone()));
     app.click("listen", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Heard"));
     app.desk.hears(Err(Error::MicrophoneDenied));
@@ -324,6 +379,8 @@ fn settings_are_chosen_and_kept(cx: &mut TestAppContext) {
         ("not-found", "Search anyway", "When a song isn't found: Search anyway"),
         ("look", "Dark", "Theme: Dark"),
         ("color", "Ocean", "Color: Ocean"),
+        ("translate-into", "Português (Brasil)", "Translate into: Português (Brasil)"),
+        ("words-size", "150%", "Words size: 150%"),
         ("language", "Español", "Idioma: Español"),
     ] {
         app.click(setting, cx);
@@ -338,4 +395,107 @@ fn settings_are_chosen_and_kept(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url().as_deref(), Some("https://crosstune.cc/privacy/"));
     app.click("back", cx);
     assert!(app.says("find", cx).is_some());
+}
+
+#[gpui_kit::test]
+fn the_words_follow_what_plays(cx: &mut TestAppContext) {
+    let app = App::open("words", "", cx);
+    app.desk.plays(vec![session(true)]);
+    app.look(cx);
+    // 50 seconds in, at a line's start.
+    assert_eq!(app.lit(cx), Some(5));
+    app.pass(Duration::from_secs(2), cx);
+    assert_eq!(app.lit(cx), Some(6));
+    let sung_at = app.top_of(6, cx);
+    app.pass(Duration::from_secs(20), cx);
+    assert_eq!(app.lit(cx), Some(16));
+    assert!((app.top_of(16, cx) - sung_at).abs() < px(80.), "{:?} {sung_at:?}", app.top_of(16, cx));
+    // Someone who reads elsewhere is left alone for a while.
+    app.on(cx, |window, cx| window.scroll("lines", ScrollDelta::Pixels(point(px(0.), px(300.))), cx));
+    app.settle(cx);
+    let read_at = app.top_of(16, cx);
+    assert!(read_at > sung_at + px(200.));
+    app.pass(Duration::from_secs(3), cx);
+    assert_eq!(app.top_of(16, cx), read_at);
+    app.pass(Duration::from_secs(5), cx);
+    assert!(app.top_of(16, cx) < sung_at);
+    // A line plays from where it's sung.
+    app.click(("line", 18_usize), cx);
+    assert_eq!(app.desk.pressed(), [Action::Seek(76_000)]);
+    assert_eq!(app.lit(cx), Some(18));
+}
+
+#[gpui_kit::test]
+fn the_words_are_read_in_latin_letters_and_translated(cx: &mut TestAppContext) {
+    let app = App::open("layers", "", cx);
+    app.desk.plays(vec![session(false)]);
+    app.look(cx);
+    let says = |app: &App, cx: &mut TestAppContext| app.line(6, cx).map(|(says, _)| says).unwrap_or_default();
+    assert_eq!(says(&app, cx), "Привет, мир");
+    app.click("latin", cx);
+    assert_eq!(says(&app, cx), "Привет, мир\nPrivet, mir");
+    app.click("latin", cx);
+    app.web.go_offline(true);
+    app.click("translate", cx);
+    assert_eq!(app.says("translate-again", cx).as_deref(), Some("Couldn't translate just now."));
+    app.web.go_offline(false);
+    app.click("translate-again", cx);
+    assert_eq!(says(&app, cx), "Привет, мир\nHello, world");
+    assert!(app.kept().contains(r#""shows_translation": true"#), "{}", app.kept());
+    app.click("translate", cx);
+    assert_eq!(says(&app, cx), "Привет, мир");
+    // The lines behind the buttons weren't clicked.
+    assert_eq!(app.desk.pressed(), []);
+}
+
+#[gpui_kit::test]
+fn a_cards_words_are_read(cx: &mut TestAppContext) {
+    let app = App::open("card-words", "", cx);
+    // Nobody has this one's.
+    app.type_in(LINK, cx);
+    app.click("words", cx);
+    assert_eq!(app.says("state", cx).as_deref(), Some("No lyrics found for this song."));
+    app.click("back", cx);
+    assert_eq!(app.song(cx).as_deref(), Some("Song"));
+    app.web.go_offline(true);
+    app.click("words", cx);
+    assert_eq!(app.says("state", cx).as_deref(), Some("Getting lyrics…"));
+    app.pass(Duration::from_secs(5), cx);
+    assert_eq!(app.says("state", cx).as_deref(), Some("The service isn't responding. Try again in a moment."));
+    app.web.go_offline(false);
+    app.click("retry", cx);
+    assert_eq!(app.says("state", cx).as_deref(), Some("No lyrics found for this song."));
+    // What plays has its words already.
+    app.desk.plays(vec![session(true)]);
+    app.look(cx);
+    app.click("playing", cx);
+    app.click("words", cx);
+    assert_eq!(app.lit(cx), Some(5));
+    assert_eq!(app.says("back", cx), None);
+}
+
+#[gpui_kit::test]
+fn a_heard_songs_words_follow_it(cx: &mut TestAppContext) {
+    let app = App::open("heard-words", "", cx);
+    app.desk.hears(Ok(tone()));
+    app.click("listen", cx);
+    app.click("words", cx);
+    assert_eq!(app.line(0, cx), Some(("One line".to_string(), true)));
+    app.pass(Duration::from_secs(2), cx);
+    assert_eq!(app.lit(cx), Some(1));
+    // It plays on something else, which can't be moved from here.
+    app.click(("line", 0_usize), cx);
+    assert_eq!((app.lit(cx), app.desk.pressed()), (Some(1), Vec::new()));
+}
+
+#[gpui_kit::test]
+fn a_newer_app_is_told_of(cx: &mut TestAppContext) {
+    let app = App::open("newer", "", cx);
+    assert_eq!(app.says("newer", cx).as_deref(), Some("Crosstune 99.0.0 is out"));
+    app.click("update", cx);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://github.com/astrovm/crosstune/releases/tag/desktop-99.0.0"));
+    assert_eq!(app.says("newer", cx), None);
+    let app = App::open("later", "", cx);
+    app.click("later", cx);
+    assert_eq!(app.says("newer", cx), None);
 }

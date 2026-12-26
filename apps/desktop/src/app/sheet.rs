@@ -1,0 +1,407 @@
+//! A song's words, following it as it plays, with what's added under each line: the line in Latin letters, and its translation.
+
+use super::header::tool;
+use super::state::{state, waiting};
+use crate::texts::{Language, Phrase};
+use crosstune_core::Song;
+use crosstune_core::finder::Finder;
+use crosstune_core::lyrics::{Clock, Lyrics};
+use crosstune_core::sheet::{Lit, Sheet as Lines};
+use crosstune_core::translation::Translation;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::{ActiveTheme, Selectable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Someone scrolling reads somewhere else: the words wait this long before they follow the song again.
+const READING_FOR: Duration = Duration::from_secs(5);
+const GLIDE: Duration = Duration::from_millis(350);
+/// How far down the window the line being sung is, as part of its height.
+const SUNG_AT: f32 = 0.35;
+const LETTERS: f32 = 20.;
+
+/// How the words are read, by what's chosen.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Reading {
+    pub(super) language: Language,
+    pub(super) shows_latin: bool,
+    pub(super) shows_translation: bool,
+    /// The language they're translated into.
+    pub(super) into: String,
+    /// How large they are, 1 as they come.
+    pub(super) scale: f32,
+}
+
+/// Where the song that plays is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Place {
+    pub(super) position_ms: u64,
+    pub(super) at: Instant,
+    pub(super) speed: f64,
+    pub(super) playing: bool,
+    pub(super) can_seek: bool,
+}
+
+/// What someone did with the words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Did {
+    TurnLatin,
+    TurnTranslation,
+    /// Wants the song from this many milliseconds in.
+    Seek(u64),
+}
+
+/// Where the translation is.
+#[derive(Clone, Debug, PartialEq)]
+enum Layer {
+    /// Not asked for.
+    None,
+    Asking,
+    /// The words are in the reader's language already.
+    NotNeeded,
+    Lines(Vec<Option<String>>),
+    Failed,
+}
+
+/// The words on their way from one place to another.
+#[derive(Clone, Copy)]
+struct Glide {
+    from: Pixels,
+    to: Pixels,
+    since: Instant,
+}
+
+pub(super) struct Sheet {
+    finder: Arc<Finder>,
+    song: Song,
+    reading: Reading,
+    /// None while they're looked for.
+    lyrics: Option<Lyrics>,
+    sheet: Lines,
+    /// Each line in Latin letters, if the song isn't in them.
+    latin: Option<Vec<Option<String>>>,
+    layer: Layer,
+    place: Option<Place>,
+    lit: Option<Lit>,
+    /// What the clock counts from.
+    since: Instant,
+    scroll: ScrollHandle,
+    glide: Option<Glide>,
+    /// Where the words were last put, to tell when someone moves them.
+    put: Option<Pixels>,
+    read_since: Option<Instant>,
+    /// Whether the lit line has yet to be brought into place.
+    is_off: bool,
+    looking: Option<Task<()>>,
+    lighting: Option<Task<()>>,
+    translating: Option<Task<()>>,
+}
+
+impl EventEmitter<Did> for Sheet {}
+
+impl Sheet {
+    pub(super) fn new(finder: Arc<Finder>, song: Song, reading: Reading, cx: &mut Context<Self>) -> Self {
+        let mut this = Self {
+            finder,
+            song,
+            reading,
+            lyrics: None,
+            sheet: Lines::default(),
+            latin: None,
+            layer: Layer::None,
+            place: None,
+            lit: None,
+            since: cx.background_executor().now(),
+            scroll: ScrollHandle::new(),
+            glide: None,
+            put: None,
+            read_since: None,
+            is_off: false,
+            looking: None,
+            lighting: None,
+            translating: None,
+        };
+        this.look(cx);
+        this
+    }
+
+    /// Looks for the words, showing the first found while better timed ones are looked for.
+    fn look(&mut self, cx: &mut Context<Self>) {
+        self.lyrics = None;
+        let (finder, song) = (self.finder.clone(), self.song.clone());
+        self.looking = Some(cx.spawn(async move |this, cx| {
+            let first = cx.background_spawn({
+                let (finder, song) = (finder.clone(), song.clone());
+                async move { finder.lyrics.first_look(&song).await }
+            });
+            let first = first.await;
+            if this.update(cx, |this, cx| this.found(first.lyrics.clone(), cx)).is_err() || first.is_final {
+                return;
+            }
+            let better = cx.background_spawn(async move { finder.lyrics.retimed(&song, first.lyrics).await }).await;
+            let _ = this.update(cx, |this, cx| this.found(better, cx));
+        }));
+        cx.notify();
+    }
+
+    fn found(&mut self, lyrics: Lyrics, cx: &mut Context<Self>) {
+        if self.lyrics.as_ref() == Some(&lyrics) {
+            return;
+        }
+        let sheet = match &lyrics {
+            Lyrics::Found(found) => Lines::of(found, self.song.length_ms),
+            _ => Lines::default(),
+        };
+        let has_same_words = self.sheet.has_same_words(&sheet);
+        (self.sheet, self.lyrics) = (sheet, Some(lyrics));
+        if !has_same_words {
+            self.latin = self.sheet.latin();
+            self.layer = Layer::None;
+            self.translating = None;
+            self.scroll.set_offset(point(px(0.), px(0.)));
+            (self.glide, self.put, self.read_since) = (None, None, None);
+        }
+        self.lit = None;
+        self.light(cx);
+        self.translate(cx);
+        cx.notify();
+    }
+
+    /// Follows the song from this place in it, or none to be only read.
+    pub(super) fn follow(&mut self, place: Option<Place>, cx: &mut Context<Self>) {
+        if self.place != place {
+            self.place = place;
+            self.light(cx);
+        }
+    }
+
+    pub(super) fn read_as(&mut self, reading: Reading, cx: &mut Context<Self>) {
+        if self.reading == reading {
+            return;
+        }
+        if self.reading.into != reading.into {
+            self.layer = Layer::None;
+            self.translating = None;
+        }
+        self.reading = reading;
+        // The lines move as their layers come and go.
+        self.is_off = self.lit.is_some();
+        self.translate(cx);
+        cx.notify();
+    }
+
+    fn ms_at(&self, now: Instant) -> i64 {
+        let ms = |span: Duration| i64::try_from(span.as_millis()).unwrap_or(i64::MAX);
+        now.checked_duration_since(self.since).map_or_else(|| -ms(self.since.saturating_duration_since(now)), ms)
+    }
+
+    /// Lights the line being sung, and wakes for the next.
+    fn light(&mut self, cx: &mut Context<Self>) {
+        self.lighting = None;
+        let now = self.ms_at(cx.background_executor().now());
+        let clock = self.place.filter(|_| self.sheet.is_timed()).map(|place| Clock {
+            position_ms: i64::try_from(place.position_ms).unwrap_or(i64::MAX),
+            at_ms: self.ms_at(place.at),
+            speed: place.speed,
+            playing: place.playing,
+        });
+        let lit = clock.and_then(|clock| self.sheet.lit(&clock, now));
+        if lit != self.lit {
+            self.is_off |= lit.is_some_and(|lit| self.lit.is_none_or(|before| before.line != lit.line));
+            self.lit = lit;
+            cx.notify();
+        }
+        self.lighting = clock.and_then(|clock| self.sheet.until_next(&clock, now)).map(|ms| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(ms)).await;
+                let _ = this.update(cx, |this, cx| this.light(cx));
+            })
+        });
+    }
+
+    /// Asks for the translation once it's wanted.
+    fn translate(&mut self, cx: &mut Context<Self>) {
+        if !self.reading.shows_translation
+            || self.sheet.lines.is_empty()
+            || matches!(self.layer, Layer::Asking | Layer::NotNeeded | Layer::Lines(_))
+        {
+            return;
+        }
+        self.layer = Layer::Asking;
+        let (finder, lines, into) = (self.finder.clone(), self.sheet.texts(), self.reading.into.clone());
+        let asked = cx.background_spawn(async move { finder.translate(&lines, &into).await });
+        self.translating = Some(cx.spawn(async move |this, cx| {
+            let layer = match asked.await {
+                Translation::NotNeeded => Layer::NotNeeded,
+                Translation::Lines(lines) => Layer::Lines(lines),
+                Translation::Failed => Layer::Failed,
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.layer = layer;
+                this.is_off = this.lit.is_some();
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Brings the line being sung to its place, unless someone's reading elsewhere.
+    fn bring_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let at = self.scroll.offset().y;
+        if self.put.is_some_and(|put| (put - at).abs() > px(1.)) {
+            (self.glide, self.put, self.read_since) = (None, Some(at), Some(now));
+        }
+        if self.read_since.is_some_and(|since| now.saturating_duration_since(since) < READING_FOR) {
+            return;
+        }
+        if let Some(lit) = self.lit.filter(|_| self.is_off) {
+            // Not laid out yet, it's brought once it is.
+            let Some(bounds) = self.scroll.bounds_for_item(lit.line) else { return window.request_animation_frame() };
+            let shown = self.scroll.bounds();
+            let to = shown.top() + shown.size.height * SUNG_AT - bounds.top();
+            let to = to.clamp(-self.scroll.max_offset().y.abs(), px(0.));
+            self.is_off = false;
+            self.read_since = None;
+            self.glide = Some(Glide { from: at, to, since: now });
+        }
+        if let Some(glide) = self.glide {
+            let gone = now.saturating_duration_since(glide.since).as_secs_f32() / GLIDE.as_secs_f32();
+            let part = if cx.reduce_motion() { 1. } else { 1. - (1. - gone.min(1.)).powi(3) };
+            let put = glide.from + (glide.to - glide.from) * part;
+            self.scroll.set_offset(point(px(0.), put));
+            self.put = Some(put);
+            if part < 1. {
+                window.request_animation_frame();
+            } else {
+                self.glide = None;
+            }
+        }
+    }
+
+    fn tools(&self, cx: &mut Context<Self>) -> Div {
+        let say = |phrase| self.reading.language.say(phrase);
+        let translates = self.layer != Layer::NotNeeded;
+        div()
+            .absolute()
+            .top_1()
+            .right_3()
+            // The line behind isn't what's clicked.
+            .occlude()
+            .flex()
+            .rounded(cx.theme().radius)
+            .bg(cx.theme().background)
+            .when(self.latin.is_some(), |tools| {
+                let latin = Button::new("latin")
+                    .ghost()
+                    .label("Aa")
+                    .accessibility_label(say(Phrase::LyricsRomanized))
+                    .tooltip(say(Phrase::LyricsRomanized));
+                tools.child(latin.selected(self.reading.shows_latin).on_click(cx.listener(|_, _, _, cx| cx.emit(Did::TurnLatin))))
+            })
+            .when(translates, |tools| {
+                let shown = self.reading.shows_translation;
+                let button = tool("translate", IconName::Languages, say(Phrase::LyricsTranslation))
+                    .selected(shown)
+                    .loading(self.layer == Layer::Asking);
+                tools.child(button.on_click(cx.listener(|_, _, _, cx| cx.emit(Did::TurnTranslation))))
+            })
+    }
+
+    /// Said over the words when their translation couldn't be had, to ask again.
+    fn failure(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let is_failed = self.reading.shows_translation && self.layer == Layer::Failed;
+        let says = self.reading.language.say(Phrase::LyricsTranslationFailed);
+        is_failed.then(|| {
+            div().flex_none().px_4().pt_1().pr(px(100.)).child(
+                Button::new("translate-again")
+                    .ghost()
+                    .icon(IconName::RotateCcw)
+                    .label(says)
+                    .on_click(cx.listener(|this, _, _, cx| this.translate(cx))),
+            )
+        })
+    }
+
+    fn words(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let is_following = self.place.is_some() && self.sheet.is_timed();
+        let dim = cx.theme().muted_foreground;
+        let letters = px(LETTERS * self.reading.scale);
+        let can_seek = is_following && self.place.is_some_and(|place| place.can_seek);
+        let latin = self.latin.as_deref().filter(|_| self.reading.shows_latin).unwrap_or_default();
+        let translated = match &self.layer {
+            Layer::Lines(lines) if self.reading.shows_translation => lines.as_slice(),
+            _ => &[],
+        };
+        let lines = self.sheet.lines.iter().enumerate().map(|(at, line)| {
+            let is_lit = self.lit.is_some_and(|lit| lit.line == at);
+            let layers = [latin.get(at).cloned().flatten(), translated.get(at).cloned().flatten()];
+            let layers: Vec<String> = layers.into_iter().flatten().collect();
+            let says = std::iter::once(&line.text).chain(&layers).map(String::as_str).collect::<Vec<_>>().join("\n");
+            let from = u64::try_from(line.ms).ok().filter(|_| can_seek && line.is_timed());
+            div()
+                .id(("line", at))
+                .test_support()
+                .role(Role::ListItem)
+                .aria_label(says)
+                .aria_selected(is_lit)
+                .py_1()
+                .min_h(letters)
+                .text_color(if is_following && !is_lit { dim } else { cx.theme().foreground })
+                .when(is_lit, |shown| shown.font_semibold())
+                .child(self.text(at, dim))
+                .children(layers.into_iter().map(|layer| div().text_size(letters * 0.75).font_normal().text_color(dim).child(layer)))
+                .when_some(from, |shown, from| shown.cursor_pointer().on_click(cx.listener(move |_, _, _, cx| cx.emit(Did::Seek(from)))))
+        });
+        div()
+            .id("lines")
+            .role(Role::List)
+            .size_full()
+            .px_4()
+            .pt_3()
+            .pb(px(240.))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .text_size(letters)
+            .line_height(relative(1.35))
+            .children(lines)
+            .test_support()
+    }
+
+    /// A line's text, what's still to be sung of it dimmed when its words are timed.
+    fn text(&self, at: usize, dim: Hsla) -> StyledText {
+        let text = self.sheet.lines[at].text.clone();
+        let left = self.lit.filter(|lit| lit.line == at).and_then(|lit| self.sheet.parts(lit)).map(|(sung, _)| sung.len()..text.len());
+        let dimmed =
+            left.filter(|left| !left.is_empty()).map(|left| (left, HighlightStyle { color: Some(dim), ..HighlightStyle::default() }));
+        StyledText::new(text).with_highlights(dimmed)
+    }
+}
+
+impl Render for Sheet {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let say = |phrase| self.reading.language.say(phrase);
+        let sheet = div().flex().flex_col().flex_1().min_h_0();
+        let says = match &self.lyrics {
+            None => waiting(say(Phrase::LyricsLoading), false),
+            Some(Lyrics::None) => state(IconName::SearchX, say(Phrase::LyricsNone), None),
+            Some(Lyrics::Instrumental | Lyrics::LikelyInstrumental) => state(IconName::Music, say(Phrase::LyricsInstrumental), None),
+            Some(Lyrics::Unavailable) => {
+                let again =
+                    Button::new("retry").primary().label(say(Phrase::RetryButton)).on_click(cx.listener(|this, _, _, cx| this.look(cx)));
+                state(IconName::CircleAlert, say(Phrase::ErrorServiceUnavailable), Some(again))
+            }
+            Some(Lyrics::Found(_)) => {
+                self.bring_line(window, cx);
+                let words =
+                    div().relative().flex_1().min_h_0().child(self.words(cx)).vertical_scrollbar(&self.scroll).child(self.tools(cx));
+                return sheet.children(self.failure(cx)).child(words);
+            }
+        };
+        sheet.child(says)
+    }
+}

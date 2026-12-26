@@ -4,32 +4,39 @@ mod card;
 mod header;
 mod player;
 mod settings_page;
+mod sheet;
+mod state;
 #[cfg(test)]
 mod tests;
 mod words;
 
 use crate::computer::Computer;
-use crate::finder::{Finder, Found};
 use crate::look;
 use crate::playing::Playing;
 use crate::settings::{LinkOpens, NotFound, Settings};
 use crate::texts::{Language, Phrase};
+use crate::updates;
 use crosstune_core::Song;
 use crosstune_core::destination::{How, Opening, named};
+use crosstune_core::finder::{Finder, Found};
 use crosstune_core::kept::Shelf;
+use crosstune_core::languages::target_for;
 use crosstune_core::links::{link_for, parse};
 use crosstune_core::pages::Failure;
 use crosstune_core::resolver::Resolved;
 use crosstune_core::services::{ItemType, Service};
 use crosstune_core::shazam::{Heard, Listen, Outcome};
+use crosstune_core::web_access::Outside;
 use crosstune_device::{Action, Error};
 use futures_util::future::{Either, select};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::*;
+use sheet::{Did, Place, Reading, Sheet};
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How often the players are asked what they play.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
@@ -42,6 +49,11 @@ pub struct Tools {
     pub finder: Arc<Finder>,
     pub computer: Arc<dyn Computer>,
     pub settings: Arc<dyn Shelf>,
+    pub outside: Arc<dyn Outside>,
+    /// Where it's kept when a newer app was last looked for.
+    pub updates: Arc<dyn Shelf>,
+    /// Where the app keeps its files.
+    pub folder: PathBuf,
     /// The system's languages, the most wanted first.
     pub locales: Vec<String>,
 }
@@ -61,6 +73,8 @@ enum Finding {
         songs: Vec<Song>,
     },
     Card(Box<Card>),
+    /// The words of the card's song before it.
+    Words(Entity<Sheet>),
     Problem {
         said: Phrase,
         retry: Option<Retry>,
@@ -78,6 +92,8 @@ enum Retry {
 #[derive(Clone, Debug)]
 struct Card {
     item: Resolved,
+    /// Where the song was when it was named by its sound.
+    heard: Option<Place>,
     /// The one it's opened in, none until one is chosen.
     service: Option<Service>,
     /// Its address there, none while it's looked for.
@@ -128,9 +144,13 @@ pub struct Crosstune {
     /// What's shown last, with what it goes back to before it.
     shown: Vec<Finding>,
     playing: Option<Playing>,
+    /// The words of what plays.
+    sheet: Option<Entity<Sheet>>,
     /// The cover of what plays, once there's one.
     cover: Option<String>,
     said: Option<Phrase>,
+    /// The version of a newer app, until it's got or put off.
+    newer: Option<String>,
     waits: Waits,
     /// Those that follow the window and the input for as long as it's open.
     _follows: Vec<Subscription>,
@@ -165,7 +185,7 @@ impl Crosstune {
                 let Ok(computer) = this.read_with(cx, |this, _| this.tools.computer.clone()) else { return };
                 // One that can't be read plays nothing that can be shown.
                 let sessions = cx.background_spawn(async move { computer.sessions().await.unwrap_or_default() }).await;
-                let now = Instant::now();
+                let now = cx.background_executor().now();
                 if this
                     .update_in(cx, |this, window, cx| this.plays(Playing::among(sessions, this.playing.as_ref(), now), window, cx))
                     .is_err()
@@ -175,6 +195,16 @@ impl Crosstune {
                 cx.background_executor().timer(LOOK_EVERY).await;
             }
         });
+        let (outside, updates) = (tools.outside.clone(), tools.updates.clone());
+        let looked = cx.background_spawn(async move { updates::newer(&*outside, &*updates, env!("CARGO_PKG_VERSION")).await });
+        cx.spawn(async move |this, cx| {
+            let newer = looked.await;
+            let _ = this.update(cx, |this, cx| {
+                this.newer = newer;
+                cx.notify();
+            });
+        })
+        .detach();
         let mut this = Self {
             tools,
             settings,
@@ -184,8 +214,10 @@ impl Crosstune {
             is_sliding: false,
             shown: Vec::new(),
             playing: None,
+            sheet: None,
             cover: None,
             said: None,
+            newer: None,
             waits: Waits::default(),
             _follows: vec![typed, slid, system],
             _looks: looks,
@@ -220,6 +252,7 @@ impl Crosstune {
         self.settings.keep(&*self.tools.settings);
         look::show(&self.settings, window, cx);
         self.say_in_input(window, cx);
+        self.read_as_chosen(cx);
         let service = self.settings.service();
         if service != before {
             for shown in &mut self.shown {
@@ -229,6 +262,59 @@ impl Crosstune {
             }
             self.look_for_opening(cx);
         }
+        cx.notify();
+    }
+
+    /// How the words are read, by what's chosen.
+    fn reading(&self) -> Reading {
+        let language = self.language();
+        Reading {
+            language,
+            shows_latin: self.settings.shows_latin,
+            shows_translation: self.settings.shows_translation,
+            into: self.settings.translate_into.clone().unwrap_or_else(|| self.own_target()),
+            scale: self.settings.words_scale,
+        }
+    }
+
+    /// What words are translated into unless something else is chosen: the app's language, as it's spoken where the person is.
+    fn own_target(&self) -> String {
+        let language = self.language();
+        let system = self.tools.locales.iter().find(|locale| Language::closest([locale.as_str()]) == language);
+        target_for(system.map_or(language.tag(), String::as_str))
+    }
+
+    fn read_as_chosen(&mut self, cx: &mut Context<Self>) {
+        let reading = self.reading();
+        let shown = self.shown.iter().filter_map(|shown| if let Finding::Words(sheet) = shown { Some(sheet) } else { None });
+        for sheet in shown.chain(&self.sheet) {
+            sheet.update(cx, |sheet, cx| sheet.read_as(reading.clone(), cx));
+        }
+    }
+
+    /// The words of a song, whose buttons do as chosen here.
+    fn words_of(&self, song: Song, window: &mut Window, cx: &mut Context<Self>) -> Entity<Sheet> {
+        let (finder, reading) = (self.tools.finder.clone(), self.reading());
+        let sheet = cx.new(|cx| Sheet::new(finder, song, reading, cx));
+        cx.subscribe_in(&sheet, window, |this, _, did, window, cx| match did {
+            Did::TurnLatin => this.choose(|settings| settings.shows_latin = !settings.shows_latin, window, cx),
+            Did::TurnTranslation => this.choose(|settings| settings.shows_translation = !settings.shows_translation, window, cx),
+            Did::Seek(to) => this.press(Action::Seek(*to), cx),
+        })
+        .detach();
+        sheet
+    }
+
+    /// Shows the words of the card's song, those already there when it's the one that plays.
+    fn show_words(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((song, heard)) = self.card().map(|card| (card.item.song.clone(), card.heard)) else { return };
+        let plays = self.playing.as_ref().is_some_and(|playing| (&playing.song.title, &playing.song.artist) == (&song.title, &song.artist));
+        if plays {
+            return self.show_nothing(cx);
+        }
+        let sheet = self.words_of(song, window, cx);
+        sheet.update(cx, |sheet, cx| sheet.follow(heard, cx));
+        self.shown.push(Finding::Words(sheet));
         cx.notify();
     }
 
@@ -274,7 +360,7 @@ impl Crosstune {
                     Err(address) => cx.open_url(&address),
                     Ok(Found::Item(item)) => {
                         let opens = from_outside && this.settings.link_opens == LinkOpens::InService;
-                        this.show_card(*item, opens, cx);
+                        this.show_card(*item, None, opens, cx);
                     }
                     Ok(Found::Songs(songs)) => this.shown.push(Finding::Songs { typed, songs }),
                     Ok(Found::Problem(failure)) => {
@@ -290,9 +376,9 @@ impl Crosstune {
     }
 
     /// Shows an item over what's shown, and looks for it in the service chosen.
-    fn show_card(&mut self, item: Resolved, opens: bool, cx: &mut Context<Self>) {
+    fn show_card(&mut self, item: Resolved, heard: Option<Place>, opens: bool, cx: &mut Context<Self>) {
         let service = self.settings.service();
-        self.shown.push(Finding::Card(Box::new(Card { item, service, opening: None, opens })));
+        self.shown.push(Finding::Card(Box::new(Card { item, heard, service, opening: None, opens })));
         self.look_for_opening(cx);
         cx.notify();
     }
@@ -304,16 +390,16 @@ impl Crosstune {
         self.waits.finding = None;
         self.page = Page::Songs;
         self.shown.clear();
-        self.show_song(Song { artwork: self.cover.clone().or(song.artwork.clone()), ..song }, cx);
+        self.show_song(Song { artwork: self.cover.clone().or(song.artwork.clone()), ..song }, None, cx);
     }
 
-    fn show_song(&mut self, song: Song, cx: &mut Context<Self>) {
+    fn show_song(&mut self, song: Song, heard: Option<Place>, cx: &mut Context<Self>) {
         let link = song.url.as_deref().and_then(link_for);
         let item = match link {
             Some(link) => Resolved { url: link.url.clone(), link: Some(link), song },
             None => named(song),
         };
-        self.show_card(item, false, cx);
+        self.show_card(item, heard, false, cx);
     }
 
     /// Goes back to what was shown before, or to the words of what plays.
@@ -422,7 +508,7 @@ impl Crosstune {
     fn plays(&mut self, playing: Option<Playing>, window: &mut Window, cx: &mut Context<Self>) {
         let place = playing.as_ref().and_then(|playing| {
             let length = playing.session.duration_ms.filter(|length| *length > 0)?;
-            Some(playing.position_ms(Instant::now())? as f32 / length as f32)
+            Some(playing.position_ms(cx.background_executor().now())? as f32 / length as f32)
         });
         if let Some(place) = place.filter(|_| !self.is_sliding) {
             self.slider.update(cx, |slider, cx| slider.set_value(SliderValue::Single(place), window, cx));
@@ -433,6 +519,7 @@ impl Crosstune {
         let song = playing.as_ref().map(|playing| playing.song.clone());
         if song.as_ref() != self.playing.as_ref().map(|playing| &playing.song) {
             self.cover = None;
+            self.sheet = song.clone().map(|song| self.words_of(song, window, cx));
             self.waits.cover = song.map(|song| {
                 let finder = self.tools.finder.clone();
                 let looked = cx.background_spawn(async move { finder.cover(&song).await });
@@ -446,18 +533,31 @@ impl Crosstune {
             });
         }
         self.playing = playing;
+        self.follow(cx);
         cx.notify();
+    }
+
+    /// Keeps the words where the song is.
+    fn follow(&self, cx: &mut Context<Self>) {
+        let place = self.playing.as_ref().and_then(|playing| {
+            let (position_ms, at) = playing.place()?;
+            Some(Place { position_ms, at, speed: 1., playing: playing.session.playing, can_seek: playing.session.can.seek })
+        });
+        if let Some(sheet) = &self.sheet {
+            sheet.update(cx, |sheet, cx| sheet.follow(place, cx));
+        }
     }
 
     /// Presses a button of the player, and shows it pressed until the player says so.
     fn press(&mut self, action: Action, cx: &mut Context<Self>) {
         let Some(playing) = &self.playing else { return };
-        let (now, id) = (Instant::now(), playing.session.id.clone());
+        let (now, id) = (cx.background_executor().now(), playing.session.id.clone());
         match action {
             Action::Toggle => self.playing = Some(playing.toggled(now)),
             Action::Seek(to) => self.playing = Some(playing.moved_to(to, now)),
             Action::Next | Action::Previous => {}
         }
+        self.follow(cx);
         let computer = self.tools.computer.clone();
         cx.background_spawn(async move {
             if let Err(error) = computer.control(&id, action).await {
@@ -487,13 +587,24 @@ impl Crosstune {
         self.waits.finding = None;
         self.waits.opening = None;
         let (computer, finder) = (self.tools.computer.clone(), self.tools.finder.clone());
+        let started = cx.background_executor().now();
         let heard = cx.background_spawn(async move { name_what_plays(&*computer, &finder).await });
         self.waits.listening = Some(cx.spawn(async move |this, cx| {
             let heard = heard.await;
             let _ = this.update(cx, |this, cx| {
                 this.waits.listening = None;
                 match heard {
-                    Ok(heard) => this.show_song(heard.song, cx),
+                    Ok(heard) => {
+                        // It plays on something else, which can't be moved from here.
+                        let place = heard.offset_ms.map(|position_ms| Place {
+                            position_ms,
+                            at: started,
+                            speed: f64::from(heard.speed),
+                            playing: true,
+                            can_seek: false,
+                        });
+                        this.show_song(heard.song, place, cx);
+                    }
                     Err(said) => this.shown.push(Finding::Problem { said, retry: Some(Retry::Listen) }),
                 }
                 cx.notify();
@@ -581,6 +692,7 @@ impl Render for Crosstune {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(self.header(window, cx))
+            .children(self.newer.as_ref().map(|version| self.newer_app(version, cx)))
             .child(body)
             .children(self.said.map(|said| header::passing_word(self.text(said), cx)))
             .children(self.player_bar(window, cx))

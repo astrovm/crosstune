@@ -8,8 +8,21 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 const RESOURCES: &str = "../../app/src/main/res";
+/// What the licences of all in the app are written to before it's packed, by cargo-about. Without it, the app has no link to them.
+const LICENSES: &str = "licenses.html";
 
 fn main() -> Result<(), Box<dyn Error>> {
+    write_texts()?;
+    println!("cargo::rerun-if-changed={LICENSES}");
+    let licenses = if Path::new(LICENSES).exists() { fs::read_to_string(LICENSES)? } else { String::new() };
+    fs::write(PathBuf::from(env::var("OUT_DIR")?).join(LICENSES), licenses)?;
+    if env::var("CARGO_CFG_WINDOWS").is_ok() {
+        embed_resource::compile("package/windows/crosstune.rc", embed_resource::NONE).manifest_required()?;
+    }
+    Ok(())
+}
+
+fn write_texts() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=texts.txt");
     println!("cargo::rerun-if-changed={RESOURCES}");
     let list = fs::read_to_string("texts.txt")?;

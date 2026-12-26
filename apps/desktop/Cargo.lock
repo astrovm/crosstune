@@ -1491,12 +1491,13 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "crosstune"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "crosstune-core",
  "crosstune-device",
  "directories",
+ "embed-resource",
  "futures-util",
  "gpui-kit",
  "gpui_http_client",

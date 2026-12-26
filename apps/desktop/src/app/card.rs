@@ -37,7 +37,7 @@ impl Crosstune {
                 .child(cover(song.artwork.as_deref(), 44., cx))
                 .child(names(&song.title, &song.artist, cx))
                 .tab_index(0)
-                .on_click(cx.listener(move |this, _, _, cx| this.show_song(picked.clone(), cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.show_song(picked.clone(), None, cx)))
                 .into_any_element()
         };
         songs.iter().enumerate().map(row).collect()
@@ -126,6 +126,10 @@ impl Crosstune {
             .gap_2()
             .child(main)
             .when(card.service.is_some(), |row| row.child(self.services_menu(more, card.service, false, cx)))
+            .when(card.item.song.item == ItemType::Track, |row| {
+                let words = tool("words", IconName::MicVocal, self.text(Phrase::LyricsButton));
+                row.child(words.on_click(cx.listener(|this, _, window, cx| this.show_words(window, cx))))
+            })
             .child(
                 tool("copy", IconName::Copy, self.text(Phrase::CopyLinkButton))
                     .disabled(card.link().is_empty())

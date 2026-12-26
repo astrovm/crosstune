@@ -39,15 +39,20 @@ impl Web {
 fn ask(agent: &Agent, request: &Request) -> Result<ureq::http::Response<Body>, Trouble> {
     // Not followed, the redirect itself is the answer.
     let redirects = if request.follows { REDIRECTS } else { 0 };
-    let answer = match &request.json {
+    let sent = match (&request.json, &request.form) {
+        (Some(json), _) => Some(("application/json; charset=utf-8", json)),
+        (None, Some(form)) => Some(("application/x-www-form-urlencoded", form)),
+        (None, None) => None,
+    };
+    let answer = match sent {
         None => {
             let asked = request.headers.iter().fold(agent.get(&request.url), |asked, (name, value)| asked.header(name, value));
             asked.config().max_redirects(redirects).max_redirects_will_error(false).build().call()
         }
-        Some(json) => {
-            let asked = agent.post(&request.url).content_type("application/json; charset=utf-8");
+        Some((kind, body)) => {
+            let asked = agent.post(&request.url).content_type(kind);
             let asked = request.headers.iter().fold(asked, |asked, (name, value)| asked.header(name, value));
-            asked.config().max_redirects(redirects).max_redirects_will_error(false).build().send(json)
+            asked.config().max_redirects(redirects).max_redirects_will_error(false).build().send(body)
         }
     };
     answer.map_err(|_| Trouble::Network)
@@ -129,7 +134,7 @@ mod tests {
                 let Ok((mut socket, _)) = listener.accept() else { break };
                 let mut read = vec![0; 4096];
                 let mut heard = String::new();
-                while !heard.contains("\r\n\r\n") || heard.starts_with("POST") && !heard.ends_with('}') {
+                while !heard.contains("\r\n\r\n") || heard.starts_with("POST") && !(heard.ends_with('}') || heard.ends_with("%7D")) {
                     match socket.read(&mut read) {
                         Ok(count) if count > 0 => heard.push_str(&String::from_utf8_lossy(&read[..count])),
                         _ => break,
@@ -168,16 +173,20 @@ mod tests {
     }
 
     #[test]
-    fn json_is_posted_and_too_much_is_no_answer() -> std::io::Result<()> {
+    fn what_is_sent_is_posted_and_too_much_is_no_answer() -> std::io::Result<()> {
         let said: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\n123456789";
-        let (at, asked) = server(vec![("POST /ask", said), ("GET /much", said)])?;
+        let (at, asked) = server(vec![("POST /ask", said), ("POST /form", said), ("GET /much", said)])?;
         let web = Web::new();
         let answer = sent(&web, Request::post(format!("{at}/ask"), r#"{"a":1}"#.to_string()));
         assert_eq!(answer.map(|answer| answer.body), Ok("123456789".to_string()));
+        let form = [("q", "a b".to_string()), ("q", "{}".to_string())];
+        assert!(sent(&web, Request::form(format!("{at}/form"), form)).is_ok());
         let much = Request { max_bytes: 8, ..Request::get(format!("{at}/much")) };
         assert_eq!(sent(&web, much), Err(Trouble::Network));
         let asked = asked.join().unwrap_or_default();
         assert!(asked[0].contains(r#"{"a":1}"#) && asked[0].to_lowercase().contains("content-type: application/json"));
+        let form = asked[1].to_lowercase();
+        assert!(form.contains("content-type: application/x-www-form-urlencoded") && form.ends_with("q=a+b&q=%7b%7d"), "{form}");
         // Nobody is there any more.
         assert_eq!(sent(&web, Request::get(format!("{at}/gone"))), Err(Trouble::Network));
         Ok(())

@@ -2,6 +2,7 @@
 
 use super::{Crosstune, Page};
 use crate::texts::Phrase;
+use crate::updates;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
@@ -66,6 +67,38 @@ impl Crosstune {
                         ))
                     }),
             )
+    }
+
+    /// Says a newer app is out, with where to get it.
+    pub(super) fn newer_app(&self, version: &str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let says = self.language().say_with(Phrase::NoticeUpdate, &[version]);
+        let page = updates::page(version);
+        div()
+            .id("newer")
+            .test_support()
+            .role(Role::Status)
+            .aria_label(says.clone())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .mx_2()
+            .pl_3()
+            .p_1()
+            .rounded(cx.theme().radius)
+            .bg(cx.theme().secondary)
+            .child(div().flex_1().min_w_0().text_sm().child(says))
+            .child(Button::new("update").primary().small().label(self.text(Phrase::UpdateButton)).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    cx.open_url(&page);
+                    this.newer = None;
+                    cx.notify();
+                },
+            )))
+            .child(tool("later", IconName::X, self.text(Phrase::DismissButton)).small().on_click(cx.listener(|this, _, _, cx| {
+                this.newer = None;
+                cx.notify();
+            })))
     }
 }
 

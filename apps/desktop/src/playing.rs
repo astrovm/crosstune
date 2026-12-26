@@ -28,6 +28,11 @@ impl Playing {
         Some(self.session.duration_ms.map_or(position, |length| position.min(length)))
     }
 
+    /// Where it was in the song, and when.
+    pub fn place(&self) -> Option<(u64, Instant)> {
+        self.place
+    }
+
     /// The song playing among what players say at `now`, the one shown `before` for as long as it plays, and still once all are
     /// paused.
     pub fn among(sessions: Vec<Session>, before: Option<&Self>, now: Instant) -> Option<Self> {

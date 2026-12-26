@@ -1,3 +1,6 @@
+// The release opens no console on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod app;
 mod computer;
 mod finder;
@@ -8,20 +11,20 @@ mod playing;
 #[cfg(test)]
 mod pretend;
 mod settings;
-mod shelf;
 mod texts;
+mod updates;
 mod web;
 
 use app::{Crosstune, Tools};
 use computer::ThisComputer;
+use crosstune_core::shelf::FileShelf;
 use directories::ProjectDirs;
-use finder::{Finder, country};
+use finder::{country, finder};
 use futures_util::StreamExt;
 use futures_util::stream;
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 use one::{link_in, or_hand_over};
-use shelf::FileShelf;
 use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
@@ -39,9 +42,12 @@ fn main() -> std::io::Result<()> {
     let web = Arc::new(Web::new());
     let locales: Vec<String> = sys_locale::get_locales().collect();
     let tools = Tools {
-        finder: Arc::new(Finder::new(web.clone(), &folder, &country(locales.iter().cloned()))),
-        computer: Arc::new(ThisComputer::default()),
+        finder: Arc::new(finder(web.clone(), &folder, &country(locales.iter().cloned()))),
         settings: Arc::new(FileShelf::new(&folder, "settings.json")),
+        outside: web.clone(),
+        updates: Arc::new(FileShelf::new(&folder, "updates.json")),
+        folder,
+        computer: Arc::new(ThisComputer::default()),
         locales,
     };
     let app = gpui_kit::application().with_assets(icons::Icons).with_http_client(web).with_quit_mode(QuitMode::LastWindowClosed);
