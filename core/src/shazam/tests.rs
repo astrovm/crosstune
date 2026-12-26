@@ -363,6 +363,7 @@ fn a_place_or_a_speed_that_makes_no_sense_is_unknown() {
     for (matched, wanted) in [
         (r#"[{"offset":12.5}]"#, (Some(12_500), 1.0)),
         (r#"[{"offset":0,"timeskew":-0.035}]"#, (Some(0), 0.965)),
+        (r#"[{"offset":"12.5","timeskew":"0.035"}]"#, (Some(12_500), 1.035)),
         (r#"[{"offset":-3.2,"timeskew":"fast"}]"#, (None, 1.0)),
         (r#"[{"offset":"soon"}]"#, (None, 1.0)),
         (r#"[{"offset":1.7976931348623157e308,"timeskew":1.7976931348623157e308}]"#, (None, 1.0)),

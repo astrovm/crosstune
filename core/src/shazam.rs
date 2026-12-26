@@ -150,8 +150,8 @@ fn read(said: &Value) -> Option<Heard> {
     let action = track["hub"].objects("actions").find(|action| action["type"] == "applemusicplay");
     let matched = &said["matches"][0];
     // An offset that won't fit the clock is unknown, and so is a rate.
-    let offset = matched["offset"].as_f64().map(|seconds| seconds * 1000.0).filter(|ms| (0.0..i64::MAX as f64).contains(ms));
-    let speed = matched["timeskew"].as_f64().map(|skew| (skew + 1.0) as f32).filter(|speed| speed.is_finite());
+    let offset = matched.number("offset").map(|seconds| seconds * 1000.0).filter(|ms| (0.0..i64::MAX as f64).contains(ms));
+    let speed = matched.number("timeskew").map(|skew| (skew + 1.0) as f32).filter(|speed| speed.is_finite());
     Some(Heard {
         song: Song { artwork: filled(track["images"].text("coverart")), ..Song::new(&title, &track.text("subtitle")) },
         apple_music_id: action.and_then(|action| filled(action.text("id"))),
