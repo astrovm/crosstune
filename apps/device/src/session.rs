@@ -18,6 +18,8 @@ pub struct Session {
     /// Where it was when it was asked, None when it doesn't say.
     pub position_ms: Option<u64>,
     pub playing: bool,
+    /// How fast it plays, 1 as it was recorded, None when it doesn't say.
+    pub speed: Option<f64>,
     /// An ad the player marks as such.
     pub ad: bool,
     pub can: Can,

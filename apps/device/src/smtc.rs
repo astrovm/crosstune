@@ -60,7 +60,8 @@ pub fn ticks(time: SystemTime) -> i64 {
     (since.as_secs() + EPOCH) as i64 * 1000 * TICKS_PER_MS + i64::from(since.subsec_nanos() / 100)
 }
 
-/// An id for each session of the apps [apps]. Two windows of one app are two sessions with its id, so the second gets a number.
+/// An id for each session of the apps [apps]. Two windows of one app are two sessions with its id, so the second gets a number,
+/// and the first's once that one closes. So a button goes to what had the id when it was read, never by the id alone.
 pub fn ids(apps: &[String]) -> Vec<String> {
     let mut seen: HashMap<&str, u32> = HashMap::new();
     apps.iter()

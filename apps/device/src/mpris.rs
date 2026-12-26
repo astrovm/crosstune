@@ -221,14 +221,14 @@ fn read(name: String, answer: &Answer) -> (Playback, Said) {
         .and_then(number)
         .map(|length| length / 1000.0)
         .filter(|length| *length >= 1.0);
+    let speed = player
+        .get("Rate")
+        .and_then(|rate| number(rate))
+        .filter(|rate| *rate > 0.0);
     let said = Said {
         track: format!("{track}\n{title}\n{artist}"),
         playing,
-        rate: player
-            .get("Rate")
-            .and_then(|rate| number(rate))
-            .filter(|rate| *rate > 0.0)
-            .unwrap_or(1.0),
+        rate: speed.unwrap_or(1.0),
         position_ms: player
             .get("Position")
             .and_then(|at| number(at))
@@ -242,6 +242,7 @@ fn read(name: String, answer: &Answer) -> (Playback, Said) {
         duration_ms: duration_ms.map(|length| length as u64),
         position_ms: None,
         playing,
+        speed,
         ad: is_spotify_ad(&track) || url.as_deref().is_some_and(is_spotify_ad),
         can: Can {
             play: can(if playing { "CanPause" } else { "CanPlay" }),
@@ -428,6 +429,7 @@ pub mod tests {
                 duration_ms: Some(200_000),
                 position_ms: Some(12_345),
                 playing: true,
+                speed: Some(1.0),
                 ad: false,
                 can: Can {
                     play: true,
@@ -630,11 +632,11 @@ pub mod tests {
 
     #[test]
     fn a_position_that_stands_still_gets_the_time_since_at_its_rate() {
-        for (rate, then) in [
-            (Variant::from(2.0), 34_345),
-            (Variant::from(0.0), 33_345),
-            (Variant::from(-1.0), 33_345),
-            (Variant::from("fast"), 33_345),
+        for (rate, speed, then) in [
+            (Variant::from(2.0), Some(2.0), 34_345),
+            (Variant::from(0.0), None, 33_345),
+            (Variant::from(-1.0), None, 33_345),
+            (Variant::from("fast"), None, 33_345),
         ] {
             let mut memory = Memory::default();
             let mut at = |position: i64, now| {
@@ -642,7 +644,10 @@ pub mod tests {
                     spotify(),
                     [("Position", position.into()), ("Rate", rate.clone())],
                 );
-                look(&mut memory, vec![("a", Some(answer("A", player)))], now)[0].position_ms
+                let session =
+                    look(&mut memory, vec![("a", Some(answer("A", player)))], now).remove(0);
+                assert_eq!(session.speed, speed, "{rate:?}");
+                session.position_ms
             };
             at(12_345_678, 0);
             assert_eq!(at(32_345_678, 1_000), Some(32_345));

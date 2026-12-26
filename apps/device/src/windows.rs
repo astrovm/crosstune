@@ -25,6 +25,8 @@ pub struct Players {
     manager: Arc<Mutex<Option<Manager>>>,
     /// The name of each app seen, by its id. Finding one out reads the disk.
     names: Arc<Mutex<HashMap<String, String>>>,
+    /// Each player as it was last read, by its session's id: a button is that one's, even when another gets its id since.
+    read: Arc<Mutex<HashMap<String, Player>>>,
 }
 
 impl Players {
@@ -46,6 +48,10 @@ impl Players {
 
     async fn read(&self) -> Result<Vec<Session>, Error> {
         let players = self.players().await?;
+        *lock(&self.read) = players
+            .iter()
+            .map(|(id, _, player)| (id.clone(), player.clone()))
+            .collect();
         let sessions = join_all(
             players
                 .iter()
@@ -61,8 +67,8 @@ impl Players {
     }
 
     async fn press(&self, id: &str, action: Action) -> Result<(), Error> {
-        let players = self.players().await?;
-        let Some((_, _, player)) = players.iter().find(|(player, ..)| player == id) else {
+        let player = lock(&self.read).get(id).cloned();
+        let Some(player) = player else {
             return Err(Error::Failed(format!("{id} isn't a player")));
         };
         let pressed = match action {
@@ -159,13 +165,11 @@ impl Players {
                 updated: timeline.LastUpdatedTime()?.UniversalTime,
             };
             let playing = info.PlaybackStatus()? == Status::Playing;
-            // A player that says no rate plays at the usual one.
-            let rate = info
+            let speed = info
                 .PlaybackRate()
                 .and_then(|rate| rate.Value())
                 .ok()
-                .filter(|rate| *rate > 0.0)
-                .unwrap_or(1.0);
+                .filter(|rate| *rate > 0.0);
             let name = self.name(app);
             Ok(Session {
                 id: id.into(),
@@ -178,8 +182,14 @@ impl Players {
                 url: None,
                 ad: false,
                 duration_ms: timeline.duration_ms(),
-                position_ms: timeline.position_ms(playing, rate, smtc::ticks(SystemTime::now())),
+                // One that says no speed plays at the usual one.
+                position_ms: timeline.position_ms(
+                    playing,
+                    speed.unwrap_or(1.0),
+                    smtc::ticks(SystemTime::now()),
+                ),
                 playing,
+                speed,
                 can: Can {
                     play: if playing {
                         buttons.IsPauseEnabled()?
@@ -233,12 +243,12 @@ mod tests {
     use windows::Media::{
         MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControlsTimelineProperties,
     };
-    use windows::core::h;
+    use windows::core::{HSTRING, h};
 
     const SECOND: i64 = 10_000_000;
 
     /// Has Windows list a song 30 seconds in, and says which of its buttons are pressed.
-    fn play() -> windows::core::Result<(MediaPlayer, Receiver<String>)> {
+    fn play(title: &str) -> windows::core::Result<(MediaPlayer, Receiver<String>)> {
         let player = MediaPlayer::new()?;
         // Its own buttons are off, as it has nothing to play.
         player.CommandManager()?.SetIsEnabled(false)?;
@@ -275,7 +285,7 @@ mod tests {
         controls.SetPlaybackStatus(MediaPlaybackStatus::Playing)?;
         let song = controls.DisplayUpdater()?;
         song.SetType(MediaPlaybackType::Music)?;
-        song.MusicProperties()?.SetTitle(h!("Crosstune's own"))?;
+        song.MusicProperties()?.SetTitle(&HSTRING::from(title))?;
         song.MusicProperties()?.SetArtist(h!("Artist"))?;
         song.MusicProperties()?.SetAlbumTitle(h!("Album"))?;
         song.Update()?;
@@ -294,13 +304,14 @@ mod tests {
     }
 
     /// The song above as Windows lists it, which takes a moment.
-    fn listed(players: &Players) -> Session {
+    fn listed(players: &Players, title: &str) -> Session {
         let started = Instant::now();
         loop {
             let sessions = async_io::block_on(players.sessions());
-            let own = sessions.iter().flatten().find(|session| {
-                session.title == "Crosstune's own" && session.position_ms.is_some()
-            });
+            let own = sessions
+                .iter()
+                .flatten()
+                .find(|session| session.title == title && session.position_ms.is_some());
             if let Some(own) = own {
                 return own.clone();
             }
@@ -311,9 +322,9 @@ mod tests {
 
     #[test]
     fn reads_a_player_and_presses_its_buttons() {
-        let (_player, pressed) = play().unwrap();
+        let (_player, pressed) = play("Crosstune's own").unwrap();
         let players = Players::default();
-        let first = listed(&players);
+        let first = listed(&players, "Crosstune's own");
         assert_eq!(
             (first.artist.as_str(), first.album.as_str(), first.playing),
             ("Artist", "Album", true)
@@ -328,7 +339,8 @@ mod tests {
         );
         let looked = Instant::now();
         thread::sleep(Duration::from_secs(1));
-        let moved = listed(&players).position_ms.unwrap() - first.position_ms.unwrap();
+        let moved =
+            listed(&players, "Crosstune's own").position_ms.unwrap() - first.position_ms.unwrap();
         let passed = looked.elapsed().as_millis() as u64;
         assert!((900..passed + 1_000).contains(&moved), "{moved}, {passed}");
 
@@ -345,5 +357,23 @@ mod tests {
 
         let gone = async_io::block_on(players.control("nobody", Action::Next));
         assert_eq!(gone, Err(Error::Failed("nobody isn't a player".into())));
+    }
+
+    /// Two players of one app, whose sessions Windows tells apart by nothing but their order.
+    #[test]
+    fn a_button_of_a_player_that_closed_is_no_other_players() {
+        let (first, _pressed) = play("Closes").unwrap();
+        let (_second, pressed) = play("Stays").unwrap();
+        let players = Players::default();
+        listed(&players, "Closes");
+        let stays = listed(&players, "Stays");
+        let closes = listed(&players, "Closes");
+        assert_ne!(closes.id, stays.id);
+        first.Close().unwrap();
+        thread::sleep(Duration::from_secs(1));
+        // It says whether the player did it, which one that closed may not.
+        let _ = async_io::block_on(players.control(&closes.id, Action::Next));
+        let other = pressed.recv_timeout(Duration::from_secs(2));
+        assert!(other.is_err(), "{other:?}");
     }
 }

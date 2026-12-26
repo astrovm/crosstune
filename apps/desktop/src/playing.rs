@@ -24,9 +24,14 @@ impl Playing {
     /// Where in the song it is at `now`.
     pub fn position_ms(&self, now: Instant) -> Option<u64> {
         let (position, at) = self.place?;
-        let gone = if self.session.playing { now.saturating_duration_since(at).as_millis() as u64 } else { 0 };
-        let position = position + gone;
+        let gone = if self.session.playing { now.saturating_duration_since(at).as_millis() as f64 * self.speed() } else { 0. };
+        let position = position + gone as u64;
         Some(self.session.duration_ms.map_or(position, |length| position.min(length)))
+    }
+
+    /// How fast it goes on, as someone can slow a song down to learn it.
+    pub fn speed(&self) -> f64 {
+        self.session.speed.unwrap_or(1.)
     }
 
     /// Where it was in the song, and when.
@@ -45,6 +50,7 @@ impl Playing {
         let said = session.position_ms.map(|position| (position, now));
         let going = before
             .filter(|before| is_before(&session) && before.session.playing && session.playing && before.song == song)
+            .filter(|before| before.session.speed == session.speed)
             .filter(|before| {
                 let (Some(going), Some((said, _))) = (before.position_ms(now), said) else { return false };
                 going.abs_diff(said) < SAME_PLACE.as_millis() as u64
@@ -218,6 +224,24 @@ mod tests {
         let paused = looked(Some(10_000), false, None, start);
         let on = looked(Some(10_300), true, paused.as_ref(), at(start, 1000));
         assert_eq!(position(&on, at(start, 1000)), Some(10_300));
+    }
+
+    #[test]
+    fn one_slowed_down_goes_on_as_slowly() {
+        let start = Instant::now();
+        let looked = |position_ms: u64, speed: Option<f64>, before: Option<&Playing>, now: Instant| {
+            Playing::among(vec![Session { position_ms: Some(position_ms), speed, ..session("a", true) }], before, now)
+        };
+        let slow = looked(10_000, Some(0.75), None, start);
+        assert_eq!(slow.as_ref().map(Playing::speed), Some(0.75));
+        assert_eq!(position(&slow, at(start, 2000)), Some(11_500));
+        // Where it was going, so what the player says a little off changes nothing.
+        let next = looked(11_600, Some(0.75), slow.as_ref(), at(start, 2000));
+        assert_eq!(position(&next, at(start, 2000)), Some(11_500));
+        // At another speed it goes on from where the player says.
+        let faster = looked(11_600, Some(1.5), slow.as_ref(), at(start, 2000));
+        assert_eq!(position(&faster, at(start, 4000)), Some(14_600));
+        assert_eq!(looked(10_000, None, None, start).as_ref().map(Playing::speed), Some(1.));
     }
 
     #[test]

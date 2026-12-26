@@ -80,6 +80,7 @@ pub fn session(player: &Scripted, told: Told) -> Option<Session> {
         duration_ms,
         position_ms: told.position.map(|position| (position * 1000.0) as u64),
         playing: told.state == PLAYING,
+        speed: None,
         // A radio station has no length, and nowhere to go to in it.
         can: Can {
             play: true,
@@ -153,6 +154,7 @@ mod tests {
             duration_ms: Some(200_500),
             position_ms: Some(12_250),
             playing: true,
+            speed: None,
             ad: false,
             can: Can {
                 play: true,

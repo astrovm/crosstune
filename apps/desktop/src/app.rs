@@ -539,7 +539,7 @@ impl Crosstune {
     fn follow(&self, cx: &mut Context<Self>) {
         let place = self.playing.as_ref().and_then(|playing| {
             let (position_ms, at) = playing.place()?;
-            Some(Place { position_ms, at, speed: 1., playing: playing.session.playing, can_seek: playing.session.can.seek })
+            Some(Place { position_ms, at, speed: playing.speed(), playing: playing.session.playing, can_seek: playing.session.can.seek })
         });
         if let Some(sheet) = &self.sheet {
             sheet.update(cx, |sheet, cx| sheet.follow(place, cx));
