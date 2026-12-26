@@ -1,8 +1,8 @@
 // The options page: on or off, and the service links open in.
 
-import { load, services } from "./core.ts";
+import { load, offered, services } from "./core.ts";
 import { AMAZON_MATCH, HOST_PERMISSIONS } from "./hosts.ts";
-import { DEFAULTS, loadSettings, saveSettings } from "./settings.ts";
+import { loadSettings, saveSettings } from "./settings.ts";
 
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -30,9 +30,7 @@ async function main(): Promise<void> {
   const [settings] = await Promise.all([loadSettings(), load()]);
   for (const { id, name } of services()) service.append(new Option(name, id));
   enabled.checked = settings.enabled;
-  service.value = settings.service;
-  // One that's no longer offered.
-  if (service.value === "") service.value = DEFAULTS.service;
+  service.value = offered(settings.service);
 
   enabled.addEventListener("change", () => void saveSettings({ enabled: enabled.checked }));
   service.addEventListener("change", () => void saveSettings({ service: service.value }));

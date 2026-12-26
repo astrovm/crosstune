@@ -90,6 +90,15 @@ fn a_song_no_one_translates_is_a_failure_and_not_words_without_translation() {
 }
 
 #[test]
+fn a_translation_no_song_has_is_a_failure() {
+    let web = Replay::answering(0, |_| answer(200, &json!([["a".repeat(1024), "en"]]).to_string(), &[]));
+    let sung = |times: usize| translated(&web, &vec!["Night sky"; times], "es-AR", &[], &Device::default());
+    // Each time it's sung counts.
+    assert!(matches!(sung(4096), Translation::Lines(lines) if lines.len() == 4096));
+    assert_eq!(sung(4097), Translation::Failed);
+}
+
+#[test]
 fn a_translation_kept_is_used_again_and_counts_the_day_it_is() {
     let day = DAY_MS;
     let shelf = Paper::saying(r#"[["google|es|Night sky","Cielo nocturno",1,0,[]]]"#);

@@ -16,6 +16,9 @@ test("a link goes where the settings say, once, and never against whoever browse
     "https://api.deezer.com/track/1": track,
     "https://api.deezer.com/track/2": () => slow,
     "https://api.tidal.com/v1/tracks?isrc=": { items: [{ id: 9, title: "Song", artists: [{ name: "Band" }], duration: 200 }] },
+    "https://music.youtube.com/youtubei/v1/next": {
+      currentVideoEndpoint: { watchEndpoint: { watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType: "MUSIC_VIDEO_TYPE_ATV" } } } },
+    },
   });
   const settings: Record<string, unknown> = { service: "youtube" };
   const tabs: Record<number, string> = {};
@@ -74,6 +77,11 @@ test("a link goes where the settings say, once, and never against whoever browse
   opens(SONG, { tabId: 5 });
   await goes();
   settings["enabled"] = true;
+  // One the extension doesn't know, as an older version may have kept, is the usual one.
+  settings["service"] = "gone";
+  opens(THERE, { tabId: 9 });
+  await goes(VIDEO);
+  settings["service"] = "tidal";
   // The tab goes elsewhere, or is closed, or opens another link, while the first is still looked for.
   opens("https://www.deezer.com/track/2", { tabId: 6 });
   tabs[6] = "https://example.com/";

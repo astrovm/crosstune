@@ -6,9 +6,13 @@ use interprocess::local_socket::{ListenerOptions, Name, Stream};
 use smol::channel::{Receiver, unbounded};
 use std::io::{self, Read, Write};
 use std::path::Path;
+use std::sync::Arc;
 
 /// More than any link has.
 const LONGEST: u64 = 16 * 1024;
+
+/// The most others heard at once. Each says its link and closes, so there's hardly ever a second.
+const MOST: usize = 64;
 
 /// Hands `link`, or nothing, to the Crosstune that's open already and keeps its files in `folder`. With none open, this is the
 /// one, and says what later ones hand it. Where the two can't talk, as with a full disk or a folder's name too long for the
@@ -29,16 +33,22 @@ fn handed_over(folder: &Path, link: &str) -> io::Result<Option<Receiver<String>>
     // One that crashed can have left its name behind.
     let listener = ListenerOptions::new().name(name(folder)?).try_overwrite(true).create_sync()?;
     let (tell, handed) = unbounded();
+    let heard = Arc::new(());
     std::thread::Builder::new().name("links".to_string()).spawn(move || {
         for other in listener.incoming().flatten() {
             if tell.is_closed() {
                 return;
             }
-            let tell = tell.clone();
+            if Arc::strong_count(&heard) > MOST {
+                continue;
+            }
+            let (tell, heard) = (tell.clone(), heard.clone());
             // Each by itself, so one that never ends what it says holds up no other.
             let _ = std::thread::Builder::new().name("link".to_string()).spawn(move || {
                 let mut link = String::new();
-                if other.take(LONGEST).read_to_string(&mut link).is_ok() {
+                let is_text = other.take(LONGEST).read_to_string(&mut link).is_ok();
+                drop(heard);
+                if is_text {
                     let _ = tell.try_send(link);
                 }
             });
@@ -96,6 +106,25 @@ mod tests {
         // Another person's is another's.
         let other = Folder::new("another");
         assert!(or_hand_over(other.path(), "").is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn only_so_many_are_heard_at_once() -> io::Result<()> {
+        let folder = Folder::new("many");
+        let Some(handed) = or_hand_over(folder.path(), "") else { panic!("nobody else is open") };
+        let name = name(folder.path())?;
+        let silent: Vec<Stream> = (0..MOST).map(|_| Stream::connect(name.borrow())).collect::<io::Result<_>>()?;
+        let mut left_out = Stream::connect(name.borrow())?;
+        let _ = left_out.write_all(b"https://youtu.be/1");
+        // Only one that's left out is hung up on while it can still say more.
+        let _ = left_out.read(&mut [0]);
+        drop(silent);
+        for _ in 0..MOST {
+            assert_eq!(handed.recv_blocking().ok().as_deref(), Some(""));
+        }
+        assert!(or_hand_over(folder.path(), "https://youtu.be/2").is_none());
+        assert_eq!(handed.recv_blocking().ok().as_deref(), Some("https://youtu.be/2"));
         Ok(())
     }
 

@@ -31,6 +31,8 @@ const YORUBAS_LETTERS: &str = "ẹọṣẸỌṢ";
 /// The last of the letters English borrows, as in café and Pérignon.
 const LATIN_1: char = '\u{ff}';
 const MOST_KEPT: usize = 4_000;
+/// The most a song's translation takes, each time a line is sung. A long one takes some thousands.
+const MOST_BYTES: usize = 4 * 1024 * 1024;
 
 /// Spoken Korean, each a word of its own, and how it's written; the longer first, as one holds another.
 static SPOKEN_KOREAN: LazyLock<[(Pattern, &str); 4]> = LazyLock::new(|| {
@@ -113,16 +115,14 @@ impl Translator {
             return Translation::NotNeeded;
         }
         let sent = to_send(words(lines), target, linguist).await;
-        match self.found(&sent, target).await {
-            Some(found) => Translation::Lines(shown(lines, &found)),
-            None => Translation::Failed,
-        }
+        let found = self.found(&sent, target).await;
+        found.and_then(|found| shown(lines, &found)).map_or(Translation::Failed, Translation::Lines)
     }
 
     /// `lines` in `target`, whatever language they're in: each one's translation where it reads differently, or none where
     /// there's nothing to translate; none for all of them when it couldn't be done.
     pub async fn translate(&self, lines: &[String], target: &str) -> Option<Vec<Option<String>>> {
-        Some(shown(lines, &self.found(&words(lines), target).await?))
+        shown(lines, &self.found(&words(lines), target).await?)
     }
 
     async fn found<'a>(&'a self, words: &[&'a str], target: &'a str) -> Option<HashMap<&'a str, String>> {
@@ -226,8 +226,11 @@ fn words(lines: &[String]) -> Vec<&str> {
     words
 }
 
-fn shown(lines: &[String], found: &HashMap<&str, String>) -> Vec<Option<String>> {
-    lines.iter().map(|line| found.get(line.as_str()).filter(|translation| !is_same(line, translation)).cloned()).collect()
+/// Each line's translation, or none of them when they're more than a song's: a line sung over and over is told each time.
+fn shown(lines: &[String], found: &HashMap<&str, String>) -> Option<Vec<Option<String>>> {
+    let bytes: usize = lines.iter().filter_map(|line| found.get(line.as_str())).map(String::len).sum();
+    let each = |line: &String| found.get(line.as_str()).filter(|translation| !is_same(line, translation)).cloned();
+    (bytes <= MOST_BYTES).then(|| lines.iter().map(each).collect())
 }
 
 /// The lines Google took for English that have words of another language in them, which come back as they were, and which

@@ -74,7 +74,11 @@ fn a_text_is_a_link_a_song_or_neither() {
     assert_eq!(now(app.cover(songs[0].clone())), None);
     let covered = Song { artwork: Some("https://covers.example/1.jpg".to_string()), ..songs[0].clone() };
     assert_eq!(now(app.cover(covered)).as_deref(), Some("https://covers.example/1.jpg"));
-    assert_eq!(now(app.other_video(LINK.to_string())), None);
+    for text in [LINK, "song band"] {
+        assert_eq!(now(app.other_video(text.to_string())), None);
+    }
+    let gone = now(app.find("https://www.deezer.com/track/404".to_string()));
+    assert_eq!(gone, Found::Problem { failure: Failure::NotFound });
     assert_eq!(now(app.find("https://example.com/page".to_string())), Found::Problem { failure: Failure::InvalidUrl });
 }
 

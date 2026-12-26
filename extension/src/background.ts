@@ -4,7 +4,7 @@
 // asked), so it lets it start and replaces it; when anything goes wrong it does nothing, and the
 // original link opens as it would have without the extension.
 
-import { serviceOf, theCore } from "./core.ts";
+import { offered, serviceOf, theCore } from "./core.ts";
 import { AMAZON_MATCH, PLAYER_MATCHES, WATCHED_HOSTS } from "./hosts.ts";
 import { loadSettings } from "./settings.ts";
 import { SONG_MESSAGE, STOP_AMAZON, songsIn, tabKey, type SongMessage } from "./song.ts";
@@ -43,7 +43,7 @@ async function onNavigation(details: chrome.webNavigation.WebNavigationBaseCallb
 
   try {
     const core = await theCore();
-    const destination = await core.redirect(url, settings.service, DEADLINE_MS);
+    const destination = await core.redirect(url, offered(settings.service), DEADLINE_MS);
     if (destination === undefined || latest.get(tabId) !== mine) return;
     // The tab may have gone elsewhere since; only a music page is ours to replace.
     const tab = await chrome.tabs.get(tabId);

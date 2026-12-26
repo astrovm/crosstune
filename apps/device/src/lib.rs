@@ -3,7 +3,8 @@
 //!
 //! Its functions wait on the system without holding the thread they're called from, on any executor.
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
+#[cfg(target_os = "linux")]
 mod again;
 mod error;
 mod language;

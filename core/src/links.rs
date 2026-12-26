@@ -253,13 +253,14 @@ pub fn from_page(html: &str) -> Option<Link> {
 /// an ID pasted on its own. A link Crosstune can't open is still a link, so it's reported as one instead of being looked up
 /// as a song that happens to be named "open.spotify.com/track/x". The dot on its own proves nothing, since names carry them
 /// too, "Mr.Big" and "S.O.S": a dotted name counts only as an address Crosstune knows, or one with something past its host.
+/// Several links together are links as well, and nothing of them is looked up: a name has other words.
 #[must_use]
 pub fn looks_like_a_link(text: &str) -> bool {
-    let value = trim(text);
-    // Names have spaces in them, and nothing else typed here does.
-    if value.is_empty() || value.contains(is_blank) {
-        return false;
-    }
+    let mut words = text.split(is_blank).filter(|word| !word.is_empty()).peekable();
+    words.peek().is_some() && words.all(is_a_link)
+}
+
+fn is_a_link(value: &str) -> bool {
     // Twenty characters is well past any title anyone types, and an ID mixes letters and digits, while a long one-word title is
     // letters only.
     let is_bare_id = is_id(value, 20.., "")

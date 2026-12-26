@@ -174,11 +174,15 @@ internal object MusicLinks {
      * The dot on its own proves nothing, since names carry them too: "Mr.Big" and "S.O.S" are songs.
      * So a dotted name counts only as an address Crosstune already knows, or one with something
      * past its host, which is what makes the rest of it a link.
+     *
+     * Several links together are links as well, and nothing of them is looked up: a name has other words.
      */
     fun looksLikeALink(text: String): Boolean {
-        val value = text.trim()
-        // Names have spaces in them, and nothing else typed here does.
-        if (value.isEmpty() || value.any { it.isWhitespace() }) return false
+        val words = text.map { if (it.isWhitespace()) ' ' else it }.joinToString("").split(' ').filter(String::isNotEmpty)
+        return words.isNotEmpty() && words.all(::isALink)
+    }
+
+    private fun isALink(value: String): Boolean {
         if (schemeRegex.containsMatchIn(value)) return true
         // A bare path, e.g. "/track/11dFg", is a link with its address left off.
         if (value.startsWith('/')) return true

@@ -169,6 +169,7 @@ test("install and update register a single player scoped to Amazon Music", async
 test("granting or declining Amazon Music leaves existing site access unchanged", async (t) => {
   class Control extends EventTarget {
     hidden = true;
+    value = "";
     append() {}
   }
   web(t);
@@ -185,7 +186,7 @@ test("granting or declining Amazon Music leaves existing site access unchanged",
     document: { querySelectorAll: () => [], createElement: () => new Control(), getElementById: control },
     chrome: {
       runtime: { getURL: () => CORE_URL },
-      storage: { local: { get: async () => ({}) } },
+      storage: { local: { get: async () => ({ service: "gone" }) } },
       permissions: {
         contains: async ({ origins }: { origins: string[] }) => !origins.includes(amazon),
         request: async ({ origins }: { origins: string[] }) => {
@@ -198,6 +199,8 @@ test("granting or declining Amazon Music leaves existing site access unchanged",
   await import("../src/options.ts");
   await t.waitFor(() => assert.equal(control("amazon").hidden, false));
   assert.equal(controls.get("access")?.hidden, true);
+  // One that's no longer offered.
+  assert.equal(control("service").value, "youtubemusic");
   assert.equal(requested.length, 0);
   control("allow-amazon").dispatchEvent(new Event("click"));
   await Promise.resolve();

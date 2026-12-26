@@ -13,7 +13,7 @@ use crosstune_core::Song;
 use crosstune_core::destination::{Missing, Opening, named};
 use crosstune_core::finder::{Device, Finder, Found as Item};
 use crosstune_core::languages::{TRANSLATED_INTO, target_for};
-use crosstune_core::links::{Input, looks_like_a_link, parse};
+use crosstune_core::links::{Input, parse};
 use crosstune_core::lyrics::{FirstLook, Lyrics};
 use crosstune_core::pages::Failure;
 use crosstune_core::players::{names_no_song, session_song};
@@ -64,9 +64,6 @@ impl Crosstune {
 
     /// The item a link is to, the first that's music when there's more than one, or the songs named like anything else.
     pub async fn find(&self, text: String) -> Found {
-        if is_other_links(&text) {
-            return Found::Problem { failure: Failure::InvalidUrl };
-        }
         match self.finder.find(&text).await {
             Item::Item(item) => Found::Item { item },
             Item::Songs(songs) => Found::Songs { songs },
@@ -180,13 +177,6 @@ pub fn song_played(title: &str, artist: &str) -> Option<Song> {
 #[uniffi::export]
 pub fn is_link(text: &str) -> bool {
     parse(text).is_some()
-}
-
-/// Whether a text is links and nothing else, and none is to something that can be found. The core tells it of one link: more of
-/// them have a space, so they'd be looked up as a song's name.
-fn is_other_links(text: &str) -> bool {
-    let mut words = text.split_whitespace().peekable();
-    words.peek().is_some() && words.all(looks_like_a_link) && !is_link(text)
 }
 
 /// The most bytes of an answer that are read, for what an app asks the web on its own.
