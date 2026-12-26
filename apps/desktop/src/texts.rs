@@ -144,6 +144,8 @@ mod tests {
         let own: HashSet<_> = Language::all().map(Language::own_name).collect();
         let targets: HashSet<_> = TRANSLATED_INTO.into_iter().map(own_name).collect();
         assert_eq!((own.len(), targets.len()), (Language::all().count(), TRANSLATED_INTO.len()));
+        // What one with no name of its own is called: only English is called that.
+        assert!(!targets.contains("English"));
         assert_eq!((Language::closest([]).own_name(), own_name("es-AR")), ("English", "Español (Argentina)"));
     }
 
