@@ -39,7 +39,7 @@ mod tests {
         for name in shown {
             let icon = IconName::ALL.iter().find(|icon| format!("{icon:?}") == name);
             let path = icon.map(|icon| icon.path()).unwrap_or_default();
-            assert!(Icons.load(&path)?.is_some(), "{name} isn't embedded");
+            assert!(Icons.load(&path)?.is_some_and(|icon| icon.starts_with(b"<svg")), "{name} isn't embedded");
         }
         assert!(Icons.list("icons/")?.len() > 100);
         Ok(())

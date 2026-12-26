@@ -148,6 +148,13 @@ class AppLanguageTest {
     }
 
     @Test
+    fun aLanguageHasTheCodeEveryServiceTakes() {
+        // Java's old codes, which some phones still say, and Norwegian as one language.
+        val codes = mapOf("in" to "id", "iw" to "he", "ji" to "yi", "nb" to "no", "nn" to "nn", "es" to "es", "" to "")
+        assertEquals(codes, codes.mapValues { (code, _) -> AppLanguage.codeOf(code) })
+    }
+
+    @Test
     fun lyricsAreTranslatedIntoALanguageAsSpokenSomewhere() {
         assertEquals("es-ES", AppLanguage.translationTag("es-ES"))
         assertEquals("de", AppLanguage.translationTag("de"))

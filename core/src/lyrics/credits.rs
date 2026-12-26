@@ -1,5 +1,8 @@
 //! Words found by reading a song's names again: a cover's original, and the song and singer a title or an artist's place names both.
 
+#[cfg(test)]
+mod tests;
+
 use super::best::{Best, is_better_named};
 use super::copies::Copy;
 use super::look::{Look, Marks};
@@ -85,7 +88,7 @@ fn is_soundtrack_prefix(track: &str, song: &str) -> bool {
         return false;
     }
     let Some(length) = starts_with_word(song, &format!("{name} ")) else { return false };
-    let tail = &song[length - 1..];
+    let tail = &song[length..];
     !says_another_version(tail, "", "", true) && !word_list(tail).iter().any(|word| SOUNDTRACK_ALTERNATE_WORDS.contains(&word.as_str()))
 }
 

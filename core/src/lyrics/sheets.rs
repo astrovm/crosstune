@@ -29,7 +29,8 @@ fn same_lines(one: &[Line], other: &[Line]) -> Vec<(usize, usize)> {
             pairs.push((at, there));
             at += 1;
             there += 1;
-        } else if most[at + 1][there] >= most[at][there + 1] {
+        } else if most[at + 1][there] == most[at][there] {
+            // As many pair up without this line.
             at += 1;
         } else {
             there += 1;
@@ -123,6 +124,10 @@ mod tests {
         assert!(!are_timed_apart(&even, &sheet([10_000, 22_000, 30_000, 42_000, 52_000, 62_000, 72_000])));
         assert!(are_timed_apart(&even, &sheet([10_000, 22_000, 30_000, 42_000, 50_000, 60_000, 70_000])));
         assert!(!are_timed_apart(&even, &sheet([10_000, 21_500, 30_000, 41_500, 50_000, 61_500, 70_000])));
+        // Three jumps in five are more than half.
+        let mut six = sheet([10_000, 22_000, 30_000, 42_000, 52_000, 62_000, 72_000]);
+        six.lines.truncate(6);
+        assert!(are_timed_apart(&even, &six));
         // Six lines alike tell, and five don't.
         let alike = |count: usize| {
             let mut other = sheet([10_000, 22_000, 30_000, 42_000, 50_000, 62_000, 70_000]);
@@ -173,5 +178,33 @@ mod tests {
         let lines = with_rushed_timed_as(by_word(late), &other).lines;
         // The next one was put back too.
         assert_eq!((lines[2].ms, lines[2].end_ms, lines[3].ms, lines[3].end_ms), (30_000, Some(31_000), 31_000, Some(36_390)));
+    }
+
+    #[test]
+    fn as_many_lines_pair_up_as_can() {
+        /// How many lines can pair, by trying every way.
+        fn most(one: &[u8], other: &[u8]) -> usize {
+            let (Some((first, rest)), Some((theirs, others))) = (one.split_first(), other.split_first()) else { return 0 };
+            most(rest, other).max(most(one, others)).max(usize::from(first == theirs) * (1 + most(rest, others)))
+        }
+        let lines = |sheet: &[u8]| sheet.iter().map(|line| Line::new(0, WORDS[usize::from(*line)])).collect::<Vec<Line>>();
+        // Every sheet of up to four lines out of three.
+        let sheets: Vec<Vec<u8>> = (0..5)
+            .flat_map(|length| (0..3_u8.pow(length)).map(move |at| (0..length).map(|place| at / 3_u8.pow(place) % 3).collect()))
+            .collect();
+        for (one, other) in sheets.iter().flat_map(|one| sheets.iter().map(move |other| (one, other))) {
+            let pairs = same_lines(&lines(one), &lines(other));
+            assert_eq!(pairs.len(), most(one, other), "{one:?} {other:?}");
+            assert!(pairs.iter().all(|(at, there)| one[*at] == other[*there]));
+            assert!(pairs.windows(2).all(|pair| pair[0].0 < pair[1].0 && pair[0].1 < pair[1].1));
+        }
+        // Between two ways as good, the later line of the first sheet waits.
+        assert_eq!(same_lines(&lines(&[0, 1]), &lines(&[1, 0])), [(1, 0)]);
+    }
+
+    #[test]
+    fn a_line_with_no_words_of_its_own_is_never_rushed() {
+        // A place may end a line before it starts.
+        assert!(!is_rushed(&Line { end_ms: Some(900), ..Line::new(1_000, "one here") }));
     }
 }

@@ -214,6 +214,13 @@ mod tests {
     }
 
     #[test]
+    fn no_one_sings_more_than_twelve_sounds_a_second() {
+        let sheet = |apart: i64| (0..4).map(|at| Line::new(at * apart, "Three words sung")).collect::<Vec<Line>>();
+        assert!(!rushed(&sheet(250)));
+        assert!(rushed(&sheet(249)));
+    }
+
+    #[test]
     fn a_line_with_no_time_is_neither_rushed_nor_rushes_another() {
         let (first, unmatched) = (Line::new(1_000, "One line of words"), Line::new(Line::UNMATCHED, "Another line of words"));
         let later = Line::new(9_000, "One line of words");

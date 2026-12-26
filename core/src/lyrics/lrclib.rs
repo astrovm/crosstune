@@ -128,9 +128,9 @@ impl Finder {
 
     /// LRCLIB's answer for `query`, checked against `song`, or unavailable when it was busy for every try.
     async fn tried_on_lrclib(&self, query: &Song, song: &Song, marks: &Marks) -> Lyrics {
-        for pause in std::iter::once(0).chain(std::iter::repeat_n(self.waits.busy_ms, TRIES - 1)) {
-            if pause > 0 {
-                self.outside.sleep(pause).await;
+        for earlier_tries in 0..TRIES {
+            if earlier_tries > 0 {
+                self.outside.sleep(self.waits.busy_ms).await;
             }
             let looked = async {
                 // No list at all means it wouldn't answer, which is not a song without words.
@@ -160,5 +160,27 @@ impl Finder {
             }
         }
         words_in(copies, length_ms)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn copy(length: Value, timed: &str) -> Option<Copy> {
+        Copy::of(&json!({"trackName": "Song", "artistName": "Band", "duration": length, "plainLyrics": "Sung", "syncedLyrics": timed}))
+    }
+
+    #[test]
+    fn timed_copies_of_other_lengths_are_other_takes() {
+        const TIMED: &str = "[00:01.00]Sung";
+        let are_takes = |copies: &[Option<Copy>]| are_takes(&copies.iter().flatten().collect::<Vec<&Copy>>());
+        assert!(are_takes(&[copy(json!(200), TIMED), copy(json!(204), TIMED)]));
+        assert!(!are_takes(&[copy(json!(200), TIMED), copy(json!(203), TIMED)]));
+        // Not one that isn't timed, or doesn't say.
+        assert!(!are_takes(&[copy(json!(200), TIMED), copy(json!(260), "")]));
+        assert!(!are_takes(&[copy(json!(200), TIMED), copy(Value::Null, TIMED)]));
+        assert!(!are_takes(&[]));
     }
 }

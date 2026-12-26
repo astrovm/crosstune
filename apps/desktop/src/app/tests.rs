@@ -1,6 +1,7 @@
 //! The window as it's used: typed in, clicked, and read by what each part says it is.
 
 use super::settings_page::LICENSES;
+use super::sheet::Shown;
 use super::*;
 use crate::finder::finder;
 use crate::pretend::{Desk, Folder, Paper, Pretend};
@@ -153,6 +154,14 @@ impl App {
         self.on(cx, |window, _| {
             let line = window.try_find(("line", at))?;
             Some((line.label()?.to_string(), line.selected() == Some(true)))
+        })
+    }
+
+    /// Each line of the words on the page, as it's shown.
+    fn lines(&self, cx: &mut TestAppContext) -> Vec<Shown> {
+        self.app.read_with(cx, |app, cx| match app.shown.last() {
+            Some(Finding::Words(sheet)) => sheet.read(cx).shown(),
+            _ => app.sheet.as_ref().map(|sheet| sheet.read(cx).shown()).unwrap_or_default(),
         })
     }
 
@@ -690,8 +699,15 @@ fn the_words_are_read_in_latin_letters_and_translated(cx: &mut TestAppContext) {
     app.click("translate", cx);
     assert_eq!(app.says("translate-again", cx).as_deref(), Some("Couldn't translate just now."));
     app.web.go_offline(false);
+    // With no translation shown, there's nothing to say of it.
+    app.click("translate", cx);
+    assert_eq!(app.says("translate-again", cx), None);
+    app.web.go_offline(true);
+    app.click("translate", cx);
+    app.web.go_offline(false);
     app.click("translate-again", cx);
     assert_eq!(says(&app, cx), "Привет, мир\nHello, world");
+    assert_eq!(app.says("translate-again", cx), None);
     assert!(app.kept().contains(r#""shows_translation": true"#), "{}", app.kept());
     app.click("translate", cx);
     assert_eq!(says(&app, cx), "Привет, мир");
@@ -802,6 +818,53 @@ fn a_cards_words_are_read(cx: &mut TestAppContext) {
     app.click("words", cx);
     assert_eq!(app.lit(cx), Some(5));
     assert_eq!(app.says("back", cx), None);
+}
+
+#[gpui_kit::test]
+fn each_line_shows_where_the_song_is(cx: &mut TestAppContext) {
+    let app = App::open("shown", "", cx);
+    let sung = "[00:44.00] Before\\n[00:48.00]<00:48.00>All <00:49.00>the <00:55.00>words\\n[00:58.00] After";
+    let copy = format!(r#"[{{"trackName":"Tune","artistName":"Singer","duration":200,"syncedLyrics":"{sung}"}}]"#);
+    app.web.answer("lrclib.net/api/search?track_name=Tune", 200, &copy);
+    app.web.answer("lrclib.net/api/search?track_name=Song", 200, &copy.replace("Tune", "Song").replace("Singer", "Band"));
+    let shown = |text: &str| Shown { text: text.to_string(), ..Shown::default() };
+    let dim = |text: &str, seek| Shown { is_dim: true, seek: Some(seek), ..shown(text) };
+    app.desk.plays(vec![session(false)]);
+    app.look(cx);
+    let lit = Shown { is_lit: true, left: Some(8..13), seek: Some(48_000), ..shown("All the words") };
+    assert_eq!(app.lines(cx), [dim("Before", 44_000), lit.clone(), dim("After", 58_000)]);
+    // All of it sung, there's nothing left to dim. A player that can't be moved has no line to click.
+    app.desk.plays(vec![Session { position_ms: Some(56_000), can: Can { seek: false, ..session(false).can }, ..session(false) }]);
+    app.look(cx);
+    let still = |line: Shown| Shown { seek: None, ..line };
+    let done = Shown { left: None, ..lit };
+    assert_eq!(app.lines(cx), [still(dim("Before", 0)), still(done), still(dim("After", 0))]);
+    // One that doesn't play is read all alike.
+    app.type_in(LINK, cx);
+    app.click("words", cx);
+    assert_eq!(app.lines(cx), ["Before", "All the words", "After"].map(shown));
+}
+
+#[gpui_kit::test]
+fn the_words_are_as_large_as_chosen(cx: &mut TestAppContext) {
+    let app = App::open("size", "", cx);
+    app.desk.plays(vec![session(false)]);
+    app.look(cx);
+    // Twenty pixels a letter, a line a third higher than its letters, eight pixels around it, and a smaller line under it.
+    let is_high = |app: &App, wanted: f32, cx: &mut TestAppContext| {
+        app.settle(cx);
+        let high = app.on(cx, |window, _| window.find(("line", 6_usize)).bounds().size.height);
+        assert!((high - px(wanted)).abs() < px(1.), "{high:?} {wanted}");
+    };
+    is_high(&app, 20. * 1.35 + 8., cx);
+    app.click("latin", cx);
+    is_high(&app, 20. * 1.35 * 1.75 + 8., cx);
+    app.click("latin", cx);
+    app.app.update(cx, |this, cx| {
+        this.settings.words_scale = 1.5;
+        this.read_as_chosen(cx);
+    });
+    is_high(&app, 30. * 1.35 + 8., cx);
 }
 
 #[gpui_kit::test]

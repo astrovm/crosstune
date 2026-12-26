@@ -20,12 +20,12 @@ const MAX_WORDS: usize = 2_048;
 const MIN_PAIRED_WORDS: usize = 3;
 /// The copies can be a little apart (233 ms at the median on report 190). Don't take a spelling from a distant repeat.
 const WINDOW_MS: u64 = 1_000;
-/// One more pair is worth more than all the time differences that can add up in a song.
-const PAIR_BONUS: u64 = (MAX_WORDS as u64 / MIN_PAIRED_WORDS as u64 + 1) * WINDOW_MS;
+/// One more pair is worth more than all the time differences that can add up in a song, which has fewer pairs than words.
+const PAIR_BONUS: u64 = MAX_WORDS as u64 * WINDOW_MS;
 
 /// A letter word-by-word words can lose: a Latin one past plain ASCII, as í, ñ or ß.
 fn is_lost(letter: char) -> bool {
-    letter > '\u{7f}' && is_letter(letter) && LATIN.contains(letter)
+    !letter.is_ascii() && is_letter(letter) && LATIN.contains(letter)
 }
 
 fn without_lost(word: &str) -> String {
@@ -222,7 +222,7 @@ impl Spellings {
 }
 
 /// Which column each row pairs with in every best way to pair rows and columns in order, each at most once: none for one a best
-/// way can skip or pair with another. A zero score is no pair.
+/// way can skip or pair with another. A zero score is no pair, as skipping its row does as well.
 fn aligned(scores: &[Vec<u64>], width: usize) -> Vec<Option<usize>> {
     // The best scores for what comes before each row and column, either skipping a line or pairing them in order.
     let mut before = vec![vec![0; width + 1]];
@@ -241,7 +241,7 @@ fn aligned(scores: &[Vec<u64>], width: usize) -> Vec<Option<usize>> {
     for (index, row) in scores.iter().enumerate().rev() {
         let above = &before[index];
         let can_skip = above.iter().zip(&after).any(|(before, after)| before + after == best);
-        let mut partners = (0..width).filter(|&at| row[at] > 0 && above[at] + row[at] + after[at + 1] == best);
+        let mut partners = (0..width).filter(|&at| above[at] + row[at] + after[at + 1] == best);
         pairs[index] = partners.next().filter(|_| !can_skip && partners.next().is_none());
         let mut through = vec![0; width + 1];
         for at in (0..width).rev() {
@@ -250,4 +250,36 @@ fn aligned(scores: &[Vec<u64>], width: usize) -> Vec<Option<usize>> {
         after = through;
     }
     pairs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_song_of_too_many_words_stays_as_it_is() {
+        let song = |first: &str, others: usize| format!("{first}{}", " la".repeat(others));
+        let first = |timed: usize, written: usize| {
+            let text = song("cancin", timed);
+            let line = Line { words: vec![Word { ms: 1_000, text: text.clone() }], ..Line::new(1_000, &text) };
+            let sheet = [Written { ms: Some(1_000), text: song("canción", written) }];
+            with_letters_of(vec![line], &sheet)[0].text.split(' ').next().map(str::to_string)
+        };
+        assert_eq!(first(MAX_WORDS - 1, MAX_WORDS - 1).as_deref(), Some("canción"));
+        assert_eq!(first(MAX_WORDS, 1).as_deref(), Some("cancin"));
+        assert_eq!(first(1, MAX_WORDS).as_deref(), Some("cancin"));
+    }
+
+    #[test]
+    fn as_many_lines_pair_up_as_can_however_far_apart_they_are() {
+        // As many lines as pair up in a song, each a second before its own in the sheet, and on time with the one before that.
+        let count = MAX_WORDS / MIN_PAIRED_WORDS;
+        let written = |at: usize| if at.is_multiple_of(2) { "papá dice ya" } else { "papà dice ya" };
+        let starts = |at: usize| at as i64 * 1_000;
+        let sheet: Vec<Written> = (0..count).map(|at| Written { ms: Some(starts(at + 1)), text: written(at).to_string() }).collect();
+        let word = |at: usize| vec![Word { ms: starts(at), text: "papa dice ya".to_string() }];
+        let lines = (0..count).map(|at| Line { words: word(at), ..Line::new(starts(at), "papa dice ya") }).collect();
+        let mended: Vec<String> = with_letters_of(lines, &sheet).into_iter().map(|line| line.text).collect();
+        assert_eq!(mended, (0..count).map(written).collect::<Vec<&str>>());
+    }
 }

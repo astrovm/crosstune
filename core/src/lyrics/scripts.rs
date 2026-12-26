@@ -107,3 +107,16 @@ pub(super) fn as_japan_writes(line: &str) -> String {
     }
     written
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_in_latin_letters_are_japanese_when_nearly_half_read_so() {
+        // Nine words that read as its syllables, three of them its little words, among others that don't.
+        let words = |others: usize| format!("kimi wa boku no sora wo miru yume kaze{}", " strength".repeat(others));
+        assert_eq!(romanized_script(&words(11)), Some(Script::Japanese));
+        assert_eq!(romanized_script(&words(12)), None);
+    }
+}
