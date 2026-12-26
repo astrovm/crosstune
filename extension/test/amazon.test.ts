@@ -180,13 +180,14 @@ test("granting or declining Amazon Music leaves existing site access unchanged",
     return node;
   };
   const requested: string[][] = [];
+  const saved: object[] = [];
   let grant = false;
   Object.assign(globalThis, {
     Option: class {},
     document: { querySelectorAll: () => [], createElement: () => new Control(), getElementById: control },
     chrome: {
       runtime: { getURL: () => CORE_URL },
-      storage: { local: { get: async () => ({ service: "gone" }) } },
+      storage: { local: { get: async () => ({ service: "gone" }), set: async (change: object) => void saved.push(change) } },
       permissions: {
         contains: async ({ origins }: { origins: string[] }) => !origins.includes(amazon),
         request: async ({ origins }: { origins: string[] }) => {
@@ -201,6 +202,9 @@ test("granting or declining Amazon Music leaves existing site access unchanged",
   assert.equal(controls.get("access")?.hidden, true);
   // One that's no longer offered.
   assert.equal(control("service").value, "youtubemusic");
+  control("service").value = "deezer";
+  control("service").dispatchEvent(new Event("change"));
+  assert.deepEqual(saved, [{ service: "deezer" }]);
   assert.equal(requested.length, 0);
   control("allow-amazon").dispatchEvent(new Event("click"));
   await Promise.resolve();

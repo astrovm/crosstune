@@ -26,10 +26,11 @@ test("a link goes where the settings say, once, and never against whoever browse
   const told: ((navigation: Navigation) => void)[] = [];
   const event = { addListener() {} };
   let close = (_id: number) => {};
+  let isBroken = true;
   Object.assign(globalThis, {
     chrome: {
       runtime: { getURL: () => CORE_URL, getManifest: () => ({ version: "0.0.0" }), onInstalled: event, onMessage: event },
-      storage: { local: { get: async (defaults: object) => ({ ...defaults, ...settings }) }, session: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
+      storage: { local: { get: async (defaults: object) => ({ ...defaults, ...settings }) }, session: { get: async () => { if (isBroken) throw new Error("No storage"); return {}; }, set: async () => {}, remove: async () => {} } },
       permissions: { onRemoved: event },
       webNavigation: { onBeforeNavigate: { addListener: (listener: (typeof told)[0]) => void told.push(listener) }, onCommitted: event },
       tabs: {
@@ -54,6 +55,10 @@ test("a link goes where the settings say, once, and never against whoever browse
     assert.deepEqual(sent.splice(0), urls);
   };
 
+  // What couldn't start for one link is started again for the next.
+  opens(VIDEO);
+  await goes();
+  isBroken = false;
   opens(VIDEO);
   await t.waitFor(() => assert.deepEqual(sent.splice(0), [THERE]), { timeout: 5_000 });
   // Going Back lands on it again and stays; opened once more, it goes again.
