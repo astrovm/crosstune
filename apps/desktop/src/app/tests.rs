@@ -667,6 +667,7 @@ fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
     app.look(cx);
     assert_eq!(app.says("playing", cx).as_deref(), Some("Tune, Singer"));
     assert_eq!(far(&app, cx), Some(25.));
+    assert_eq!(app.says("progress", cx).as_deref(), Some("Tune"));
     app.desk.plays(vec![Session { can: Can::default(), duration_ms: Some(0), ..session(false) }]);
     app.look(cx);
     assert_eq!(far(&app, cx), None);

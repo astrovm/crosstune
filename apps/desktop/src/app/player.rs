@@ -78,7 +78,7 @@ impl Crosstune {
         let now = cx.background_executor().now();
         let known = playing.position_ms(now).zip(playing.session.duration_ms).filter(|(_, length)| *length > 0);
         div().h(px(if playing.session.can.seek { 16. } else { 3. })).flex().items_center().when_some(known, |row, (position, length)| {
-            let says = self.text(Phrase::LyricsPlay);
+            let says = playing.song.title.clone();
             if playing.session.can.seek {
                 row.px_3().child(Slider::new(&self.slider).accessibility_label(says))
             } else {
