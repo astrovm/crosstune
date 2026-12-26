@@ -155,10 +155,10 @@ impl Search {
         found.retain(is_it);
         let opens = |found: &Value| is_as_long(song, length(found)) && link(found).is_some();
         let named = by_whole_credit(song, found, opens, |found| found.text("artistName"));
-        let found = as_long_first(song, named, length).into_iter().next();
         // A player counts up to so much.
         let playable = |found: &Value| found.positive("trackTimeMillis").filter(|&length| i32::try_from(length).is_ok());
-        Ok(found.and_then(|found| Some(Found { url: link(&found)?, length_ms: playable(&found) })))
+        let opened = |found: Value| Some(Found { url: link(&found)?, length_ms: playable(&found) });
+        Ok(as_long_first(song, named, length).into_iter().find_map(opened))
     }
 
     pub(super) async fn on_deezer(&self, song: &Song, apple: Option<&Link>) -> Result<Option<String>, Trouble> {
@@ -174,12 +174,12 @@ impl Search {
             |found| artist(found),
         );
         if song.item != ItemType::Album {
-            return Ok(as_long_first(song, named, |found| deezer_length(found)).first().and_then(|found| link(found)));
+            return Ok(as_long_first(song, named, |found| deezer_length(found)).into_iter().find_map(link));
         }
         let (ranked, codes, preferred) = self.ranked_releases(song, named, &found, apple).await?;
         // Only a confirmed removal rules out a search hit. Deezer can still open an album without a barcode.
         let is_there = |found: &&&Value| found.positive("id").and_then(|id| codes.get(&id)).is_none_or(Option::is_some);
-        Ok(preferred.or_else(|| ranked.iter().find(is_there).copied()).and_then(link))
+        Ok(preferred.into_iter().chain(ranked.iter().filter(is_there).copied()).find_map(link))
     }
 
     /// An album link must name the same edition and lead artist, and one release must fit those credits.
@@ -380,6 +380,12 @@ mod tests {
             (both, "Hits (Instrumental)", false),
             ("Hits (Acoustic)", both, false),
             ("Hits (Live)", "Hits (Live) (Instrumental)", false),
+            ("Hits (Instrumental)", both, false),
+            ("Hits (Instrumental)", "Hits (Live) (Instrumental)", false),
+            ("Hits (Live) (Instrumental)", "Hits (Live) (Instrumental)", true),
+            ("Hits (Live) (Instrumental)", "Hits (Instrumental)", false),
+            ("Hits (Live)", "Hits (Live) (Acoustic)", true),
+            ("Hits (Acoustic)", "Hits (Live) (Acoustic)", true),
         ] {
             let link = Song { album: Some(wanted.to_string()), ..link.clone() };
             assert_eq!(!found(&link, &[on("Song", kept, 243)]).is_empty(), is_it, "{wanted}, {kept}");

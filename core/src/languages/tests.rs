@@ -47,7 +47,7 @@ fn told(tag: &'static str, confidence: f32, line: &str) -> Option<String> {
 }
 
 fn sent<'a>(device: &Device, lines: &[&'a str], target: &str) -> Vec<&'a str> {
-    Replay::silent().run(to_send(lines.to_vec(), target, device))
+    Replay::silent().run(to_send(lines.to_vec(), &lines.concat(), target, device))
 }
 
 /// A tag's row in `languages.tsv.gz`, as the app's `CoreAnswersTest` has it.

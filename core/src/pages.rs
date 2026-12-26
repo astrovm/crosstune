@@ -45,7 +45,7 @@ static SPOTIFY_STATE: LazyLock<Pattern> = LazyLock::new(|| pattern(r#"<script id
 static SPOTIFY_DATA: LazyLock<PageParts> =
     LazyLock::new(|| PageParts::between(pattern(r#"<script id="__NEXT_DATA__" type="application/json">"#), pattern("</script>")));
 static YOUTUBE_DATA: LazyLock<PageParts> =
-    LazyLock::new(|| PageParts::between(pattern("var ytInitialData = (?=\\{)"), pattern(r"(?<=\});</script>")));
+    LazyLock::new(|| PageParts::between(pattern("var ytInitialData = (?=\\{)"), pattern(r"\};</script>")));
 static APPLE_DATA: LazyLock<PageParts> =
     LazyLock::new(|| PageParts::between(pattern(r#"<script type="application/json" id="serialized-server-data">"#), pattern("</script>")));
 static BANDCAMP_DATA: LazyLock<PageParts> =
@@ -229,7 +229,7 @@ pub(crate) fn spotify_covers(html: &str) -> HashMap<String, String> {
     let covers = songs.filter_map(|song| {
         // The 300px one: sharp in a list without downloading the 640px one.
         let sources = song["albumOfTrack"]["coverArt"].objects("sources");
-        let cover = sources.min_by_key(|source| (source.whole("width").unwrap_or(0) - 300).abs())?;
+        let cover = sources.min_by_key(|source| source.whole("width").unwrap_or(0).abs_diff(300))?;
         Some((spotify_track_url(&song.text("uri"))?, filled(cover.text("url"))?))
     });
     covers.collect()
@@ -391,7 +391,8 @@ pub fn youtube_playlist(html: &str) -> Option<Song> {
     let tags = open_graph(html);
     let mut list = Song::of(ItemType::Playlist, &tag(&tags, "og:title")?, "");
     list.artwork = tag(&tags, "og:image");
-    let data = YOUTUBE_DATA.first_in(html).and_then(json::read).unwrap_or_default();
+    // It's up to the bracket that ends it.
+    let data = YOUTUBE_DATA.first_in(html).and_then(|data| json::read(&format!("{data}}}"))).unwrap_or_default();
     each_object(&data, &mut |value| {
         let shown = &value["lockupViewModel"];
         if shown["contentType"] != "LOCKUP_CONTENT_TYPE_VIDEO" {
@@ -624,8 +625,8 @@ mod recorded;
 
 #[cfg(test)]
 mod tests {
-    use super::{clock_ms, spotify, spotify_album_songs, without_entities};
-    use crate::services::ItemType;
+    use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_page_writes_some_letters_by_name() {
@@ -633,6 +634,33 @@ mod tests {
         assert_eq!(without_entities("&eacute; &amp &; &#1114112; &#99999999999;"), "&eacute; &amp &; &#1114112; &#99999999999;");
         // A letter as the two halves UTF-16 has of it, and one alone.
         assert_eq!(without_entities("&#55356;&#xDFB5; &#55356;"), "🎵 \u{fffd}");
+    }
+
+    #[test]
+    fn a_long_playlist_has_its_songs() {
+        let video = |title: &str| {
+            let said = json!({"title": {"content": title}, "metadata": {"contentMetadataViewModel": {"metadataRows": [{"metadataParts": [{"text": {"content": "Band"}}]}]}}});
+            json!({"lockupViewModel": {"contentType": "LOCKUP_CONTENT_TYPE_VIDEO", "metadata": {"lockupMetadataViewModel": said}}})
+        };
+        let data = json!({"list": [video("First Song"), "};".repeat(1_500_000), video("Last Song")]});
+        let page = |end: &str| format!(r#"<meta property="og:title" content="Mix"><script>var ytInitialData = {data}{end}"#);
+        let songs = |end: &str| youtube_playlist(&page(end)).map(|list| list.tracks.into_iter().map(|song| song.title).collect::<Vec<_>>());
+        assert_eq!(songs(";</script><script>var other = {};</script>"), Some(vec!["First Song".to_string(), "Last Song".to_string()]));
+        assert_eq!(songs("</script>"), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_songs_cover_is_the_one_nearest_the_size_its_shown() {
+        let source = |width: i64| json!({"width": width, "url": format!("https://covers.example/{width}.jpg")});
+        let covers = |widths: &[i64]| {
+            let sources: Vec<Value> = widths.iter().map(|&width| source(width)).collect();
+            let song = json!({"itemV2": {"data": {"uri": "spotify:track:1", "albumOfTrack": {"coverArt": {"sources": sources}}}}});
+            let state = json!({"entities": {"items": {"spotify:playlist:1": {"content": {"items": [song]}}}}});
+            let state = BASE64_STANDARD.encode(state.to_string());
+            spotify_covers(&format!(r#"<script id="initialState" type="text/plain">{state}</script>"#)).into_values().next()
+        };
+        assert_eq!(covers(&[64, 640, 300]).as_deref(), Some("https://covers.example/300.jpg"));
+        assert_eq!(covers(&[i64::MIN, 640, i64::MAX]).as_deref(), Some("https://covers.example/640.jpg"));
     }
 
     #[test]

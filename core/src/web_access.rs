@@ -128,6 +128,10 @@ pub trait Outside: Shared {
     fn is_browser(&self) -> bool {
         false
     }
+    /// Whether it knows there's no network, so nothing asked again would be answered.
+    fn is_offline(&self) -> bool {
+        false
+    }
 }
 
 /// What `asked` answers within `ms`, or none. With no time at all, it isn't even asked.
@@ -171,7 +175,7 @@ mod tests {
     #[test]
     fn an_app_that_says_no_more_has_one_clock_and_is_no_browser() {
         assert_eq!(App.steady_ms(), App.now_ms());
-        assert!(!App.is_browser());
+        assert!(!App.is_browser() && !App.is_offline());
     }
 
     #[test]

@@ -124,7 +124,7 @@ fn a_text_is_a_link_a_song_or_neither() {
 
 #[test]
 fn of_several_links_the_first_that_is_music_is_taken() {
-    let app = app(&Arc::new(phone(&[("api.deezer.com/track/3135556", SONG)])));
+    let app = app(&Arc::new(phone(&[("api.deezer.com/track/3135556", SONG), ("api.deezer.com/search", r#"{"data":[]}"#)])));
     let news = "https://example.com/news";
     for text in [format!("{news} {LINK}"), format!("More info {news}\nListen: ({LINK}).")] {
         let Found::Item { item } = now(app.find(text.clone())) else { panic!("not an item: {text}") };

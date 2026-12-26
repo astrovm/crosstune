@@ -53,13 +53,15 @@ pub fn cover_of(title: &str) -> Option<Covered> {
 fn after_dash(title: &str) -> Option<Range<usize>> {
     let end = line_end(title);
     let line = title[..end].trim_end_matches(|letter| !is_line_break(letter)).len();
-    let mut from = line;
+    let (mut dash, mut read, mut from) = (None, 0, line);
     while let Some(words) = COVER_WORDS.find_from(title, from) {
+        // The last dash before these words comes after those before them, or is the one they had.
+        dash = title[read..words.start].rfind(DASHES).map(|at| read + at).or(dash);
         // The space after the dash comes before the words, which start with a letter.
-        if let Some(start) = title[..words.start].rfind(DASHES).and_then(|dash| tag_start(title, dash)) {
+        if let Some(start) = dash.and_then(|dash| tag_start(title, dash)) {
             return Some(start..end);
         }
-        from = words.end;
+        (read, from) = (words.start, words.end);
     }
     None
 }
@@ -71,7 +73,32 @@ fn tag_start(title: &str, dash: usize) -> Option<usize> {
     let space_before = |at: usize| letter_before(title, at).filter(|&letter| is_space(letter)).map(|space| at - space.len_utf8());
     let spaced = space_before(dash).filter(|_| letter_at(title, dash + letter.len_utf8()).is_some_and(is_space));
     spaced.or_else(|| {
-        let first = em_dashes_start(title, dash);
-        (dash > 0 && letter == EM_DASH).then(|| space_before(first).unwrap_or(first))
+        (dash > 0 && letter == EM_DASH).then(|| {
+            let first = em_dashes_start(title, dash);
+            space_before(first).unwrap_or(first)
+        })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_dash_before_a_covers_words_is_the_last_one() {
+        let song = |title: &str| cover_of(title).map(|cover| cover.title);
+        assert_eq!(song("Song - Live - Acoustic Cover").as_deref(), Some("Song"));
+        // Words with a dash before them that sets nothing apart, then others with one that does.
+        assert_eq!(song("Cover-Up cover - Piano Cover").as_deref(), Some("Cover-Up cover"));
+        assert_eq!(song("Song - Cover by Band cover").as_deref(), Some("Song"));
+        assert_eq!(song("Song—————Cover").as_deref(), Some("Song"));
+        assert_eq!(song("Under-Cover cover"), None);
+    }
+
+    #[test]
+    fn the_longest_title_is_read_at_once() {
+        for start in ["Song", "Song-", "—————-"] {
+            assert_eq!(cover_of(&(start.to_string() + &" cover".repeat(500_000))), None, "{start}");
+        }
+    }
 }

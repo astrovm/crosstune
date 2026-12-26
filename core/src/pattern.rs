@@ -5,7 +5,7 @@
 //! none is read another way unseen.
 
 use crate::phone::{self, FOLDS, Runs};
-use fancy_regex::Regex;
+use fancy_regex::{Regex, RegexBuilder};
 use std::ops::Range;
 use std::sync::{LazyLock, OnceLock};
 
@@ -13,7 +13,10 @@ use std::sync::{LazyLock, OnceLock};
 /// from each space of a long run it would read the rest of the run again, and take time squared.
 pub(crate) const SPACES_START: &str = r"(?:(?<!\s)|\G)";
 
-/// A pattern of the app's. One that reads on past the engine's limit of steps matches nothing.
+/// How many steps the engine takes before it gives up: more than an answer has letters, as passing each can take one.
+const STEPS: usize = 10_000_000;
+
+/// A pattern of the app's. One that takes more than [`STEPS`] matches nothing.
 pub(crate) struct Pattern {
     written: String,
     anywhere: Regex,
@@ -32,7 +35,7 @@ pub(crate) fn caseless(source: &str) -> Pattern {
 }
 
 fn compiled(written: &str) -> Regex {
-    match Regex::new(written) {
+    match RegexBuilder::new(written).backtrack_limit(STEPS).build() {
         Ok(regex) => regex,
         // The patterns are the app's own, each made by a test: one that isn't a pattern is a mistake in the code.
         Err(error) => panic!("{written} isn't a pattern: {error}"),
@@ -567,6 +570,12 @@ mod tests {
         assert!(caseless(r"[k-l]").is_in("\u{212a}") && caseless("(?-i:MR)").is_in("MR") && !caseless("(?-i:MR)").is_in("mr"));
         assert!(pattern(r"^[^\p{L}\s]$").is_in("1") && pattern(r"[\W]").is_in("-") && pattern(r"\P{L}").is_in("1"));
         assert!(pattern(r"(a)\1\u0062\-\t\n\r\f{1,2}(?i)C\z").is_in("aab-\t\n\r\u{c}c"));
+    }
+
+    #[test]
+    fn what_ends_the_longest_answer_is_found() {
+        let answer = "x".repeat(usize::try_from(crate::web_access::MAX_ANSWER_BYTES).unwrap_or_default()) + "};";
+        assert_eq!(pattern(r"(?<=\});").find(&answer), Some(answer.len() - 1..answer.len()));
     }
 
     #[test]

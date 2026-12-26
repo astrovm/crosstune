@@ -144,6 +144,10 @@ impl Finder {
     async fn tried_on_lrclib(&self, query: &Song, song: &Song, marks: &Marks, look: &Look) -> Lyrics {
         for earlier_tries in 0..TRIES {
             if earlier_tries > 0 {
+                // It isn't busy: words kept for the song are shown at once instead.
+                if self.outside.is_offline() {
+                    break;
+                }
                 self.outside.sleep(self.waits.busy_ms).await;
             }
             // No list at all means it wouldn't answer, which is not a song without words.

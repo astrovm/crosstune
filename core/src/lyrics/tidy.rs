@@ -4,7 +4,7 @@
 use super::letter_case::{Casing, SentenceCase, case_evidence, needs_sentence_case, with_texts_from};
 use super::netease::without_extras;
 use super::spacing::Spacing;
-use super::timed::{lines_of, trim_ends, with_pauses};
+use super::timed::{is_ad, lines_of, trim_ends, with_pauses};
 use super::{Found, Line, NETEASE, Word};
 use crate::Song;
 use crate::pattern::{Pattern, SPACES_START, pattern};
@@ -13,7 +13,6 @@ use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 /// A web address, as a lyrics site's ad for itself: "{more ILLIT lyrics at lyricsify.com/u/KPopLRCFiles}".
-static WEB_ADDRESS: LazyLock<Pattern> = LazyLock::new(|| pattern(r"(?i)https?://|www\.|\b[a-z0-9-]{1,63}\.[a-z]{2,6}/"));
 /// An apostrophe ending a word, before a space or the line's end, not one escaped: "friend' and".
 static APOSTROPHE_FOR_COMMA: LazyLock<Pattern> = LazyLock::new(|| pattern(r"(?<=\p{L})'(?=\s|$)"));
 
@@ -201,11 +200,11 @@ fn spaced(found: &Found, copies: &[&str]) -> Found {
 
 fn has_ad_or_break(found: &Found) -> bool {
     let mut lines = lines_of(&found.words).chain(found.lines.iter().map(|line| line.text.as_str()));
-    lines.any(|line| WEB_ADDRESS.is_in(line) || mended(line) != line || cut_notes(line).is_some_and(|cut| cut != line))
+    lines.any(|line| is_ad(line) || mended(line) != line || cut_notes(line).is_some_and(|cut| cut != line))
 }
 
 fn clean<T: AsRef<str>>(mut lines: Vec<T>, song: &Song, netease: bool) -> Vec<T> {
-    lines.retain(|line| !WEB_ADDRESS.is_in(line.as_ref()));
+    lines.retain(|line| !is_ad(line.as_ref()));
     if netease { without_extras(lines, song) } else { lines }
 }
 

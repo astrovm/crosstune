@@ -90,6 +90,42 @@ fn a_song_no_one_translates_is_a_failure_and_not_words_without_translation() {
 }
 
 #[test]
+fn words_my_memory_says_are_in_the_language_already_are_no_failure() {
+    let says = |status: u16, details: &'static str| {
+        let web = Replay::answering(0, move |request| {
+            let said = json!({"responseData": {"translatedText": details}, "responseDetails": details, "responseStatus": "403"});
+            if request.url.starts_with(GOOGLE_URL) { answer(200, "[]", &[]) } else { answer(status, &said.to_string(), &[]) }
+        });
+        translated(&web, &["Hello there"], "en-US", &[], &Device::default())
+    };
+    for status in [200, 403] {
+        assert_eq!(says(status, "Please select two distinct languages"), Translation::Lines(vec![None]));
+        assert_eq!(says(status, "YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY"), Translation::Failed);
+    }
+    // Translated, but by an answer that says it's no good.
+    let web =
+        Replay::answering(0, |_| answer(500, &json!({"responseData": {"translatedText": "Hola"}, "responseStatus": 200}).to_string(), &[]));
+    assert_eq!(translated(&web, &["Hello there"], "es", &[], &Device::default()), Translation::Failed);
+}
+
+#[test]
+fn a_line_that_tells_no_chinese_is_written_as_all_of_its_song_is() {
+    let chinese = Device::telling("zh", 0.99);
+    // Simplified, by its line sung three times.
+    let song = ["我们", "我们", "我们", "龍馬", "你快乐吗"];
+    let of = |song: &[&str]| song.iter().map(|line| (*line != "龍馬").then(|| format!("<{line}>"))).collect::<Vec<_>>();
+    assert_eq!(translated(&google(), &song, "zh-TW", &[], &chinese), Translation::Lines(of(&song)));
+}
+
+#[test]
+fn a_page_s_line_breaks_are_spaces() {
+    for row in ["Hola<br>mundo", "Hola<br\tclass=\"gap\">mundo", "Hola<BR/>mundo", "<p\nid=1>Hola</p >mundo", "Hola\r\n\tmundo"] {
+        assert_eq!(text_of(row), "Hola mundo", "{row}");
+    }
+    assert_eq!(text_of("Ho<b\tid=1>la</b><break>"), "Hola");
+}
+
+#[test]
 fn a_translation_no_song_has_is_a_failure() {
     let web = Replay::answering(0, |_| answer(200, &json!([["a".repeat(1024), "en"]]).to_string(), &[]));
     let sung = |times: usize| translated(&web, &vec!["Night sky"; times], "es-AR", &[], &Device::default());

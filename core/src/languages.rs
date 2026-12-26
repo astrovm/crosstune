@@ -156,11 +156,11 @@ pub async fn song_language(lines: &[String], target: &str, linguist: &dyn Lingui
     sung_in(&told, &lines.concat(), untold_chinese(target))
 }
 
-/// Of a song's lines, those to send to be translated into `target`: each but the ones the device is sure are in its language
-/// already. A line it can't tell is sent.
-pub(crate) async fn to_send<'a>(words: Vec<&'a str>, target: &str, linguist: &dyn Linguist) -> Vec<&'a str> {
+/// Of `words`, the lines of `song`, those to send to be translated into `target`: each but the ones the device is sure are in its
+/// language already. A line it can't tell is sent.
+pub(crate) async fn to_send<'a>(words: Vec<&'a str>, song: &str, target: &str, linguist: &dyn Linguist) -> Vec<&'a str> {
     // A Chinese line with none of the characters the two write apart is written as the rest of the song is.
-    let untold = chinese_of(&words.concat()).unwrap_or(untold_chinese(target));
+    let untold = chinese_of(song).unwrap_or(untold_chinese(target));
     let mut sent = Vec::new();
     for line in words {
         let told = linguist.language_of(line).await.and_then(|told| sung_in(&told, line, untold));

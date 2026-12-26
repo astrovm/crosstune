@@ -36,8 +36,12 @@ impl Guide for Foreigner {
 
 const NOTHING: &str = r#"{"results":[],"data":[]}"#;
 
-fn found_by(web: &Arc<Replay>, country: &str, typed: &str) -> Vec<Song> {
+fn searched(web: &Arc<Replay>, country: &str, typed: &str) -> Result<Vec<Song>, Failure> {
     web.run(Searcher::new(web.clone(), Arc::new(Speaker), country).search(typed))
+}
+
+fn found_by(web: &Arc<Replay>, country: &str, typed: &str) -> Vec<Song> {
+    searched(web, country, typed).unwrap_or_default()
 }
 
 type Said = Result<Answer, Trouble>;
@@ -113,7 +117,7 @@ fn a_song_is_found_with_its_own_link_and_cover() {
 #[test]
 fn hong_kong_is_only_asked_when_what_it_says_can_be_read() {
     let web = stores(NOTHING, NOTHING);
-    assert_eq!(web.run(Searcher::new(web.clone(), Arc::new(Foreigner), "AR").search("qing tian")), []);
+    assert_eq!(web.run(Searcher::new(web.clone(), Arc::new(Foreigner), "AR").search("qing tian")), Ok(Vec::new()));
     assert!(web.asked().iter().all(|(_, asked)| !asked.url.ends_with("country=HK")));
 }
 
@@ -176,7 +180,7 @@ fn a_song_comes_before_a_cover_named_just_like_it() {
 #[test]
 fn only_whole_rows_are_songs() {
     let web = stores(NOTHING, NOTHING);
-    assert!(found_by(&web, "AR", "   ").is_empty() && web.asked().is_empty());
+    assert_eq!((searched(&web, "AR", "   "), web.asked().len()), (Ok(Vec::new()), 0));
     let deezer = r#"{"data":[null,"x",7,{"title":"No artist"},{"title":"","artist":{"name":"Band"}},{"title":"Blank","artist":{"name":" "}},
         {"title":"Odd artist","artist":"Band"},{"title":"Whole","artist":{"name":"Band"},"album":"none","link":""}]}"#;
     assert_eq!(found(deezer, r#"["not","an","object"]"#, " Whole ! "), [Song::new("Whole", "Band")]);
@@ -199,7 +203,33 @@ fn a_service_that_does_not_answer_costs_only_its_part() {
         assert_eq!(titles(&found_by(&but("deezer", said), "AR", "Beatles")), ["Yesterday"]);
         assert_eq!(titles(&found_by(&but("apple", said), "AR", "Beatles")), ["Help!"]);
     }
-    assert!(found_by(&Replay::silent(), "AR", "Beatles").is_empty());
+}
+
+#[test]
+fn a_song_no_one_was_asked_of_isnt_said_to_be_nowhere() {
+    let both = |deezer: Said, apple: Said| {
+        let web = Replay::answering(0, move |asked| if asked.url.contains("deezer") { deezer.clone() } else { apple.clone() });
+        searched(&web, "", "Beatles")
+    };
+    let (silent, refused, none) = (|| Err(Trouble::Network), || answer(403, NOTHING, &[]), || answer(200, NOTHING, &[]));
+    assert_eq!(searched(&Replay::silent(), "AR", "Beatles"), Err(Failure::Network));
+    assert_eq!(both(silent(), silent()), Err(Failure::Network));
+    assert_eq!(both(refused(), silent()), Err(Failure::ServiceUnavailable));
+    assert_eq!(both(answer(200, "<html>Error</html>", &[]), refused()), Err(Failure::ServiceUnavailable));
+    let quota = r#"{"error":{"type":"Exception","message":"Quota limit exceeded","code":4}}"#;
+    assert_eq!(both(answer(200, quota, &[]), silent()), Err(Failure::RateLimited));
+    // One of them saying it has none is enough.
+    assert_eq!((both(none(), silent()), both(silent(), none())), (Ok(Vec::new()), Ok(Vec::new())));
+    // A song found by how it's said is found all the same.
+    let web = Replay::answering(0, |asked| {
+        let is_hong_kong = asked.url.ends_with("country=HK");
+        if is_hong_kong {
+            answer(200, r#"{"results":[{"trackName":"晴天","artistName":"周杰倫"}]}"#, &[])
+        } else {
+            Err(Trouble::Network)
+        }
+    });
+    assert_eq!(searched(&web, "AR", "qing tian"), Ok(vec![Song::new("晴天", "周杰倫")]));
 }
 
 #[test]

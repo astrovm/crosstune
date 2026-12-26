@@ -1,7 +1,7 @@
 //! Where an item goes in the service someone prefers: to the same item there, or to that service's search for it.
 
 use crate::Song;
-use crate::links::{Input, Link, parse};
+use crate::links::{Input, Link, parse_address};
 use crate::matcher::{Match, Matcher, Retry, can_be_missing};
 use crate::resolver::{Resolved, Resolver};
 use crate::services::{ItemType, Service, search_query};
@@ -103,7 +103,7 @@ fn provisional(before: &Opening, service: Service) -> Option<String> {
 /// Where a link opened in a browser goes for someone who prefers `service`, or nowhere, to leave it alone. Whatever can't be told
 /// leaves it alone, so no one is ever stuck.
 pub async fn redirect(resolver: &Resolver, matcher: &Matcher, url: &str, service: Service) -> Option<Opening> {
-    let input = parse(url)?;
+    let input = parse_address(url)?;
     // A link already there is left without asking anyone, and one that isn't an address isn't followed.
     let link = match &input {
         Input::Link(link) => Some(link.clone()),

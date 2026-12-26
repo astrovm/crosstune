@@ -94,6 +94,29 @@ fn a_song_opens_as_itself_there_or_as_a_search() {
     );
 }
 
+/// A store can list a song it doesn't open, before one it does.
+#[test]
+fn a_row_with_no_link_hides_no_other() {
+    let row =
+        |url: &str| json!({"trackName": "Quiet Thing", "artistName": "Nobody Known", "trackTimeMillis": 220_000, "trackViewUrl": url});
+    let rows = json!([row(""), row("https://music.apple.com/us/album/q/1?i=2"), row("https://music.apple.com/us/album/q/1?i=3")]);
+    assert_eq!(
+        redirected(&web(&[song(), apple(&rows)]), DEEZER, Service::AppleMusic),
+        to("https://music.apple.com/us/album/q/1?i=2", How::Matched)
+    );
+    assert_eq!(redirected(&web(&[song(), apple(&json!([row("")]))]), DEEZER, Service::AppleMusic), to(SEARCH, How::Search));
+}
+
+/// A browser says where it goes as it is, with a quote in it at times.
+#[test]
+fn an_address_is_read_whole() {
+    let lookup = ("https://itunes.apple.com/lookup", body(&json!({"results": there()})));
+    let deezer = json!({"title": "Quiet Thing", "duration": 200, "artist": {"name": "Nobody Known"}, "link": DEEZER});
+    let web = web(&[lookup, ("https://api.deezer.com/search", body(&json!({"data": [deezer]})))]);
+    let url = "https://music.apple.com/us/album/don't-stop-me-now/1440806041?i=1440806600";
+    assert_eq!(redirected(&web, url, Service::Deezer), to(DEEZER, How::Matched));
+}
+
 #[test]
 fn what_can_not_be_told_is_left_alone() {
     let silent = web(&[]);

@@ -61,7 +61,9 @@ pub(super) fn is_live_release(album: &str, title: &str, artist: &str) -> bool {
 pub(super) fn takes_of_album(album: &str, title: &str, artist: &str) -> BTreeSet<Take> {
     let mut takes = album_versions(album);
     let is_live_on_album = says_live_on_album(album);
-    if is_live_on_album || is_live_album(album, title, artist) {
+    // One of another take too says so by a tag alone: "Hits (Live) (Instrumental)".
+    let is_live_too = || !takes.is_empty() && in_tags(album, false).contains(&Take::Live);
+    if is_live_on_album || is_live_too() || is_live_album(album, title, artist) {
         takes.insert(Take::Live);
     }
     if names_unplugged_show(trim(album), artist) || is_live_on_album && in_tags(album, true).contains(&Take::Acoustic) {
@@ -360,8 +362,8 @@ impl Recording {
     }
 
     /// Whether a name or its album says the takes the link's album does, when only that says some, and its album no more: not
-    /// "Hits (Acoustic) (Instrumental)" for "Hits (Acoustic)", nor the other way. A name that says one itself may be on an album
-    /// of others, as "Song (Live)" on "Song (Remix)" is.
+    /// "Hits (Acoustic) (Instrumental)" for "Hits (Acoustic)", nor the other way, though a concert is live and acoustic alike. A name
+    /// that says one itself may be on an album of others, as "Song (Live)" on "Song (Remix)" is.
     fn is_the_albums_take(&self, name: &str, album: &str, artist: &str) -> bool {
         if self.on_album.is_empty() {
             return true;
@@ -369,7 +371,7 @@ impl Recording {
         let theirs = takes_of_album(album, name, artist);
         let is_said = |take: &&Take| names_take(name, **take) || theirs.contains(take);
         let (concert, others): (Vec<&Take>, Vec<&Take>) = self.on_album.iter().partition(|take| OF_A_CONCERT.contains(take));
-        let mut more = theirs.difference(&self.on_album).filter(|take| !OF_A_CONCERT.contains(take));
+        let mut more = theirs.difference(&self.on_album).filter(|take| concert.is_empty() || !OF_A_CONCERT.contains(take));
         (concert.is_empty() || concert.iter().any(is_said))
             && others.iter().all(is_said)
             && (says_a_take(name) || more.all(|take| loose(name).contains(take)))

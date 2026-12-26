@@ -172,7 +172,9 @@ impl Search {
         let (videos, names) = try_join(self.search_youtube(&query, VIDEOS, "en"), names).await?;
         let listed: Vec<Row> = videos.iter().map(Row::of).collect();
         let judge = Judge { asked: &asked, names: &names };
-        let videos = playable_videos(judge, &rows, &listed);
+        // As the link and Apple tell the song's length: Deezer can have another take of it.
+        let conflicting_lengths = judge.conflicting_lengths(&rows);
+        let videos = playable_videos(judge, &rows, &listed, &conflicting_lengths);
         let apples = judge.apples_song(&rows);
         let provisional = |row: &Row, names: &Names| Answer { is_provisional: !names.every_store_answered(), ..play(row) };
         if let Some(row) = apples.or_else(|| own_video(judge, &rows, &videos)).filter(|_| names.is_on_apple) {
@@ -203,7 +205,7 @@ impl Search {
             return Ok(provisional(row, &available));
         }
         let (is_unsure, is_provisional) = (!available.complete, !available.every_store_answered());
-        let left = Some(Box::new(unsettled(&asked, available, items, rows, listed)));
+        let left = Some(Box::new(unsettled(&asked, available, items, rows, listed, conflicting_lengths)));
         Ok(Answer { left, is_unsure, is_provisional, ..Answer::default() })
     }
 
@@ -392,17 +394,16 @@ impl Proof<'_> {
 }
 
 /// The videos that could be the song beside its rows.
-fn playable_videos<'v>(judge: Judge<'_>, rows: &[Row], listed: &'v [Row]) -> Vec<&'v Row> {
+fn playable_videos<'v>(judge: Judge<'_>, rows: &[Row], listed: &'v [Row], conflicting: &[u64]) -> Vec<&'v Row> {
     let (asked, names) = (judge.asked, judge.names);
     let is_plausible = |row: &&Row| {
         judge.is_by_the_artist(row) && (names.lengths.is_empty() || row.length.is_none() || judge.is_as_long_as_a_recording(row))
     };
     let is_ambiguous = !asked.indistinguishable(rows.iter().filter(is_plausible)).is_empty();
-    let conflicting = judge.conflicting_lengths(rows);
     let is_another_first = listed.first().is_some_and(|first| judge.is_a_video_of_the_song(first) && judge.is_a_different_recording(first));
     let linked = asked.length.or(names.primary_edition.map(|edition| edition.length)).or(names.lengths.first().copied());
     let could_be = |video: &&Row| {
-        (conflicting.is_empty() || judge.is_a_video_as_long(video, &conflicting))
+        (conflicting.is_empty() || judge.is_a_video_as_long(video, conflicting))
             && (!is_ambiguous || judge.is_a_sure_video(video))
             && !judge.is_too_short(video)
             && (!is_another_first || linked.is_none_or(|linked| video.length.is_none() || within(video.length, linked, SAME_LENGTH_MS)))
@@ -466,10 +467,16 @@ fn matching_video(judge: Judge<'_>, rows: &[Row], videos: &[&Row], play: &impl F
 }
 
 /// What whoever picks may pick from: the first songs and videos, of those that name the song when its rows can't be told apart.
-fn unsettled(asked: &Asked<'_>, names: Names, items: Vec<Value>, songs: Vec<Row>, videos: Vec<Row>) -> Unsettled {
+fn unsettled(
+    asked: &Asked<'_>,
+    names: Names,
+    items: Vec<Value>,
+    songs: Vec<Row>,
+    videos: Vec<Row>,
+    conflicting_lengths: Vec<u64>,
+) -> Unsettled {
     let judge = Judge { asked, names: &names };
     let ambiguous = asked.indistinguishable(&songs);
-    let conflicting_lengths = judge.conflicting_lengths(&songs);
     let needs_a_name = videos.iter().any(|video| judge.is_a_video_of_the_song(video) && judge.is_a_different_recording(video));
     let could_be = |row: &&Row| {
         !names.is_rejected(row)

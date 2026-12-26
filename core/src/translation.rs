@@ -48,7 +48,7 @@ fn written(line: &str) -> String {
 
 static TAG: LazyLock<Pattern> = LazyLock::new(|| caseless("</?[a-z][^<>]*>"));
 /// A tag that starts a new line on a page.
-static BREAK: LazyLock<Pattern> = LazyLock::new(|| caseless(r"</?(?:br|p|div|ul|li|blockquote|h[1-6])(?:[ /][^<>]*)?>"));
+static BREAK: LazyLock<Pattern> = LazyLock::new(|| caseless(r"</?(?:br|p|div|ul|li|blockquote|h[1-6])(?:[\s/][^<>]*)?>"));
 
 /// A row as MyMemory writes it, for a page: "I&#39;m &lt;3", at times with the tags of whoever translated it first.
 fn text_of(row: &str) -> String {
@@ -114,7 +114,7 @@ impl Translator {
         {
             return Translation::NotNeeded;
         }
-        let sent = to_send(words(lines), target, linguist).await;
+        let sent = to_send(words(lines), &lines.concat(), target, linguist).await;
         let found = self.found(&sent, target).await;
         found.and_then(|found| shown(lines, &found)).map_or(Translation::Failed, Translation::Lines)
     }
@@ -194,10 +194,14 @@ impl Translator {
     /// MyMemory's rows for some lines, as they're written, one per line.
     async fn my_memory(&self, asked: &str, target: &str) -> Result<Vec<String>, Trouble> {
         let url = asking(MYMEMORY_URL, &[("q", asked), ("langpair", &format!("Autodetect|{target}"))]);
-        let answer = self.ask(Request::get(url)).await?;
+        let reply = self.outside.send(Request::get(url)).await?;
+        let answer = json::read(&reply.body).unwrap_or_default();
         // Words already in the language are refused rather than given back, so they're given back here.
         if answer["responseDetails"].as_str().is_some_and(|details| details.to_uppercase().contains(SAME_LANGUAGE)) {
             return Ok(asked.split('\n').map(str::to_string).collect());
+        }
+        if !reply.is_success() {
+            return Err(Trouble::Refused(reply.status));
         }
         // Out of the day's translations, it says so with a status other than 200, and "translates" into that notice.
         let status = json::Json::whole(&answer, "responseStatus").unwrap_or_default();

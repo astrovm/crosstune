@@ -131,12 +131,13 @@ pub fn parse(text: &str) -> Option<Input> {
 fn parse_line(line: &str) -> Option<Input> {
     let urls = URL.all_in(line);
     if urls.is_empty() {
-        return parse_one(trim(line));
+        return parse_address(trim(line));
     }
-    urls.into_iter().find_map(|url| parse_one(line[url].trim_end_matches(URL_END)))
+    urls.into_iter().find_map(|url| parse_address(line[url].trim_end_matches(URL_END)))
 }
 
-fn parse_one(value: &str) -> Option<Input> {
+/// What an address alone is a link to. With nothing around it, as a browser says where it goes, a quote in it is its own.
+pub(crate) fn parse_address(value: &str) -> Option<Input> {
     if let Some(link) = spotify_uri(value) {
         return Some(Input::Link(link));
     }

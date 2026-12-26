@@ -34,6 +34,8 @@ static NETEASE_LINE: LazyLock<Pattern> = LazyLock::new(|| pattern(r"^\[(\d+),(\d
 static NETEASE_WORD: LazyLock<Pattern> = LazyLock::new(|| pattern(r"\((\d+),\d+,\d+\)"));
 /// "[offset:+500]": how many milliseconds sooner every line comes, or later when it's less than none.
 static OFFSET: LazyLock<Pattern> = LazyLock::new(|| caseless(r"\[offset:\s*([+-]?\d+)\s*\]"));
+/// A web address, as a lyrics site's ad for itself: "{more ILLIT lyrics at lyricsify.com/u/KPopLRCFiles}".
+static WEB_ADDRESS: LazyLock<Pattern> = LazyLock::new(|| caseless(r"https?://|www\.|\b[a-z0-9-]{1,63}\.[a-z]{2,6}/"));
 
 /// The lines of `text`, apart by "\n", "\r" or both.
 pub(super) fn lines_of(text: &str) -> impl Iterator<Item = &str> + Clone {
@@ -45,9 +47,19 @@ pub(super) fn is_timed(line: &str) -> bool {
     STAMP.starts(line).is_some()
 }
 
-/// Whether `words` are no more than a song could have.
+/// Whether a line is a site's ad, which no one sings.
+pub(super) fn is_ad(line: &str) -> bool {
+    WEB_ADDRESS.is_in(line)
+}
+
+fn is_sung(line: &str) -> bool {
+    !line.chars().all(is_blank) && !is_ad(line)
+}
+
+/// Whether `words` are a song's: more than ads, and no more than one could have.
 pub(super) fn could_be_sung(words: &str) -> bool {
-    words.encode_utf16().count() as u64 <= MAX_SUNG && lines_of(words).nth(MAX_LINES).is_none()
+    let is_too_long = words.encode_utf16().count() as u64 > MAX_SUNG || lines_of(words).nth(MAX_LINES).is_some();
+    !is_too_long && lines_of(words).any(is_sung)
 }
 
 /// A time in ms, in any script's digits, or none for one longer than any song has.
@@ -212,7 +224,7 @@ fn sounds_in(text: &str) -> i64 {
 
 /// Whether the times can be true. Impossible ones aren't useful even when the words and the recording's name match.
 pub(super) fn usable(lines: &[Line], length_ms: Option<i64>) -> bool {
-    let has_words = lines.iter().any(|line| !line.is_blank());
+    let has_words = lines.iter().any(|line| is_sung(&line.text));
     let fits = |line: &Line| {
         line.ms >= 0
             && length_ms.is_none_or(|length| line.is_blank() || line.ms < length)
@@ -279,7 +291,17 @@ mod tests {
         assert_eq!(parse(&("[00:01.00]a\n".repeat(9_999) + "[00:02.00][00:03.00]b")).len(), 0);
         assert_eq!(parse(&("[00:01.00]a\n".repeat(200) + &"[00:02.00]".repeat(200) + "b")).len(), 400);
         assert!(could_be_sung(&"𠮷".repeat(500_000)) && !could_be_sung(&("𠮷".repeat(500_000) + "a")));
-        assert!(could_be_sung(&"\n".repeat(9_999)) && !could_be_sung(&"\n".repeat(10_000)));
+        assert!(could_be_sung(&("a".to_string() + &"\n".repeat(9_999))) && !could_be_sung(&("a".to_string() + &"\n".repeat(10_000))));
+    }
+
+    #[test]
+    fn no_one_sings_an_ad() {
+        for ad in ["More lyrics at www.lyrics.example", "HTTPS://lyrics.example", "{more at lyrics.site/u/files}", "", "\u{a0}\n "] {
+            assert!(!could_be_sung(ad) && !usable(&[Line::new(0, ad)], None), "{ad}");
+            let with_words = ad.to_string() + "\nOne line";
+            assert!(could_be_sung(&with_words) && usable(&[Line::new(0, ad), Line::new(1, "One line")], None), "{ad}");
+        }
+        assert!(could_be_sung("Mr. Big. www") && !is_ad("lyrics.example"));
     }
 
     #[test]

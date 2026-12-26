@@ -8,7 +8,7 @@ use crate::json::{self, Json};
 use crate::matcher::Guide;
 use crate::names::{bare_title, cover_of, says_another_version, without_article};
 use crate::notes::word_list;
-use crate::pages::deezer_title;
+use crate::pages::{Failure, deezer_error, deezer_title};
 use crate::pattern::{Pattern, caseless};
 use crate::text::{is_space, normalize, trim};
 use crate::web::asking;
@@ -47,16 +47,20 @@ impl Searcher {
     }
 
     /// Songs named like what's typed, best first, or none when neither service has any. A service that won't answer costs only
-    /// its own part.
-    pub async fn search(&self, typed: &str) -> Vec<Song> {
+    /// its own part; when neither does, no one knows whether there are any.
+    pub async fn search(&self, typed: &str) -> Result<Vec<Song>, Failure> {
         let typed = trim(typed);
         if typed.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let (deezer, apple, spoken) = join3(self.deezer(typed), self.apple(typed, &self.country), self.spoken(typed)).await;
+        if let (Err(failure), Err(_), []) = (&deezer, &apple, &spoken[..]) {
+            return Err(*failure);
+        }
         let mut known = BTreeSet::new();
         let count = spoken.len();
-        let songs = spoken.into_iter().chain(deezer).chain(apple).enumerate().map(|(at, song)| (at < count, song));
+        let stores = [deezer, apple].into_iter().flat_map(Result::unwrap_or_default);
+        let songs = spoken.into_iter().chain(stores).enumerate().map(|(at, song)| (at < count, song));
         let distinct: Vec<_> = songs.filter(|(_, song)| known.insert((normalize(&song.title), normalize(&song.artist)))).collect();
         let words = word_list(typed);
         // A song whose name is what was typed, word for word, "Heart of Glass", is what was meant, not a song by Heart. A cover
@@ -74,7 +78,7 @@ impl Searcher {
             })
             .collect();
         ranked.sort_by_key(|(rank, _)| *rank);
-        ranked.into_iter().map(|(_, song)| song).collect()
+        Ok(ranked.into_iter().map(|(_, song)| song).collect())
     }
 
     /// A Chinese song typed as it's said, "qing tian jay chou", which only Hong Kong's store looks up by.
@@ -87,18 +91,23 @@ impl Searcher {
             let said = self.guide.pinyin(&bare_title(&song.title)).map(|said| normalize(&said));
             said.is_some_and(|said| !said.is_empty() && letters.contains(&said))
         };
-        self.apple(typed, PINYIN_STORE).await.into_iter().filter(is_said).collect()
+        self.apple(typed, PINYIN_STORE).await.unwrap_or_default().into_iter().filter(is_said).collect()
     }
 
-    /// The object at an address, or none when what came back isn't one, as an error page.
-    async fn answer(&self, url: String) -> Option<Value> {
-        let answer = within(&*self.outside, TIMEOUT_MS, self.outside.send(Request::get(url))).await?.ok()?;
-        json::read(&answer.body).filter(|_| answer.is_success())
+    /// The object at an address. Anything else that comes back, as an error page, is a service that isn't well.
+    async fn answer(&self, url: String) -> Result<Value, Failure> {
+        let answer = within(&*self.outside, TIMEOUT_MS, self.outside.send(Request::get(url))).await;
+        let answer = answer.and_then(Result::ok).ok_or(Failure::Network)?;
+        json::read(&answer.body).filter(|said| answer.is_success() && said.is_object()).ok_or(Failure::ServiceUnavailable)
     }
 
-    async fn deezer(&self, typed: &str) -> Vec<Song> {
+    async fn deezer(&self, typed: &str) -> Result<Vec<Song>, Failure> {
         let url = asking("https://api.deezer.com/search/track", &[("q", typed), ("limit", LIMIT)]);
-        let answer = self.answer(url).await.unwrap_or_default();
+        let answer = self.answer(url).await?;
+        // It says it was asked too much inside an answer like any other.
+        if let Some(failure) = deezer_error(&answer) {
+            return Err(failure);
+        }
         // A blank word is in every name alike, so it changes no order.
         let words: Vec<String> = typed.split(is_space).map(normalize).collect();
         let mut found: Vec<_> = answer
@@ -117,20 +126,20 @@ impl Searcher {
         // Deezer puts the name said word for word first, so a cover named just like the song came before it. Of those with as much
         // of what was typed, the one more people play is first.
         found.sort_by_key(|(count, rank, _)| Reverse((*count, *rank)));
-        found.into_iter().map(|(_, _, song)| song).collect()
+        Ok(found.into_iter().map(|(_, _, song)| song).collect())
     }
 
-    async fn apple(&self, typed: &str, store: &str) -> Vec<Song> {
+    async fn apple(&self, typed: &str, store: &str) -> Result<Vec<Song>, Failure> {
         let mut asked = vec![("term", typed), ("entity", "song"), ("limit", LIMIT)];
         if store.len() == 2 {
             asked.push(("country", store));
         }
-        let answer = self.answer(asking("https://itunes.apple.com/search", &asked)).await.unwrap_or_default();
+        let answer = self.answer(asking("https://itunes.apple.com/search", &asked)).await?;
         let song = |row: &Value| {
             let song = Song::new(&said(row, "trackName")?, &said(row, "artistName")?);
             Some(Song { url: said(row, "trackViewUrl"), artwork: said(row, "artworkUrl100"), ..song })
         };
-        answer.objects("results").filter_map(song).collect()
+        Ok(answer.objects("results").filter_map(song).collect())
     }
 }
 

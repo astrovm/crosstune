@@ -113,6 +113,11 @@ impl Finder {
             .unwrap_or(Saved::Checked { in_a_miss: None })
     }
 
+    /// Whether a look for this very recording's words would show those kept for it, and ask no one first.
+    pub fn is_kept(&self, song: &Song) -> bool {
+        matches!(self.saved(song), Saved::Shown { .. })
+    }
+
     /// Keeps words found, and nothing else.
     pub(super) fn keep_for(&self, song: &Song, lyrics: &Lyrics, is_provisional: bool) {
         let today = self.today();

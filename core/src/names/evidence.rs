@@ -116,8 +116,9 @@ fn after(title: &str, at: usize) -> usize {
     title[at..].chars().next().map_or(at, |letter| at + letter.len_utf8())
 }
 
+/// Adds a note in place of those inside it, which are the last ones.
 fn add(notes: &mut Vec<Range<usize>>, note: Range<usize>) {
-    notes.retain(|before| before.start < note.start);
+    while notes.pop_if(|before| before.start >= note.start).is_some() {}
     notes.push(note);
 }
 
@@ -139,6 +140,16 @@ mod tests {
         ] {
             assert_eq!(evidence(title, None), name, "{title}");
         }
+    }
+
+    #[test]
+    fn a_title_of_nothing_but_notes_is_read_at_once() {
+        let mut notes = Vec::new();
+        (0..1_000_000).for_each(|at| add(&mut notes, at * 2 + 1..at * 2 + 2));
+        assert_eq!(notes.len(), 1_000_000);
+        // One around the last two takes their place.
+        add(&mut notes, 1_999_997..2_000_001);
+        assert_eq!((notes.len(), notes.last().cloned()), (999_999, Some(1_999_997..2_000_001)));
     }
 
     #[test]

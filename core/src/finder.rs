@@ -88,7 +88,7 @@ impl Finder {
                 Err(unresolved) => Found::Problem(unresolved.failure),
             },
             None if looks_like_a_link(text) => Found::Problem(Failure::InvalidUrl),
-            None => Found::Songs(self.searcher.search(text).await),
+            None => self.searcher.search(text).await.map_or_else(Found::Problem, Found::Songs),
         }
     }
 
@@ -185,6 +185,9 @@ mod tests {
         assert_eq!(own.url, "https://www.deezer.com/track/3135556");
         let Found::Songs(songs) = web.run(finder.find("typed band")) else { panic!("not songs") };
         assert_eq!(songs.iter().map(|song| song.title.as_str()).collect::<Vec<_>>(), ["Typed"]);
+        // With no one to say whether there is such a song, it isn't said there's none.
+        let silent = Replay::silent();
+        assert_eq!(silent.run(self::finder(&silent).find("typed band")), Found::Problem(Failure::Network));
         assert_eq!(web.run(finder.find("https://example.com/page")), Found::Problem(Failure::InvalidUrl));
         assert_eq!(web.run(finder.find("https://www.deezer.com/track/9")), Found::Problem(Failure::NotFound));
     }

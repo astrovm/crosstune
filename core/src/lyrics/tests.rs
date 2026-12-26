@@ -86,6 +86,31 @@ impl Outside for Late {
     }
 }
 
+/// A device that knows it has no network.
+struct Offline(Arc<Replay>);
+
+impl Outside for Offline {
+    fn send(&self, request: Request) -> Waiting<'_, Said> {
+        self.0.send(request)
+    }
+
+    fn sleep(&self, ms: u64) -> Waiting<'_, ()> {
+        self.0.sleep(ms)
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.0.now_ms()
+    }
+
+    fn nonce(&self) -> String {
+        self.0.nonce()
+    }
+
+    fn is_offline(&self) -> bool {
+        true
+    }
+}
+
 /// What YouTube Music answers for a video whose page has these lines, each with when it starts.
 fn video_with(lines: &[(&str, &str)], request: &Request) -> Option<Said> {
     let sent = request.json.as_deref().unwrap_or_default();
@@ -223,6 +248,16 @@ fn a_busy_lrclib_is_asked_again_a_moment_later() {
     assert_eq!(words(&looked), Some("First line of it\nSecond line of it"));
     let asked: Vec<u64> = web.asked().iter().filter(|(_, request)| is_lrclib(request)).map(|(at, _)| *at).collect();
     assert_eq!(asked, [1_000, 1_700, 2_400]);
+}
+
+#[test]
+fn a_device_with_no_network_doesnt_wait_for_a_busy_lrclib() {
+    let web = Replay::answering(0, |_| Err(Trouble::Network));
+    let kept = Song { length_ms: Some(320_000), ..song() };
+    let offline = Finder::new(Arc::new(Offline(web.clone())), Arc::new(NoGuide), "test").remembering(Arc::new(Paper::default()));
+    offline.keep(&kept, &Lyrics::Found(Found { words: "Kept".to_string(), ..Found::default() }));
+    assert_eq!(words(&web.run(offline.lyrics_of(&song()))), Some("Kept"));
+    assert_eq!(web.now_ms(), 0);
 }
 
 #[test]

@@ -147,6 +147,17 @@ fn songs_of_the_name_tell_who_may_be_a_rival() {
 }
 
 #[test]
+fn a_movements_index_is_written_the_other_way() {
+    let other_way = |index: &str| with_movement_the_other_way(&format!("Fake Piece: {index}. Allegro"));
+    for (index, other) in [("4", "IV"), ("xi", "11"), ("39", "XXXIX")] {
+        assert_eq!(other_way(index), Some(format!("Fake Piece: {other}. Allegro")));
+    }
+    for index in ["40", "0", "01", "IIII", "1𝟙", "𝟙1", "٣"] {
+        assert_eq!(other_way(index), None, "{index}");
+    }
+}
+
+#[test]
 fn a_songs_first_singer_has_most_of_its_name() {
     let cover = Song::new("Kite", "Lake Choir");
     let first = |sung: &[(&str, &str, usize)]| {

@@ -99,10 +99,13 @@ impl Json for Value {
 pub(crate) fn read(text: &str) -> Option<Value> {
     let read = |text: &str| serde_json::Deserializer::from_str(text).into_iter().next()?.ok();
     read(text).or_else(|| {
-        let mut whole = text.to_string();
-        for (half, _) in HALVES.all_with_group(text).into_iter().rev() {
-            whole.replace_range(half, "");
+        let mut whole = String::with_capacity(text.len());
+        let mut from = 0;
+        for (half, _) in HALVES.all_with_group(text) {
+            whole.push_str(&text[from..half.start]);
+            from = half.end;
         }
+        whole.push_str(&text[from..]);
         read(&whole)
     })
 }
@@ -146,5 +149,11 @@ mod tests {
             assert_eq!(read(written), Some(said), "{written}");
         }
         assert_eq!(read(r#"["\ud83d"#), None);
+    }
+
+    #[test]
+    fn as_many_halves_as_an_answer_holds_are_left_out_at_once() {
+        let answer = format!(r#"["{}{}"]"#, r"\ud83d".repeat(500_000), "a".repeat(5_000_000));
+        assert_eq!(read(&answer).and_then(|said| said[0].as_str().map(str::len)), Some(5_000_000));
     }
 }
