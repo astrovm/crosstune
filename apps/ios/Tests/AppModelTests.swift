@@ -103,6 +103,29 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(shows.hands.opened, [])
   }
 
+  func testOfSeveralLinksTheFirstThatIsMusicOpens() async throws {
+    // As the share extension hands them over, with what a sentence leaves on them.
+    let links = "https://example.com/news, (\(PretendWeb.link)). \(PretendWeb.album)"
+    let world = World(settings: deezer)
+    world.app.open(try XCTUnwrap(OpenLink.address(for: links)))
+    XCTAssertEqual(world.app.finding, .looking(isLink: true))
+    await until("it opens") { !world.hands.opened.isEmpty }
+    XCTAssertEqual(world.hands.opened, [PretendWeb.link])
+    XCTAssertEqual(world.card?.item.song.title, "Song")
+    // And as they're pasted, when they were copied instead.
+    world.app.paste(links)
+    XCTAssertNil(world.card)
+    await until("a card") { world.card != nil }
+    XCTAssertEqual(world.card?.item.song.title, "Song")
+  }
+
+  func testSeveralLinksWithNoMusicAreNoSongsName() async throws {
+    let world = World(settings: deezer)
+    world.app.open(try XCTUnwrap(OpenLink.address(for: "https://example.com/news https://example.org")))
+    await until("it's told") { world.app.finding == .problem(.errorInvalidUrl, nil) }
+    XCTAssertEqual(world.hands.opened, [])
+  }
+
   func testALinkFromOutsideWaitsForAServiceToBeChosen() async throws {
     let world = World()
     world.app.open(try XCTUnwrap(OpenLink.address(for: PretendWeb.link)))
@@ -126,9 +149,13 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.hands.opened, ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"])
     XCTAssertEqual(world.app.finding, .nothing)
     XCTAssertEqual(world.app.pages, [])
+    // As the first of several that's to a song or a video.
+    world.app.open(try XCTUnwrap(OpenLink.address(for: "https://example.com/news https://youtu.be/dQw4w9WgXcQ. \(PretendWeb.link)")))
+    await until("it opens again") { world.hands.opened.count == 2 }
+    XCTAssertEqual(Set(world.hands.opened).count, 1)
     // One that's typed is asked about, so it's answered here.
     await world.find("https://youtu.be/dQw4w9WgXcQ")
-    XCTAssertEqual(world.hands.opened.count, 1)
+    XCTAssertEqual(world.hands.opened.count, 2)
   }
 
   func testOtherAddressesAskForNothing() throws {

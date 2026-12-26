@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The share extension's screen. It opens Crosstune on the link and goes away, so it's only read when it can't.
+/// The share extension's screen. It opens Crosstune on what was shared and goes away, so it's only read when it can't.
 @objc(ShareViewController)
 class ShareViewController: UIViewController {
   var handover: any Handover = SystemHandover()
@@ -13,11 +13,11 @@ class ShareViewController: UIViewController {
   }
 
   private func handOver() async {
-    guard let items = extensionContext?.inputItems as? [NSExtensionItem], let link = await SharedLink.inItems(items)
+    guard let items = extensionContext?.inputItems as? [NSExtensionItem], let links = await SharedLink.inItems(items)
     else { return show(.notMusic) }
-    if let url = OpenLink.address(for: link), await handover.open(url, from: self) { return close() }
-    // iOS or its owner refused. The app reads a copied link too.
-    handover.copy(link)
+    if let url = OpenLink.address(for: links), await handover.open(url, from: self) { return close() }
+    // iOS or its owner refused. The app reads what's copied too.
+    handover.copy(links)
     show(.linkCopied)
   }
 

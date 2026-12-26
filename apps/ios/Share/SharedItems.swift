@@ -2,18 +2,20 @@ import Foundation
 import UniformTypeIdentifiers
 
 extension SharedLink {
-  /// The first link of what was shared: Safari and Spotify share an address, YouTube Music and others a text with one in it.
+  /// The links of what was shared: Safari and Spotify share an address, YouTube Music and others a text with one in it.
   @MainActor
   static func inItems(_ items: [NSExtensionItem]) async -> String? {
     let attachments = items.flatMap { $0.attachments ?? [] }
+    var links: [String] = []
     // Addresses first, as the text beside one can have others.
     for type in [UTType.url, .plainText] {
       for attachment in attachments where attachment.hasItemConformingToTypeIdentifier(type.identifier) {
         guard let text = await text(of: attachment, as: type) else { continue }
-        if let link = type == .url ? whole(text) : inText(text) { return link }
+        links += type == .url ? whole(text) : inText(text)
       }
     }
-    return items.lazy.compactMap { $0.attributedContentText?.string }.compactMap(inText).first
+    links += items.compactMap { $0.attributedContentText?.string }.flatMap(inText)
+    return together(links)
   }
 
   @MainActor

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The app's own address for a link, which the share extension opens: "crosstune://open?link=…".
+/// The app's own address for a link, or a text of some, which the share extension opens: "crosstune://open?link=…".
 enum OpenLink {
   static func address(for link: String) -> URL? {
     // As JavaScript's encodeURIComponent: left as it is, a "+" or "&" of the link's own would be read as the address's.

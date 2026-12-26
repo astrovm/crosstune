@@ -17,7 +17,6 @@ final class SharedItemsTests: XCTestCase {
   }
 
   func testReadsAnAddress() async throws {
-    // Its end would be cut from a text, as the end of a sentence.
     let address = "https://en.wikipedia.org/wiki/Song_(band)"
     let url = try XCTUnwrap(NSURL(string: address))
     for given in [NSItemProvider(object: url), provider(url, .url)] {
@@ -27,7 +26,7 @@ final class SharedItemsTests: XCTestCase {
   }
 
   func testReadsALinkInATextOfAnyKind() async {
-    let text = "Song - \(link)."
+    let text = "Song - \(link)"
     let kinds: [any NSSecureCoding] = [text as NSString, NSAttributedString(string: text), Data(text.utf8) as NSData]
     for kind in kinds {
       let shared = await SharedLink.inItems([item([provider(kind, .plainText)])])
@@ -35,12 +34,13 @@ final class SharedItemsTests: XCTestCase {
     }
   }
 
-  func testTakesTheAddressOverTheTextBesideIt() async throws {
+  func testHandsOverEveryLinkAndAddressesFirst() async throws {
     let url = try XCTUnwrap(NSURL(string: link))
     let shared = await SharedLink.inItems([
-      item([provider("more at https://example.com" as NSString, .plainText)]), item([NSItemProvider(object: url)]),
+      item([provider("more at https://example.com/a or https://example.com/b" as NSString, .plainText)], text: "https://example.com/c"),
+      item([NSItemProvider(object: url)], text: "Song - \(link)"),
     ])
-    XCTAssertEqual(shared, link)
+    XCTAssertEqual(shared, "\(link) https://example.com/a https://example.com/b https://example.com/c")
   }
 
   func testGoesOnToWhatHasALink() async throws {

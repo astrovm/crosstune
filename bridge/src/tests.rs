@@ -72,12 +72,39 @@ fn a_text_is_a_link_a_song_or_neither() {
 }
 
 #[test]
+fn of_several_links_the_first_that_is_music_is_taken() {
+    let app = app(&Arc::new(phone(&[("api.deezer.com/track/3135556", SONG)])));
+    let news = "https://example.com/news";
+    for text in [format!("{news} {LINK}"), format!("More info {news}\nListen: ({LINK}).")] {
+        let Found::Item { item } = now(app.find(text.clone())) else { panic!("not an item: {text}") };
+        assert_eq!(item.song.title, "Song");
+        assert!(is_link(&text));
+        assert_eq!(now(app.other_video(text)), None);
+    }
+    // None is a song's name either.
+    for text in [format!("{news} https://example.org"), format!(" {news}\n")] {
+        assert_eq!(now(app.find(text.clone())), Found::Problem { failure: Failure::InvalidUrl }, "{text}");
+        assert!(!is_link(&text));
+    }
+    for text in ["Mr.Big S.O.S", "song https://example.com/news", ""] {
+        assert_eq!(now(app.find(text.to_string())), Found::Songs { songs: Vec::new() }, "{text}");
+    }
+}
+
+#[test]
 fn a_lesson_on_youtube_leads_to_its_page() {
     let next = r#"{"currentVideoEndpoint":{"watchEndpoint":{"watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_UGC"}}}}}"#;
     let player = r#"{"microformat":{"playerMicroformatRenderer":{"category":"Education"}}}"#;
     let app = app(&Arc::new(phone(&[("youtubei/v1/next", next), ("youtubei/v1/player", player)])));
-    let page = now(app.other_video("https://youtu.be/dQw4w9WgXcQ".to_string()));
-    assert_eq!(page.as_deref(), Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+    let leads = |text: String| now(app.other_video(text));
+    let page = Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_string());
+    let link = "https://youtu.be/dQw4w9WgXcQ";
+    assert_eq!(leads(link.to_string()), page);
+    assert_eq!(leads(format!("https://example.com/news {link} {LINK}")), page);
+    assert_eq!(leads(format!("{LINK} {link}")), None);
+    // On the site it was shared from.
+    let elsewhere = "https://yewtu.be/watch?v=dQw4w9WgXcQ";
+    assert_eq!(leads(format!("https://example.com/news {elsewhere}")).as_deref(), Some(elsewhere));
 }
 
 #[test]

@@ -59,10 +59,11 @@ final class ShareViewControllerTests: XCTestCase {
     XCTAssertNil(controller.notice)
   }
 
-  func testCopiesTheLinkWhenItCannotOpen() async throws {
-    let (controller, context, handover) = try await controller(sharing: link, opens: false)
+  func testCopiesTheSameWhenItCannotOpen() async throws {
+    let (controller, context, handover) = try await controller(sharing: "News \(link) song https://example.com/b", opens: false)
     XCTAssertEqual(controller.notice?.kind, .linkCopied)
-    XCTAssertEqual(handover.copied, [link])
+    XCTAssertEqual(handover.copied, ["\(link) https://example.com/b"])
+    XCTAssertEqual(handover.opened.compactMap(OpenLink.link), handover.copied)
     XCTAssertEqual(context.closed, 0)
     controller.notice?.close()
     XCTAssertEqual(context.closed, 1)
