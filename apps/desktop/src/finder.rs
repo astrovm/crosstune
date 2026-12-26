@@ -59,6 +59,8 @@ mod tests {
         let told = |text| wait(ThisLinguist.language_of(text)).map(|told| told.tag);
         let spanish = "Quiero cantar esta canción contigo hasta que salga el sol, y mañana volver a empezar";
         assert_eq!(told(spanish).as_deref(), Some("es"));
+        let sure = wait(ThisLinguist.language_of(spanish)).map(|told| told.confidence).unwrap_or_default();
+        assert!(sure > 0.9 && sure <= 1., "{sure}");
         assert_eq!(told("la la la"), None);
         assert_eq!(told(""), None);
     }

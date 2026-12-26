@@ -61,7 +61,8 @@ mod tests {
     fn a_link_is_handed_to_the_one_open() -> io::Result<()> {
         let folder = Folder::new("one");
         let Some(handed) = or_hand_over(folder.path(), "")? else { panic!("nobody else is open") };
-        for link in ["https://youtu.be/1", ""] {
+        let long = format!("https://www.youtube.com/watch?v=1&about={}", "a".repeat(8000));
+        for link in ["https://youtu.be/1", "", &long] {
             assert!(or_hand_over(folder.path(), link)?.is_none());
             assert_eq!(handed.recv_blocking().ok().as_deref(), Some(link));
         }

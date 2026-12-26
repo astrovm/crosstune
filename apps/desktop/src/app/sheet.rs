@@ -14,6 +14,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, Selectable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -73,6 +74,31 @@ struct Glide {
     from: Pixels,
     to: Pixels,
     since: Instant,
+}
+
+impl Glide {
+    /// Where the words are `now`, slower as they get there, and whether they're there.
+    fn put(&self, now: Instant) -> (Pixels, bool) {
+        let gone = now.saturating_duration_since(self.since).as_secs_f32() / GLIDE.as_secs_f32();
+        let is_there = gone >= 1.;
+        let left = if is_there { 0. } else { (1. - gone).powi(3) };
+        (self.to + (self.from - self.to) * left, is_there)
+    }
+}
+
+/// A line as it's shown.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Shown {
+    pub(super) text: String,
+    /// The line in Latin letters and its translation, those there are.
+    pub(super) layers: Vec<String>,
+    pub(super) is_lit: bool,
+    /// Whether another line is the one to look at.
+    pub(super) is_dim: bool,
+    /// What's still to be sung of the line that's lit, when its words are timed.
+    pub(super) left: Option<Range<usize>>,
+    /// Where in the song it plays from, when it can be moved there.
+    pub(super) seek: Option<u64>,
 }
 
 pub(super) struct Sheet {
@@ -271,15 +297,13 @@ impl Sheet {
             self.glide = Some(Glide { from: at, to, since: now });
         }
         if let Some(glide) = self.glide {
-            let gone = now.saturating_duration_since(glide.since).as_secs_f32() / GLIDE.as_secs_f32();
-            let part = if cx.reduce_motion() { 1. } else { 1. - (1. - gone.min(1.)).powi(3) };
-            let put = glide.from + (glide.to - glide.from) * part;
+            let (put, is_there) = if cx.reduce_motion() { (glide.to, true) } else { glide.put(now) };
             self.scroll.set_offset(point(px(0.), put));
             self.put = Some(put);
-            if part < 1. {
-                window.request_animation_frame();
-            } else {
+            if is_there {
                 self.glide = None;
+            } else {
+                window.request_animation_frame();
             }
         }
     }
@@ -328,35 +352,54 @@ impl Sheet {
         })
     }
 
-    fn words(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let is_following = self.place.is_some() && self.sheet.is_timed();
-        let dim = cx.theme().muted_foreground;
-        let letters = px(LETTERS * self.reading.scale);
-        let can_seek = is_following && self.place.is_some_and(|place| place.can_seek);
+    /// Each line, by where the song is and what's chosen.
+    pub(super) fn shown(&self) -> Vec<Shown> {
+        let place = self.place.filter(|_| self.sheet.is_timed());
         let latin = self.latin.as_deref().filter(|_| self.reading.shows_latin).unwrap_or_default();
         let translated = match &self.layer {
             Layer::Lines(lines) if self.reading.shows_translation => lines.as_slice(),
             _ => &[],
         };
-        let lines = self.sheet.lines.iter().enumerate().map(|(at, line)| {
-            let is_lit = self.lit.is_some_and(|lit| lit.line == at);
+        let shown = self.sheet.lines.iter().enumerate().map(|(at, line)| {
+            let lit = self.lit.filter(|lit| lit.line == at);
             let layers = [latin.get(at).cloned().flatten(), translated.get(at).cloned().flatten()];
-            let layers: Vec<String> = layers.into_iter().flatten().collect();
-            let says = std::iter::once(&line.text).chain(&layers).map(String::as_str).collect::<Vec<_>>().join("\n");
-            let from = u64::try_from(line.ms).ok().filter(|_| can_seek && line.is_timed());
+            let can_seek = line.is_timed() && place.is_some_and(|place| place.can_seek);
+            Shown {
+                text: line.text.clone(),
+                layers: layers.into_iter().flatten().collect(),
+                is_lit: lit.is_some(),
+                is_dim: place.is_some() && lit.is_none(),
+                left: lit
+                    .and_then(|lit| self.sheet.parts(lit))
+                    .map(|(sung, _)| sung.len()..line.text.len())
+                    .filter(|left| !left.is_empty()),
+                seek: u64::try_from(line.ms).ok().filter(|_| can_seek),
+            }
+        });
+        shown.collect()
+    }
+
+    fn words(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let dim = cx.theme().muted_foreground;
+        let letters = px(LETTERS * self.reading.scale);
+        let lines = self.shown().into_iter().enumerate().map(|(at, line)| {
+            let says = std::iter::once(&line.text).chain(&line.layers).map(String::as_str).collect::<Vec<_>>().join("\n");
+            let left = line.left.map(|left| (left, HighlightStyle::color(dim)));
             div()
                 .id(("line", at))
                 .test_support()
                 .role(Role::ListItem)
                 .aria_label(says)
-                .aria_selected(is_lit)
+                .aria_selected(line.is_lit)
                 .py_1()
                 .min_h(letters)
-                .text_color(if is_following && !is_lit { dim } else { cx.theme().foreground })
-                .when(is_lit, |shown| shown.font_semibold())
-                .child(self.text(at, dim))
-                .children(layers.into_iter().map(|layer| div().text_size(letters * 0.75).font_normal().text_color(dim).child(layer)))
-                .when_some(from, |shown, from| shown.cursor_pointer().on_click(cx.listener(move |_, _, _, cx| cx.emit(Did::Seek(from)))))
+                .text_color(if line.is_dim { dim } else { cx.theme().foreground })
+                .when(line.is_lit, |shown| shown.font_semibold())
+                .child(StyledText::new(line.text).with_highlights(left))
+                .children(line.layers.into_iter().map(|layer| div().text_size(letters * 0.75).font_normal().text_color(dim).child(layer)))
+                .when_some(line.seek, |shown, from| {
+                    shown.cursor_pointer().on_click(cx.listener(move |_, _, _, cx| cx.emit(Did::Seek(from))))
+                })
         });
         div()
             .id("lines")
@@ -371,15 +414,6 @@ impl Sheet {
             .line_height(relative(1.35))
             .children(lines)
             .test_support()
-    }
-
-    /// A line's text, what's still to be sung of it dimmed when its words are timed.
-    fn text(&self, at: usize, dim: Hsla) -> StyledText {
-        let text = self.sheet.lines[at].text.clone();
-        let left = self.lit.filter(|lit| lit.line == at).and_then(|lit| self.sheet.parts(lit)).map(|(sung, _)| sung.len()..text.len());
-        let dimmed =
-            left.filter(|left| !left.is_empty()).map(|left| (left, HighlightStyle { color: Some(dim), ..HighlightStyle::default() }));
-        StyledText::new(text).with_highlights(dimmed)
     }
 }
 
@@ -404,5 +438,23 @@ impl Render for Sheet {
             }
         };
         sheet.child(says)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::prelude::v1::test;
+
+    #[test]
+    fn the_words_slow_down_as_they_get_there() {
+        let since = Instant::now();
+        let glide = Glide { from: px(100.), to: px(20.), since };
+        let put = |ms| glide.put(since + Duration::from_millis(ms));
+        assert_eq!(put(0), (px(100.), false));
+        assert_eq!(put(175), (px(30.), false));
+        for later in [350, 351, 9000] {
+            assert_eq!(put(later), (px(20.), true));
+        }
     }
 }
