@@ -137,3 +137,32 @@ pub(crate) async fn within<T>(outside: &dyn Outside, ms: u64, asked: impl Future
         Either::Right(_) => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A phone's or a computer's app, which says only what it must.
+    struct App;
+
+    impl Outside for App {
+        fn send(&self, _: Request) -> Waiting<'_, Result<Answer, Trouble>> {
+            Box::pin(std::future::pending())
+        }
+        fn sleep(&self, _: u64) -> Waiting<'_, ()> {
+            Box::pin(std::future::pending())
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn nonce(&self) -> String {
+            String::new()
+        }
+    }
+
+    #[test]
+    fn an_app_that_says_no_more_has_one_clock_and_is_no_browser() {
+        assert_eq!(App.steady_ms(), App.now_ms());
+        assert!(!App.is_browser());
+    }
+}

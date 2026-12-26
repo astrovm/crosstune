@@ -154,11 +154,20 @@ static NAMED: LazyLock<Vec<Named>> = LazyLock::new(|| {
 
 /// `\b` as ICU reads it: not before a letter it looks past, and else where a word letter is on one side only, the one
 /// before being the last it doesn't look past.
-static BOUNDARY: LazyLock<String> = LazyLock::new(|| {
+struct Boundary {
+    anywhere: String,
+    /// The same right before a word letter, and right after one. A pattern takes far longer to be made ready with the whole.
+    before_a_letter: String,
+    after_a_letter: String,
+}
+
+static BOUNDARY: LazyLock<Boundary> = LazyLock::new(|| {
     let word = class(&phone::WORD_EDGE);
     let past = class(&phone::LOOKED_PAST);
     let after = format!("(?:(?<={word})|(?<={past})(?<={word}{past}*))");
-    format!("(?:(?={word})(?!{after})|(?![{word}{past}]){after})")
+    let before_a_letter = format!("(?!{after})");
+    let after_a_letter = format!("(?![{word}{past}])");
+    Boundary { anywhere: format!("(?:(?={word}){before_a_letter}|{after_a_letter}{after})"), before_a_letter, after_a_letter }
 });
 
 /// `$` as ICU reads it: at the end, or before the line break that ends the text, "\r\n" being one, and a vertical tab or
@@ -167,6 +176,11 @@ static LINE_END: LazyLock<String> = LazyLock::new(|| {
     let breaks = class(&phone::LINE_BREAK.without(&Runs::of([(0xa, 0xa)])));
     format!(r"(?:\z|(?=\r\n\z)|(?={breaks}\z)|(?<!\r)(?=\n\z))")
 });
+
+/// Whether it's a letter from a to z. Every letter that is one of them in another case, "ſ" and "ﬅ" too, is a word's.
+fn is_latin(code: u32) -> bool {
+    char::from_u32(code).is_some_and(|letter| letter.is_ascii_alphabetic())
+}
 
 /// As itself where it can only be a letter, which is read much sooner than its number, as each pattern has hundreds.
 fn letter(code: u32) -> String {
@@ -416,7 +430,14 @@ impl Writer {
             }
             'b' => {
                 self.at += 1;
-                written.piece(&BOUNDARY);
+                let edge = if written.word.last().is_some_and(|&(code, _)| is_latin(code)) {
+                    &BOUNDARY.after_a_letter
+                } else if self.is_before_a_letter() {
+                    &BOUNDARY.before_a_letter
+                } else {
+                    &BOUNDARY.anywhere
+                };
+                written.piece(edge);
             }
             anchor @ ('z' | 'G') => {
                 self.at += 1;
@@ -432,6 +453,19 @@ impl Writer {
             }
         }
         Ok(())
+    }
+
+    /// Whether what comes next can only start with a letter from a to z: it's one, or a group of ways to go on that each do.
+    fn is_before_a_letter(&self) -> bool {
+        let rest = &self.source[self.at..];
+        let starts = |from: &[char]| {
+            from.first().is_some_and(|&letter| is_latin(u32::from(letter))) && !matches!(from.get(1), Some('?' | '*' | '{'))
+        };
+        let Some(group) = rest.strip_prefix(&['(', '?', ':']) else { return starts(rest) };
+        // Only a plain list of ways, as (?:feat|ft): with anything else inside, the edge is written whole.
+        let Some(end) = group.iter().position(|letter| matches!(letter, '(' | ')' | '[' | '\\')) else { return false };
+        let is_list = group[end] == ')' && !matches!(group.get(end + 1), Some('?' | '*' | '{'));
+        is_list && group[..end].split(|&letter| letter == '|').all(starts)
     }
 
     /// The letter an escape stands for, past its \: "\t", "\u3000", "\-".
@@ -533,6 +567,44 @@ mod tests {
         assert!(caseless(r"[k-l]").is_in("\u{212a}") && caseless("(?-i:MR)").is_in("MR") && !caseless("(?-i:MR)").is_in("mr"));
         assert!(pattern(r"^[^\p{L}\s]$").is_in("1") && pattern(r"[\W]").is_in("-") && pattern(r"\P{L}").is_in("1"));
         assert!(pattern(r"(a)\1\u0062\-\t\n\r\f{1,2}(?i)C\z").is_in("aab-\t\n\r\u{c}c"));
+    }
+
+    #[test]
+    fn an_edge_beside_a_letter_reads_as_any_other() {
+        // Each with an empty group beside the edge, which has it written whole.
+        let pairs = [
+            (r"\bst", r"\b(?:)st"),
+            (r"st\b", r"st(?:)\b"),
+            (r"\b(?:s|ts)", r"\b(?:)(?:s|ts)"),
+            (r"\bs+\b", r"\b(?:)s+\b"),
+            // What may start with no letter, or with none of these.
+            (r"\bs?t", r"\b(?:)s?t"),
+            (r"\bs*-", r"\b(?:)s*-"),
+            (r"\b(?:s|-)", r"\b(?:)(?:s|-)"),
+            (r"\b(?:s|t?)-", r"\b(?:)(?:s|t?)-"),
+            (r"\b(?:s|t)?-", r"\b(?:)(?:s|t)?-"),
+            (r"\b(?:s|)-", r"\b(?:)(?:s|)-"),
+            (r"\b(?:s[t]|-)", r"\b(?:)(?:s[t]|-)"),
+            (r"s*\b-", r"s*(?:)\b-"),
+            (r"(?:s|-)\b", r"(?:s|-)(?:)\b"),
+            (r"-\bs", r"-(?:)\b(?:)s"),
+        ];
+        let letters = ["s", "t", "S", "ſ", "ﬆ", "é", "1", "-", " ", "\u{301}", "\u{200d}"];
+        let mut texts = vec![String::new()];
+        for from in [0, 1, 1 + letters.len()] {
+            let longer: Vec<String> = texts[from..].iter().flat_map(|text| letters.map(|letter| format!("{text}{letter}"))).collect();
+            texts.extend(longer);
+        }
+        for make in [pattern, caseless] {
+            for (short, whole) in pairs {
+                let (short, whole) = (make(short), make(whole));
+                for text in &texts {
+                    assert_eq!(short.all_in(text), whole.all_in(text), "{text:?}");
+                }
+            }
+            assert!(make(r"\bst\b").written.len() * 3 < make(r"\b(?:)st(?:)\b").written.len());
+            assert!(make(r"\b(?:s|t)").written.len() * 2 < make(r"\b(?:)(?:s|t)").written.len());
+        }
     }
 
     #[test]
