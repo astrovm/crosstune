@@ -69,7 +69,8 @@ struct Known<P> {
 }
 
 /// The ids of the sessions. Two windows of one app are two sessions with its name and nothing else to tell them apart, in any
-/// order, so each is given an id that no other gets after it: a button pressed for one that closes is never another's.
+/// order, so each is given an id that no other gets after it: a button pressed for one that closes is never another's. Windows can say
+/// one anew when another ends, and it then gets a new id.
 #[derive(Debug)]
 pub struct Ids<P> {
     now: Vec<Known<P>>,

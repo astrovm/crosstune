@@ -367,8 +367,10 @@ mod tests {
             let _ = async_io::block_on(players.control(&closes.id, Action::Next));
             let other = pressed.recv_timeout(Duration::from_secs(2));
             assert!(other.is_err(), "{other:?}");
-            assert_eq!(listed(&players, "Stays").id, stays.id);
+            // Windows can say the one that stays anew as the other ends, so its id may change, but never into the other's.
+            assert_ne!(listed(&players, "Stays").id, closes.id);
         }
+        let stays = listed(&players, "Stays");
         async_io::block_on(players.control(&stays.id, Action::Next)).unwrap();
         assert!(pressed.recv_timeout(Duration::from_secs(5)).is_ok());
     }
