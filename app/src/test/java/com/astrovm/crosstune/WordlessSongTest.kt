@@ -191,6 +191,8 @@ class WordlessSongTest {
         leavesItUnfound("Fake Piece: IIII. Allegro", ": 4.", "Fake Piece: 4. Allegro")
         leavesItUnfound("Fake Piece: 99. Allegro", "XXXXXXXXXIX", "Fake Piece: XXXXXXXXXIX. Allegro")
         leavesItUnfound("Fake Piece: 01. Allegro", ": I.", "Fake Piece: I. Allegro")
+        // A digit that takes two characters.
+        leavesItUnfound("Fake Piece: 𝟙. Allegro", ": I.", "Fake Piece: I. Allegro")
         leavesItUnfound("Fake Piece: 40. Allegro", "XXXX", "Fake Piece: XXXX. Allegro")
         leavesItUnfound("Fake Piece: L. Allegro", ": 50.", "Fake Piece: 50. Allegro")
         leavesItUnfound("Fake Piece: XL. Allegro", ": 40.", "Fake Piece: 40. Allegro")

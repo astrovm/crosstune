@@ -719,7 +719,9 @@ internal class LyricsFinder(
                 verifiedCredit(metadata, timeoutMs, lookup)?.let(::Best) ?: answer
             }
         } ?: before
-        val available = saved.fillingMiss(picked.lyrics)
+        // One place that never answers doesn't take away what another found long before.
+        val known = if (picked.lyrics == Lyrics.Unavailable) lookup.bestSeen(metadata) else picked.lyrics
+        val available = saved.fillingMiss(known)
         val found = (available as? Lyrics.Found)?.let { words -> withContext(matching) { cleaned(words, metadata, lookup.copies.toList()) } } ?: available
         if (found == Lyrics.Unavailable) keptUnderName(metadata)?.let { return FirstLook(asKept(it, metadata), final = true, fallback = true) }
         // Once this recording is confirmed instrumental, none of NetEase's old lyrics for it may return offline, under any
@@ -839,15 +841,23 @@ internal class LyricsFinder(
         val candidates = cache?.entries().orEmpty().filter { (key) ->
             key.isCachedUnder(names) && RecordingKey.sameInstrumentalAlbum(key, metadata)
         }
-        // The very recording's own words come first, kept under an older cache version or not.
+        // The very recording's own words come first, kept under an older cache version or not, and then those of one as
+        // long, which another app may name otherwise.
         val recording = RecordingKey.of(metadata)
-        val (key, kept) = candidates.lastOrNull { (key) -> key.substringAfter('\u0000') == recording } ?: candidates.lastOrNull() ?: return null
+        val (key, kept) = candidates.lastOrNull { (key) -> key.substringAfter('\u0000') == recording }
+            ?: candidates.lastOrNull { (key, kept) -> asLongAsKept(metadata, key, kept) } ?: candidates.lastOrNull() ?: return null
         val words = fromCache(kept)?.first ?: return null
         // A different recording can lend its words. Its instrumental votes apply to that recording, unless both are
         // on the one instrumental album: then the mark is the album's, whatever each app says the length is.
         val sameRecording = key.substringAfter('\u0000') == recording || metadata.instrumentalAlbum != null
         val lent = words.markedInstrumental && !sameRecording
         return if (lent && !SongNames.saysInstrumental(metadata.title, metadata.artist)) words.copy(markedInstrumental = false) else words
+    }
+
+    /** Whether words [kept] under [key] say they're for a recording as long as [song]'s. */
+    private fun asLongAsKept(song: MusicMetadata, key: String, kept: String): Boolean {
+        val length = fromCache(kept)?.first?.lengthMs ?: RecordingKey.lengthIn(key) ?: return false
+        return song.lengthMs != null && abs(length - song.lengthMs) <= SAME_LENGTH_MS
     }
 
     /** The sheets on the phone for [song]. The reading cache keys use the whole sheet as shown, timed or plain. */
@@ -1847,13 +1857,14 @@ internal class LyricsFinder(
             val number = token.toInt()
             return number.takeIf { it in 1..MAX_MOVEMENT && token == it.toString() }
         }
-        val number = romanValue(token)
+        val number = romanValue(token) ?: return null
         return number.takeIf { it in 1..MAX_MOVEMENT && romanNumeral(number).equals(token, ignoreCase = true) }
     }
 
     /** [token] read as a Roman number. A smaller letter before a larger one is subtracted, so "IV" is 4. */
-    private fun romanValue(token: String): Int {
-        val values = token.map { ROMAN_VALUES.getValue(it.uppercaseChar()) }
+    /** What [token] is as a Roman numeral, or null for anything else, as digits that take two characters each, like "𝟙", are. */
+    private fun romanValue(token: String): Int? {
+        val values = token.map { ROMAN_VALUES[it.uppercaseChar()] ?: return null }
         return values.indices.sumOf { index ->
             val value = values[index]
             val next = values.getOrNull(index + 1) ?: 0
@@ -2184,6 +2195,10 @@ internal class LyricsFinder(
         /** Whether the store files the recording under a genre in [WORDLESS_GENRES] (Issue #921). */
         @Volatile
         var wordless = false
+
+        /** The best timed of the words found so far, any for a recording as long as [song] first. */
+        fun bestSeen(song: MusicMetadata): Lyrics =
+            copies.maxWithOrNull(compareBy({ it.timedFor(song.lengthMs) }, { timing(it) })) ?: Lyrics.Unavailable
 
         fun note(title: String, marks: Marks, answer: Lyrics) {
             if (marks.marked) marked.add(title) else if (answer is Lyrics.Found) named = true

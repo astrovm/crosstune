@@ -65,6 +65,13 @@ impl Look {
         locked(&self.copies).clone()
     }
 
+    /// The best timed of the words found so far, any for a recording as long as the song first.
+    pub(super) fn best_seen(&self, song: &Song) -> Lyrics {
+        let rank = |found: &Found| (found.is_timed_for(song.length_ms), found.timing());
+        let best = self.copies().into_iter().reduce(|best, next| if rank(&next) > rank(&best) { next } else { best });
+        best.map_or(Lyrics::Unavailable, Lyrics::Found)
+    }
+
     pub(super) fn note(&self, title: &str, marks: &Marks, answer: &Lyrics) {
         let mut names = locked(&self.names);
         if marks.is_marked() {
@@ -113,6 +120,7 @@ impl Look {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Line, Word};
     use super::*;
     use crate::replay::Replay;
     use crate::web_access::Outside;
@@ -135,5 +143,32 @@ mod tests {
         assert_eq!((first, second), (Err(Trouble::Unreadable), Err(Trouble::Network)));
         assert_eq!(web.run(look.once("b", async { Ok(json!([3])) })), Ok(json!([3])));
         assert_eq!(web.run(look.once("b", async { Ok(json!([4])) })), Ok(json!([3])));
+    }
+
+    #[test]
+    fn the_best_of_whats_seen_is_as_long_and_then_well_timed() {
+        let song = Song { length_ms: Some(200_000), ..Song::new("Song", "Band") };
+        let by_word = Line { words: vec![Word { ms: 1_000, text: "Line".to_string() }], ..Line::new(1_000, "Line") };
+        let seen = |copies: &[(&str, Option<u64>, &[Line])]| {
+            let look = Look::default();
+            for (words, length_ms, lines) in copies {
+                look.saw(&Found { words: (*words).to_string(), length_ms: *length_ms, lines: lines.to_vec(), ..Found::from("lrclib") });
+            }
+            match look.best_seen(&song) {
+                Lyrics::Found(found) => Some(found.words),
+                lyrics => {
+                    assert_eq!(lyrics, Lyrics::Unavailable);
+                    None
+                }
+            }
+        };
+        let timed = [Line::new(1_000, "Line")];
+        let by_word = [by_word];
+        assert_eq!(seen(&[]), None);
+        assert_eq!(seen(&[("a", None, &[]), ("b", None, &[])]).as_deref(), Some("a"));
+        assert_eq!(seen(&[("a", None, &[]), ("b", None, &timed)]).as_deref(), Some("b"));
+        assert_eq!(seen(&[("a", None, &by_word), ("b", None, &timed)]).as_deref(), Some("a"));
+        assert_eq!(seen(&[("a", Some(300_000), &by_word), ("b", Some(201_000), &[])]).as_deref(), Some("b"));
+        assert_eq!(seen(&[("a", Some(300_000), &[]), ("b", Some(300_000), &timed)]).as_deref(), Some("b"));
     }
 }

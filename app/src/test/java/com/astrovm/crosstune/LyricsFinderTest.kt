@@ -5,7 +5,11 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import okhttp3.Request
 import okhttp3.Response
@@ -346,6 +350,77 @@ class LyricsFinderTest {
         } finally {
             file.delete()
         }
+    }
+
+    @Test
+    fun offlineARecordingAsLongLendsItsWordsFirst() {
+        val file = File.createTempFile("lyrics", ".json")
+        try {
+            val cache = LookupCache(file, Dispatchers.Unconfined)
+            val finder = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = cache)
+            fake.handler = { throw IOException("offline") }
+            suspend fun keep(words: String, lengthMs: Long?, saidMs: Long? = null) {
+                val said = saidMs?.let { ""","length":$it""" }.orEmpty()
+                cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(song.copy(lengthMs = lengthMs))}", """{"words":"$words","lines":[]$said}""")
+            }
+            suspend fun shown(lengthMs: Long?) = (finder.lyricsOf(song.copy(lengthMs = lengthMs)) as? Lyrics.Found)?.words
+            runBlocking {
+                keep("Studio, before", 202_000)
+                keep("Studio", 200_000)
+                keep("Live", 300_000)
+                // The sheet itself says how long its recording is, whatever the app said.
+                keep("Edit", 400_000, saidMs = 150_000)
+                assertEquals("Edit", shown(null))
+                keep("Unknown", null)
+                assertEquals("Studio", shown(201_000))
+                assertEquals("Live", shown(303_000))
+                assertEquals("Edit", shown(151_000))
+                // None is as long: the newest.
+                assertEquals("Unknown", shown(401_000))
+                assertEquals("Unknown", shown(303_001))
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    /** LRCLIB's and NetEase's words are there at once, and YouTube Music never says which video the song is. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun foundInTime(lrclib: String, netEase: String, song: MusicMetadata): Lyrics {
+        var look: Lyrics? = null
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            fake.handler = { request ->
+                FakeSpotify.html(request, when {
+                    request.url.host == "lrclib.net" -> lrclib
+                    request.url.encodedPath == "/api/search/get" ->
+                        """{"result":{"songs":[{"id":2,"name":"Song","artists":[{"name":"Band"}],"duration":200000}]}}"""
+                    request.url.encodedPath == "/api/song/lyric" -> """{"lrc":{"lyric":${quote(netEase)}}}"""
+                    else -> "{}"
+                })
+            }
+            val finder = LyricsFinder(
+                fake.inlineClient(), "test", dispatcher, busyPauseMs = 0, youTubeMusicSong = { awaitCancellation() }, matching = dispatcher, totalTimeoutMs = 900
+            )
+            look = finder.lyricsOf(song)
+            assertEquals(900L, testScheduler.currentTime)
+        }
+        return checkNotNull(look)
+    }
+
+    @Test
+    fun wordsFoundBeforeTheTimeRunsOutAreShown() {
+        val played = song.copy(lengthMs = 200_000)
+        val timed = "[00:01.00]Timed line\n[00:09.00]Another line"
+        val plain = answer("Song", "Band", "Plain line\nAnother line")
+        assertEquals(Lyrics.Unavailable, foundInTime("[]", "", played))
+        assertEquals("Plain line\nAnother line", (foundInTime("[${lasting(plain, 200.0)}]", "", played) as Lyrics.Found).words)
+        // The best timed, whichever came first.
+        assertEquals("Timed line\nAnother line", (foundInTime("[${lasting(plain, 200.0)}]", timed, played) as Lyrics.Found).words)
+        val timedLine = answer("Song", "Band", "", synced = "[00:01.00]LRCLIB's line\n[00:09.00]Another line")
+        assertEquals("LRCLIB's line\nAnother line", (foundInTime("[${lasting(timedLine, 200.0)}]", "Plain line\nAnother line", played) as Lyrics.Found).words)
+        // But first those of a recording as long as the song.
+        assertEquals("Plain line\nAnother line", (foundInTime("[${lasting(timedLine, 300.0)}]", "Plain line\nAnother line", played) as Lyrics.Found).words)
     }
 
     @Test

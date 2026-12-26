@@ -272,6 +272,20 @@ fn whats_known_before_the_time_runs_out_stays() {
 }
 
 #[test]
+fn words_found_before_the_time_runs_out_are_shown() {
+    let copy = json!({"id": 1, "name": "Song", "duration": 200_000, "artists": [{"name": "Band"}], "album": {"name": "Album"}});
+    let web = web_with([
+        ("music.163.com/api/search", json!({"result": {"songs": [copy]}})),
+        ("music.163.com/api/song/lyric id=1&", json!({"lrc": {"lyric": TIMED}})),
+    ]);
+    // LRCLIB is asked at once, and hasn't answered yet when the time is up.
+    let late = Finder::new(Arc::new(Late(web.clone(), |request| !request.url.contains("music.163.com"))), Arc::new(NoGuide), "test");
+    let late = late.waiting(Waits { total_ms: 900, ..Waits::default() });
+    let first = web.run(late.first_look(&song()));
+    assert_eq!((words(&first.lyrics), web.now_ms()), (Some("First line of it\nSecond line of it"), 900));
+}
+
+#[test]
 fn words_found_need_no_second_lookup_even_after_a_restart() {
     let web = Replay::answering(DAY_MS, |request| nowhere_else(request, || copy("", TIMED)));
     let paper = Arc::new(Paper::default());
@@ -331,6 +345,40 @@ fn words_kept_by_an_app_are_the_ones_shown() {
     let other = Song { length_ms: Some(300_000), ..song() };
     let finder = finder(&web).remembering(paper);
     assert_eq!(web.run(finder.first_look(&other)), FirstLook { lyrics: shown, is_final: true, is_fallback: true });
+}
+
+#[test]
+fn offline_a_recording_as_long_lends_its_words_first() {
+    let web = Replay::silent();
+    let finder = finder(&web).remembering(Arc::new(Paper::default()));
+    let kept = |words: &str, length_ms: Option<u64>, said_ms: Option<u64>| {
+        let found = Found { words: words.to_string(), length_ms: said_ms, ..Found::from(LRCLIB) };
+        finder.keep(&Song { length_ms, ..song() }, &Lyrics::Found(found));
+    };
+    let shown = |length_ms: Option<u64>| {
+        let look = web.run(finder.first_look(&Song { length_ms, ..song() }));
+        assert!(look.is_fallback, "{length_ms:?}");
+        words(&look.lyrics).map(str::to_string)
+    };
+    kept("Studio, before", Some(202_000), None);
+    kept("Studio", Some(200_000), None);
+    kept("Live", Some(300_000), None);
+    // The sheet itself says how long its recording is, whatever the app said.
+    kept("Edit", Some(400_000), Some(150_000));
+    assert_eq!(shown(None).as_deref(), Some("Edit"));
+    kept("Unknown", None, None);
+    for (length_ms, expected) in [
+        (Some(201_000), "Studio"),
+        (Some(303_000), "Live"),
+        (Some(151_000), "Edit"),
+        // None is as long, or the song doesn't say: the newest.
+        (Some(401_000), "Unknown"),
+        (Some(250_000), "Unknown"),
+    ] {
+        assert_eq!(shown(length_ms).as_deref(), Some(expected), "{length_ms:?}");
+    }
+    let look = web.run(finder.first_look(&Song { length_ms: None, ..song() }));
+    assert_eq!((words(&look.lyrics), look.is_fallback), (Some("Unknown"), false));
 }
 
 #[test]

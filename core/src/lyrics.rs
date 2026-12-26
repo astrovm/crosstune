@@ -384,6 +384,8 @@ impl Finder {
         let pick = Box::pin(self.pick(song, in_a_miss.is_some(), &look, &tie, &mut before));
         let picked = within(&*self.outside, self.waits.total_ms, pick).await;
         let Best { lyrics, is_own } = picked.unwrap_or(before);
+        // One place that never answers doesn't take away what another found long before.
+        let lyrics = if lyrics == Lyrics::Unavailable { look.best_seen(song) } else { lyrics };
         let lyrics = match (lyrics, in_a_miss) {
             (Lyrics::None, Some(earlier)) => Lyrics::Found(earlier),
             (lyrics, _) => lyrics,

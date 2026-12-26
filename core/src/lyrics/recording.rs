@@ -99,6 +99,11 @@ pub(super) fn initials_of_file(song: &Song) -> Option<String> {
     is_local_file(song).then(|| initials(&song.title, &song.artist)).flatten()
 }
 
+/// The length a key says, ahead of the album it may end with.
+pub(super) fn length_in(key: &str) -> Option<u64> {
+    key.split('\0').skip(2).filter(|part| !part.starts_with(ALBUM)).last()?.parse().ok()
+}
+
 /// Words from another take can only be borrowed offline within the same instrumental album, or with none known for either.
 pub(super) fn has_same_instrumental_album(key: &str, song: &Song) -> bool {
     let kept = key.rsplit('\0').next().filter(|last| last.starts_with(ALBUM));
@@ -131,5 +136,22 @@ mod tests {
         assert_eq!(key("just some words"), "song\0band");
         // Where a short link leads isn't known here.
         assert_eq!(key("https://spotify.link/abcDEF"), "song\0band");
+    }
+
+    #[test]
+    fn a_key_says_how_long_its_recording_is() {
+        let song = Song { length_ms: Some(200_000), ..Song::new("1999", "311") };
+        let on = |album: &str| Song { album: Some(album.to_string()), ..song.clone() };
+        let link = Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_string());
+        for (song, length) in [
+            (song.clone(), Some(200_000)),
+            (Song { url: link.clone(), ..song.clone() }, Some(200_000)),
+            (on("Hits (Instrumental)"), Some(200_000)),
+            (Song { length_ms: None, ..song.clone() }, None),
+            (Song { length_ms: None, ..on("Hits (Instrumental)") }, None),
+            (Song { length_ms: None, url: link, ..song.clone() }, None),
+        ] {
+            assert_eq!(length_in(&recording_key(&song)), length, "{song:?}");
+        }
     }
 }

@@ -71,8 +71,8 @@ internal object SyncedLyrics {
     /** Whether [words] are no more than a song could have. */
     fun couldBeSung(words: String): Boolean = words.length <= MAX_SUNG && words.lineSequence().drop(MAX_LINES).none()
 
-    /** The time in ms [text] says, or null for one longer than any song has. */
-    fun millis(text: String): Long? = text.toLongOrNull()?.takeIf { it in -MAX_MS..MAX_MS }
+    /** The time in ms [text] says, in any script's digits, or null for one longer than any song has. */
+    fun millis(text: String): Long? = plain(text).toLongOrNull()?.takeIf { it in -MAX_MS..MAX_MS }
 
     /** Whether a line is a contributor's mark where nothing is sung: notes alone, or around "Music" in any lettering, "♪♪𝓜𝓾𝓼𝓲𝓬♪♪". */
     private fun isMusicMark(text: String): Boolean {
@@ -202,8 +202,14 @@ internal object SyncedLyrics {
 
     /** The fraction is decimals of a second: ".5" is half of one, ".05" a twentieth. */
     private fun MatchResult.toMillis(): Long {
-        val (minutes, seconds, fraction) = destructured
+        val (minutes, seconds, fraction) = destructured.toList().map(::plain)
         val millis = fraction.padEnd(3, '0').take(3).toLong()
         return (minutes.toLong() * 60 + seconds.toLong()) * 1000 + millis
+    }
+
+    /** [text] with its digits as 0 to 9, as no number is read from those that take two characters each, like "𝟙". */
+    private fun plain(text: String): String = text.codePoints().toArray().joinToString("") { code ->
+        val digit = Character.digit(code, 10)
+        if (digit < 0) String(Character.toChars(code)) else digit.toString()
     }
 }

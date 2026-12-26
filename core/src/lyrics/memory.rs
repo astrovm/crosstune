@@ -1,7 +1,7 @@
 //! What songs' words were, kept as the Android app keeps them.
 
-use super::recording::{has_same_instrumental_album, initials_of_file, name_key, recording_key};
-use super::{Finder, Found, Line, Lyrics, NETEASE, TIMED_BY, Timing, Word, YOUTUBE_MUSIC};
+use super::recording::{has_same_instrumental_album, initials_of_file, length_in, name_key, recording_key};
+use super::{Finder, Found, Line, Lyrics, NETEASE, TIMED_BY, Timing, Word, YOUTUBE_MUSIC, is_same_length};
 use crate::Song;
 use crate::json::Json;
 use crate::kept::Answers;
@@ -186,7 +186,7 @@ fn saved(song: &Song, mut kept: impl FnMut(u32) -> Option<String>) -> Saved {
 }
 
 /// The words of the newest of `entries`, the longest unused first, kept for the song: the very recording's own come first, kept under
-/// an older version or not.
+/// an older version or not, and then those of one as long, which another app may name otherwise.
 fn under_name(song: &Song, entries: &[(&str, &str)]) -> Option<Found> {
     let (name, recording) = (name_key(song), recording_key(song));
     let is_named = |of: &str| of.strip_prefix(name.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('\0'));
@@ -196,7 +196,12 @@ fn under_name(song: &Song, entries: &[(&str, &str)]) -> Option<Found> {
         .filter_map(|(key, words)| key.split_once('\0').filter(|(version, _)| is_kept(version)).map(|(_, of)| (of, *words)))
         .filter(|(of, _)| is_named(of) && has_same_instrumental_album(of, song))
         .collect();
-    let (of, words) = kept.iter().rfind(|(of, _)| *of == recording).or(kept.last())?;
+    let is_as_long = |(of, words): &&(&str, &str)| {
+        let length = read(words).and_then(|(words, _)| words.length_ms).or_else(|| length_in(of));
+        length.is_some() && song.length_ms.is_some() && is_same_length(length, song.length_ms)
+    };
+    let its_own = kept.iter().rfind(|(of, _)| *of == recording);
+    let (of, words) = its_own.or_else(|| kept.iter().rfind(is_as_long)).or(kept.last())?;
     let (words, _) = read(words)?;
     // A different recording can lend its words. Its instrumental votes apply to that recording, unless both are on the one
     // instrumental album: then the mark is the album's, whatever each app says the length is.
