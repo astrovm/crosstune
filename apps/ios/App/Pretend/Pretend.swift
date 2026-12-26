@@ -64,16 +64,22 @@ enum PretendWeb {
   static let playlist = "https://www.deezer.com/playlist/9"
 
   private static let song = track(3_135_556, "Song", "Band", "Album", dusk)
-  /// Small pictures that need no web.
-  private static let dusk = picture(
-    "AAAAOUlEQVR42mP4vyrq15S4r3VJHzLSXgdlPbPJY0DjHzMrYUDjLzOoYkDjt2k1MKDx01TaGND4bnI9AEZgNwaaJtEZAAAAAElFTkSuQmCC")
-  private static let sea = picture(
-    "AAAAOklEQVR42mOIunPC79gJpw0nzGad0Go5IZd3ggGNLxe3iQGNL+c3hwGNL2fXxoDGl9MrYEDjy8lFAQC40S9F6SgbIwAAAABJRU5ErkJggg==")
-  private static let wood = picture(
-    "AAAAOklEQVR42mP49Wzag3t9x661rTlXN+lYWcW+PAY0fsqqLAY0fsC0NAY0vk1TEgMaXyMvjgGNLxIVBQCd7jrL+BrraAAAAABJRU5ErkJggg==")
+  private static let dusk = "https://covers.example/dusk.png"
+  private static let sea = "https://covers.example/sea.png"
+  private static let wood = "https://covers.example/wood.png"
 
-  private static func picture(_ drawn: String) -> String {
-    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAYAAAAGCAIAAABvrngf" + drawn
+  /// Six pixels a side of each.
+  private static let pictures = [
+    dusk: "AAAAOUlEQVR42mP4vyrq15S4r3VJHzLSXgdlPbPJY0DjHzMrYUDjLzOoYkDjt2k1MKDx01TaGND4bnI9AEZgNwaaJtEZAAAAAElFTkSuQmCC",
+    sea: "AAAAOklEQVR42mOIunPC79gJpw0nzGad0Go5IZd3ggGNLxe3iQGNL+c3hwGNL2fXxoDGl9MrYEDjy8lFAQC40S9F6SgbIwAAAABJRU5ErkJggg==",
+    wood: "AAAAOklEQVR42mP49Wzag3t9x661rTlXN+lYWcW+PAY0fsqqLAY0fsC0NAY0vk1TEgMaXyMvjgGNLxIVBQCd7jrL+BrraAAAAABJRU5ErkJggg==",
+  ]
+
+  static func picture(at address: URL) async throws -> Data {
+    guard let drawn = pictures[address.absoluteString],
+      let picture = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAYAAAAGCAIAAABvrngf" + drawn)
+    else { throw URLError(.fileDoesNotExist) }
+    return picture
   }
 
   private static func track(_ id: Int, _ title: String, _ artist: String, _ album: String, _ cover: String) -> String {

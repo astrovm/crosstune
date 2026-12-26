@@ -22,6 +22,7 @@ use crosstune_core::services::Service;
 use crosstune_core::shazam::{Heard, Listen, Outcome, SAMPLE_RATE, SAMPLES};
 use crosstune_core::shelf::FileShelf;
 use crosstune_core::translation::Translation;
+use crosstune_core::web_access::MAX_ANSWER_BYTES;
 use futures_util::lock::Mutex;
 use phone::ThisPhone;
 use std::path::PathBuf;
@@ -180,6 +181,12 @@ pub fn is_link(text: &str) -> bool {
 fn is_other_links(text: &str) -> bool {
     let mut words = text.split_whitespace().peekable();
     words.peek().is_some() && words.all(looks_like_a_link) && !is_link(text)
+}
+
+/// The most bytes of an answer that are read, for what an app asks the web on its own.
+#[uniffi::export]
+pub fn most_bytes() -> u64 {
+    MAX_ANSWER_BYTES
 }
 
 /// Every service, in the order they're shown.

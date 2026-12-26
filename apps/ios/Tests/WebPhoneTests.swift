@@ -1,5 +1,4 @@
 import XCTest
-import os
 
 @testable import CrosstuneApp
 
@@ -8,9 +7,7 @@ final class WebPhoneTests: XCTestCase {
   private let page = "https://example.com/page"
 
   private func phone(patience: TimeInterval = 20) -> WebPhone {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.protocolClasses = [MadeUpWeb.self]
-    return WebPhone(version: "1.2", configuration: configuration, patience: patience)
+    WebPhone(web: .madeUp(patience: patience))
   }
 
   private func request(
@@ -101,64 +98,5 @@ final class WebPhoneTests: XCTestCase {
     await phone().sleep(ms: 30)
     XCTAssertGreaterThanOrEqual(start.duration(to: .now), .milliseconds(30))
     XCTAssertEqual(phone().languageOf(text: "Esta es una canción que canto en mi casa por la mañana")?.tag, "es")
-  }
-}
-
-/// A web of known answers. An address it doesn't have can't be reached.
-private final class MadeUpWeb: URLProtocol {
-  struct Answer {
-    var status = 200
-    var headers: [String: String] = [:]
-    var body = Data()
-    var leadsTo: String?
-    var ends = true
-  }
-
-  private struct Web {
-    var answers: [String: Answer] = [:]
-    var asked: [URLRequest] = []
-    var posted: String?
-  }
-
-  private static let web = OSAllocatedUnfairLock(initialState: Web())
-
-  static func answer(_ answers: [String: Answer]) { web.withLock { $0 = Web(answers: answers) } }
-  static var asked: [URLRequest] { web.withLock { $0.asked } }
-  static var posted: String? { web.withLock { $0.posted } }
-
-  override class func canInit(with request: URLRequest) -> Bool { request.url?.scheme == "https" }
-  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-  override func stopLoading() {}
-
-  override func startLoading() {
-    let request = request
-    let posted = request.httpBodyStream.map(Self.read)
-    let answer = Self.web.withLock { web in
-      web.asked.append(request)
-      web.posted = posted
-      return web.answers[request.url?.absoluteString ?? ""]
-    }
-    guard let answer, let url = request.url,
-      let response = HTTPURLResponse(
-        url: url, statusCode: answer.status, httpVersion: "HTTP/1.1",
-        headerFields: answer.leadsTo.map { ["Location": $0] } ?? answer.headers)
-    else {
-      client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
-      return
-    }
-    if let there = answer.leadsTo.flatMap(URL.init) {
-      client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: there), redirectResponse: response)
-    }
-    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-    client?.urlProtocol(self, didLoad: answer.body)
-    if answer.ends { client?.urlProtocolDidFinishLoading(self) }
-  }
-
-  private static func read(_ stream: InputStream) -> String {
-    stream.open()
-    defer { stream.close() }
-    var bytes = [UInt8](repeating: 0, count: 100)
-    let count = stream.read(&bytes, maxLength: bytes.count)
-    return String(decoding: bytes.prefix(max(count, 0)), as: UTF8.self)
   }
 }

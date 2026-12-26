@@ -43,4 +43,10 @@ extension Tools {
     }
   }
 }
+
+extension Pictures {
+  static var pretended: Pictures? {
+    ProcessInfo.processInfo.environment["PRETEND"] == nil ? nil : Pictures(load: PretendWeb.picture)
+  }
+}
 #endif

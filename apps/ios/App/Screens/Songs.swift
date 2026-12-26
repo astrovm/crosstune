@@ -4,6 +4,18 @@ import SwiftUI
 struct Cover: View {
   let address: String?
   let size: CGFloat
+
+  var body: some View {
+    // One of another address starts with the note, and one of another size with the picture it had.
+    Picture(address: address, size: size).id(address)
+  }
+}
+
+private struct Picture: View {
+  let address: String?
+  let size: CGFloat
+  @Environment(\.pictures) private var pictures
+  @Environment(\.displayScale) private var scale
   @State private var picture: UIImage?
 
   var body: some View {
@@ -19,9 +31,8 @@ struct Cover: View {
       .clipShape(RoundedRectangle(cornerRadius: min(max(size * 0.12, 6), 16), style: .continuous))
       .frame(width: size, height: size)
       .accessibilityHidden(true)
-      .task(id: address) {
-        picture = nil
-        if let address { picture = await Pictures.picture(at: address) }
+      .task(id: size * scale) {
+        if let address, let found = await pictures?.picture(at: address, side: Int(size * scale)) { picture = found }
       }
   }
 }

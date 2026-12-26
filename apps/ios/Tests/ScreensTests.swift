@@ -1,5 +1,6 @@
 import SwiftUI
 import XCTest
+import os
 
 @testable import CrosstuneApp
 
@@ -16,6 +17,31 @@ final class ScreensTests: XCTestCase {
       look.show()
       XCTAssertEqual(window.overrideUserInterfaceStyle, style)
     }
+  }
+
+  func testACoverIsAskedForAtItsSizeOnTheScreen() async throws {
+    let asked = OSAllocatedUnfairLock(initialState: [String]())
+    let pictures = Pictures { address in
+      asked.withLock { $0.append(address.lastPathComponent) }
+      return try await PretendWeb.picture(at: address)
+    }
+    let address = { (name: String) in "https://covers.example/\(name).png" }
+    let cover = { (address: String?, size: CGFloat) in AnyView(Cover(address: address, size: size).environment(\.pictures, pictures)) }
+    let screen = UIHostingController(rootView: cover(nil, 48))
+    let shown = try XCTUnwrap(window().rootViewController)
+    shown.present(screen, animated: false)
+    defer { shown.dismiss(animated: false) }
+    // This one is there when it's shown, so it isn't asked for again.
+    let dusk = await pictures.picture(at: address("dusk"), side: Int(48 * screen.traitCollection.displayScale))
+    XCTAssertNotNil(dusk)
+    screen.rootView = cover(address("dusk"), 48)
+    try await Task.sleep(for: .milliseconds(300))
+    screen.rootView = cover(address("sea"), 48)
+    await until("another") { asked.withLock { $0.count } == 2 }
+    screen.rootView = cover(address("sea"), 90)
+    await until("a larger one") { asked.withLock { $0.count } == 3 }
+    XCTAssertEqual(asked.withLock { $0 }, ["dusk.png", "sea.png", "sea.png"])
+    XCTAssertNil(EnvironmentValues().pictures)
   }
 
   func testOnlyAPersonsScrollingIsTold() throws {

@@ -2,18 +2,9 @@ import Foundation
 
 /// The phone, as the core asks the web with it.
 final class WebPhone: Phone {
-  private let session: URLSession
+  private let web: Web
 
-  /// An address that hasn't answered whole after its `patience`, in seconds, won't.
-  init(version: String, configuration: URLSessionConfiguration = .ephemeral, patience: TimeInterval = 20) {
-    // No answer is told of another.
-    configuration.httpCookieAcceptPolicy = .never
-    configuration.httpShouldSetCookies = false
-    configuration.urlCache = nil
-    configuration.timeoutIntervalForResource = patience
-    configuration.httpAdditionalHeaders = ["User-Agent": "Crosstune/\(version) (https://github.com/astrovm/crosstune)"]
-    session = URLSession(configuration: configuration)
-  }
+  init(web: Web) { self.web = web }
 
   func send(request: WebRequest) async throws -> WebAnswer {
     guard let url = URL(string: request.url) else { throw WebError.Unreachable }
@@ -24,17 +15,13 @@ final class WebPhone: Phone {
     }
     for header in request.headers { asked.addValue(header.value, forHTTPHeaderField: header.name) }
     do {
-      let (bytes, answer) = try await session.bytes(for: asked, delegate: request.follows ? nil : Stay())
-      guard let answer = answer as? HTTPURLResponse, let found = answer.url else { throw WebError.Unreachable }
-      var body: [UInt8] = []
-      for try await byte in bytes {
-        body.append(byte)
-        guard body.count <= request.maxBytes else { throw WebError.Unreachable }
-      }
+      let follows = request.follows
+      let (answer, body) = try await web.answer(to: asked, most: request.maxBytes) { _ in follows }
+      guard let found = answer.url else { throw WebError.Unreachable }
       let headers = answer.allHeaderFields.map { Header(name: "\($0.key)", value: "\($0.value)") }
       return WebAnswer(
         status: UInt16(clamping: answer.statusCode), url: found.absoluteString, headers: headers,
-        body: Self.text(Data(body), encoding: answer.textEncodingName))
+        body: Self.text(body, encoding: answer.textEncodingName))
     } catch {
       throw WebError.Unreachable
     }
@@ -53,14 +40,5 @@ final class WebPhone: Phone {
 
   func languageOf(text: String) -> Told? {
     Told(ofLanguageIn: text)
-  }
-}
-
-/// Takes a redirect as the answer, rather than going where it leads.
-private final class Stay: NSObject, URLSessionTaskDelegate {
-  func urlSession(
-    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest
-  ) async -> URLRequest? {
-    nil
   }
 }

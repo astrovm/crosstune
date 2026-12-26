@@ -92,6 +92,11 @@ fn of_several_links_the_first_that_is_music_is_taken() {
 }
 
 #[test]
+fn an_answer_is_read_as_far_as_the_cores_own() {
+    assert_eq!(most_bytes(), crosstune_core::web_access::Request::get("https://example.com").max_bytes);
+}
+
+#[test]
 fn a_lesson_on_youtube_leads_to_its_page() {
     let next = r#"{"currentVideoEndpoint":{"watchEndpoint":{"watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_UGC"}}}}}"#;
     let player = r#"{"microformat":{"playerMicroformatRenderer":{"category":"Education"}}}"#;
