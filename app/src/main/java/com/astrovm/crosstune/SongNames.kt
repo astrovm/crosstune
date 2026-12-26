@@ -677,12 +677,15 @@ internal object SongNames {
      * and most of the name the same.
      */
     fun sameButKanji(one: String, other: String): Boolean {
-        val first = normalize(withoutEditionTag(one))
-        val second = normalize(withoutEditionTag(other))
-        if (first.length != second.length) return false
+        // Some kanji take two characters, as "𠮷" does.
+        val first = normalize(withoutEditionTag(one)).codePoints().toArray()
+        val second = normalize(withoutEditionTag(other)).codePoints().toArray()
+        if (first.size != second.size) return false
         val differ = first.indices.filter { first[it] != second[it] }
-        return differ.all { Readings.isHan(first[it]) && Readings.isHan(second[it]) } && differ.size * 2 < first.length
+        return differ.all { isKanji(first[it]) && isKanji(second[it]) } && differ.size * 2 < first.size
     }
+
+    private fun isKanji(code: Int) = Character.UnicodeScript.of(code) == Character.UnicodeScript.HAN
 
     /**
      * [candidate] is the recording [title] names, also when it says what version that is other
