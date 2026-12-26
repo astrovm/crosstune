@@ -291,13 +291,15 @@ fn one_asked_to_open_does_so_when_its_found_and_no_later(cx: &mut TestAppContext
         app.settle(cx);
         cx.opened_url()
     };
-    // The words are read meanwhile, and it's still where they came from.
-    assert_eq!(opened_before(LINK, "words".into(), cx).as_deref(), Some(LINK));
+    assert_eq!(opened_before(LINK, "open".into(), cx).as_deref(), Some(LINK));
+    // Its words are read instead, so it stays here, and has its place once they're left.
+    assert_eq!(opened_before(LINK, "words".into(), cx).as_deref(), Some("about:blank"));
     assert_eq!(app.song(cx), None);
-    cx.update(|cx| cx.open_url("about:blank"));
     app.click("back", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Song"));
     assert_eq!(cx.opened_url().as_deref(), Some("about:blank"));
+    app.click("open", cx);
+    assert_eq!(cx.opened_url().as_deref(), Some(LINK));
     // A song picked from an album is what's wanted now, so the album doesn't open, not even once it's back.
     assert_eq!(opened_before("https://www.deezer.com/album/7", ("song", 1_usize).into(), cx).as_deref(), Some("about:blank"));
     app.click("back", cx);
@@ -338,6 +340,10 @@ fn a_link_opened_with_the_app_plays_where_its_chosen(cx: &mut TestAppContext) {
     app.web.go_offline(false);
     app.click("retry", cx);
     assert_eq!(cx.opened_url().as_deref(), Some(OTHER));
+    // A text with no music in it isn't looked for as a song's name.
+    app.app.update(cx, |this, cx| this.find("typed band, more at https://example.com/news", true, cx));
+    app.settle(cx);
+    assert_eq!(app.says("state", cx).as_deref(), Some("That's not a song, album, artist or playlist link."));
     let shows = App::open("outside-shows", r#"{"service":"DEEZER","link_opens":"Here"}"#, cx);
     shows.app.update(cx, |this, cx| this.find("https://www.deezer.com/album/7", true, cx));
     shows.settle(cx);

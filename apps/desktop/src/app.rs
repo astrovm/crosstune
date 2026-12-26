@@ -324,7 +324,10 @@ impl Crosstune {
 
     /// Shows the words of the card's song, those already there when it's the one that plays.
     fn show_words(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((song, heard)) = self.card().map(|card| (card.item.song.clone(), card.heard)) else { return };
+        let Some(card) = self.card() else { return };
+        // To read them is to stay here.
+        card.opens = false;
+        let (song, heard) = (card.item.song.clone(), card.heard);
         // One heard while the player has it paused plays somewhere else.
         let is_it = |playing: &Playing| is_same_recording(&playing.song, &song) && (heard.is_none() || playing.session.playing);
         if self.playing.as_ref().is_some_and(is_it) {
@@ -361,7 +364,12 @@ impl Crosstune {
         self.waits.opening = None;
         let finder = self.tools.finder.clone();
         let asked = typed.clone();
+        let is_link = parse(&typed).is_some();
         let looked = cx.background_spawn(async move {
+            // What's handed over with no music in it names no song.
+            if from_outside && !is_link {
+                return Ok(Found::Problem(Failure::InvalidUrl));
+            }
             // A video that isn't music isn't the app's to open elsewhere.
             let other = if from_outside { finder.other_video(&asked).await } else { None };
             match other {
@@ -369,7 +377,6 @@ impl Crosstune {
                 None => Ok(finder.find(&asked).await),
             }
         });
-        let is_link = parse(&typed).is_some();
         let finding = cx.spawn(async move |this, cx| {
             let found = looked.await;
             let _ = this.update(cx, |this, cx| {
@@ -447,7 +454,7 @@ impl Crosstune {
         cx.notify();
     }
 
-    /// The card shown, or the one its words are shown over: it's still looked for there, and opens when that was asked.
+    /// The card shown, or the one its words are shown over, where it's still looked for.
     fn card(&mut self) -> Option<&mut Card> {
         self.shown.iter_mut().rev().find_map(|shown| match shown {
             Finding::Card(card) => Some(&mut **card),
