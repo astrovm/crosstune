@@ -41,7 +41,7 @@ Crosstune’s only server receives reports you send or enable. It keeps no IP ad
 <summary>What do other services receive?</summary>
 
 - Music and lyrics services receive the title and artist. When Apple's regional search finds no match or fails, Crosstune can send the title and artist to Apple's US store. To find an album in Presto Music, the Android app sends the album's title and artist to Presto Music's search API.
-- To distinguish releases, Apple can receive Deezer album barcodes and the storefront country. For a possible instrumental, the Android app can check an artist’s name and Apple Music ID in the US store.
+- To distinguish releases, Apple can receive Deezer album barcodes and the storefront country. For a possible instrumental, Crosstune can check an artist’s name and Apple Music ID in the US store.
 - Translation services receive the lines you translate. If you sign in to ChatGPT, AI features send OpenAI the song, lyrics and your question.
 - The [browser extension](extension) looks up lyrics through LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple and Deezer while the lyrics panel is open. To find a song on Spotify, it asks ListenBrainz and MusicBrainz. Translation uses Google Translate or MyMemory.
 - The [desktop app](apps/desktop) and the [iPhone and iPad app](apps/ios) use the same services for links, lyrics, translation and song names. When it opens, at most once a day, the desktop app asks GitHub whether there's a newer version.

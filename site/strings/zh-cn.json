@@ -192,7 +192,7 @@
     ],
     [
       "p",
-      "适用于 Chrome、Edge、Brave 和 Firefox 的扩展只在它支持的音乐网站上工作。在 Spotify 上找歌时，它会把歌名和艺人名发送到 ListenBrainz 和 MusicBrainz，并读取 Spotify 的公开页面。在其他服务中打开时，接收歌名和艺人名的服务与应用相同。只有打开歌词侧边栏时，它才会把这些信息也发送到 LRCLIB、YouTube Music、网易云音乐、Letras、Genius、Apple 和 Deezer。与应用相同，对于 Deezer 无法确定的 TIDAL 艺人，它会把艺人链接的地址和该艺人的 MusicBrainz ID 发送到 MusicBrainz，并把最多三个录音的 ISRC 发送到 TIDAL。在歌词侧边栏中打开翻译后，歌词行会发送到 Google Translate 或 MyMemory。浏览器确定是你的语言的行不会被发送。它无法判断的行会被发送，即使是你的语言。拉丁字母在你的浏览器中生成。它的设置保存在你的浏览器里，也不向开发者发送任何内容。"
+      "适用于 Chrome、Edge、Brave 和 Firefox 的扩展只在它支持的音乐网站上工作。在 Spotify 上找歌时，它会把歌名和艺人名发送到 ListenBrainz 和 MusicBrainz，并读取 Spotify 的公开页面。在其他服务中打开时，接收歌名和艺人名的服务与应用相同。只有打开歌词侧边栏时，它才会把这些信息也发送到 LRCLIB、YouTube Music、网易云音乐、Letras、Genius、Apple 和 Deezer。为判断一首歌是否可能是纯音乐，它还可能会将艺人的 Apple Music ID 发送给 Apple。与应用相同，对于 Deezer 无法确定的 TIDAL 艺人，它会把艺人链接的地址和该艺人的 MusicBrainz ID 发送到 MusicBrainz，并把最多三个录音的 ISRC 发送到 TIDAL。在歌词侧边栏中打开翻译后，歌词行会发送到 Google Translate 或 MyMemory。浏览器确定是你的语言的行不会被发送。它无法判断的行会被发送，即使是你的语言。拉丁字母在你的浏览器中生成。它的设置保存在你的浏览器里，也不向开发者发送任何内容。"
     ],
     [
       "h2",
