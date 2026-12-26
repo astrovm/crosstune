@@ -5,8 +5,8 @@ use crate::text::{is_blank, is_letter, lower, trim};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub(super) struct Spacing {
-    /// The lines of the copies, by their letters.
-    lines: HashMap<String, Vec<String>>,
+    /// Where most copies of a line have its spaces, by its letters. Counted once, as a sheet can have a line thousands of times.
+    agreed: HashMap<String, BTreeSet<usize>>,
 }
 
 fn compact(text: &str) -> String {
@@ -29,22 +29,23 @@ fn breaks(text: &str) -> BTreeSet<usize> {
 
 impl Spacing {
     pub(super) fn new<'c>(copies: impl IntoIterator<Item = &'c str>) -> Self {
-        let mut lines: HashMap<String, Vec<String>> = HashMap::new();
+        let mut lines: HashMap<String, HashMap<BTreeSet<usize>, usize>> = HashMap::new();
         let mut seen = HashSet::new();
         for line in copies.into_iter().filter(|copy| seen.insert(*copy)).flat_map(lines_of) {
-            lines.entry(compact(line)).or_default().push(line.to_string());
+            *lines.entry(compact(line)).or_default().entry(breaks(line)).or_default() += 1;
         }
-        Self { lines }
+        let agreed = lines.into_iter().filter_map(|(letters, votes)| {
+            let copies: usize = votes.values().sum();
+            votes.into_iter().find(|(_, count)| count * 2 > copies).map(|(breaks, _)| (letters, breaks))
+        });
+        Self { agreed: agreed.collect() }
     }
 
     /// Where most copies of `line` have a space it doesn't, when they have all of its own.
     fn additions(&self, line: &str) -> BTreeSet<usize> {
-        let copies = self.lines.get(&compact(line)).map_or(&[][..], Vec::as_slice);
-        let mut votes: HashMap<BTreeSet<usize>, usize> = HashMap::new();
-        copies.iter().for_each(|copy| *votes.entry(breaks(copy)).or_default() += 1);
         let existing = breaks(line);
-        let agreed = votes.into_iter().find(|(_, count)| count * 2 > copies.len());
-        agreed.filter(|(breaks, _)| breaks.is_superset(&existing)).map_or_else(BTreeSet::new, |(breaks, _)| &breaks - &existing)
+        let agreed = self.agreed.get(&compact(line)).filter(|breaks| breaks.is_superset(&existing));
+        agreed.map_or_else(BTreeSet::new, |breaks| breaks - &existing)
     }
 
     /// Each part of `line` keeps its letters and its timing, including a part ending halfway through a word.

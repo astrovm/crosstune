@@ -2,14 +2,15 @@ package com.astrovm.crosstune
 
 /** Missing spaces agreed on by matching lines, without changing a letter; a tie keeps this copy. */
 internal class LyricSpacing(copies: List<String>) {
-    private val lines = copies.distinct().flatMap { it.lines() }.groupBy(::compact)
+    /** Where most copies of a line have its spaces, by its letters. Counted once, as a sheet can have a line thousands of times. */
+    private val agreed = copies.distinct().flatMap { it.lines() }.groupBy(::compact, ::breaks)
+        .mapValues { (_, votes) -> votes.groupingBy { it }.eachCount().filterValues { it * 2 > votes.size }.keys.singleOrNull().orEmpty() }
 
     /** Each part keeps its letters and its timing, including a part ending halfway through a word. */
     fun apply(parts: List<String>, line: String = parts.joinToString("")): List<String> {
         val text = parts.joinToString("")
         val existing = breaks(line)
-        val votes = lines[compact(line)].orEmpty().map(::breaks)
-        val agreed = votes.groupingBy { it }.eachCount().filterValues { it * 2 > votes.size }.keys.singleOrNull().orEmpty()
+        val agreed = agreed[compact(line)].orEmpty()
         val additions = if (compact(text) == compact(line) && agreed.containsAll(existing)) agreed - existing else emptySet()
         var at = 0
         var previous: Char? = null

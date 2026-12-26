@@ -19,6 +19,8 @@ const MAX_MS: i64 = 1_000_000_000_000;
 /// More letters than are sung in any song, a line's as often as it's sung: a short sheet can have a long line sung thousands of
 /// times, which would fill the memory.
 const MAX_SUNG: u64 = 1_000_000;
+/// More lines than any song has.
+const MAX_LINES: usize = 10_000;
 
 static SYLLABLE: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]"));
 static LATIN_WORD: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[A-Za-z\u00C0-\u024F']+"));
@@ -36,6 +38,11 @@ static OFFSET: LazyLock<Pattern> = LazyLock::new(|| caseless(r"\[offset:\s*([+-]
 /// The lines of `text`, apart by "\n", "\r" or both.
 pub(super) fn lines_of(text: &str) -> impl Iterator<Item = &str> + Clone {
     text.split("\r\n").flat_map(|part| part.split(['\n', '\r']))
+}
+
+/// Whether `words` are no more than a song could have.
+pub(super) fn could_be_sung(words: &str) -> bool {
+    words.encode_utf16().count() as u64 <= MAX_SUNG && lines_of(words).nth(MAX_LINES).is_none()
 }
 
 /// A time in ms, in any script's digits, or none for one longer than any song has.
@@ -65,7 +72,7 @@ fn offset_in(lrc: &str) -> i64 {
 
 /// The timed lines in `lrc`, in the order they're sung, moved as its offset tag says. A line sung more than once carries a
 /// stamp for each time; tags such as "[ar: Artist]" and lines with no stamp aren't words, and are left out. A sheet with more
-/// words than any song is no song's, and has no lines.
+/// words or lines than any song is no song's, and has no lines.
 pub(super) fn parse(lrc: &str) -> Vec<Line> {
     let offset = offset_in(lrc);
     let moved = |ms: i64| (ms - offset).max(0);
@@ -90,7 +97,7 @@ pub(super) fn parse(lrc: &str) -> Vec<Line> {
         };
         let text = trim(&WORD_STAMP.replaced(rest, "")).to_string();
         sung += stamps.len() as u64 * text.encode_utf16().count() as u64;
-        if sung > MAX_SUNG {
+        if sung > MAX_SUNG || lines.len() + stamps.len() > MAX_LINES {
             return Vec::new();
         }
         lines.extend(stamps.into_iter().map(|ms| Line { ms, text: text.clone(), words: words.clone(), end_ms: None }));
@@ -229,6 +236,11 @@ mod tests {
         assert_eq!(parse(&sheet(500, 1_000)).len(), 500);
         assert_eq!(parse(&(sheet(500, 1_000) + "\n[00:03.00]a")).len(), 0);
         assert_eq!(parse(&sheet(10_000, 100_000)).len(), 0);
+        // Nor in more lines, whatever is in them.
+        assert_eq!(parse(&("[00:01.00]a\n".repeat(9_999) + "[00:02.00]b")).len(), 10_000);
+        assert_eq!(parse(&("[00:01.00]a\n".repeat(9_999) + "[00:02.00][00:03.00]b")).len(), 0);
+        assert!(could_be_sung(&"𠮷".repeat(500_000)) && !could_be_sung(&("𠮷".repeat(500_000) + "a")));
+        assert!(could_be_sung(&"\n".repeat(9_999)) && !could_be_sung(&"\n".repeat(10_000)));
     }
 
     #[test]

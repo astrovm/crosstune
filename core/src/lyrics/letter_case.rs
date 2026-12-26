@@ -15,6 +15,8 @@ static LYRIC_WORD: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[\p{L}\p{M}]+(
 
 /// How long a word is for each letter another copy may spell otherwise and it still be the same name.
 const LETTERS_PER_MISSPELLING: usize = 4;
+/// More letters than any name has. Longer ones aren't compared, which would take a while.
+const MOST_LETTERS: usize = 100;
 /// Letters with a case a song needs to count as written in capitals.
 const MIN_CASED_LETTERS: usize = 20;
 
@@ -125,7 +127,9 @@ impl Casing {
 fn respelled(word: &str, other: &str) -> Option<String> {
     let letters = |word: &str| plain(word).chars().collect::<Vec<char>>();
     let (one, two) = (letters(word), letters(other));
-    let is_same = one.first() == two.first() && letters_apart(&one, &two) <= one.len().max(two.len()) / LETTERS_PER_MISSPELLING;
+    let longest = one.len().max(two.len());
+    let could_be_same = one.first() == two.first() && longest <= MOST_LETTERS;
+    let is_same = could_be_same && letters_apart(&one, &two) <= longest / LETTERS_PER_MISSPELLING;
     is_same.then(|| other.chars().take(1).collect())
 }
 

@@ -1,7 +1,7 @@
 //! LRCLIB's copies of songs' words: whose song each claims to be, and its words.
 
 use super::recording::is_same_album;
-use super::timed::{lines_of, parse, usable, with_pauses};
+use super::timed::{could_be_sung, lines_of, parse, usable, with_pauses};
 use super::{Line, SAME_LENGTH_MS};
 use crate::Song;
 use crate::names::{
@@ -47,11 +47,11 @@ impl Copy {
         Some(Self { title, artist, said: said.clone(), words: OnceLock::new(), lines: OnceLock::new() })
     }
 
-    /// Its plain words.
+    /// Its plain words. Anyone can send a copy, so more than a song could have are none.
     pub(super) fn words(&self) -> Option<&str> {
         let read = || {
             let words = trim(&without_names_header(self.said["plainLyrics"].as_str()?)).to_string();
-            filled(words)
+            filled(words).filter(|words| could_be_sung(words))
         };
         self.words.get_or_init(read).as_deref()
     }
@@ -191,6 +191,16 @@ fn without_names_header(words: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_copy_with_more_than_a_song_could_have_has_no_words() {
+        let words = |lines: usize| {
+            let said = json!({"trackName": "Song", "artistName": "Band", "plainLyrics": "la\n".repeat(lines)});
+            Copy::of(&said).and_then(|copy| copy.words().map(|words| lines_of(words).count()))
+        };
+        assert_eq!(words(10_000), Some(10_000));
+        assert_eq!(words(10_001), None);
+    }
 
     #[test]
     fn a_copy_may_leave_its_version_to_its_album() {

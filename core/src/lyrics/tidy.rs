@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 /// A web address, as a lyrics site's ad for itself: "{more ILLIT lyrics at lyricsify.com/u/KPopLRCFiles}".
-static WEB_ADDRESS: LazyLock<Pattern> = LazyLock::new(|| pattern(r"(?i)https?://|www\.|\b[a-z0-9-]+\.[a-z]{2,6}/"));
+static WEB_ADDRESS: LazyLock<Pattern> = LazyLock::new(|| pattern(r"(?i)https?://|www\.|\b[a-z0-9-]{1,63}\.[a-z]{2,6}/"));
 /// An apostrophe ending a word, before a space or the line's end, not one escaped: "friend' and".
 static APOSTROPHE_FOR_COMMA: LazyLock<Pattern> = LazyLock::new(|| pattern(r"(?<=\p{L})'(?=\s|$)"));
 
@@ -57,12 +57,14 @@ fn is_performance_note(inside: &str) -> bool {
 /// leaves a space to trim.
 fn note_mask(text: &str) -> Option<Vec<bool>> {
     let mut mask = Vec::new();
+    let mut from = 0;
     for note in BRACKETED.all_in(text) {
         let inside = text[note.clone()].trim_matches(|letter| "（(【[）)】]".contains(letter));
         if is_performance_note(inside) {
             let start = text[..note.start].trim_end_matches(is_blank).len();
-            mask.resize(text[..start].chars().count(), false);
-            mask.resize(text[..note.end].chars().count(), true);
+            mask.extend(text[from..start].chars().map(|_| false));
+            mask.extend(text[start..note.end].chars().map(|_| true));
+            from = note.end;
         }
     }
     (!mask.is_empty()).then_some(mask)
@@ -231,6 +233,16 @@ fn in_sentences(words: &str, lines: Vec<Line>, casing: &Casing) -> (String, Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Were each line, note or word compared with the rest, these would take hours.
+    #[test]
+    fn a_long_sheet_is_read_at_once() {
+        let clean = |words: &str| cleaned(&Found { words: words.to_string(), ..Found::default() }, &Song::new("Song", "Band"), &[]).words;
+        assert_eq!(lines_of(&clean(&("la\n".repeat(50_000) + "la"))).count(), 50_001);
+        assert_eq!(clean(&format!("Sung{}", " (x2)".repeat(50_000))), "Sung");
+        let hyphens = "a-".repeat(200_000);
+        assert_eq!(clean(&hyphens), hyphens);
+    }
 
     #[test]
     fn a_line_ends_where_the_note_after_its_words_begins() {

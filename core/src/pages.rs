@@ -621,3 +621,14 @@ pub fn bandcamp(html: &str, item: ItemType) -> Option<Song> {
 
 #[cfg(test)]
 mod recorded;
+
+#[cfg(test)]
+mod tests {
+    use super::without_entities;
+
+    #[test]
+    fn a_page_writes_some_letters_by_name() {
+        assert_eq!(without_entities("&amp;&lt;&GT;&quot;&Apos;&nbsp;|&#233;&#XE9;"), "&<>\"' |éé");
+        assert_eq!(without_entities("&eacute; &amp &;"), "&eacute; &amp &;");
+    }
+}

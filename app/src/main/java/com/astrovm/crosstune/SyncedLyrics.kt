@@ -35,6 +35,9 @@ internal object SyncedLyrics {
      */
     private const val MAX_SUNG = 1_000_000L
 
+    /** More lines than any song has. */
+    private const val MAX_LINES = 10_000
+
     /** Faster than the fastest rap, by syllables or words. */
     private const val SOUNDS_PER_SECOND = 12
 
@@ -60,18 +63,22 @@ internal object SyncedLyrics {
     /** "[offset:+500]": how many milliseconds sooner every line comes, or later when it's less than none. */
     private val offsetTag = phoneRegex("""^\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE, RegexOption.MULTILINE)
 
+    /** Whether [words] are no more than a song could have. */
+    fun couldBeSung(words: String): Boolean = words.length <= MAX_SUNG && words.lineSequence().drop(MAX_LINES).none()
+
     /** The time in ms [text] says, or null for one longer than any song has. */
     fun millis(text: String): Long? = text.toLongOrNull()?.takeIf { it in -MAX_MS..MAX_MS }
 
     /**
      * The timed lines in [lrc], in the order they're sung, moved as its offset tag says. A line sung
      * more than once carries a stamp for each time; tags such as "[ar: Artist]" and lines with no
-     * stamp aren't words, and are left out. A sheet with more words than any
+     * stamp aren't words, and are left out. A sheet with more words or lines than any
      * song is no song's, and has no lines.
      */
     fun parse(lrc: String): List<LyricLine> {
         val offset = offsetTag.find(lrc)?.let { it.groupValues[1].let(::millis) } ?: 0L
         var sung = 0L
+        var lines = 0
         return lrc.lineSequence().asIterable().flatMap { raw ->
             val stamps = generateSequence(stamp.matchAt(raw, 0)) { stamp.matchAt(raw, it.range.last + 1) }.toList()
             val last = stamps.lastOrNull() ?: return@flatMap emptySequence()
@@ -80,7 +87,8 @@ internal object SyncedLyrics {
             val words = if (stamps.size == 1) timedWords(rest, wordStamp) { it.toMillis() - offset } else emptyList()
             val text = wordStamp.replace(rest, "").trim()
             sung += stamps.size.toLong() * text.length
-            if (sung > MAX_SUNG) return emptyList()
+            lines += stamps.size
+            if (sung > MAX_SUNG || lines > MAX_LINES) return emptyList()
             stamps.asSequence().map { LyricLine((it.toMillis() - offset).coerceAtLeast(0), text, words) }
         }.sortedBy { it.timeMs }
     }

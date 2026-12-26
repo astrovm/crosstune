@@ -14,6 +14,9 @@ private const val TITLE_CASE_SHARE = 0.4
 /** How long a word is for each letter another copy may spell otherwise and it still be the same name. */
 private const val LETTERS_PER_MISSPELLING = 4
 
+/** More letters than any name has. Longer ones aren't compared, which would take a while. */
+private const val MOST_LETTERS = 100
+
 /** Capitals from other copies of the same words, only where a capital there can mean a name. */
 internal class LyricCase(copies: List<String>) {
     /** Each copy's words, and which of them can say something about being a name. */
@@ -52,7 +55,8 @@ internal class LyricCase(copies: List<String>) {
     private fun sameName(one: String, other: String): Boolean {
         val a = plain(one)
         val b = plain(other)
-        return a.first() == b.first() && lettersApart(a, b) <= maxOf(a.length, b.length) / LETTERS_PER_MISSPELLING
+        val longest = maxOf(a.length, b.length)
+        return a.first() == b.first() && longest <= MOST_LETTERS && lettersApart(a, b) <= longest / LETTERS_PER_MISSPELLING
     }
 
     /** [lines] together, so a word's neighbors can be on the next line, each one as long as it was. */

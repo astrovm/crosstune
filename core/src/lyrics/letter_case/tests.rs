@@ -172,3 +172,17 @@ fn names_are_as_far_apart_as_the_letters_to_change() {
         assert_eq!(letters_apart(one, other), least(one, other), "{one:?} {other:?}");
     }
 }
+
+#[test]
+fn only_what_could_be_a_name_is_compared_with_one() {
+    // A letter apart, and as long as a name can be, or longer.
+    let cased = |letters: usize| {
+        let name = "a".repeat(letters - 1);
+        let text = format!("we see {name}b now");
+        let cased = Casing::new(&[format!("we see A{} now", name)]).applied(&text);
+        cased != text
+    };
+    assert!(cased(100));
+    assert!(!cased(101));
+    assert!(!cased(200_000));
+}

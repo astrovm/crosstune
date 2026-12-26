@@ -5387,6 +5387,24 @@ class LyricsFinderTest {
         assertEquals(Lyrics.LikelyInstrumental, ask("[]", "[$leadInstrumental,$leadInstrumental]"))
     }
 
+    /** Were each line, note or word compared with the rest, these would take minutes. */
+    @Test(timeout = 60_000)
+    fun aLongSheetIsReadAtOnce() {
+        fun cleaned(words: String) = LyricsFinder.cleaned(Lyrics.Found(words), song).words
+        val lines = List(50_000) { "la" }.joinToString("\n")
+        assertEquals(lines, cleaned(lines))
+        assertEquals("Sung", cleaned("Sung" + " (x2)".repeat(50_000)))
+        val hyphens = "a-".repeat(200_000)
+        assertEquals(hyphens, cleaned(hyphens))
+        val timed = LyricLine(0, "la (x2)", List(50_000) { TimedWord(0, "la") } + TimedWord(0, "(x2)"))
+        assertEquals(50_000, LyricsFinder.cleaned(Lyrics.Found("la", listOf(timed)), song).lines.single().words.size)
+        // LRCLIB takes a copy from anyone.
+        for ((many, isTaken) in listOf(10_000 to true, 10_001 to false)) {
+            respond("[${answer("Song", "Band", List(many) { "la" }.joinToString("\n"))}]")
+            assertEquals(isTaken, words(song) != null)
+        }
+    }
+
     @Test
     fun leadArtistExtractsFirstArtistOnlyWhenCreditNamesMoreThanOne() {
         assertEquals("Nonpalidece", SongNames.leadArtist("Nonpalidece, Fito Páez, Fabiana Cantilo & Dean Fraser"))

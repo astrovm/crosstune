@@ -118,11 +118,9 @@ private fun cutFrom(words: List<TimedWord>, cut: BooleanArray): List<TimedWord> 
 }
 
 /** The words without those left with no more than a space, which goes to the word before it, as timed words keep their spaces. */
-private fun List<TimedWord>.withoutBlankWords(): List<TimedWord> = fold(emptyList()) { kept, word ->
-    when {
-        word.text.isNotBlank() -> kept + word
-        kept.isEmpty() -> kept
-        else -> kept.dropLast(1) + kept.last().copy(text = kept.last().text + word.text)
+private fun List<TimedWord>.withoutBlankWords(): List<TimedWord> = buildList {
+    for (word in this@withoutBlankWords) {
+        if (word.text.isNotBlank()) add(word) else removeLastOrNull()?.let { add(it.copy(text = it.text + word.text)) }
     }
 }
 
@@ -285,7 +283,7 @@ private val headingWords = listOf("lyrics", "explicit", "featuring", "feat", "ft
 private val guestCredit = phoneRegex("""(?i)^\s*+[(（\[]?\s*+(?:feat\.?|ft\.?|featuring)\s[^)）\]]++[)）\]]?\s*+""")
 
 /** A web address, as a lyrics site's ad for itself: "{more ILLIT lyrics at lyricsify.com/u/KPopLRCFiles}". */
-private val webAddress = phoneRegex("""(?i)https?://|www\.|\b[a-z0-9-]+\.[a-z]{2,6}/""")
+private val webAddress = phoneRegex("""(?i)https?://|www\.|\b[a-z0-9-]{1,63}\.[a-z]{2,6}/""")
 
 /** A line of the header some LRCLIB answers open with: "Artist: …", "Album: …", "Title: …". */
 private val namesHeader = phoneRegex("""(?:artist|album|title)\s*:.*""", RegexOption.IGNORE_CASE)
@@ -2261,8 +2259,13 @@ internal class LyricsFinder(
             return song.isNotEmpty() && by.isNotEmpty() && (whole == by + song || whole == song + by)
         }
 
-        /** Its plain words, read once, as they're asked for again and again while the copies are compared. */
-        private val plainWords by lazy { (json.opt("plainLyrics") as? String)?.let(::withoutNamesHeader)?.trim()?.takeIf { it.isNotEmpty() } }
+        /**
+         * Its plain words, read once, as they're asked for again and again while the copies are compared. Anyone can send a copy,
+         * so more than a song could have are none.
+         */
+        private val plainWords by lazy {
+            (json.opt("plainLyrics") as? String)?.let(::withoutNamesHeader)?.trim()?.takeIf { it.isNotEmpty() && SyncedLyrics.couldBeSung(it) }
+        }
 
         fun plain(): String? = plainWords
 

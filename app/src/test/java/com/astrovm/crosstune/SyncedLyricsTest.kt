@@ -56,6 +56,13 @@ class SyncedLyricsTest {
         assertEquals(500, SyncedLyrics.parse(sheet(500, 1_000)).size)
         assertEquals(emptyList<LyricLine>(), SyncedLyrics.parse(sheet(500, 1_000) + "\n[00:03.00]a"))
         assertEquals(emptyList<LyricLine>(), SyncedLyrics.parse(sheet(10_000, 100_000)))
+        // Nor in more lines, whatever is in them.
+        assertEquals(10_000, SyncedLyrics.parse("[00:01.00]a\n".repeat(9_999) + "[00:02.00]b").size)
+        assertEquals(emptyList<LyricLine>(), SyncedLyrics.parse("[00:01.00]a\n".repeat(9_999) + "[00:02.00][00:03.00]b"))
+        assertTrue(SyncedLyrics.couldBeSung("a".repeat(1_000_000)))
+        assertFalse(SyncedLyrics.couldBeSung("a".repeat(1_000_001)))
+        assertTrue(SyncedLyrics.couldBeSung("\n".repeat(9_999)))
+        assertFalse(SyncedLyrics.couldBeSung("\n".repeat(10_000)))
     }
 
     @Test

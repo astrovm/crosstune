@@ -59,7 +59,7 @@ mod tests {
         assert_eq!(fs::read_dir(folder.join("deeper"))?.count(), 1);
         // One that would fill the memory is left at that.
         fs::File::options().write(true).open(folder.join("deeper/songs.json"))?.set_len(MOST_BYTES * 1_000)?;
-        assert_eq!(shelf.read().map(|text| text.len() as u64), Some(MOST_BYTES));
+        assert_eq!(shelf.read().map(|text| text.len() as u64), Some(67_108_864));
         // A folder where the file goes: it can't be kept, and that's no reason to stop.
         let taken = FileShelf::new(&folder, "deeper");
         taken.write("three");
