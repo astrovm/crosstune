@@ -142,8 +142,8 @@ pub struct Crosstune {
     input: Entity<InputState>,
     /// How far into the song it is, from 0 to 1.
     slider: Entity<SliderState>,
-    /// Whether the slider is held, so it stays under the pointer.
-    is_sliding: bool,
+    /// The song the slider is held in, for as long as it is: it stays under the pointer, and moves no other song.
+    slides: Option<Song>,
     /// What's shown last, with what it goes back to before it.
     shown: Vec<Finding>,
     playing: Option<Playing>,
@@ -169,10 +169,14 @@ impl Crosstune {
         let input = cx.new(|cx| InputState::new(window, cx));
         let slider = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.001));
         let slid = cx.subscribe(&slider, |this, _, event, cx| match event {
-            SliderEvent::Change(_) => this.is_sliding = true,
+            SliderEvent::Change(_) => {
+                let playing = this.playing.as_ref().map(|playing| playing.song.clone());
+                this.slides = this.slides.take().or(playing);
+            }
             SliderEvent::Release(to) => {
-                this.is_sliding = false;
-                let length = this.playing.as_ref().and_then(|playing| playing.session.duration_ms).unwrap_or_default();
+                let slid = this.slides.take();
+                let Some(playing) = this.playing.as_ref().filter(|playing| slid.as_ref() == Some(&playing.song)) else { return };
+                let length = playing.session.duration_ms.unwrap_or_default();
                 this.press(Action::Seek((f64::from(to.start()) * length as f64) as u64), cx);
             }
         });
@@ -222,7 +226,7 @@ impl Crosstune {
             page: Page::Songs,
             input,
             slider,
-            is_sliding: false,
+            slides: None,
             shown: Vec::new(),
             playing: None,
             is_refused: false,
@@ -525,7 +529,7 @@ impl Crosstune {
             let length = playing.session.duration_ms.filter(|length| *length > 0)?;
             Some(playing.position_ms(cx.background_executor().now())? as f32 / length as f32)
         });
-        if let Some(place) = place.filter(|_| !self.is_sliding) {
+        if let Some(place) = place.filter(|_| self.slides.is_none()) {
             self.slider.update(cx, |slider, cx| slider.set_value(SliderValue::Single(place), window, cx));
         }
         if playing == self.playing {
@@ -563,10 +567,11 @@ impl Crosstune {
         }
     }
 
-    /// Presses a button of the player, and shows it pressed until the player says so.
+    /// Presses a button of the player, and shows it pressed until the player says so. A place in one song is no other's, so it's
+    /// left as it is when it's at the next one by now.
     fn press(&mut self, action: Action, cx: &mut Context<Self>) {
         let Some(playing) = &self.playing else { return };
-        let (now, id) = (cx.background_executor().now(), playing.session.id.clone());
+        let (now, shown) = (cx.background_executor().now(), playing.clone());
         match action {
             Action::Toggle => self.playing = Some(playing.toggled(now)),
             Action::Seek(to) => self.playing = Some(playing.moved_to(to, now)),
@@ -575,7 +580,11 @@ impl Crosstune {
         self.follow(cx);
         let computer = self.tools.computer.clone();
         cx.background_spawn(async move {
-            if let Err(error) = computer.control(&id, action).await {
+            let is_place = matches!(action, Action::Seek(_));
+            if is_place && !computer.sessions().await.is_ok_and(|sessions| shown.is_in(&sessions)) {
+                return;
+            }
+            if let Err(error) = computer.control(&shown.session.id, action).await {
                 eprintln!("the player's button didn't work: {error}");
             }
         })

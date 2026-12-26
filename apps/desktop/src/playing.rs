@@ -64,6 +64,12 @@ impl Playing {
         Some(Self { session, song, place: going.or(said) })
     }
 
+    /// Whether its player plays it still, by what the players say.
+    pub fn is_in(&self, sessions: &[Session]) -> bool {
+        let its_own = sessions.iter().find(|session| session.id == self.session.id);
+        its_own.and_then(song_of).is_some_and(|song| song == self.song || is_still(&self.song, &song))
+    }
+
     /// The same song, moved to a place in it, until the player says so itself.
     pub fn moved_to(&self, position_ms: u64, now: Instant) -> Self {
         Self { place: Some((position_ms, now)), ..self.clone() }
@@ -309,6 +315,26 @@ mod tests {
         assert_eq!(length(&looked("a", "Another", Some(201_000), first.as_ref())), Some(201_000));
         assert_eq!(length(&looked("b", "Song", Some(201_000), first.as_ref())), Some(201_000));
         assert_eq!(length(&looked("a", "Song", Some(201_000), looked("a", "Song", None, None).as_ref())), Some(201_000));
+    }
+
+    #[test]
+    fn a_player_can_be_at_another_song_by_now() {
+        let shown = |length: Option<u64>| Playing::among(vec![Session { duration_ms: length, ..session("a", true) }], None, Instant::now());
+        let is_in = |shown: Option<Playing>, sessions: &[Session]| shown.map(|shown| shown.is_in(sessions));
+        let now =
+            |id: &str, title: &str, length: u64| Session { title: title.to_string(), duration_ms: Some(length), ..session(id, false) };
+        for (sessions, is_there) in [
+            (vec![now("b", "Song a", 200_000), now("a", "Song a", 200_000)], true),
+            (vec![now("a", "Song a", 203_000)], true),
+            (vec![now("a", "Song a", 203_001)], false),
+            (vec![now("a", "Other", 200_000)], false),
+            (vec![now("b", "Song a", 200_000)], false),
+            (vec![Session { ad: true, ..now("a", "Song a", 200_000) }], false),
+            (Vec::new(), false),
+        ] {
+            assert_eq!(is_in(shown(Some(200_000)), &sessions), Some(is_there), "{sessions:?}");
+        }
+        assert_eq!(is_in(shown(None), &[Session { duration_ms: None, ..session("a", true) }]), Some(true));
     }
 
     #[test]

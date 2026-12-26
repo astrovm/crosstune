@@ -583,6 +583,43 @@ fn emptying_the_field_goes_back_to_the_words(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_slider_moves_only_the_song_its_held_in(cx: &mut TestAppContext) {
+    let app = App::open("slider", "", cx);
+    let slides = |event: SliderEvent, cx: &mut TestAppContext| {
+        app.app.update(cx, |this, cx| this.slider.update(cx, |_, cx| cx.emit(event)));
+        app.settle(cx);
+    };
+    let to = |far: f32| SliderValue::Single(far);
+    let other = Session { title: "Other".to_string(), ..session(true) };
+    app.desk.plays(vec![session(true)]);
+    app.look(cx);
+    // Let go of only once the next song plays.
+    slides(SliderEvent::Change(to(0.5)), cx);
+    app.desk.plays(vec![other.clone()]);
+    app.look(cx);
+    assert_eq!(app.says("playing", cx).as_deref(), Some("Other, Singer"));
+    slides(SliderEvent::Change(to(0.6)), cx);
+    slides(SliderEvent::Release(to(0.6)), cx);
+    assert_eq!(app.desk.pressed(), []);
+    // The player went on to the next one, and nobody has looked yet.
+    slides(SliderEvent::Change(to(0.5)), cx);
+    app.desk.plays(vec![session(true)]);
+    slides(SliderEvent::Release(to(0.5)), cx);
+    assert_eq!(app.desk.pressed(), []);
+    app.look(cx);
+    // Nobody can say what it plays.
+    slides(SliderEvent::Change(to(0.5)), cx);
+    app.desk.refuses(true);
+    slides(SliderEvent::Release(to(0.5)), cx);
+    assert_eq!(app.desk.pressed(), []);
+    app.desk.refuses(false);
+    app.look(cx);
+    slides(SliderEvent::Change(to(0.5)), cx);
+    slides(SliderEvent::Release(to(0.5)), cx);
+    assert_eq!(app.desk.pressed(), [Action::Seek(100_000)]);
+}
+
+#[gpui_kit::test]
 fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
     let app = App::open("plays", r#"{"service":"DEEZER"}"#, cx);
     assert_eq!(app.says("playing", cx), None);
@@ -602,12 +639,13 @@ fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
         this.slider.update(cx, |_, cx| cx.emit(SliderEvent::Change(SliderValue::Single(0.5))));
     });
     app.settle(cx);
-    assert!(app.app.read_with(cx, |this, _| this.is_sliding));
+    assert!(app.app.read_with(cx, |this, _| this.slides.is_some()));
     app.app.update(cx, |this, cx| {
         this.slider.update(cx, |_, cx| cx.emit(SliderEvent::Release(SliderValue::Single(0.5))));
     });
     app.settle(cx);
     assert_eq!(app.desk.pressed().last(), Some(&Action::Seek(100_000)));
+    assert!(app.app.read_with(cx, |this, _| this.slides.is_none()));
     app.app.update(cx, |this, _| this.cover = Some("https://covers.example/2.jpg".to_string()));
     app.click("playing", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Tune"));
