@@ -84,6 +84,8 @@ fn only_what_a_service_can_look_up_is_looked_up() {
     }
     let listed = Song { item: Playlist, tracks: vec![song("Song")], ..song("Mix") };
     assert_eq!(web.run(matcher.lookup(Service::Deezer, &listed, None, None)), Match::Missing.into());
+    let found = web.run(matcher.search.find_on(Service::AmazonMusic, &song("Song"), How::default(), 0));
+    assert_eq!(found.map(|answer| answer.url), Ok(None));
     assert_eq!(asked(&web), 0);
 }
 

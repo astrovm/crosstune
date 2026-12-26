@@ -466,9 +466,6 @@ impl Search {
     /// Whether Deezer's first artist for a name is theirs, by the rule the rows go by: "Corvo Lantern" is no lead of "Fake Band
     /// feat. Corvo". A missing alias answer is uncertain; an empty one rules out the alias.
     async fn is_deezers_artist(&self, artist: &str, found: &str) -> Option<bool> {
-        if found.chars().all(is_blank) {
-            return Some(false);
-        }
         if same_artist(artist, found) {
             return Some(true);
         }

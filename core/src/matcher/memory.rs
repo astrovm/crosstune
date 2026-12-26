@@ -427,6 +427,17 @@ mod tests {
     }
 
     #[test]
+    fn a_hold_that_ended_isnt_given_again_when_another_lookup_forgot_it() {
+        let mut memory = Memory::default();
+        let over = START + UNSURE_FOR_MS;
+        let mut out = || memory.before("song", previous(retry(Some(START)), None), HALF_AN_HOUR, over).err();
+        let lookups = [out(), out()].into_iter().flatten();
+        let told = [Match::Missing.into(), nameless(Match::Missing)];
+        let answers: Vec<Lookup> = lookups.zip(told).map(|(before, looked)| memory.after("song", before, looked, over)).collect();
+        assert_eq!(answers, [Match::Missing.into(), Lookup { found: Match::Missing, retry: retry(Some(START)) }]);
+    }
+
+    #[test]
     fn a_hold_ends_as_planned_with_the_clock_set_back() {
         let paper = Arc::new(Paper::default());
         look(&mut restarted(&paper, START), None, START, Some(nameless(Match::Missing)));

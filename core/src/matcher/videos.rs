@@ -385,6 +385,16 @@ mod tests {
     }
 
     #[test]
+    fn a_lyrics_video_is_captioned_so() {
+        for title in ["Song Lyrics", "Song Lyrics Video", "Song lyrics　VIDEO"] {
+            assert_eq!(without_lyrics_caption(title), "Song", "{title}");
+        }
+        for title in ["Song Video", "SongLyrics", "Lyrics", "愛"] {
+            assert_eq!(without_lyrics_caption(title), title);
+        }
+    }
+
+    #[test]
     fn a_title_said_twice_is_once_in_each_script() {
         let repeats = |name: &str, title: &str| judged(&["Love", name], |judge| judge.repeats_a_bilingual_title(title));
         assert!(repeats("愛 - Love", "Band - 愛, Band - Love") && repeats("Love - 愛", "Band - 愛, Band - Love"));
@@ -413,6 +423,24 @@ mod tests {
         };
         assert!(is_named("Goodbye (Official Video)") && is_named("Sayōnara") && is_named("サヨウナラ"));
         assert!(!is_named("Sayonara") && !is_named("サヨナラ") && !is_named("サヨウナラ 2"));
+    }
+
+    #[test]
+    fn a_video_of_another_recording_isnt_sure_nor_could_be_the_artists() {
+        let long = |name| row(name, "Band", Some(200_000));
+        let judged_as_long = |title: &str, say: &dyn Fn(Judge<'_>)| {
+            judged(&[title], |judge| {
+                let names = Names { lengths: vec![200_000], ..judge.names.clone() };
+                say(Judge { names: &names, ..judge });
+            });
+        };
+        judged_as_long("Song: Live", &|judge| {
+            assert!(judge.could_be_the_artists(&long("Song: Live")) && !judge.could_be_the_artists(&long("Song")));
+        });
+        // The same letters can say it's live.
+        judged_as_long("Alive", &|judge| {
+            assert!(judge.is_a_sure_video(&long("Alive")) && !judge.is_a_sure_video(&long("A Live")));
+        });
     }
 
     #[test]

@@ -569,6 +569,7 @@ mod tests {
     use super::super::rows::tests::row;
     use super::super::tests::NoOne;
     use super::*;
+    use crate::takes::Take;
 
     const SECOND: u64 = 1_000;
 
@@ -618,6 +619,61 @@ mod tests {
             let names = Names { deezer: vec![named(album)], ..Names::default() };
             assert_eq!(judged("Song", names, |judge| judge.deezers_song(&rows).and_then(|row| row.id.clone())).as_deref(), picked);
         }
+        // One of another name on Deezer's album says nothing of those two.
+        let rows = [on("Song", "One"), on("Song", "Two"), on("愛 - Song", "Three")];
+        let picked = judged("Song", Names { deezer: vec![named("Three")], ..Names::default() }, |judge| {
+            id_of(judge.deezers_song(&rows)).map(str::to_string)
+        });
+        assert_eq!(picked.as_deref(), Some("愛 - Song on Three"));
+    }
+
+    #[test]
+    fn deezers_name_for_a_live_song_needs_a_live_row() {
+        let deezer = |album: &str| {
+            let (title, artist) = ("Song".to_string(), "Band".to_string());
+            vec![DeezerName { title, artist, length: 200 * SECOND, album: album.to_string() }]
+        };
+        for (album, is_it) in [("Album", false), ("Live at Hall", true)] {
+            let names = Names { deezer: deezer(album), ..Names::default() };
+            assert_eq!(judged("Song: Live", names, |judge| judge.deezers_song(&[on("Song", album)]).is_some()), is_it, "{album}");
+        }
+    }
+
+    #[test]
+    fn apples_song_gives_way_to_the_stores_edition_unless_thats_a_disco_take() {
+        let edition = Edition { length: 240 * SECOND, live: false };
+        let names = Names { linked_edition: Some(edition), ..Names::default() };
+        let picked = |album: &str| {
+            let rows = [on("愛 (Live)", "Album"), timed("愛", album, Some(240 * SECOND))];
+            judged("Love", names.clone(), |judge| {
+                let titles = vec!["Love".to_string(), "愛".to_string()];
+                let names = Names { titles, lengths: vec![200 * SECOND, 240 * SECOND], ..judge.names.clone() };
+                id_of(Judge { names: &names, ..judge }.apples_song(&rows)).map(str::to_string)
+            })
+        };
+        assert_eq!(picked("Best").as_deref(), Some("愛 on Best"));
+        assert_ne!(picked("愛 (Disco Version)").as_deref(), Some("愛 on 愛 (Disco Version)"));
+    }
+
+    #[test]
+    fn a_take_the_song_is_says_nothing_when_a_row_of_it_is_another_take_too() {
+        let rows = [on("愛 (Acoustic)", "Album"), on("愛 (Acoustic)", "Live at Hall")];
+        let eligible = |count: usize| {
+            let names = Names { takes_on_album: BTreeSet::from([Take::Acoustic]), ..Names::default() };
+            judged("Love", names, |judge| ids_of(&judge.eligible_untranslated(&[&rows[0]], &rows[..count])))
+        };
+        assert_eq!(eligible(1), ["愛 (Acoustic) on Album"]);
+        assert!(eligible(2).is_empty());
+    }
+
+    #[test]
+    fn a_numbered_song_in_another_script_is_the_part_asked_for() {
+        let rows = [on("愛 Pt. 1", "Album"), on("愛 Pt. 2", "Album")];
+        let titles = vec!["愛 Pt. 1".to_string(), "愛 Pt. 2".to_string()];
+        let picked = judged("Love Pt. 2", Names { titles, ..Names::default() }, |judge| {
+            id_of(judge.of_another_script(&rows.iter().collect::<Vec<_>>())).map(str::to_string)
+        });
+        assert_eq!(picked.as_deref(), Some("愛 Pt. 2 on Album"));
     }
 
     #[test]
@@ -670,6 +726,12 @@ mod tests {
             })
         };
         assert!(!is_unproved(1) && is_unproved(2));
+        // So does one that repeats the title beside the other name and its reading.
+        let repeated = on("Love (あい) - Love (Ai)", "Other");
+        judged("Love", Names::default(), |judge| {
+            assert!(!judge.is_an_unproved_substitute(&repeated, &[&repeated], &rows));
+            assert!(judge.is_an_unproved_substitute(&rows[2], &[&rows[2]], &rows));
+        });
     }
 
     #[test]
@@ -693,6 +755,14 @@ mod tests {
         assert_eq!(named("Love", 2).as_deref(), Some("愛 on Album"));
         assert_eq!(named("Love", 1), None);
         assert_eq!(named("Love (Live)", 2), None);
+        // A fan's video, or one that doesn't say how long it is, proves nothing.
+        let (fans, untimed) = (video("Band - 愛 - Love", "Fan"), row("Love - 愛", "Band • 1M views", None));
+        let names = Names { corroborating_album: Some("Album".to_string()), ..Names::default() };
+        judged("Love", names, |judge| {
+            for video in [&fans, &untimed] {
+                assert!(judge.named_by_a_video(&rows.iter().collect::<Vec<_>>(), &[video]).is_none(), "{}", video.name);
+            }
+        });
     }
 
     #[test]
@@ -702,6 +772,10 @@ mod tests {
         let plain = |names| judged("Song", names, |judge| judge.plain_recording(&[&rows[0]], &rows).is_some());
         assert!(plain(Names { complete: true, ..Names::default() }));
         assert!(!plain(Names { complete: true, rejected, ..Names::default() }));
+        // Nor is one with nothing to play.
+        let mut silent = on("Song", "Album");
+        silent.id = None;
+        assert!(judged("Song", Names::default(), |judge| judge.plain_recording(&[&silent], &rows).is_none()));
     }
 
     #[test]
@@ -711,6 +785,10 @@ mod tests {
             assert!(judge.is_surely_named(&row("アイ", "Band", None)));
             assert!(!judge.is_surely_named(&row("アイ", "Other", None)));
             assert!(!judge.is_surely_named(&row("こい", "Band", None)));
+        });
+        // An album can say the note a title has.
+        judged("Song (Live)", Names::default(), |judge| {
+            assert!(judge.is_surely_named(&on("Song", "Live at Hall")) && !judge.is_surely_named(&on("Song", "Album")));
         });
     }
 
@@ -726,5 +804,7 @@ mod tests {
         assert!(!edition("愛", "Best", true));
         assert!(!edition("愛", "Best", false));
         assert!(!edition("愛 (Live)", "Album", false));
+        let longer = timed("愛 (Live)", "Album", Some(260 * SECOND));
+        assert!(edition_in_another_script(&studio, &[&studio, &longer], Edition { length: 240 * SECOND, live: true }).is_none());
     }
 }

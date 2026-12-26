@@ -15,7 +15,7 @@ use crate::pages::{SpotifyTrack, deezer};
 use crate::services::{ItemType, Service};
 use crate::text::trim;
 use crate::web_access::{Trouble, Waiting};
-use futures_util::future::{Either, FutureExt, Shared, select};
+use futures_util::future::{FutureExt, Shared, select};
 use serde_json::Value;
 use std::pin::pin;
 
@@ -41,7 +41,7 @@ impl Pages {
         if is_video(&first) != Some(true) {
             return first;
         }
-        let audio = eligible.iter().map(|song| &song.url).find(|url| url.is_some() && is_video(url) == Some(false));
+        let audio = eligible.iter().map(|song| &song.url).find(|url| is_video(url) == Some(false));
         audio.cloned().flatten().or(first)
     }
 
@@ -62,7 +62,7 @@ type Artist<'a> = Shared<Waiting<'a, Result<Option<String>, Trouble>>>;
 
 impl Search {
     pub(super) async fn on_spotify(&self, song: &Song, last_call: u64, is_queued: bool) -> Result<Answer, Trouble> {
-        let mut pages = pin!(self.spotify_pages(song, last_call, |found| matches(song, &found.title, &found.artist, found.length_ms)));
+        let pages = pin!(self.spotify_pages(song, last_call, |found| matches(song, &found.title, &found.artist, found.length_ms)));
         // On a slow list the album lookup can run out of time, so MusicBrainz is asked for the artist while ListenBrainz is still
         // busy. Spotify is asked for the artist's songs only if they're needed.
         let artist = async { or_gone(self.spotify_artist_id(&song.artist).await) };
@@ -72,12 +72,10 @@ impl Search {
                 self.outside.sleep(HEAD_START_MS).await;
                 let _ = artist.clone().await;
             }
-            std::future::pending::<()>().await;
+            // It only runs beside the pages, and is never what they come to.
+            std::future::pending().await
         };
-        let pages = match select(pages.as_mut(), pin!(head_start)).await {
-            Either::Left((pages, _)) => pages,
-            Either::Right(_) => pages.await,
-        };
+        let (pages, _) = select(pages, pin!(head_start)).await.factor_first();
         let pages = match (pages, artist.peek()) {
             (Ok(pages), _) => pages,
             // A failed list must not hide an earlier rate limit. An unfinished request isn't waited for just to check for one.

@@ -4,7 +4,7 @@
 use crate::Song;
 use crate::apis::{Apis, soundcloud_track};
 use crate::json::{self, Json};
-use crate::links::{Input, Link, from_page, from_url, google_song, song_by_name};
+use crate::links::{Input, Link, from_page, from_url, google_song, search_by_name};
 use crate::pages::{self, Failure};
 use crate::presto;
 use crate::services::{ItemType, Service};
@@ -41,6 +41,12 @@ impl From<Trouble> for Failure {
     }
 }
 
+impl From<Failure> for Unresolved {
+    fn from(failure: Failure) -> Self {
+        Self { failure, link: None }
+    }
+}
+
 pub struct Resolver {
     outside: Arc<dyn Outside>,
     apis: Arc<Apis>,
@@ -61,24 +67,9 @@ impl Resolver {
     pub async fn resolve(&self, input: &Input) -> Result<Resolved, Unresolved> {
         match input {
             Input::Link(link) => self.link(link).await,
-            Input::ShortLink(url) => match self.short_link(url).await {
-                Ok(link) => self.found(link).await,
-                Err(failure) => Err(Unresolved { failure, link: None }),
-            },
-            Input::ShazamTrack(key) => match self.shazam_track(key).await {
-                Ok(found) => self.found(found).await,
-                Err(failure) => Err(Unresolved { failure, link: None }),
-            },
+            Input::ShortLink(url) => self.short_link(url).await,
+            Input::ShazamTrack(key) => self.shazam_track(key).await,
             Input::Song { url, song } => Ok(by_name(url.clone(), (**song).clone())),
-        }
-    }
-
-    /// What a link that leads to another leads to.
-    async fn found(&self, found: Input) -> Result<Resolved, Unresolved> {
-        match found {
-            Input::Link(link) => self.link(&link).await,
-            Input::Song { url, song } => Ok(by_name(url, *song)),
-            Input::ShortLink(_) | Input::ShazamTrack(_) => Err(Unresolved { failure: Failure::InvalidUrl, link: None }),
         }
     }
 
@@ -86,39 +77,39 @@ impl Resolver {
         Ok(self.outside.send(Request::get(url)).await?)
     }
 
-    async fn short_link(&self, url: &str) -> Result<Input, Failure> {
+    /// What a link that leads to another leads to.
+    async fn short_link(&self, url: &str) -> Result<Resolved, Unresolved> {
         let answer = self.fetch(url).await?;
         let landed = address(&answer.url);
         // A shared Google result leads to a search for it, which names the song.
-        if let Some(song) = landed.as_ref().and_then(google_song) {
-            return Ok(song);
+        if let Some(Input::Song { url, song }) = landed.as_ref().and_then(google_song) {
+            return Ok(by_name(url, *song));
         }
         let link = landed.as_ref().and_then(from_url).or_else(|| from_page(&answer.body));
-        link.map(Input::Link).ok_or_else(|| http_failure(&answer, true).unwrap_or(Failure::InvalidUrl))
+        self.link(&link.ok_or_else(|| http_failure(&answer, true).unwrap_or(Failure::InvalidUrl))?).await
     }
 
     /// An older Shazam link's song, from Shazam's public API. It opens as the song on Apple Music, like newer Shazam links, or
     /// else by its name.
-    async fn shazam_track(&self, key: &str) -> Result<Input, Failure> {
+    async fn shazam_track(&self, key: &str) -> Result<Resolved, Unresolved> {
         let answer = self.fetch(&format!("https://cdn.shazam.com/discovery/v5/en-US/US/web/-/track/{key}")).await?;
         if let Some(failure) = http_failure(&answer, true) {
-            return Err(failure);
+            return Err(failure.into());
         }
         // It answers an unknown key with no content.
         if answer.body.chars().all(is_blank) {
-            return Err(Failure::NotFound);
+            return Err(Failure::NotFound.into());
         }
         let track = json::read(&answer.body).filter(Value::is_object).ok_or(Failure::MetadataUnavailable)?;
         let id = track.text("trackadamid");
         if !id.is_empty() {
-            return Ok(Input::Link(Link {
-                region: Some("us".to_string()),
-                ..Link::new(Service::AppleMusic, ItemType::Track, &id, format!("https://music.apple.com/us/song/{id}"))
-            }));
+            let link = Link::new(Service::AppleMusic, ItemType::Track, &id, format!("https://music.apple.com/us/song/{id}"));
+            return self.link(&Link { region: Some("us".to_string()), ..link }).await;
         }
         let title = track.filled("title").ok_or(Failure::MetadataUnavailable)?;
         let cover = Some(track["images"].text("coverart")).filter(|cover| !cover.is_empty());
-        Ok(song_by_name(&Song { artwork: cover, ..Song::new(title, &track.text("subtitle")) }, None))
+        let song = Song { artwork: cover, ..Song::new(title, &track.text("subtitle")) };
+        Ok(by_name(search_by_name(&song), song))
     }
 
     async fn link(&self, link: &Link) -> Result<Resolved, Unresolved> {
@@ -298,3 +289,15 @@ fn http_failure(answer: &Answer, is_private_when_refused: bool) -> Option<Failur
 
 #[cfg(test)]
 mod recorded;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No recorded service answers with bytes that are no text.
+    #[test]
+    fn an_answer_that_cant_be_read_says_nothing_of_the_item() {
+        assert_eq!(Failure::from(Trouble::Unreadable), Failure::MetadataUnavailable);
+        assert_eq!(Failure::from(Trouble::Refused(500)), Failure::Network);
+    }
+}

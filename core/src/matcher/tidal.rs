@@ -160,7 +160,7 @@ async fn first_found<R, S: PartialEq>(
             continue;
         }
         while answers[at].is_none() {
-            let Some((of, answer)) = asked.next().await else { break };
+            let (of, answer) = asked.select_next_some().await;
             answers[of] = Some(answer);
         }
         match answers[at].take() {

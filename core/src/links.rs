@@ -181,9 +181,14 @@ fn said_as<'t>(wording: &str, song: &'t str) -> Option<(&'t str, &'t str)> {
 /// says, comes after, as a single and an album take can share a name.
 #[must_use]
 pub fn song_by_name(song: &Song, length_ms: Option<u64>) -> Input {
-    let name = if song.artist.chars().all(is_blank) { song.title.clone() } else { format!("{} by {}", song.title, song.artist) };
     let length = length_ms.map(|length| format!("#length={length}")).unwrap_or_default();
-    Input::Song { url: asking(GOOGLE_SEARCH, &[("q", &name)]) + &length, song: Box::new(song.clone()) }
+    Input::Song { url: search_by_name(song) + &length, song: Box::new(song.clone()) }
+}
+
+/// The Google search for a song that stands for one known only by name.
+pub(crate) fn search_by_name(song: &Song) -> String {
+    let name = if song.artist.chars().all(is_blank) { song.title.clone() } else { format!("{} by {}", song.title, song.artist) };
+    asking(GOOGLE_SEARCH, &[("q", &name)])
 }
 
 /// A Google result for one thing, such as a song its song search found: a search with the thing's Knowledge Graph ID,

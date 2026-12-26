@@ -319,8 +319,7 @@ impl Search {
             "JP" => &["ja"],
             "KR" => &["ko"],
             // Han alone does not say whether an artist is Japanese or Chinese.
-            "TW" => &["ja", "zh-TW"],
-            _ => return None,
+            _ => &["ja", "zh-TW"],
         };
         let asked = Asked::of(song, self.guide.as_ref());
         let judge = Judge { asked: &asked, names: &left.names };

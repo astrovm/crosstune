@@ -404,9 +404,24 @@ mod tests {
             ("Song (Live) (2011)", None),
             ("Song (feat. Jay-Z)", Some(false)),
             ("Song (feat. Guest -Live)", Some(false)),
+            ("Song - Live (Mono)", Some(true)),
+            ("Song —Live", None),
+            ("Song (Live) (Remaster 10)", None),
         ] {
             assert_eq!(title_says_live(title), live, "{title}");
         }
+    }
+
+    #[test]
+    fn a_live_take_is_only_that_when_no_note_says_another_recording() {
+        let is_only_live = |name, line| is_only_a_live_take(&row(name, line, None), "Song");
+        assert!(is_only_live("Song (Live)", "Band • Album"));
+        assert!(is_only_live("Song", "Band • Album"));
+        assert!(is_only_live("Song (Live) [2009 Remaster]", "Band • Live at the Hall"));
+        assert!(!is_only_live("Song (Live) [2009 Remaster]", "Band • Album"));
+        assert!(!is_only_live("Song (Live) (Acoustic)", "Band • Album"));
+        assert!(!is_only_live("Other (Live)", "Band • Album"));
+        assert!(!is_only_live("Song (Live) - From THE FIRST TAKE", "Band • Album"));
     }
 
     #[test]
@@ -441,6 +456,7 @@ mod tests {
         assert!(!part_said(&second, &row("Song", "Band • Song (Part 2)", None), true));
         assert!(part_said(&second, &row("Band - Song Pt. 2", "Band", None), true));
         assert!(!part_said(&second, &row("Song Pt. 3", "Band", None), false));
+        assert!(part_said(&second, &row("Song Pt. 2", "Band", None), false));
     }
 
     #[test]

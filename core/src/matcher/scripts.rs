@@ -159,24 +159,22 @@ fn is_romaji(words: &[String]) -> bool {
 
 fn is_hepburn(word: &str) -> bool {
     let mut rest = word;
-    while !rest.is_empty() {
+    while let Some(first) = rest.chars().next() {
         let mora = [3, 2, 1].into_iter().find(|&length| rest.get(..length).is_some_and(|part| MORAE.split(' ').any(|mora| mora == part)));
-        let Some(taken) = mora.or_else(|| is_coda(rest).then_some(1)) else { return false };
+        let Some(taken) = mora.or_else(|| is_coda(first, &rest[first.len_utf8()..]).then_some(1)) else { return false };
         rest = &rest[taken..];
     }
     true
 }
 
 /// Whether a word goes on with the end of a syllable: n, m before a lip's sound, or a doubled consonant.
-fn is_coda(rest: &str) -> bool {
-    let mut letters = rest.chars();
-    let (first, next) = (letters.next(), letters.next());
-    match first {
-        Some('n') => next.is_none_or(|next| !"aiueoy".contains(next)),
-        Some('m') => next.is_some_and(|next| "bpm".contains(next)),
-        Some('t') if rest[1..].starts_with("ch") => true,
-        Some(first) => "kstpgdb".contains(first) && next == Some(first),
-        None => false,
+fn is_coda(letter: char, after: &str) -> bool {
+    let next = after.chars().next();
+    match letter {
+        'n' => next.is_none_or(|next| !"aiueoy".contains(next)),
+        'm' => next.is_some_and(|next| "bpm".contains(next)),
+        't' if after.starts_with("ch") => true,
+        _ => "kstpgdb".contains(letter) && next == Some(letter),
     }
 }
 
@@ -504,6 +502,7 @@ mod tests {
             ("song (with )", "song (with )"),
             ("song(with guest)", "song(with guest)"),
             ("song (with guest) (live)", "song (with guest) (live)"),
+            ("song (with guest) live", "song (with guest) live"),
         ] {
             assert_eq!(without_latin_credit(title), name);
         }
@@ -524,11 +523,29 @@ mod tests {
     fn a_row_can_repeat_the_title_with_the_other_script_and_its_reading() {
         let repeats = |row| repeats_the_title(row, "Love", &NoOne);
         assert!(repeats("Love (あい) - Love (Ai)"));
-        for row in
-            ["Love (あい) - Other (Ai)", "Other (あい) - Love (Ai)", "Love (あい) - Love (Koi)", "Love (Ai) - Love (Ai)", "Love (あい)"]
-        {
+        for row in [
+            "Love (あい) - Other (Ai)",
+            "Other (あい) - Love (Ai)",
+            "Love (あい) - Love (Koi)",
+            "Love (Ai) - Love (Ai)",
+            "Love (あい)",
+            "Love (あい) - Love (愛)",
+        ] {
             assert!(!repeats(row), "{row}");
         }
+    }
+
+    #[test]
+    fn a_subtitle_after_a_known_name_makes_no_other_song() {
+        let song = Song::new("Love Song", "Band");
+        let titles = vec!["Love Song".to_string(), "愛の歌".to_string()];
+        let names = Names { titles, artists: vec!["Band".to_string()], ..Names::default() }.read();
+        let judge = Judge { asked: &Asked::of(&song, &NoOne), names: &names };
+        let is_foreign = |name: &str| {
+            judge.has_foreign_kanji_beside_a_named_row(&row(name, "Band • Album", None), &[row("愛の歌", "Band • Album", None)])
+        };
+        assert!(!is_foreign("愛の歌～夏～") && !is_foreign("愛の歌〜夏〜") && !is_foreign("愛の歌 ~夏~"));
+        assert!(is_foreign("夏の歌～愛の歌～") && is_foreign("夏"));
     }
 
     #[test]
