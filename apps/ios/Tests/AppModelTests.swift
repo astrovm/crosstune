@@ -316,6 +316,20 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.app.pages, [])
   }
 
+  func testWhatWasHeardGoesNowhereOnceItsStopped() async throws {
+    let world = World()
+    // Two seconds are too few to ask about before the end.
+    guard case .samples(let tone) = PretendMicrophone.tone else { return XCTFail("no sound") }
+    world.microphone.hears = [.samples(Array(tone.prefix(32_000)))]
+    world.app.listen()
+    await until("it's open") { world.microphone.hear != nil }
+    try await Task.sleep(for: .milliseconds(200))
+    world.app.listen()
+    await until("it's closed") { world.microphone.did == ["open", "close"] }
+    try await Task.sleep(for: .milliseconds(200))
+    XCTAssertEqual(world.phone.asked, 0)
+  }
+
   func testWhyNoSongIsNamedIsSaid() async throws {
     let world = World()
     func listen() async -> AppModel.Finding {
