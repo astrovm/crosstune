@@ -1,0 +1,2 @@
+NSMicrophoneUsageDescription = "Crosstune'un şarkıları tanımak için mikrofona ihtiyacı var.";
+NSAppleMusicUsageDescription = "Crosstune, Apple Music'te çalan şarkının sözlerini gösterir ve onu kontrol etmeni sağlar.";
