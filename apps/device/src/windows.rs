@@ -2,7 +2,7 @@
 
 use crate::error::failed;
 use crate::session::{Can, is_browser};
-use crate::smtc::{self, Timeline};
+use crate::smtc::{self, Ids, Timeline};
 use crate::wait::{BUTTON_PATIENCE, PATIENCE, apart, within};
 use crate::{Action, Error, Session};
 use futures_util::future::join_all;
@@ -25,8 +25,8 @@ pub struct Players {
     manager: Arc<Mutex<Option<Manager>>>,
     /// The name of each app seen, by its id. Finding one out reads the disk.
     names: Arc<Mutex<HashMap<String, String>>>,
-    /// Each player as it was last read, by its session's id: a button is that one's, even when another gets its id since.
-    read: Arc<Mutex<HashMap<String, Player>>>,
+    /// Each player as it was last read, by its session's id.
+    read: Arc<Mutex<Ids<Player>>>,
 }
 
 impl Players {
@@ -48,10 +48,7 @@ impl Players {
 
     async fn read(&self) -> Result<Vec<Session>, Error> {
         let players = self.players().await?;
-        *lock(&self.read) = players
-            .iter()
-            .map(|(id, _, player)| (id.clone(), player.clone()))
-            .collect();
+        let players = lock(&self.read).tell(players);
         let sessions = join_all(
             players
                 .iter()
@@ -67,7 +64,7 @@ impl Players {
     }
 
     async fn press(&self, id: &str, action: Action) -> Result<(), Error> {
-        let player = lock(&self.read).get(id).cloned();
+        let player = lock(&self.read).player(id);
         let Some(player) = player else {
             return Err(Error::Failed(format!("{id} isn't a player")));
         };
@@ -102,21 +99,14 @@ impl Players {
         }
     }
 
-    /// Every player there is, with its session's id and its app's.
-    async fn players(&self) -> Result<Vec<(String, String, Player)>, Error> {
+    /// Every player there is, with its app's id.
+    async fn players(&self) -> Result<Vec<(String, Player)>, Error> {
         let manager = self.manager().await?;
         let players = manager.GetSessions().and_then(|sessions| {
-            let players: Vec<Player> = sessions.into_iter().collect();
-            let apps: Vec<String> = players
-                .iter()
-                .map(|player| player.SourceAppUserModelId().map(|app| app.to_string()))
-                .collect::<Result<_, _>>()?;
-            Ok(smtc::ids(&apps)
+            sessions
                 .into_iter()
-                .zip(apps)
-                .zip(players)
-                .map(|((id, app), player)| (id, app, player))
-                .collect())
+                .map(|player| Ok((player.SourceAppUserModelId()?.to_string(), player)))
+                .collect::<windows::core::Result<_>>()
         });
         if players.is_err() {
             // Its service restarted. The next look gets it again.
@@ -371,9 +361,15 @@ mod tests {
         assert_ne!(closes.id, stays.id);
         first.Close().unwrap();
         thread::sleep(Duration::from_secs(1));
-        // It says whether the player did it, which one that closed may not.
-        let _ = async_io::block_on(players.control(&closes.id, Action::Next));
-        let other = pressed.recv_timeout(Duration::from_secs(2));
-        assert!(other.is_err(), "{other:?}");
+        // Before the next look and after it, when the other is the only one left.
+        for _ in 0..2 {
+            // It says whether the player did it, which one that closed may not.
+            let _ = async_io::block_on(players.control(&closes.id, Action::Next));
+            let other = pressed.recv_timeout(Duration::from_secs(2));
+            assert!(other.is_err(), "{other:?}");
+            assert_eq!(listed(&players, "Stays").id, stays.id);
+        }
+        async_io::block_on(players.control(&stays.id, Action::Next)).unwrap();
+        assert!(pressed.recv_timeout(Duration::from_secs(5)).is_ok());
     }
 }

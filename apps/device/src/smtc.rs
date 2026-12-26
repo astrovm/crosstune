@@ -60,20 +60,80 @@ pub fn ticks(time: SystemTime) -> i64 {
     (since.as_secs() + EPOCH) as i64 * 1000 * TICKS_PER_MS + i64::from(since.subsec_nanos() / 100)
 }
 
-/// An id for each session of the apps [apps]. Two windows of one app are two sessions with its id, so the second gets a number,
-/// and the first's once that one closes. So a button goes to what had the id when it was read, never by the id alone.
-pub fn ids(apps: &[String]) -> Vec<String> {
-    let mut seen: HashMap<&str, u32> = HashMap::new();
-    apps.iter()
-        .map(|app| {
-            let times = seen.entry(app).and_modify(|times| *times += 1).or_insert(1);
-            if *times == 1 {
-                app.clone()
-            } else {
-                format!("{app}#{times}")
-            }
-        })
-        .collect()
+/// A session by the id it was given.
+#[derive(Debug)]
+struct Known<P> {
+    id: String,
+    app: String,
+    player: P,
+}
+
+/// The ids of the sessions. Two windows of one app are two sessions with its name and nothing else to tell them apart, in any
+/// order, so each is given an id that no other gets after it: a button pressed for one that closes is never another's.
+#[derive(Debug)]
+pub struct Ids<P> {
+    now: Vec<Known<P>>,
+    /// Those that were there one look before, as the last one to be shown can still have a button pressed.
+    gone: Vec<Known<P>>,
+    /// How many ids each app's sessions were given.
+    given: HashMap<String, u32>,
+}
+
+impl<P> Default for Ids<P> {
+    fn default() -> Self {
+        Self {
+            now: Vec::new(),
+            gone: Vec::new(),
+            given: HashMap::new(),
+        }
+    }
+}
+
+impl<P: Clone + PartialEq> Ids<P> {
+    /// The [sessions] there are now, each of an app, with their ids.
+    pub fn tell(&mut self, sessions: Vec<(String, P)>) -> Vec<(String, String, P)> {
+        let mut before = std::mem::take(&mut self.now);
+        // With one before and one now, it's the same one, even when Windows says it anew.
+        let is_alone = |app: &str| {
+            before.iter().filter(|known| known.app == app).count() == 1
+                && sessions.iter().filter(|(of, _)| of == app).count() == 1
+        };
+        let alone: Vec<bool> = sessions.iter().map(|(app, _)| is_alone(app)).collect();
+        for ((app, player), is_alone) in sessions.into_iter().zip(alone) {
+            let same = before
+                .iter()
+                .position(|known| known.app == app && (is_alone || known.player == player));
+            let id = match same {
+                Some(at) => before.remove(at).id,
+                None => self.next(&app),
+            };
+            self.now.push(Known { id, app, player });
+        }
+        self.gone = before;
+        self.now
+            .iter()
+            .map(|known| (known.id.clone(), known.app.clone(), known.player.clone()))
+            .collect()
+    }
+
+    /// The session that was given an [id].
+    pub fn player(&self, id: &str) -> Option<P> {
+        let known = self.now.iter().chain(&self.gone);
+        known
+            .into_iter()
+            .find(|known| known.id == id)
+            .map(|known| known.player.clone())
+    }
+
+    fn next(&mut self, app: &str) -> String {
+        let given = self.given.entry(app.into()).or_default();
+        *given += 1;
+        if *given == 1 {
+            app.into()
+        } else {
+            format!("{app}#{given}")
+        }
+    }
 }
 
 /// A name for the app [id] when Windows has none for it: "Spotify" for "Spotify.exe" or "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify".
@@ -224,12 +284,62 @@ mod tests {
     }
 
     #[test]
-    fn numbers_the_sessions_of_one_app() {
-        let apps = ["Chrome", "Spotify.exe", "Chrome", "Chrome"].map(String::from);
+    fn a_session_keeps_its_id_and_none_gets_it_after() {
+        let mut ids = Ids::default();
+        let mut told = |sessions: &[(&str, u8)]| -> Vec<String> {
+            let sessions = sessions
+                .iter()
+                .map(|(app, player)| (app.to_string(), *player));
+            let told = ids.tell(sessions.collect());
+            told.into_iter().map(|(id, _, _)| id).collect()
+        };
         assert_eq!(
-            ids(&apps),
-            ["Chrome", "Spotify.exe", "Chrome#2", "Chrome#3"]
+            told(&[("Chrome", 1), ("Spotify", 2), ("Chrome", 3)]),
+            ["Chrome", "Spotify", "Chrome#2"]
         );
+        // In any order.
+        assert_eq!(
+            told(&[("Chrome", 3), ("Chrome", 1), ("Spotify", 2)]),
+            ["Chrome#2", "Chrome", "Spotify"]
+        );
+        // One closed.
+        assert_eq!(
+            told(&[("Chrome", 3), ("Spotify", 2)]),
+            ["Chrome#2", "Spotify"]
+        );
+        // Another opened, and then both are said anew.
+        assert_eq!(
+            told(&[("Chrome", 4), ("Chrome", 3)]),
+            ["Chrome#3", "Chrome#2"]
+        );
+        assert_eq!(
+            told(&[("Chrome", 5), ("Chrome", 6)]),
+            ["Chrome#4", "Chrome#5"]
+        );
+        assert_eq!(told(&[("Chrome", 5)]), ["Chrome#4"]);
+        // The only one of an app is the same when it's said anew, and not when it closed in between.
+        assert_eq!(told(&[("Chrome", 7)]), ["Chrome#4"]);
+        assert!(told(&[]).is_empty());
+        assert_eq!(told(&[("Chrome", 7)]), ["Chrome#6"]);
+    }
+
+    #[test]
+    fn a_session_is_found_by_its_id_for_one_look_after_its_gone() {
+        let mut ids = Ids::default();
+        let of = |player: u8| ("Chrome".to_string(), player);
+        assert_eq!(ids.player("Chrome"), None);
+        ids.tell(vec![of(1), of(2)]);
+        assert_eq!(
+            (ids.player("Chrome"), ids.player("Chrome#2")),
+            (Some(1), Some(2))
+        );
+        for gone in [Some(1), None] {
+            ids.tell(vec![of(2)]);
+            assert_eq!(
+                (ids.player("Chrome"), ids.player("Chrome#2")),
+                (gone, Some(2))
+            );
+        }
     }
 
     #[test]
