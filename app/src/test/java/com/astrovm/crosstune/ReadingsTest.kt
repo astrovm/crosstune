@@ -1982,7 +1982,7 @@ class ReadingsTest {
         assertNull(Readings.displayScriptOf(listOf("нет", "ναι")))
         assertNull(Readings.displayScriptOf(listOf("да", "ναι", "bye")))
         // A laugh in Hangul's loose letters doesn't make a song in another script Korean, but Korean's words do, and it's no other script's alone.
-        assertEquals(Script.CYRILLIC, Readings.displayScriptOf(listOf("Привет, мир", "ㅋㅋ")))
+        for (laugh in listOf("ㅋㅋ", "ㅋㅋ！")) assertEquals(laugh, Script.CYRILLIC, Readings.displayScriptOf(listOf("Привет, мир", laugh)))
         assertEquals(Script.KOREAN, Readings.displayScriptOf(listOf("ㅋㅋㅋ")))
         for (word in listOf("가", "힣", "ㅋㅋ愛")) assertEquals(word, Script.KOREAN, Readings.displayScriptOf(listOf("Привет, мир", word)))
         // Which script appears first does not affect the majority.
@@ -2074,6 +2074,7 @@ class ReadingsTest {
     @Config(sdk = [28])
     fun beforeAndroid10OtherScriptsHaveNoLatinReading() {
         assertNull(Readings.displayScriptOf(listOf("Привет, мир")))
+        assertEquals(Script.KOREAN, Readings.displayScriptOf(listOf("Привет, мир ㅋㅋ")))
     }
 
     @Test
