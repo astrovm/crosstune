@@ -45,6 +45,11 @@ fn code(found: &Value, key: &str) -> Option<String> {
     found.filled(key).map(|code| trim(code).to_string())
 }
 
+/// What Deezer or TIDAL calls an artist, an album or a song by: zero for one it doesn't say.
+fn id_of(item: &Value) -> u64 {
+    item.positive("id").unwrap_or(0)
+}
+
 /// Whether an item has a page to open.
 fn has_an_id(item: &Value) -> bool {
     item.text("id").parse::<i64>().is_ok_and(|id| id > 0)
@@ -126,7 +131,7 @@ fn likeliest_artist<'v>(artists: &[&'v Value], sung_by: Option<u64>) -> Option<&
     let mut fans: Vec<(f64, &Value)> = artists.iter().map(|artist| Some((artist["nb_fan"].as_f64()?, *artist))).collect::<Option<_>>()?;
     fans.sort_by(|(one, _), (other, _)| other.total_cmp(one));
     let ((most, first), (next, _)) = (fans[0], fans[1]);
-    let is_ahead = most >= FANS_AHEAD * next || first.positive("id") == sung_by;
+    let is_ahead = most >= FANS_AHEAD * next || Some(id_of(first)) == sung_by;
     (most > next && is_ahead).then_some(first)
 }
 
@@ -398,7 +403,7 @@ impl Search {
                 };
                 if upc.is_empty() { Ok(None) } else { under(&upc, None).await }
             };
-            let asked = candidates.into_iter().map(|album| (shape(album), find(album.positive("id").unwrap_or(0))));
+            let asked = candidates.into_iter().map(|album| (shape(album), find(id_of(album))));
             let found = first_found(asked, |found| edition_rank(song, found), failed).await?;
             if found.is_some() {
                 return Ok(found);
@@ -455,8 +460,7 @@ impl Search {
     ) -> Result<Option<(&'v Value, String)>, Trouble> {
         let Some((apple, explicit)) = apple.zip(song.explicit) else { return Ok(None) };
         let tied = tied_releases(song, explicit, &rows, search);
-        let id = |album: &Value| album.positive("id").unwrap_or(0);
-        let ids = distinct(tied.iter().map(|album| id(album)));
+        let ids = distinct(tied.iter().copied().map(id_of));
         if ids.len() < 2 {
             return Ok(None);
         }
@@ -474,14 +478,14 @@ impl Search {
             let same = details.iter().filter(|(_, album)| album.as_ref().is_some_and(|album| has_same_tracks(album, &tracks)));
             let known = same.filter_map(|(id, _)| Some((*id, codes.get(id)?.clone().filter(|code| barcodes.contains(&code))?)));
             let Some((found, barcode)) = only(known) else { return Ok(None) };
-            return Ok(tied.into_iter().find(|album| id(album) == found).map(|album| (album, barcode)));
+            return Ok(tied.into_iter().find(|album| id_of(album) == found).map(|album| (album, barcode)));
         }
         let Some(collections) = answers.iter().map(|found| single_collection(found)).collect::<Option<Vec<String>>>() else {
             return Ok(None);
         };
         let of_link = only(barcodes.iter().zip(&collections).filter(|(_, collection)| **collection == apple.id));
         let Some(barcode) = of_link.map(|(barcode, _)| (*barcode).clone()) else { return Ok(None) };
-        let album = tied.into_iter().find(|album| codes.get(&id(album)).cloned().flatten().as_ref() == Some(&barcode));
+        let album = tied.into_iter().find(|album| codes.get(&id_of(album)).cloned().flatten().as_ref() == Some(&barcode));
         Ok(album.map(|album| (album, barcode)))
     }
 
@@ -512,7 +516,7 @@ impl Search {
         let link = song.url.as_deref().and_then(link_for);
         let deezer = or_gone(self.deezer_artist_codes(song, link.as_ref()).await);
         let is_unbacked = matches!(&deezer, Ok(Some(codes)) if !codes.is_backed);
-        let linked = self.linked_artist_on_tidal(song, link.as_ref()).boxed_local_or_send().shared();
+        let linked = (Box::pin(self.linked_artist_on_tidal(song, link.as_ref())) as Waiting<'_, _>).shared();
         // One artist's songs: all of one shape and ranked alike, so the likeliest named on TIDAL wins.
         let sung = async {
             let mut isrcs = deezer?.map(|codes| codes.isrcs).unwrap_or_default();
@@ -520,7 +524,7 @@ impl Search {
             let find = |isrc: String| async move { Ok(self.named_on_tidal(song, isrc).await?.first().copied()) };
             first_found(isrcs.into_iter().map(|isrc| ((), find(isrc))), |_| 0, None).await
         };
-        let sung = sung.boxed_local_or_send().shared();
+        let sung = (Box::pin(sung) as Waiting<'_, _>).shared();
         if is_unbacked {
             let left = link_first_until.saturating_sub(self.now());
             let link_first = Box::pin(self.within(left, linked.clone()));
@@ -556,12 +560,12 @@ impl Search {
         // Their fans are untold on a song, so one of them is taken only when they're all the same artist.
         let mut sung_by: Vec<&Value> = Vec::new();
         for artist in songs.iter().map(|song| &song["artist"]).filter(|artist| artist.is_object()).filter(is_named) {
-            if !sung_by.iter().any(|known| known.positive("id") == artist.positive("id")) {
+            if !sung_by.iter().any(|known| id_of(known) == id_of(artist)) {
                 sung_by.push(artist);
             }
         }
         let artists: Vec<&Value> = listed.iter().flatten().filter(is_named).collect();
-        let is_listed = |sung: &&Value| artists.iter().any(|artist| artist.positive("id") == sung.positive("id"));
+        let is_listed = |sung: &&Value| artists.iter().any(|artist| id_of(artist) == id_of(sung));
         let candidates = if artists.is_empty() {
             &sung_by
         } else if sung_by.iter().all(is_listed) {
@@ -570,11 +574,12 @@ impl Search {
             &Vec::new()
         };
         let is_backed = !artists.is_empty();
-        let sung = sung_by.first().and_then(|artist| artist.positive("id"));
-        let Some(id) = likeliest_artist(candidates, sung).map(|artist| artist.positive("id").unwrap_or(0)) else {
+        let sung = sung_by.first().copied().map(id_of);
+        let Some(id) = likeliest_artist(candidates, sung).map(id_of) else {
             return listed.map(|_| None);
         };
-        let own = songs.iter().filter(|song| song["artist"].positive("id") == Some(id)).find_map(|song| code(song, "isrc"));
+        let own =
+            songs.iter().filter(|song| song["artist"].is_object() && id_of(&song["artist"]) == id).find_map(|song| code(song, "isrc"));
         let isrcs = match own {
             Some(isrc) => vec![isrc],
             None => self.top_song_code(&id.to_string()).await?,
@@ -587,11 +592,10 @@ impl Search {
     async fn top_song_code(&self, artist: &str) -> Result<Vec<String>, Trouble> {
         let one = [("limit", "1")];
         let first = async |path: String| Ok(self.deezer(&path, &one).await?["data"].get(0).filter(|first| first.is_object()).cloned());
-        let id = |found: &Value| found.positive("id").unwrap_or(0);
         let song = match first(format!("artist/{artist}/top")).await? {
-            Some(top) => Some(self.deezer(&format!("track/{}", id(&top)), &[]).await?),
+            Some(top) => Some(self.deezer(&format!("track/{}", id_of(&top)), &[]).await?),
             None => match first(format!("artist/{artist}/albums")).await? {
-                Some(album) => first(format!("album/{}/tracks", id(&album))).await?,
+                Some(album) => first(format!("album/{}/tracks", id_of(&album))).await?,
                 None => None,
             },
         };
@@ -618,7 +622,7 @@ impl Search {
     async fn named_on_tidal(&self, song: &Song, isrc: String) -> Result<Vec<u64>, Trouble> {
         let copies = most_played(self.apis.tidal_tracks_by_isrc(&isrc).await?);
         let artists = copies.iter().flat_map(|copy| copy.objects("artists")).filter(|artist| matches(song, &artist.text("name"), "", None));
-        Ok(distinct(artists.map(|artist| artist.positive("id").unwrap_or(0))))
+        Ok(distinct(artists.map(id_of)))
     }
 }
 
@@ -627,25 +631,6 @@ async fn alongside<T>(asked: impl Future<Output = T> + Unpin, other: impl Future
     match select(asked, other).await {
         Either::Left((answer, _)) => answer,
         Either::Right((_, asked)) => asked.await,
-    }
-}
-
-/// Boxes a future so it can be shared: for any thread where there are threads.
-trait Boxed<'a, T> {
-    fn boxed_local_or_send(self) -> Waiting<'a, T>;
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl<'a, T, F: Future<Output = T> + Send + 'a> Boxed<'a, T> for F {
-    fn boxed_local_or_send(self) -> Waiting<'a, T> {
-        Box::pin(self)
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-impl<'a, T, F: Future<Output = T> + 'a> Boxed<'a, T> for F {
-    fn boxed_local_or_send(self) -> Waiting<'a, T> {
-        Box::pin(self)
     }
 }
 

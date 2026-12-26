@@ -93,7 +93,10 @@ impl Answers {
     /// Drops what's older than the newest, but for the most used of it. Only as many again are kept that way, the least used of
     /// them going first.
     fn trim(&mut self) {
-        let Some(past) = self.entries.len().checked_sub(self.most).filter(|past| *past > 0) else { return };
+        let past = self.entries.len().saturating_sub(self.most);
+        if past == 0 {
+            return;
+        }
         let mut oldest: Vec<(u64, u64, String)> = self.entries.iter().map(|(key, entry)| (entry.used, entry.days, key.clone())).collect();
         oldest.sort_unstable();
         oldest.truncate(past);

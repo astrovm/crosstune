@@ -312,7 +312,7 @@ impl Matcher {
             }
         };
         if found == Match::Missing && answer.is_unsure {
-            return Some(Looked { found: Match::Failed, is_unsure: true, ..Looked::default() });
+            return Some(Looked { is_unsure: true, ..Match::Failed.into() });
         }
         Some(Looked {
             found,

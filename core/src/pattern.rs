@@ -217,10 +217,10 @@ fn push_runs(codes: &Runs, out: &mut String) {
 
 /// Letters ICU reads one after another: ignoring case, each as each case of it, and runs as one word.
 fn letters(codes: &[u32], ignore_case: bool) -> String {
-    match codes {
-        _ if !ignore_case => codes.iter().map(|&code| letter(code)).collect(),
-        [code] if !FOLDS.folds_longer(*code) => class(&Runs::of([(*code, *code)]).every_case()),
-        _ => folded(&codes.iter().flat_map(|&code| FOLDS.in_a_word(code)).collect::<Vec<_>>()),
+    if ignore_case {
+        folded(&codes.iter().flat_map(|&code| FOLDS.in_a_word(code)).collect::<Vec<_>>())
+    } else {
+        codes.iter().map(|&code| letter(code)).collect()
     }
 }
 
@@ -509,7 +509,7 @@ impl Writer {
             match self.peek().ok_or("a [ that doesn't close")? {
                 ']' => break,
                 '[' => return Err("a class in a class isn't written out".into()),
-                '&' if self.source.get(self.at + 1) == Some(&'&') => return Err("a part both hold isn't written out".into()),
+                '&' if self.source[self.at..].starts_with(&['&', '&']) => return Err("a part both hold isn't written out".into()),
                 '\\' if self.source.get(self.at + 1).is_some_and(|letter| "sSwWdDpP".contains(*letter)) => {
                     self.at += 1;
                     let (set, away) = self.set()?;
@@ -609,10 +609,29 @@ mod tests {
 
     #[test]
     fn what_a_phone_would_read_another_way_is_refused() {
-        for source in [")", "(", "[a", r"\q", r"\p{Greek}", r"\pL", "(?x)a", "[a[b]]", "[a&&[b]]", "\\", r"\u12", "a{2", r"\uzzzz"] {
+        for source in
+            [")", "(", "[a", r"\q", r"\p{Greek}", r"\pL", "(?x)a", "[a[b]]", "[a&&[b]]", "[a&&b]", "\\", r"\u12", "a{2", r"\uzzzz"]
+        {
             assert!(Writer::written(source, false).is_err(), "{source}");
         }
         assert!(Writer::written(r"(a)\1", true).is_err());
+    }
+
+    #[test]
+    fn a_letter_alone_reads_as_each_case_of_it() {
+        assert!(caseless("^(?:ß|s)$").is_in("ẞ") && caseless("^ß$").is_in("SS") && !caseless("^ß$").is_in("s"));
+    }
+
+    #[test]
+    #[should_panic(expected = "can't be written out")]
+    fn a_pattern_a_phone_reads_another_way_is_a_mistake() {
+        pattern("[a&&[b]]");
+    }
+
+    #[test]
+    #[should_panic(expected = "isn't a pattern")]
+    fn what_no_reader_takes_is_a_mistake() {
+        compiled("(");
     }
 
     #[test]

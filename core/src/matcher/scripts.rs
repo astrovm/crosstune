@@ -84,10 +84,8 @@ fn joins(word: &str, read: &[String]) -> bool {
     (0..read.len()).any(|from| {
         let mut rest = word;
         for part in &read[from..] {
-            match rest.strip_prefix(part.as_str()) {
-                Some(after) if !rest.is_empty() => rest = after,
-                _ => break,
-            }
+            let Some(after) = rest.strip_prefix(part.as_str()) else { break };
+            rest = after;
         }
         rest.is_empty()
     })
@@ -446,5 +444,114 @@ impl Judge<'_> {
         }
         let reading = self.asked.guide.japanese(title);
         latin.any(|title| same(title, &reading))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::judge::{Asked, Names};
+    use super::super::rows::tests::row;
+    use super::super::tests::NoOne;
+    use super::*;
+    use crate::Song;
+
+    fn words(text: &str) -> Vec<String> {
+        word_list(text)
+    }
+
+    #[test]
+    fn a_reading_joins_whole_words() {
+        for (word, read, is_it) in [
+            ("yozorano", "yozora no", true),
+            ("yozora", "yozora no", true),
+            ("nomi", "yoru no michi", false),
+            ("tokyo", "toukyou tawaa", true),
+            ("yozorano", "yozora", false),
+        ] {
+            assert_eq!(spells(word, &words(read)), is_it, "{word}");
+        }
+        for (part, title, is_it) in [
+            ("natsuno", "Natsu no Hi", true),
+            ("nawa", "Kimi no Na wa", false),
+            ("toukyou", "Tokyo Tower", true),
+            ("natsunohinoo", "Natsu no Hi", false),
+        ] {
+            assert_eq!(runs_together(part, &words(title)), is_it, "{part}");
+        }
+    }
+
+    #[test]
+    fn a_title_is_japanese_by_its_sounds_or_two_small_words() {
+        for (title, is_it) in [
+            ("kimi no na wa", true),
+            ("tsuki hime", true),
+            ("tsuki", false),
+            ("no wa", false),
+            ("kimi no kasa", false),
+            ("tsuki light", false),
+        ] {
+            assert_eq!(is_romaji(&words(title)), is_it, "{title}");
+        }
+    }
+
+    #[test]
+    fn only_a_guest_or_a_theme_comes_off_a_latin_name() {
+        for (title, name) in [
+            ("song (with guest)", "song "),
+            ("song (tv anime \"film\" opening theme)", "song "),
+            ("song (tv anime \"film\" ending theme)", "song (tv anime \"film\" ending theme)"),
+            ("song (the \"film\" opening theme)", "song (the \"film\" opening theme)"),
+            ("song (with )", "song (with )"),
+            ("song(with guest)", "song(with guest)"),
+            ("song (with guest) (live)", "song (with guest) (live)"),
+        ] {
+            assert_eq!(without_latin_credit(title), name);
+        }
+    }
+
+    #[test]
+    fn a_name_in_brackets_is_the_names_other() {
+        let alias = |name| parenthesized_alias(name).map(|(native, alias)| format!("{native}/{alias}"));
+        assert_eq!(alias("愛 (Love)").as_deref(), Some("愛/Love"));
+        assert_eq!(alias("愛（Love (Instrumental)）"), None);
+        assert_eq!(alias("愛 ()"), None);
+        assert_eq!(alias("愛 ([Love])"), None);
+        assert_eq!(alias("(Love)"), None);
+        assert_eq!(alias("[愛] (Love)"), None);
+    }
+
+    #[test]
+    fn a_row_can_repeat_the_title_with_the_other_script_and_its_reading() {
+        let repeats = |row| repeats_the_title(row, "Love", &NoOne);
+        assert!(repeats("Love (あい) - Love (Ai)"));
+        for row in
+            ["Love (あい) - Other (Ai)", "Other (あい) - Love (Ai)", "Love (あい) - Love (Koi)", "Love (Ai) - Love (Ai)", "Love (あい)"]
+        {
+            assert!(!repeats(row), "{row}");
+        }
+    }
+
+    #[test]
+    fn a_title_in_brackets_needs_a_store_to_say_the_name_before_it() {
+        let song = Song::new("Love", "Band");
+        let asked = Asked::of(&song, &NoOne);
+        let of = |titles: &[&str], is_on_apple| Names {
+            titles: titles.iter().map(|title| (*title).to_string()).collect(),
+            requested_title: "Love".to_string(),
+            is_on_apple,
+            ..Names::default()
+        };
+        let is_proved = |names: &Names, row: &Row| {
+            let judge = Judge { asked: &asked, names };
+            assert_eq!(judge.has_an_unproved_alias(row), !judge.is_in_the_catalog(row));
+            judge.is_in_the_catalog(row)
+        };
+        let on = |album: &str| row("愛 (Love)", &format!("Band • {album}"), None);
+        assert!(is_proved(&of(&["Love", "愛"], false), &on("Album")));
+        assert!(is_proved(&of(&["Love"], true), &on("Love")));
+        assert!(!is_proved(&of(&["Love"], true), &on("Album")));
+        assert!(!is_proved(&of(&["Love"], false), &on("Love")));
+        let names = of(&["Love"], true);
+        assert!(!Judge { asked: &asked, names: &names }.has_an_unproved_alias(&row("愛 (Other)", "Band • Love", None)));
     }
 }

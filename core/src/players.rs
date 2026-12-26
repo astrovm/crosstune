@@ -132,7 +132,7 @@ fn spotify_page_cut_at_its_dash(said: &str, song: &str) -> Option<Song> {
 
 /// A page's song, before what it says it is: after the last dash, or else a colon.
 fn before_description(page: &str) -> &str {
-    let dash = PAGE_DASHES.iter().filter_map(|dash| page.rfind(dash)).max().filter(|&at| at > 0);
+    let dash = PAGE_DASHES.iter().filter_map(|dash| page.rfind(dash)).max();
     dash.or_else(|| page.find(": ")).filter(|&at| at > 0).map_or(page, |at| &page[..at])
 }
 

@@ -188,7 +188,8 @@ fn others_of(tag: &str, first_words: &[(Take, &str)]) -> Vec<Take> {
     } else {
         0
     };
-    let others = &words[live..];
+    // "Envivo" is a pair in one word.
+    let others = words.get(live..).unwrap_or_default();
     let letters = letters_of(tag);
     let after_live = NORMALIZED_LIVE_MARKS.iter().find_map(|mark| letters.strip_prefix(mark.as_str())).unwrap_or(&letters);
     let start = MARKS

@@ -324,3 +324,21 @@ impl Matcher {
         found.flatten().filter(|url| url != link)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_radios_wave_dash_after_kana_is_a_long_vowel() {
+        for (title, key) in [
+            ("ラブ〜〜 2", "ラフ\u{3099}ーー2"),
+            ("ラヴ～", "ラウ\u{3099}ー"),
+            ("Love〜", "love"),
+            ("Lové 愛〜", "love愛"),
+            ("か・〜", "か"),
+        ] {
+            assert_eq!(radio_title(title), key, "{title}");
+        }
+    }
+}

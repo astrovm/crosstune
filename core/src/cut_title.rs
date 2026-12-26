@@ -226,12 +226,12 @@ impl CutTitle {
             }
         }
         self.cuts.push(Cut { first, last, closer: bracket.is_some_and(|bracket| self.pairs.closes.contains(&bracket)) });
-        self.landing = self.next(last + 1);
+        self.landing = self.next(last);
         self.landed_after = last;
     }
 
     /// Cuts each match that `end_at` finds, from the left, as a pattern's replace takes them. It's given a place and where
-    /// the spaces from there end, and gives where a match from that place ends. From each place in a run of spaces a match
+    /// the spaces from there end, and gives where a match from that place ends, past it. From each place in a run of spaces a match
     /// reads the same, but from the first one after a digit.
     ///
     /// Given `since`, the number of cuts there were when it last looked, it looks only where the cuts made since could
@@ -246,7 +246,7 @@ impl CutTitle {
             at = at.max(from);
             while at != self.end() {
                 let word = self.spaces_end(at);
-                if let Some(end) = end_at(self, at, word).filter(|&end| at < end) {
+                if let Some(end) = end_at(self, at, word) {
                     self.cut(at, end);
                     at = self.landing;
                     continue;

@@ -150,7 +150,7 @@ fn script_runs(words: &[String]) -> Vec<String> {
 
 /// Whether the last word is another take: "Remix", "Covers", "Off Vocal", or one that ends in "リミックス" or "카라오케".
 fn ends_in_take(words: &[String]) -> bool {
-    let Some(last) = words.last() else { return false };
+    let last = words.last().map_or("", String::as_str);
     let pair = pair_of(&words[words.len().saturating_sub(2)..]);
     is(last, &TAKE_ENDINGS) || is(&pair, &["offvocal", "offvoice"]) || TAKE_MARKS.iter().any(|mark| last.ends_with(mark.as_str()))
 }

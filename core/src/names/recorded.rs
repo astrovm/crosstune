@@ -61,7 +61,37 @@ fn answers(text: &str, next: &str) -> Vec<String> {
     answers.extend(versions(text, next, &bare, &by, &named));
     answers.extend(player_answers(text, next));
     answers.extend(take_answers(text, next));
+    answers.extend(together(text, next));
+    answers.push(of(&without_featuring(text)));
     answers
+}
+
+/// Whether the text and the next one name the same, as titles, artists and credits.
+fn together(text: &str, next: &str) -> [String; 2] {
+    let said = [
+        same(text, next),
+        words_match(text, next),
+        same_but_small_words(text, next),
+        compatible_artists(text, next),
+        same_version(text, next, ""),
+        same_version(text, next, next),
+        whole_title(text, next, false),
+        whole_title(text, next, true),
+        says_another_version(text, next, "", false),
+        releases_of_one_song(&Song::new(text, ""), &Song::new(next, "")),
+        releases_of_one_song(&Song::new("Song", text), &Song::new("Song (Live)", next)),
+        names(text, "", &Song::new(next, "")),
+        names(text, next, &Song::new(&bare_title(text), next)),
+        names(&format!("{text} - {next}"), "", &Song::new(next, text)),
+        sounds_alike(text, next, FEWEST_SOUNDS),
+        lead_inside(next, text),
+        same_version(text, next, text),
+        says_instrumental(text, next),
+        names(text, "Other Band", &Song::new(&bare_title(text), next)),
+        names(text, next, &Song::new(&bare_title(text), "Other Band")),
+        names(text, next, &Song::new(&bare_title(text), "")),
+    ];
+    [flags(&said), cell(labels::initials(text, next).as_deref(), text)]
 }
 
 fn takes_named(takes: impl IntoIterator<Item = Take>) -> String {

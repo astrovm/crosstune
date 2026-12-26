@@ -45,7 +45,7 @@ fn is_year(word: &str) -> bool {
 }
 
 fn is_past_ascii(letter: char) -> bool {
-    letter > '\u{7f}'
+    !letter.is_ascii()
 }
 
 /// A title's letters without these names, the longest first.
@@ -357,5 +357,74 @@ impl Judge<'_> {
     /// Whether the song is only known by Latin names while a video's title is in another script.
     pub(super) fn could_be_a_translation(&self, row: &Row) -> bool {
         is_in_another_script(&bare_title(&row.name)) && !self.names.titles.iter().any(|title| is_in_another_script(&bare_title(title)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::judge::{Asked, Names};
+    use super::super::rows::tests::row;
+    use super::super::tests::NoOne;
+    use super::*;
+    use crate::Song;
+
+    /// What a judge of a song by Band that goes by `titles` says.
+    fn judged<T>(titles: &[&str], say: impl Fn(Judge<'_>) -> T) -> T {
+        let song = Song::new(titles[0], "Band");
+        let titles = titles.iter().map(|title| (*title).to_string()).collect();
+        let names = Names { titles, artists: vec!["Band".to_string()], requested_title: song.title.clone(), ..Names::default() }.read();
+        say(Judge { asked: &Asked::of(&song, &NoOne), names: &names })
+    }
+
+    #[test]
+    fn a_year_is_four_digits_of_the_last_hundred_years_or_so() {
+        assert!(is_year("1984") && is_year("2020"));
+        for word in ["3000", "19845", "198", "19ab", "song"] {
+            assert!(!is_year(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn a_title_said_twice_is_once_in_each_script() {
+        let repeats = |name: &str, title: &str| judged(&["Love", name], |judge| judge.repeats_a_bilingual_title(title));
+        assert!(repeats("愛 - Love", "Band - 愛, Band - Love") && repeats("Love - 愛", "Band - 愛, Band - Love"));
+        assert!(!repeats("愛 - 恋 Love", "Band - 愛, Band - 恋 Love"));
+        assert!(!repeats("Ai - Love", "Band - Ai, Band - Love"));
+        assert!(!repeats("愛 - Love", "Band - 愛愛, Band - Love"));
+        assert!(!repeats("愛 - Love", "Other - 愛, Band - Love"));
+        assert!(!repeats("愛 - Live", "Band - 愛, Band - Live"));
+    }
+
+    #[test]
+    fn a_note_the_song_has_too_makes_no_other_edition() {
+        let is_another = |title: &str, video: &str| judged(&[title], |judge| judge.is_another_edition_of_a_video(video));
+        assert!(is_another("Song", "Song - From THE FIRST TAKE") && !is_another("Song", "Song"));
+        assert!(!is_another("Song - From THE FIRST TAKE", "Song - From THE FIRST TAKE"));
+        assert!(!is_another("Song (2019 Remaster)", "Song (2019 Remaster)"));
+    }
+
+    #[test]
+    fn a_title_can_be_typed_with_long_marks_or_in_other_kana() {
+        let is_named = |video: &str| {
+            judged(&["Goodbye"], |judge| {
+                let names = Names { japanese_title: Some("さようなら".to_string()), ..judge.names.clone() };
+                Judge { names: &names, ..judge }.is_explicitly_named(&row(video, "Band", None))
+            })
+        };
+        assert!(is_named("Goodbye (Official Video)") && is_named("Sayōnara") && is_named("サヨウナラ"));
+        assert!(!is_named("Sayonara") && !is_named("サヨナラ") && !is_named("サヨウナラ 2"));
+    }
+
+    #[test]
+    fn videos_with_no_length_are_one_recording_by_their_title_alone() {
+        let is_one = |first: &str, other: &str| {
+            judged(&["Love", "愛"], |judge| judge.is_one_recording(&row(first, "Band", None), &row(other, "Fan", None)))
+        };
+        assert!(is_one("Band - Love", "Love"));
+        assert!(!is_one("Love", "愛"));
+        judged(&["Love", "愛"], |judge| {
+            assert!(judge.is_one_recording(&row("Love", "Band", None), &row("愛", "Fan", Some(200_000))));
+            assert!(!judge.is_one_recording(&row("Love", "Band", Some(200_000)), &row("Love", "Fan", None)));
+        });
     }
 }

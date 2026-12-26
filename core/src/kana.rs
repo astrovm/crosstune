@@ -106,10 +106,9 @@ fn voiced(kana: char, mark: char) -> Option<char> {
 /// `line` with each kana joined to the mark written after it, and half-width ones written wide.
 fn joined(line: &str) -> String {
     let mut text: Vec<char> = Vec::new();
-    let mut before = None;
     for letter in line.chars() {
         let last = text.last().copied();
-        let base = last.filter(|&last| is_kana_letter(last) && before.is_some_and(|before| voicing(before).is_none()));
+        let base = last.filter(|&last| is_kana_letter(last));
         if let (Some(mark), Some(base), Some(at)) = (voicing(letter), base, text.len().checked_sub(1))
             && let Some(kana) = voiced(base, mark)
         {
@@ -119,7 +118,6 @@ fn joined(line: &str) -> String {
         } else {
             text.push(letter);
         }
-        before = Some(letter);
     }
     text.into_iter().collect()
 }

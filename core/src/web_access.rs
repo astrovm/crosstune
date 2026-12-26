@@ -130,8 +130,11 @@ pub trait Outside: Shared {
     }
 }
 
-/// What `asked` answers within `ms`, or none.
+/// What `asked` answers within `ms`, or none. With no time at all, it isn't even asked.
 pub(crate) async fn within<T>(outside: &dyn Outside, ms: u64, asked: impl Future<Output = T>) -> Option<T> {
+    if ms == 0 {
+        return None;
+    }
     match select(pin!(asked), outside.sleep(ms)).await {
         Either::Left((answer, _)) => Some(answer),
         Either::Right(_) => None,
@@ -164,5 +167,15 @@ mod tests {
     fn an_app_that_says_no_more_has_one_clock_and_is_no_browser() {
         assert_eq!(App.steady_ms(), App.now_ms());
         assert!(!App.is_browser());
+    }
+
+    #[test]
+    fn a_request_says_what_it_sends_and_how_much_it_reads() {
+        let url = "https://a.com".to_string();
+        let asked = Request { url, headers: Vec::new(), json: None, form: None, follows: true, max_bytes: 8_388_608 };
+        assert_eq!(Request::get("https://a.com"), asked);
+        assert_eq!(Request::post("https://a.com", "{}".to_string()), Request { json: Some("{}".to_string()), ..asked.clone() });
+        let form = Request::form("https://a.com", [("q", "a b&c".to_string()), ("q", "é".to_string())]);
+        assert_eq!(form, Request { form: Some("q=a+b%26c&q=%C3%A9".to_string()), ..asked });
     }
 }

@@ -62,9 +62,7 @@ static MARKS: LazyLock<HashSet<String>> = LazyLock::new(|| {
 static MARK_STARTS: LazyLock<HashMap<char, Vec<&'static str>>> = LazyLock::new(|| {
     let mut starts: HashMap<char, Vec<&'static str>> = HashMap::new();
     for mark in MARKS.iter() {
-        if let Some(first) = mark.chars().next() {
-            starts.entry(first).or_default().push(mark);
-        }
+        starts.entry(mark.chars().next().unwrap_or_default()).or_default().push(mark);
     }
     starts
 });
@@ -299,12 +297,12 @@ impl<'t> Notes<'t> {
         if explicit && self.is_credit(first, end, range) {
             return true;
         }
-        let Some(ending) = self.last_word[end].filter(|&ending| ending > first && ENDS.contains(&self.word(ending))) else { return false };
+        let Some(ending) = self.last_word[end].filter(|&ending| ENDS.contains(&self.word(ending))) else { return false };
         if DESCRIPTORS.contains(&self.word(first)) && self.unknown[end] == self.unknown[first] {
             return true;
         }
         // "Taylor's Version": a version its first word owns.
-        self.possessive[ending].is_some_and(|owner| owner == first + 1 && self.unknown[end] == self.unknown[owner + 1])
+        self.possessive[ending].is_some_and(|owner| owner == first + 1 && self.unknown[end] == self.unknown[owner])
     }
 
     fn is_credit(&self, first: usize, end: usize, range: &Range<usize>) -> bool {
@@ -316,8 +314,7 @@ impl<'t> Notes<'t> {
 
     fn is_language(&self, first: usize, end: usize) -> bool {
         self.last_word[end].is_some_and(|version| {
-            version > first
-                && VERSION_LABELS.contains(&without_year(self.word(version)))
+            VERSION_LABELS.contains(&without_year(self.word(version)))
                 && self.kinds[first].language
                 && self.language_unknown[end] == self.language_unknown[first]
         })

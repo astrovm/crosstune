@@ -222,6 +222,14 @@ fn an_artists_spotify_page_is_the_one_linked_to_the_artist_of_that_name() {
         assert_eq!(web.run(launched().spotify_artist("Somebody Else")), Ok(None));
     }
     assert_eq!(web.asked().len(), 1);
+    // The next day, it counts as used on two.
+    let next_day = Replay::answering(DAY + DAY_MS, |_| Err(Trouble::Network));
+    let brainz = MusicBrainz::new(next_day.clone(), "2.3.3", Some(paper.clone()));
+    assert_eq!(next_day.run(brainz.spotify_artist("Stella \"Lefty\"")), id);
+    brainz.keep("spotify-artist|Low", String::new());
+    let kept = paper.take().and_then(|kept| json::read(&kept)).unwrap_or_default();
+    let days: Vec<_> = kept.as_array().into_iter().flatten().map(|entry| (&entry[2], &entry[3])).collect();
+    assert_eq!(days, [(&json!(1), &json!(22_208)), (&json!(2), &json!(22_209)), (&json!(1), &json!(22_209))]);
     let elsewhere = Replay::answering(DAY, knowing(known, "https://open.spotify.com/album/6hp2uD84OrQ3u3ukmTjLz2"));
     assert_eq!(elsewhere.run(asker(&elsewhere).spotify_artist("Stella Lefty")), Ok(None));
     let nameless = Replay::answering(DAY, knowing(&[("", "Stella Lefty")], ""));
@@ -322,6 +330,9 @@ fn an_album_is_found_by_the_recording_with_the_songs_own_code() {
     // The credit may be under another of the artist's names, as written wide.
     let known_as = json!([{"name": "アシャンティ", "artist": {"name": "アシャンティ", "aliases": [{"name": "Ａｓｈａｎｔｉ"}]}}]);
     assert_eq!(album(&ashanti(), vec![recorded(&[("artist-credit", known_as)])], vec![own()]), found);
+    // Or under the name they go by, as most are.
+    let as_known = json!([{"name": "Ashanti", "artist": {"name": "Ashanti"}}]);
+    assert_eq!(album(&ashanti(), vec![recorded(&[("artist-credit", as_known)])], vec![own()]), found);
     let none = |asked| (Ok(None), asked);
     for recordings in [
         vec![recorded(&[("isrcs", json!(["wrong"]))])],

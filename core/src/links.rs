@@ -163,8 +163,8 @@ fn now_playing_song(text: &str) -> Option<Input> {
 /// The title and the artist in `song`, worded as `wording`: the first name runs to the last words between that leave the
 /// second a letter, and neither holds a line break.
 fn said_as<'t>(wording: &str, song: &'t str) -> Option<(&'t str, &'t str)> {
-    let title_first = wording.find("{title}") < wording.find("{artist}");
-    let (one, other) = if title_first { ("{title}", "{artist}") } else { ("{artist}", "{title}") };
+    let artist_first = wording.split_once("{title}").is_some_and(|(before, _)| before.contains("{artist}"));
+    let (one, other) = if artist_first { ("{artist}", "{title}") } else { ("{title}", "{artist}") };
     let (before, rest) = wording.split_once(one)?;
     let (between, after) = rest.split_once(other)?;
     let names = song.strip_prefix(before)?.strip_suffix(after)?;
@@ -174,7 +174,7 @@ fn said_as<'t>(wording: &str, song: &'t str) -> Option<(&'t str, &'t str)> {
     let (last, _) = names.char_indices().next_back()?;
     let (first, second) =
         names[..last].rfind(between).map(|at| (&names[..at], &names[at + between.len()..])).filter(|(first, _)| !first.is_empty())?;
-    Some(if title_first { (first, second) } else { (second, first) })
+    Some(if artist_first { (second, first) } else { (first, second) })
 }
 
 /// A song known only by name, kept as a Google search for it, as Now Playing shares it. Its length, when the app playing it

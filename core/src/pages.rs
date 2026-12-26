@@ -88,15 +88,15 @@ fn open_graph(html: &str) -> Tags {
         let (mut property, mut content) = (None, None);
         let mut from = 0;
         while let Some(groups) = ATTRIBUTE.groups_from(tag, from) {
-            let part = |at: usize| groups.get(at).cloned().flatten();
-            let (Some(whole), Some(name)) = (part(0), part(1)) else { break };
-            let value = part(2).filter(|value| !value.is_empty()).or_else(|| part(3)).map_or("", |value| &tag[value]);
-            match tag[name].to_lowercase().as_str() {
+            let part = |at: usize| groups.get(at).cloned().flatten().unwrap_or_default();
+            let value = Some(part(2)).filter(|value| !value.is_empty()).unwrap_or_else(|| part(3));
+            let value = &tag[value];
+            match tag[part(1)].to_lowercase().as_str() {
                 "property" => property = Some(value),
                 "content" => content = Some(value),
                 _ => {}
             }
-            from = whole.end;
+            from = part(0).end;
         }
         if let (Some(property), Some(content)) = (property, content) {
             tags.entry(property.to_string()).or_insert_with(|| trim(&without_entities(content)).to_string());
@@ -195,7 +195,7 @@ pub(crate) fn spotify_track(html: &str, id: &str, url: &str) -> Option<SpotifyTr
 fn spotify_entities(html: &str) -> Option<Value> {
     let state = BASE64_STANDARD.decode(trim(&group(&SPOTIFY_STATE, html)?)).ok()?;
     let mut state: Value = serde_json::from_slice(&state).ok()?;
-    Some(state["entities"]["items"].take()).filter(Value::is_object)
+    state.pointer_mut("/entities/items").map(Value::take).filter(Value::is_object)
 }
 
 /// How many songs Spotify's embed page lists at most.
@@ -246,7 +246,7 @@ pub(crate) fn spotify_embed_url(item: ItemType, id: &str) -> String {
 /// The item Spotify's embed page is about.
 fn spotify_embed_item(html: &str) -> Option<Value> {
     let mut data = json::read(SPOTIFY_DATA.first_in(html)?)?;
-    Some(data["props"]["pageProps"]["state"]["data"]["entity"].take()).filter(Value::is_object)
+    Some(data.pointer_mut("/props/pageProps/state/data/entity")?.take()).filter(Value::is_object)
 }
 
 fn spotify_embed_list(html: &str) -> Option<Vec<Value>> {

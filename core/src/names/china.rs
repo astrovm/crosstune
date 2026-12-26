@@ -14,12 +14,11 @@ static KANJI: LazyLock<Kanji> = LazyLock::new(|| {
     let mut kanji = Kanji::default();
     for (from, to) in include_str!("../../data/hant-hans.tsv").lines().filter_map(|line| line.split_once('\t')) {
         let mut letters = from.chars();
-        match (letters.next(), letters.next()) {
-            (Some(first), Some(_)) => kanji.phrases.entry(first).or_default().push((from, to)),
-            (Some(letter), None) => {
-                kanji.letters.insert(letter, to);
-            }
-            (None, _) => {}
+        let first = letters.next().unwrap_or_default();
+        if letters.next().is_some() {
+            kanji.phrases.entry(first).or_default().push((from, to));
+        } else {
+            kanji.letters.insert(first, to);
         }
     }
     kanji

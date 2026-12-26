@@ -11,7 +11,7 @@ use serde_json::Value;
 type Said = Result<Page, Trouble>;
 
 /// No one who knows more.
-struct NoOne;
+pub(super) struct NoOne;
 
 fn soon<'a, T: Send + 'a>(answer: T) -> Waiting<'a, T> {
     Box::pin(std::future::ready(answer))
@@ -127,6 +127,7 @@ fn whats_remembered_is_kept_apart_by_what_tells_items_apart() {
     };
     let album = Song { upc: Some("7".to_string()), release_type: Some("EP".to_string()), ..Song::of(ItemType::Album, "Album", "Band") };
     let artist = Song::of(ItemType::Artist, "Band", "");
+    let disco = song("Song (Disco Version)");
     for (target, song, link, expected) in [
         (Some(Service::YoutubeMusic), &track, None, "find@39|YOUTUBE_MUSIC|TRACK|Song|Band|https://x|1000|album=thealbum"),
         (Some(Service::Qobuz), &track, None, "find@32|QOBUZ|TRACK|Song|Band|https://x|1000"),
@@ -147,6 +148,7 @@ fn whats_remembered_is_kept_apart_by_what_tells_items_apart() {
             "find@36|TIDAL|ALBUM|Album|Band||from=APPLE_MUSIC/ALBUM/1|store=us/null|edition|null|7|kind=EP",
         ),
         (Some(Service::Deezer), &artist, None, "find@32|DEEZER|ARTIST|Band||"),
+        (Some(Service::Deezer), &disco, None, "find@32/disco|DEEZER|TRACK|Song (Disco Version)|Band|"),
         (None, &artist, None, "find@32||ARTIST|Band||"),
     ] {
         assert_eq!(key("find", target, song, link), expected);
@@ -166,6 +168,43 @@ fn an_upgrade_looks_for_what_older_rules_found_again() {
     assert_eq!(look("Song 2"), found("https://www.deezer.com/track/2"));
     assert_eq!(asked(&web), 1);
     assert_eq!(look("Song 2"), found("https://www.deezer.com/track/2"));
+    assert_eq!(asked(&web), 0);
+}
+
+#[test]
+fn only_on_tidal_is_an_artist_told_apart_by_the_address_of_their_link() {
+    let apple = link_for("https://music.apple.com/us/artist/band/5");
+    let track = link_for("https://www.deezer.com/track/7");
+    let url = apple.as_ref().map(|link| link.url.clone());
+    let artist = Song::of(ItemType::Artist, "Band", "");
+    let linked = Song { url, ..artist.clone() };
+    for (target, wanted, link, kept) in [
+        (Service::Deezer, &artist, &apple, &artist),
+        (Service::Tidal, &artist, &apple, &linked),
+        (Service::Tidal, &song("Song"), &track, &song("Song")),
+    ] {
+        let paper = Paper::saying(&json!([[key("find", Some(target), kept, link.as_ref()), "https://found"]]).to_string());
+        let web = Replay::answering(0, |_| Err(Trouble::Network));
+        let matcher = matcher(&web).remembering(Some(paper), 0);
+        assert_eq!(web.run(matcher.lookup(target, wanted, None, link.as_ref())).found, found("https://found"), "{target:?}");
+        assert_eq!(asked(&web), 0);
+    }
+}
+
+#[test]
+fn a_store_thats_down_isnt_asked_again_at_once() {
+    let web =
+        Replay::answering(
+            0,
+            |request| {
+                if request.url.contains("itunes.apple.com") { answer(503, "", &[]) } else { json(&json!({"data": []})) }
+            },
+        );
+    let matcher = matcher(&web).remembering(None, 60_000);
+    let look = || web.run(matcher.lookup(Service::YoutubeMusic, &song("Song"), None, None));
+    assert_eq!(look().found, Match::Failed);
+    assert!(asked(&web) > 0);
+    assert_eq!(look().found, Match::Failed);
     assert_eq!(asked(&web), 0);
 }
 
@@ -216,6 +255,9 @@ fn a_queue_plays_what_it_finds_in_order_and_says_how_far_it_is() {
     let url = "https://www.youtube.com/watch?v=4NRXx6U8ABQ".to_string();
     assert_eq!(queue, Some(Queue { url, songs: vec![songs[2].clone()] }));
     assert_eq!(web.run(matcher(&web).youtube_queue(Service::Youtube, &songs[1..2], |_| ())), None);
+    // An album has no video of its own to play.
+    let album = Song { item: ItemType::Album, ..songs[0].clone() };
+    assert_eq!(web.run(matcher(&web).youtube_queue(Service::Youtube, &[album], |_| ())), None);
 }
 
 #[test]
@@ -244,6 +286,11 @@ fn a_queue_plays_what_the_song_was_opened_with() {
     // One found for now is looked for again, and plays when nothing answers.
     assert_eq!(play("For now").as_deref(), Some("https://music.youtube.com/watch?v=4NRXx6U8ABQ"));
     assert!(asked(&web) > 1);
+}
+
+#[test]
+fn a_guide_reads_kana_with_no_dictionary() {
+    assert_eq!(NoOne.japanese("さくら"), "sakura");
 }
 
 /// Whoever asks may be on any thread, so what they're given to wait for must go between them.

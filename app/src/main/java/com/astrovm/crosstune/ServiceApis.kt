@@ -43,8 +43,9 @@ internal class ServiceApis(
     }
 
     /** [get]'s answer as the object it should be; anything else, e.g. an error page, is no answer. */
-    private suspend fun getObject(url: HttpUrl, headers: Map<String, String> = emptyMap()): JSONObject =
-        get(url, headers) as? JSONObject ?: throw JSONException("Not an object")
+    private suspend fun getObject(url: HttpUrl, headers: Map<String, String> = emptyMap()): JSONObject = onlyObject(get(url, headers))
+
+    private fun onlyObject(answer: Any): JSONObject = answer as? JSONObject ?: throw JSONException("Not an object")
 
     /** A service turned a request down, e.g. with a key it no longer takes. */
     class ServiceException(val code: Int) : IOException("Service answered $code")
@@ -125,9 +126,9 @@ internal class ServiceApis(
         }
     }
 
-    /** What SoundCloud finds for [query] among its "tracks", "albums" or "users". */
+    /** What SoundCloud finds for [query] among its "tracks", "albums" or "users". A page instead isn't an answer that it finds none. */
     suspend fun soundCloudSearch(kind: String, query: String): List<JSONObject> =
-        (soundCloud("search/$kind", mapOf("q" to query, "limit" to "10")) as? JSONObject)?.optJSONArray("collection").objects()
+        onlyObject(soundCloud("search/$kind", mapOf("q" to query, "limit" to "10"))).optJSONArray("collection").objects()
 
     /** What the SoundCloud link [url] is, a track, a set or an account, as SoundCloud's API answers. */
     suspend fun soundCloudItem(url: String): JSONObject? = soundCloud("resolve", mapOf("url" to url)) as? JSONObject

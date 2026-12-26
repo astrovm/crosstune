@@ -164,8 +164,8 @@ impl Judge<'_> {
     pub(super) fn is_by_the_artist(&self, row: &Row) -> bool {
         let is_known = |name: &str| self.names.wanted.shares_lead(name, self.names.whole_credit.as_deref(), self.asked.length, row.length);
         let credit = row.artist();
-        let mut gaps = credit.char_indices().filter(|(_, letter)| is_blank(*letter));
-        is_known(credit) || gaps.any(|(at, gap)| is_known(&credit[..at]) && is_known(&credit[at + gap.len_utf8()..]))
+        let mut halves = credit.match_indices(is_blank).map(|(at, _)| credit.split_at(at));
+        is_known(credit) || halves.any(|(one, other)| is_known(one) && is_known(other))
     }
 
     /// As long as the song, or one of its editions, give or take what another release of it adds; true when either isn't known.
@@ -301,5 +301,67 @@ impl Judge<'_> {
 
     pub(super) fn is_named_as_part(&self, part: &super::recordings::NumberedPart) -> bool {
         self.names.titles.iter().any(|title| is_same_part(numbered_part_before_notes(title).as_ref(), Some(part)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::rows::tests::row;
+    use super::super::tests::NoOne;
+    use super::*;
+
+    /// What a judge of "Short Hair" by Band says.
+    fn judged<T>(names: Names, say: impl Fn(Judge<'_>) -> T) -> T {
+        let song = Song::new("Short Hair", "Band");
+        let of = |text: &str| vec![text.to_string()];
+        let names = Names { titles: of("Short Hair"), artists: of("Band"), requested_title: song.title.clone(), ..names }.read();
+        say(Judge { asked: &Asked::of(&song, &NoOne), names: &names })
+    }
+
+    #[test]
+    fn the_japanese_title_is_read_once_its_asked_for() {
+        let names = Names { japanese_title: Some("あい".to_string()), ..Names::default() };
+        assert_eq!(names.romanized(&NoOne), Some("ai"));
+        assert_eq!(Names::default().romanized(&NoOne), None);
+    }
+
+    #[test]
+    fn a_credit_can_be_two_known_names() {
+        let is_it = |credit: &str| {
+            judged(Names::default(), |judge| {
+                let names = Names { artists: vec!["Band".to_string(), "樂團".to_string()], ..judge.names.clone() }.read();
+                Judge { names: &names, ..judge }.is_by_the_artist(&row("Short Hair", credit, None))
+            })
+        };
+        assert!(is_it("Band 樂團") && is_it("Band　樂團") && is_it("樂團"));
+        assert!(!is_it("Band Other") && !is_it("Other 樂團"));
+    }
+
+    #[test]
+    fn a_part_the_song_isnt_is_another_take() {
+        judged(Names::default(), |judge| {
+            assert!(judge.is_a_different_take(&row("Short Hair Pt. 2", "Band", None)));
+            assert!(judge.is_a_different_take(&row("Short Hair (Karaoke)", "Band", None)));
+            assert!(!judge.is_a_different_take(&row("Short Hair", "Band", None)));
+        });
+    }
+
+    #[test]
+    fn a_dash_can_introduce_a_title_that_starts_as_a_take_does() {
+        judged(Names::default(), |judge| {
+            assert_eq!(judge.takes_of_a_video("Band - Short Hair"), BTreeSet::new());
+            assert_eq!(judge.takes_of_a_video("Band - Short Hair (Live)"), BTreeSet::from([Take::Live]));
+            assert!(!judge.takes_of_a_video("Other - Short Version").is_empty());
+        });
+    }
+
+    #[test]
+    fn a_name_in_another_script_has_a_letter_the_app_reads() {
+        judged(Names { lengths: vec![200_000], ..Names::default() }, |judge| {
+            let is_it = |name| judge.is_a_song_in_another_script(&row(name, "Band", Some(201_000)));
+            assert!(is_it("髪"));
+            assert!(!is_it("𠮷") && !is_it("Other") && !is_it("…"));
+            assert!(!judge.is_a_song_in_another_script(&row("髪", "Band", Some(210_000))));
+        });
     }
 }
