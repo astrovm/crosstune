@@ -61,7 +61,10 @@ internal object SyncedLyrics {
     private val netEaseWord = phoneRegex("""\((\d+),\d+,\d+\)""")
 
     /** "[offset:+500]": how many milliseconds sooner every line comes, or later when it's less than none. */
-    private val offsetTag = phoneRegex("""^\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE, RegexOption.MULTILINE)
+    private val offsetTag = phoneRegex("""\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
+
+    /** Whether [line] says when it's sung. */
+    fun isTimed(line: String): Boolean = stamp.matchesAt(line, 0)
 
     /** Whether [words] are no more than a song could have. */
     fun couldBeSung(words: String): Boolean = words.length <= MAX_SUNG && words.lineSequence().drop(MAX_LINES).none()
@@ -76,7 +79,7 @@ internal object SyncedLyrics {
      * song is no song's, and has no lines.
      */
     fun parse(lrc: String): List<LyricLine> {
-        val offset = offsetTag.find(lrc)?.let { it.groupValues[1].let(::millis) } ?: 0L
+        val offset = lrc.lineSequence().firstNotNullOfOrNull { offsetTag.matchAt(it, 0) }?.let { millis(it.groupValues[1]) } ?: 0L
         var sung = 0L
         var lines = 0
         return lrc.lineSequence().asIterable().flatMap { raw ->

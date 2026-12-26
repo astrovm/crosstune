@@ -2110,6 +2110,26 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun moreLinesThanAnySongHasAreNoSongs() {
+        fun read(kind: String, sheet: String): Lyrics {
+            fake.handler = { request ->
+                when (request.url.encodedPath) {
+                    "/api/search/get" -> FakeSpotify.html(request, """{"result":{"songs":[{"id":2,"name":"Hatsukoi","artists":[{"name":"Hiroko Mita"}]}]}}""")
+                    "/api/song/lyric" -> FakeSpotify.html(request, """{"$kind":{"lyric":${quote(sheet)}}}""")
+                    else -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")
+                }
+            }
+            return found(hatsukoi)
+        }
+        for ((kind, line) in listOf("lrc" to "Fly on", "lrc" to "[00:01.00]Fly on", "yrc" to "[1000,900](1000,900,0)Fly on")) {
+            assertEquals(line, 10_000, (read(kind, List(10_000) { line }.joinToString("\n")) as Lyrics.Found).words.lines().size)
+            assertEquals(line, Lyrics.None, read(kind, List(10_001) { line }.joinToString("\n")))
+        }
+        // Nor is a line sung that often, whose times aren't words either.
+        assertEquals(Lyrics.None, read("lrc", "[00:01.00]".repeat(10_001) + "Fly on"))
+    }
+
+    @Test
     fun aClosingCreditNeedsNoSpaceBeforeItsColonAndATimeIsStillSung() {
         val netEase = { _: String -> """{"result":{"songs":[{"id":2,"name":"Hatsukoi","artists":[{"name":"Hiroko Mita"}]}]}}""" }
         val sung = "五月雨は緑色"

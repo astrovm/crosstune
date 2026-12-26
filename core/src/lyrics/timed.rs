@@ -40,6 +40,11 @@ pub(super) fn lines_of(text: &str) -> impl Iterator<Item = &str> + Clone {
     text.split("\r\n").flat_map(|part| part.split(['\n', '\r']))
 }
 
+/// Whether a line says when it's sung.
+pub(super) fn is_timed(line: &str) -> bool {
+    STAMP.starts(line).is_some()
+}
+
 /// Whether `words` are no more than a song could have.
 pub(super) fn could_be_sung(words: &str) -> bool {
     words.encode_utf16().count() as u64 <= MAX_SUNG && lines_of(words).nth(MAX_LINES).is_none()

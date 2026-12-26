@@ -2,7 +2,7 @@
 
 use super::gbk_mistake::is_misread;
 use super::spelling::{TOO_MANY_MARKS, with_letters_of};
-use super::timed::{lines_of, parse, parse_word_by_word, with_pauses};
+use super::timed::{could_be_sung, is_timed, lines_of, parse, parse_word_by_word, with_pauses};
 use super::{Found, Line, Lyrics, NETEASE};
 use crate::Song;
 use crate::json::Json as _;
@@ -82,7 +82,8 @@ pub(super) fn read(answer: &Value, song: &Song, length_ms: Option<u64>) -> Lyric
         return Lyrics::Instrumental;
     }
     match word_by_word(&by_word, &lrc, song).or_else(|| line_by_line(&lrc, song)) {
-        Some(found) if !is_misread(&found.words) => Lyrics::Found(Found { length_ms, ..found }),
+        // More words than any song has are no song's.
+        Some(found) if !is_misread(&found.words) && could_be_sung(&found.words) => Lyrics::Found(Found { length_ms, ..found }),
         // A mark such as "[Instrumental]" and nothing sung is an instrumental. Words it keeps garbled are none, so another site's are
         // looked for, even when a mark is among them.
         None if has_instrumental_mark(&lrc, &by_word) => Lyrics::Instrumental,
@@ -112,10 +113,11 @@ fn line_by_line(lrc: &str, song: &Song) -> Option<Found> {
 
 /// The lines sung, without its tags and credits: those with timings, or all when none has one.
 fn written_lines(lrc: &str, song: &Song) -> Vec<Written> {
-    let mut lines: Vec<Written> = parse(lrc).into_iter().map(|line| Written { text: line.text, ms: Some(line.ms) }).collect();
-    if lines.is_empty() {
-        lines = lines_of(lrc).map(|line| Written { text: line.to_string(), ms: None }).collect();
-    }
+    let lines = if lines_of(lrc).any(is_timed) {
+        parse(lrc).into_iter().map(|line| Written { text: line.text, ms: Some(line.ms) }).collect()
+    } else {
+        lines_of(lrc).map(|line| Written { text: line.to_string(), ms: None }).collect()
+    };
     without_extras(lines, song)
 }
 
@@ -314,6 +316,20 @@ fn without_opening_moments(lines: Vec<Line>) -> Vec<Line> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn more_lines_than_any_song_has_are_no_songs() {
+        let read = |kind: &str, sheet: &str| read(&json!({kind: {"lyric": sheet}}), &Song::new("Kite", "Lake Choir"), None);
+        let by_word = "[1000,900](1000,900,0)Fly on\n";
+        for (kind, line) in [("lrc", "Fly on\n"), ("lrc", "[00:01.00]Fly on\n"), ("yrc", by_word)] {
+            let Lyrics::Found(found) = read(kind, line.repeat(10_000).trim_end()) else { panic!("{line}") };
+            assert_eq!(found.words.lines().count(), 10_000, "{line}");
+            assert_eq!(read(kind, line.repeat(10_001).trim_end()), Lyrics::None, "{line}");
+        }
+        // Nor is a line sung that often, whose times aren't words either.
+        assert_eq!(read("lrc", &format!("{}Fly on", "[00:01.00]".repeat(10_001))), Lyrics::None);
+    }
 
     #[test]
     fn a_name_alone_is_a_heading_only_with_credits_or_a_note_under_it() {

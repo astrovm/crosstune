@@ -2100,7 +2100,8 @@ internal class LyricsFinder(
     private fun netEaseRead(lrc: String, yrc: String, song: MusicMetadata, recordingMs: Long?): Lyrics {
         val words = netEaseWordByWord(yrc, lrc, song) ?: netEaseWords(lrc, song)
         return when {
-            words != null && !readAsGbk(words.words) -> words.copy(lengthMs = recordingMs)
+            // More words than any song has are no song's.
+            words != null && !readAsGbk(words.words) && SyncedLyrics.couldBeSung(words.words) -> words.copy(lengthMs = recordingMs)
             words == null && hasInstrumentalMark(lrc, yrc) -> Lyrics.Instrumental
             else -> Lyrics.None
         }
@@ -2123,8 +2124,7 @@ internal class LyricsFinder(
 
     /** The lines of NetEase's [lrc] sung, without its tags and credits: those with timings, or all when none has one. */
     private fun netEaseLines(lrc: String, song: MusicMetadata): List<NetEaseLine> {
-        val stamped = SyncedLyrics.parse(lrc)
-        val lines = if (stamped.isNotEmpty()) stamped.map { NetEaseLine(it.text, it.timeMs) } else lrc.lines().map { NetEaseLine(it) }
+        val lines = if (lrc.lineSequence().any(SyncedLyrics::isTimed)) SyncedLyrics.parse(lrc).map { NetEaseLine(it.text, it.timeMs) } else lrc.lines().map { NetEaseLine(it) }
         return lines.withoutNetEaseExtras(song) { it.text }
     }
 
