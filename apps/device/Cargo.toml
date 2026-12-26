@@ -1,0 +1,38 @@
+[package]
+name = "crosstune-device"
+version = "0.0.0"
+description = "What the Crosstune desktop app asks of the computer: what plays, the microphone and a text's language"
+license = "GPL-3.0-only"
+repository = "https://github.com/astrovm/crosstune"
+edition = "2024"
+publish = false
+
+[dependencies]
+async-io = "2.7.0"
+cpal = "0.18.2"
+futures-channel = "0.3.34"
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+whatlang = "0.18.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "6.8.0", default-features = false, features = ["default-rt", "proxy"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSRunningApplication", "libc"] }
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat", "block2"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSArray", "NSEnumerator", "NSError", "NSString", "libc", "objc2-core-services"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Foundation", "Foundation_Collections", "Media_Control", "Win32_System_Com", "Win32_UI_Shell"] }
+
+# The player its test makes up.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62.2", features = ["Media", "Media_Playback"] }
+
+[lints.rust]
+warnings = "deny"
+
+[lints.clippy]
+all = "deny"
