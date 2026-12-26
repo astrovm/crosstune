@@ -7,7 +7,7 @@
 // --load-extension. The sound is muted. SHOTS names a folder for a screenshot of each site as it was left.
 
 import { SITES, waitForAmazon, clickAvailable, noteLine, sitesToTry, songOnTab } from "./site-check.ts";
-import { fitsLength } from "../src/panelview.ts";
+import { fitsLength } from "./node-core.ts";
 import { POSITION_MESSAGE, sameRecording } from "../src/song.ts";
 import { chromium } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";

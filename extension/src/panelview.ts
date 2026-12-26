@@ -2,14 +2,6 @@
 
 import type { Outcome } from "./core.ts";
 
-/** Two lengths this close are one recording's, as a site and its player may say it a little differently. */
-const SAME_LENGTH_MS = 3_000;
-
-/** Whether two lengths can be one recording's. One that isn't known can be any. */
-export function fitsLength(a: number | undefined, b: number | undefined): boolean {
-  return a === undefined || b === undefined || Math.abs(a - b) <= SAME_LENGTH_MS;
-}
-
 export type View = "access" | "noSong" | "offline" | "loading" | Outcome;
 
 export interface ViewInput {

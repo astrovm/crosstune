@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Song, canMatch, coreInNode, linkOf, redirected, serviceOf, services, translatedInto, type Playing } from "../scripts/node-core.ts";
+import { Song, canMatch, coreInNode, fitsLength, linkOf, redirected, serviceOf, services, translatedInto, type Playing } from "../scripts/node-core.ts";
 import { Work } from "../src/core.ts";
 import { DEFAULTS } from "../src/settings.ts";
 import { GOOGLE, LRCLIB, PLAYING, settled, sheetOf, web } from "./support.ts";
@@ -50,6 +50,16 @@ test("a page's song is named as each site writes it, and anything else is no son
     ["www.youtube.com", "A New Approach To An Ancient Linux Terminal Problem", "Brodie Robertson"],
     ["open.spotify.com", "Advertisement", ""], ["open.spotify.com", "  ", "Band"], ["open.spotify.com", "Song", "Various Artists"],
   ] as const) assert.equal(named(host, title, artist), undefined, title);
+});
+
+test("lengths within three seconds are one recording, or there's no telling they aren't", () => {
+  assert.equal(fitsLength(100_000, 103_000), true);
+  assert.equal(fitsLength(100_000, 103_001), false);
+  assert.equal(fitsLength(103_001, 100_000), false);
+  assert.equal(fitsLength(undefined, 103_001), true);
+  assert.equal(fitsLength(100_000, undefined), true);
+  // A stream that never ends.
+  assert.equal(fitsLength(100_000, Infinity), false);
 });
 
 test("words are found, fitted to the recording, and lit where the song is", async (t) => {

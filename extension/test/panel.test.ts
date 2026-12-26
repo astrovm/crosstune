@@ -114,6 +114,8 @@ async function open(t: TestContext, web: Web, { access = true, layers = {}, lang
   const words = node("words");
   const panel = {
     node, words, clocks, browser,
+    /** The song it plays unless told otherwise. */
+    title: `Song ${opened}`,
     lines: () => words.children.map(({ textContent }) => textContent),
     /** The line lit. */
     lit: () => words.children.find(({ classes }) => classes.has("now"))?.textContent,
@@ -229,6 +231,20 @@ test("only songs are shown and looked for, the one playing first", async (t) => 
   assert.deepEqual(known.asked, []);
   panel.play({ lengthMs: 200_000 }, { playing: false });
   await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+});
+
+test("an album that comes late can name another song, whose words are looked for then", async (t) => {
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: WORDS }) });
+  const panel = await open(t, known);
+  const title = `Band - ${panel.title}`;
+  const uploaded = { host: "soundcloud.com", title, artist: "Someone", album: "", lengthMs: 200_000 };
+  panel.play(uploaded);
+  await panel.shows(() => assert.deepEqual([panel.node("title").textContent, panel.lines()], [panel.title, LINES]));
+  const isAsked = () => known.asked.some(({ url }) => url.startsWith(LRCLIB) && url.includes("Someone"));
+  assert.equal(isAsked(), false);
+  // With an album it's a release, named as it is.
+  panel.play({ ...uploaded, album: "Album" });
+  await panel.shows(() => assert.deepEqual([panel.node("title").textContent, isAsked()], [title, true]));
 });
 
 test("a length that comes late times the words, with no word lost meanwhile", async (t) => {

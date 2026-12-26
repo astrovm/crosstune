@@ -68,6 +68,14 @@ const TIMED_BY: &str = ", timed by ";
 
 /// How far apart two copies of the same take of a song may be in length.
 const SAME_LENGTH_MS: u64 = 3_000;
+
+/// Whether two lengths can be one recording's, as a site and its player may say it a little differently. One that isn't known can
+/// be any's.
+#[must_use]
+pub fn is_same_length(one: Option<u64>, other: Option<u64>) -> bool {
+    one.zip(other).is_none_or(|(one, other)| one.abs_diff(other) <= SAME_LENGTH_MS)
+}
+
 /// How many songs' words are kept, as each is big.
 const MOST_KEPT: usize = 300;
 
@@ -156,7 +164,7 @@ impl Found {
     /// Whether they're timed for a recording as long as this, or there's no telling they aren't.
     #[must_use]
     pub fn is_timed_for(&self, length_ms: Option<u64>) -> bool {
-        self.length_ms.zip(length_ms).is_none_or(|(timed, playing)| timed.abs_diff(playing) <= SAME_LENGTH_MS)
+        is_same_length(self.length_ms, length_ms)
     }
 
     /// Whether they're the words of the song a cover covers, it having none of its own.

@@ -7,7 +7,7 @@ use crosstune_core::finder::{Device, Finder};
 use crosstune_core::languages::target_for;
 use crosstune_core::latin::is_korean;
 use crosstune_core::links::{link_for, service_for};
-use crosstune_core::lyrics::{Clock, Lyrics};
+use crosstune_core::lyrics::{Clock, Lyrics, is_same_length};
 use crosstune_core::matcher;
 use crosstune_core::players::page_song;
 use crosstune_core::services::{ItemType, Service};
@@ -128,6 +128,17 @@ pub fn translated_into(reader: &str) -> String {
     target_for(reader)
 }
 
+fn whole(ms: f64) -> u64 {
+    ms.max(0.) as u64
+}
+
+/// Whether two lengths can be one recording's. One that isn't known can be any's.
+#[wasm_bindgen(js_name = fitsLength)]
+#[must_use]
+pub fn fits_length(one: Option<f64>, other: Option<f64>) -> bool {
+    is_same_length(one.map(whole), other.map(whole))
+}
+
 /// A song a page plays.
 #[wasm_bindgen]
 pub struct Song(Named);
@@ -140,7 +151,7 @@ impl Song {
         let song = page_song(service_for(&site), &playing.title(), &playing.artist(), &playing.album())?;
         // The very video that plays, whose own words are timed for it.
         let url = playing.video_id().map(|id| format!("{site}watch?v={id}"));
-        Some(Self(Named { url, length_ms: playing.length_ms().map(|ms| ms.max(0.) as u64), ..song }))
+        Some(Self(Named { url, length_ms: playing.length_ms().map(whole), ..song }))
     }
 
     #[wasm_bindgen(getter)]
@@ -204,8 +215,7 @@ impl Look {
     /// The words as they're shown for a recording this long, with no lines when there are none.
     #[must_use]
     pub fn sheet(&self, length_ms: Option<f64>) -> Sheet {
-        let length_ms = length_ms.map(|ms| ms.max(0.) as u64);
-        Sheet(if let Lyrics::Found(found) = &self.lyrics { sheet::Sheet::of(found, length_ms) } else { sheet::Sheet::default() })
+        Sheet(if let Lyrics::Found(found) = &self.lyrics { sheet::Sheet::of(found, length_ms.map(whole)) } else { sheet::Sheet::default() })
     }
 }
 

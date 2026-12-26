@@ -5,9 +5,9 @@
 // turns that on, and never when they're in the language they'd go into. The shared core finds the words
 // and says which line is sung; this page tells it what plays, and draws.
 
-import { Song, Work, load, theCore, translatedInto, type Line, type Look, type Sheet } from "./core.ts";
+import { Song, Work, fitsLength, load, theCore, translatedInto, type Line, type Look, type Sheet } from "./core.ts";
 import { host, type Layers } from "./host.ts";
-import { fitsLength, viewOf, type View } from "./panelview.ts";
+import { viewOf, type View } from "./panelview.ts";
 import { currentSong, sameRecording, type PlayerPosition, type TabSong } from "./song.ts";
 
 const POSITION_MS = 300;
@@ -312,12 +312,18 @@ function retry(): void {
   if (song !== null && (found?.outcome !== "words" || found.isFallback || cannotFollow())) void look(song);
 }
 
+/** Whether two reports are of one song. An album that comes later can change which song a title names. */
+function isSameSong(one: TabSong, other: TabSong): boolean {
+  const [before, after] = [Song.of(one), Song.of(other)];
+  return sameRecording(one, other) && before?.title === after?.title && before?.artist === after?.artist;
+}
+
 async function readSong(): Promise<void> {
   // What isn't a song, such as a talk, goes no further.
   const next = currentSong((await host.songs()).filter((playing) => Song.of(playing) !== undefined));
   const previous = song;
   song = next;
-  if (next === null || previous === null || !sameRecording(previous, next)) {
+  if (next === null || previous === null || !isSameSong(previous, next)) {
     looking?.end();
     looking = undefined;
     found = undefined;

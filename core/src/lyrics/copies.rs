@@ -2,7 +2,7 @@
 
 use super::recording::is_same_album;
 use super::timed::{could_be_sung, lines_of, parse, usable, with_pauses};
-use super::{Line, SAME_LENGTH_MS};
+use super::{Line, is_same_length};
 use crate::Song;
 use crate::names::{
     album_of_instrumentals, artist_names, artists, bare_title, lead_inside, same, same_artist, same_version, says_another_version,
@@ -118,7 +118,7 @@ impl Copy {
             return false;
         }
         let is_named = same(&self.title, &song.title) || is_album && self.adds_instrumental_tag_to(&song.title);
-        is_named && self.length_ms().zip(song.length_ms).is_none_or(|(copy, playing)| copy.abs_diff(playing) <= SAME_LENGTH_MS)
+        is_named && is_same_length(self.length_ms(), song.length_ms)
     }
 
     /// Whether its album is the song's album of instrumentals.
