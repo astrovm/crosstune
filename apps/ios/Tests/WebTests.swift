@@ -61,15 +61,19 @@ final class WebTests: XCTestCase {
   }
 
   func testAnAnswerIsLeftAsSoonAsItsTooLong() async throws {
-    MadeUpWeb.answer([page: .init(body: Data(count: 100_000), ends: false)])
+    let endless = "https://example.com/endless"
+    // Kept to the end, as the app's is: one that's gone would leave its answers too.
+    let web = Web.madeUp()
+    defer { withExtendedLifetime(web) {} }
+    MadeUpWeb.answer([endless: .init(body: Data(count: 100_000), ends: false)])
     let start = ContinuousClock.now
     do {
-      let (_, body) = try await Web.madeUp().answer(to: URLRequest(url: XCTUnwrap(URL(string: page))), most: 1_000) { _ in true }
+      let (_, body) = try await web.answer(to: URLRequest(url: XCTUnwrap(URL(string: endless))), most: 1_000) { _ in true }
       XCTFail("answered \(body)")
     } catch {
       XCTAssertEqual((error as? URLError)?.code, .dataLengthExceedsMaximum)
     }
     XCTAssertLessThan(start.duration(to: .now), .seconds(10))
-    await until("the rest is waited for no longer") { MadeUpWeb.stopped > 0 }
+    await until("the rest is waited for no longer") { MadeUpWeb.stopped.contains(endless) }
   }
 }

@@ -26,7 +26,7 @@ final class MadeUpWeb: URLProtocol {
     var answers: [String: Answer] = [:]
     var asked: [URLRequest] = []
     var posted: String?
-    var stopped = 0
+    var stopped: Set<String> = []
   }
 
   private static let web = OSAllocatedUnfairLock(initialState: Known())
@@ -34,12 +34,15 @@ final class MadeUpWeb: URLProtocol {
   static func answer(_ answers: [String: Answer]) { web.withLock { $0 = Known(answers: answers) } }
   static var asked: [URLRequest] { web.withLock { $0.asked } }
   static var posted: String? { web.withLock { $0.posted } }
-  /// How many answers were waited for no longer, whole or not.
-  static var stopped: Int { web.withLock { $0.stopped } }
+  /// The addresses whose answer is waited for no longer, whole or not.
+  static var stopped: Set<String> { web.withLock { $0.stopped } }
 
   override class func canInit(with request: URLRequest) -> Bool { ["http", "https"].contains(request.url?.scheme) }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-  override func stopLoading() { Self.web.withLock { $0.stopped += 1 } }
+  override func stopLoading() {
+    let address = request.url?.absoluteString ?? ""
+    Self.web.withLock { _ = $0.stopped.insert(address) }
+  }
 
   override func startLoading() {
     let request = request
