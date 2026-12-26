@@ -22,10 +22,9 @@ pub async fn newer(outside: &dyn Outside, shelf: &dyn Shelf, installed: &str) ->
     let newest = match kept {
         Some(looked) if now.checked_sub(looked.at_ms).is_some_and(|gone| gone < DAY_MS) => looked.newest,
         kept => {
-            // Offline nobody was asked, so the next start does.
-            let answer = outside.send(Request::get(TAGS).with("Accept", "application/vnd.github+json")).await.ok()?;
-            // Turned away, it isn't asked again before a day either.
-            let newest = newest_in(&answer).unwrap_or_else(|| kept.and_then(|looked| looked.newest));
+            let answer = outside.send(Request::get(TAGS).with("Accept", "application/vnd.github+json")).await;
+            // With no answer it isn't asked again before a day either, as it may have been reached all the same.
+            let newest = answer.ok().and_then(|answer| newest_in(&answer)).unwrap_or_else(|| kept.and_then(|looked| looked.newest));
             let _ = serde_json::to_string(&Looked { at_ms: now, newest: newest.clone() }).map(|text| shelf.write(&text));
             newest
         }
@@ -120,13 +119,17 @@ mod tests {
             // Asked again only the next day.
             assert_eq!(looked(&github(200, OUT), &paper, "0.1.0"), (None, 0), "{body}");
         }
-        let (offline, paper) = (GitHub { says: Err(Trouble::Network), ..github(200, "") }, Paper::default());
+        let unreached = |now: u64| GitHub { says: Err(Trouble::Network), now, ..github(200, "") };
+        let (offline, paper) = (unreached(1_800_000_000_000), Paper::default());
         assert_eq!(looked(&offline, &paper, "0.1.0"), (None, 1));
-        assert_eq!(looked(&github(200, OUT), &paper, "0.1.0"), (Some("0.10.1".to_string()), 1));
+        assert_eq!(looked(&offline, &paper, "0.1.0"), (None, 1));
+        let next_day = GitHub { now: offline.now + 86_400_000, ..github(200, OUT) };
+        assert_eq!(looked(&next_day, &paper, "0.1.0"), (Some("0.10.1".to_string()), 1));
         // What was out the day before still is.
-        let mut busy = github(403, "busy");
-        busy.now += 86_400_000;
-        assert_eq!(looked(&busy, &paper, "0.1.0"), (Some("0.10.1".to_string()), 1));
-        assert_eq!(looked(&busy, &paper, "0.1.0"), (Some("0.10.1".to_string()), 1));
+        for (days, silent) in [(2, github(403, "busy")), (3, unreached(0))] {
+            let silent = GitHub { now: offline.now + days * 86_400_000, ..silent };
+            assert_eq!(looked(&silent, &paper, "0.1.0"), (Some("0.10.1".to_string()), 1), "{days}");
+            assert_eq!(looked(&silent, &paper, "0.1.0"), (Some("0.10.1".to_string()), 1), "{days}");
+        }
     }
 }
