@@ -603,6 +603,8 @@ try {
     assert.equal(await panel.locator("#latin").getAttribute("aria-pressed"), "true");
     assert.deepEqual(await panel.locator("#words .latin").allInnerTexts(), ["gangmul ttara jongibae", "achimi ol ttaekkaji noraehaesseo", "changmunmada deungburi isseo", "bameun ireumeul ijeo"]);
     assert.deepEqual(asked.slice(before), []);
+    // The words are there a moment before the player says where it is.
+    await panel.locator("#words p.now").waitFor();
     await both(panel, "latin");
   });
 
