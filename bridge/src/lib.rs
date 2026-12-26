@@ -1,0 +1,186 @@
+//! The shared core, as an app in Swift calls it.
+
+mod phone;
+#[cfg(test)]
+mod tests;
+mod types;
+mod words;
+
+pub use phone::{Header, Phone, WebAnswer, WebError, WebRequest};
+pub use words::{Lit, Parts, Place, Sheet, is_line_timed};
+
+use crosstune_core::Song;
+use crosstune_core::destination::{Opening, named};
+use crosstune_core::finder::{Device, Finder, Found as Item};
+use crosstune_core::languages::{TRANSLATED_INTO, target_for};
+use crosstune_core::lyrics::{FirstLook, Lyrics};
+use crosstune_core::pages::Failure;
+use crosstune_core::resolver::Resolved;
+use crosstune_core::services::Service;
+use crosstune_core::shazam::{Heard, Listen, Outcome};
+use crosstune_core::shelf::FileShelf;
+use crosstune_core::translation::Translation;
+use futures_util::lock::Mutex;
+use phone::ThisPhone;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+uniffi::setup_scaffolding!();
+
+/// What a text came to.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum Found {
+    Item {
+        item: Box<Resolved>,
+    },
+    /// The songs named like it, the likeliest first.
+    Songs {
+        songs: Vec<Song>,
+    },
+    Problem {
+        failure: Failure,
+    },
+}
+
+/// Finds songs, where they open, and their words.
+#[derive(uniffi::Object)]
+pub struct Crosstune {
+    finder: Arc<Finder>,
+}
+
+#[uniffi::export]
+impl Crosstune {
+    /// What it finds is kept in `folder`. `country` is the person's, two letters, or blank when unknown.
+    #[uniffi::constructor]
+    pub fn new(phone: Arc<dyn Phone>, folder: String, country: String, version: String) -> Self {
+        let phone = Arc::new(ThisPhone::new(phone));
+        let folder = PathBuf::from(folder);
+        let device = Device { outside: phone.clone(), linguist: phone, country, version };
+        Self { finder: Arc::new(Finder::new(device, |name| Arc::new(FileShelf::new(&folder, name)))) }
+    }
+
+    /// The item a link is to, or the songs named like anything else.
+    pub async fn find(&self, text: String) -> Found {
+        match self.finder.find(&text).await {
+            Item::Item(item) => Found::Item { item },
+            Item::Songs(songs) => Found::Songs { songs },
+            Item::Problem(failure) => Found::Problem { failure },
+        }
+    }
+
+    /// The address of an item in a service. `before` is what was found there the last time.
+    pub async fn opening(&self, service: Service, item: Resolved, before: Option<Opening>) -> Opening {
+        self.finder.opening(service, &item, before.as_ref()).await
+    }
+
+    /// Where a link to a YouTube video that isn't music leads, or none for anything else.
+    pub async fn other_video(&self, text: String) -> Option<String> {
+        self.finder.other_video(&text).await
+    }
+
+    /// Its cover's address, looked up when nothing says it.
+    pub async fn cover(&self, song: Song) -> Option<String> {
+        self.finder.cover(&song).await
+    }
+
+    /// The first words found. When they aren't final, `retimed` may find better timed ones.
+    pub async fn first_look(&self, song: Song) -> FirstLook {
+        self.finder.lyrics.first_look(&song).await
+    }
+
+    pub async fn retimed(&self, song: Song, lyrics: Lyrics) -> Lyrics {
+        self.finder.lyrics.retimed(&song, lyrics).await
+    }
+
+    /// A song's lines in the language `into`.
+    pub async fn translate(&self, lines: Vec<String>, into: String) -> Translation {
+        self.finder.translate(&lines, &into).await
+    }
+
+    /// A new listen, for one opening of the microphone.
+    pub fn listening(&self) -> Arc<Listening> {
+        Arc::new(Listening { finder: self.finder.clone(), listen: Mutex::default() })
+    }
+}
+
+/// What a listen came to.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum Naming {
+    Named {
+        heard: Box<Heard>,
+    },
+    /// Nobody knows a song like it.
+    Nothing,
+    Offline,
+    Unavailable,
+}
+
+/// One listen, from the microphone's opening to a song's name.
+#[derive(uniffi::Object)]
+pub struct Listening {
+    finder: Arc<Finder>,
+    listen: Mutex<Listen>,
+}
+
+#[uniffi::export]
+impl Listening {
+    /// What there is to say with all the `sound` so far, or none when more of it may tell. It's 16,000 samples a second, each
+    /// two bytes, the low one first. `is_over` when no more will come.
+    pub async fn hear(&self, sound: Vec<u8>, is_over: bool) -> Option<Naming> {
+        let sound: Vec<i16> = sound.as_chunks().0.iter().map(|sample| i16::from_le_bytes(*sample)).collect();
+        let outcome = self.listen.lock().await.hear(&self.finder.shazam, &sound, is_over).await?;
+        Some(match outcome {
+            Outcome::Named(heard) => Naming::Named { heard },
+            Outcome::Nothing => Naming::Nothing,
+            Outcome::Offline(_) => Naming::Offline,
+            Outcome::Unavailable => Naming::Unavailable,
+        })
+    }
+}
+
+/// A song known by its name, to find where it opens.
+#[uniffi::export]
+pub fn item_of(song: Song) -> Resolved {
+    named(song)
+}
+
+/// A song with only a name.
+#[uniffi::export]
+pub fn song_named(title: &str, artist: &str) -> Song {
+    Song::new(title, artist)
+}
+
+/// Every service, in the order they're shown.
+#[uniffi::export]
+pub fn services() -> Vec<Service> {
+    Service::ALL.to_vec()
+}
+
+/// A service's name.
+#[uniffi::export]
+pub fn service_label(service: Service) -> String {
+    service.label().to_string()
+}
+
+/// What a service is kept as in the settings.
+#[uniffi::export]
+pub fn service_key(service: Service) -> String {
+    service.key().to_string()
+}
+
+#[uniffi::export]
+pub fn service_from_key(key: &str) -> Option<Service> {
+    Service::from_key(key)
+}
+
+/// The languages words are translated into.
+#[uniffi::export]
+pub fn translated_into() -> Vec<String> {
+    TRANSLATED_INTO.map(str::to_string).to_vec()
+}
+
+/// The one of them for a reader of this language, as "es-AR".
+#[uniffi::export]
+pub fn translated_for(reader: &str) -> String {
+    target_for(reader)
+}

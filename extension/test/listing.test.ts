@@ -1,44 +1,64 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { test } from "node:test";
-import type { Source } from "../src/lyrics.ts";
+import { readdirSync } from "node:fs";
+import { test, type TestContext } from "node:test";
+import { Song, coreInNode } from "../scripts/node-core.ts";
+import { PLAYING, read, web } from "./support.ts";
 
 /**
- * How the stores and the docs name each site the lyrics panel sends a song's title and artist to. A new
- * [Source] needs its name here, or the types don't check, and then in every text below.
+ * How the stores and the docs name each site the lyrics panel sends a song's title and artist to, by where it's
+ * asked. The core decides whom to ask, so the first test below learns it from what the core does.
  */
-const NAMES: Record<Source, readonly string[]> = {
-  lrclib: ["LRCLIB"],
-  youtube_music: ["YouTube Music"],
-  netease: ["NetEase Cloud Music", "网易云音乐", "網易雲音樂"],
-  letras: ["Letras"],
-  genius: ["Genius"],
+const LYRICS: Record<string, readonly string[]> = {
+  "lrclib.net": ["LRCLIB"],
+  "music.youtube.com": ["YouTube Music"],
+  "music.163.com": ["NetEase Cloud Music", "网易云音乐", "網易雲音樂"],
+  "solr.sscdn.co": ["Letras"],
+  "genius.com": ["Genius"],
+  "itunes.apple.com": ["Apple"],
+  "api.deezer.com": ["Deezer"],
 };
 
-const repo = new URL("../../", import.meta.url);
-const read = (path: string): string => readFileSync(new URL(path, repo), "utf8");
-
-/** Where the panel sends a song's lines once translation is turned on (`translation.ts`). */
+/** Where it sends the song's lines once translation is turned on. */
 const TRANSLATORS: Record<string, readonly string[]> = {
-  google: ["Google Translate", "Google Tradutor"],
-  mymemory: ["MyMemory"],
+  "clients5.google.com": ["Google Translate", "Google Tradutor"],
+  "api.mymemory.translated.net": ["MyMemory"],
 };
 
 function namesEverySite(text: string, where: string): void {
-  for (const [source, names] of [...Object.entries(NAMES), ...Object.entries(TRANSLATORS)]) {
-    assert.ok(names.some((name) => text.includes(name)), `${where} doesn't name ${source}`);
+  for (const [site, names] of [...Object.entries(LYRICS), ...Object.entries(TRANSLATORS)]) {
+    assert.ok(names.some((name) => text.includes(name)), `${where} doesn't name ${site}`);
   }
 }
 
+const never = Promise.withResolvers<void>().promise;
+
+/** Who is asked for the song's words when each way of failing in [answers] sends the look on to the next. */
+async function askedFor(t: TestContext, answers: Record<string, object>): Promise<string[]> {
+  const known = web(t, answers);
+  const song = Song.of({ ...PLAYING, title: "Song (feat. Guest)", lengthMs: 200_000 });
+  assert.ok(song);
+  await coreInNode("US").look(song, never);
+  return known.asked.map(({ url }) => new URL(url).host);
+}
+
+test("the sites named are the ones the core asks", async (t) => {
+  const nothing = { response: { sections: [], docs: [] }, result: { songs: [] }, results: [], data: [] };
+  const lyrics = new Set([...await askedFor(t, {}), ...await askedFor(t, { "https://": nothing })]);
+  assert.deepEqual([...lyrics].sort(), Object.keys(LYRICS).sort());
+  const known = web(t);
+  await coreInNode().translate(["Hola"], "en", never);
+  assert.deepEqual([...new Set(known.asked.map(({ url }) => new URL(url).host))].sort(), Object.keys(TRANSLATORS).sort());
+});
+
 test("each store listing names every site the lyrics are looked for on, and translated by", () => {
-  const listing: Record<string, { description: string }> = JSON.parse(read("extension/store/listing.json"));
+  const listing: Record<string, { description: string }> = JSON.parse(read("store/listing.json"));
   assert.equal(Object.keys(listing).length, 16);
   for (const [locale, { description }] of Object.entries(listing)) namesEverySite(description, `listing.json's ${locale}`);
 });
 
 test("the stores' answers, README and every privacy page name them too", () => {
-  namesEverySite(read("extension/store/README.md"), "extension/store/README.md");
-  const readme = read("README.md");
+  namesEverySite(read("store/README.md"), "extension/store/README.md");
+  const readme = read("../README.md");
   const heading = readme.indexOf("\n## Privacy\n");
   assert.ok(heading >= 0, "README has no Privacy section");
   const privacy = readme.slice(heading + 1);
@@ -47,10 +67,10 @@ test("the stores' answers, README and every privacy page name them too", () => {
   // Only that line: a site named further down, in another section, doesn't count.
   const end = privacy.indexOf("\n", extension);
   namesEverySite(privacy.slice(extension, end < 0 ? undefined : end), "README's Privacy");
-  const strings = readdirSync(new URL("site/strings/", repo)).filter((name) => name.endsWith(".json"));
+  const strings = readdirSync(new URL("../../site/strings/", import.meta.url)).filter((name) => name.endsWith(".json"));
   assert.equal(strings.length, 16);
   for (const name of strings) {
-    const body: [string, string][] = JSON.parse(read(`site/strings/${name}`))["privacy_body"];
+    const body: [string, string][] = JSON.parse(read(`../site/strings/${name}`))["privacy_body"];
     // The paragraph on the extension, the only one that names Brave, which no language changes.
     const extension = body.find(([, text]) => /\bBrave\b/.test(text));
     assert.ok(extension, `${name} has no paragraph on the extension`);

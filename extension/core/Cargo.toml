@@ -1,0 +1,39 @@
+[package]
+name = "crosstune-extension"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-only"
+repository = "https://github.com/astrovm/crosstune"
+publish = false
+description = "The shared core, as the browser extension's TypeScript calls it."
+
+[workspace]
+members = ["bindgen"]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+crosstune-core = { path = "../../core" }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+js-sys = "0.3.108"
+wasm-bindgen = "=0.2.131"
+wasm-bindgen-futures = "0.4.81"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+
+# The extension is downloaded, and started again each time the browser wakes it.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
+
+# Only runs while the extension is built.
+[profile.release.package.crosstune-bindgen]
+opt-level = 1

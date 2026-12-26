@@ -62,7 +62,7 @@
   "privacy_link": "Política de privacidade",
   "language_label": "Idioma",
   "privacy_title": "Política de privacidade do Crosstune",
-  "updated": "Última atualização: 14 de dezembro de 2026",
+  "updated": "Última atualização: 26 de dezembro de 2026",
   "short_h2": "Em resumo",
   "short_items": [
     "Sem conta, anúncios ou análises.",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "O Crosstune é um app para Android desenvolvido por astrovm que abre links de música no app que você escolher e mostra a letra do que você toca. Esta página diz o que o app usa e para onde isso vai."
+      "O Crosstune é um app para Android, computador e iPhone desenvolvido por astrovm que abre links de música no app que você escolher e mostra a letra do que você toca. Esta página diz o que o app usa e para onde isso vai."
     ],
     [
       "h2",
@@ -180,11 +180,19 @@
     ],
     [
       "h2",
+      "No computador ou no iPhone"
+    ],
+    [
+      "p",
+      "O Crosstune para computador e o para iPhone leem links, buscam músicas e letras, traduzem versos e reconhecem músicas com os serviços acima, e enviam a eles as mesmas coisas. Eles não têm cifras, cartões de prática, ChatGPT nem relatos de problemas, então nada sai por causa disso. Suas configurações e o que foi encontrado ficam no aparelho. No computador, o app vê qual música toca pelos controles de mídia do sistema, ou no Spotify e no Música em um Mac. No iPhone, ele vê o que o app Música toca, se você permitir. O título e o artista da música vão para os serviços de letras, como acima. Uma vez por dia, o app para computador também pergunta ao GitHub o número da sua versão mais nova."
+    ],
+    [
+      "h2",
       "Extensão para navegador"
     ],
     [
       "p",
-      "A extensão para Chrome, Edge, Brave e Firefox só funciona nos sites de música que ela suporta. Para o Spotify, ela envia título e artista ao ListenBrainz e lê as páginas públicas das músicas no Spotify. Para outros destinos, envia título e artista aos mesmos serviços que o app. Só com o painel de letra aberto ela também os envia para LRCLIB, YouTube Music, NetEase Cloud Music, Letras e Genius. Como o app, para um artista do TIDAL que o Deezer não define, ela envia o endereço do link do artista e o ID do MusicBrainz do artista ao MusicBrainz, e até três ISRCs de gravações ao TIDAL. Com a tradução ligada no painel, as linhas vão para o Google Tradutor ou para o MyMemory. Uma linha que o seu navegador reconhece com certeza no seu idioma não é enviada. Uma linha que ele não reconhece é enviada, mesmo que esteja no seu idioma. As letras latinas são calculadas no seu navegador. As configurações dela ficam no seu navegador, e ela não envia nada ao desenvolvedor."
+      "A extensão para Chrome, Edge, Brave e Firefox só funciona nos sites de música que ela suporta. Para o Spotify, ela envia título e artista ao ListenBrainz e ao MusicBrainz e lê as páginas públicas do Spotify. Para outros destinos, envia título e artista aos mesmos serviços que o app. Só com o painel de letra aberto ela também os envia para LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple e Deezer. Como o app, para um artista do TIDAL que o Deezer não define, ela envia o endereço do link do artista e o ID do MusicBrainz do artista ao MusicBrainz, e até três ISRCs de gravações ao TIDAL. Com a tradução ligada no painel, as linhas vão para o Google Tradutor ou para o MyMemory. Uma linha que o seu navegador reconhece com certeza no seu idioma não é enviada. Uma linha que ele não reconhece é enviada, mesmo que esteja no seu idioma. As letras latinas são calculadas no seu navegador. As configurações dela ficam no seu navegador, e ela não envia nada ao desenvolvedor."
     ],
     [
       "h2",

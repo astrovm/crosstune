@@ -1,0 +1,73 @@
+name: Desktop release
+
+# Packs the desktop app at main's version (apps/desktop/Cargo.toml) and releases it as desktop-<version>. Only by hand: a
+# version that nobody released yet is no reason to. It's never the repository's latest release, which is where the
+# Android app looks for its own updates. The desktop app looks for these tags (apps/desktop/src/updates.rs).
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: What's new, in Markdown
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Every checkout prints Git's hint to name the initial branch. This is what it asks for.
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Is this version new?
+        id: version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("apps/desktop/Cargo.toml", "rb"))["package"]["version"])')
+          if git ls-remote --exit-code --tags origin "refs/tags/desktop-$version" > /dev/null; then
+            echo "::error::desktop-$version went out already: raise the version in apps/desktop/Cargo.toml"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  packages:
+    needs: version
+    uses: ./.github/workflows/desktop-packages.yml
+
+  release:
+    needs: [version, packages]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # the tag and its release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: crosstune-*
+          path: packages
+          merge-multiple: true
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "desktop-$VERSION" packages/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Crosstune for computers $VERSION" --notes "$NOTES" --latest=false

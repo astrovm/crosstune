@@ -7,6 +7,7 @@
   "optionsAccess": { "message": "Crosstune perlu akses ke situs musik untuk membuka link dan menampilkan lirik." },
   "optionsAmazon": { "message": "Tampilkan lirik di Amazon Music" },
   "optionsAllow": { "message": "Izinkan" },
+  "optionsLicenses": { "message": "Lisensi" },
   "lyricsNoSong": { "message": "Putar lagu di situs musik" },
   "lyricsLoading": { "message": "Mencari lirik" },
   "lyricsNone": { "message": "Tidak ada lirik untuk lagu ini" },

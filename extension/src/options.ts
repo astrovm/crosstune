@@ -1,8 +1,8 @@
 // The options page: on or off, and the service links open in.
 
+import { load, services } from "./core.ts";
 import { AMAZON_MATCH, HOST_PERMISSIONS } from "./hosts.ts";
-import { SERVICES, SERVICE_NAMES, isService } from "./services.ts";
-import { loadSettings, saveSettings } from "./settings.ts";
+import { DEFAULTS, loadSettings, saveSettings } from "./settings.ts";
 
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -26,22 +26,16 @@ async function offerAccess(box: string, button: string, origins: string[]): Prom
   access.hidden = await chrome.permissions.contains({ origins });
 }
 
-for (const key of SERVICES) {
-  const option = document.createElement("option");
-  option.value = key;
-  option.textContent = SERVICE_NAMES[key];
-  service.append(option);
-}
-
 async function main(): Promise<void> {
-  const settings = await loadSettings();
+  const [settings] = await Promise.all([loadSettings(), load()]);
+  for (const { id, name } of services()) service.append(new Option(name, id));
   enabled.checked = settings.enabled;
   service.value = settings.service;
+  // One that's no longer offered.
+  if (service.value === "") service.value = DEFAULTS.service;
 
   enabled.addEventListener("change", () => void saveSettings({ enabled: enabled.checked }));
-  service.addEventListener("change", () => {
-    if (isService(service.value)) void saveSettings({ service: service.value });
-  });
+  service.addEventListener("change", () => void saveSettings({ service: service.value }));
 
   await offerAccess("access", "allow", HOST_PERMISSIONS);
   await offerAccess("amazon", "allow-amazon", [AMAZON_MATCH]);

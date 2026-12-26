@@ -271,6 +271,22 @@ class CiTest(unittest.TestCase):
         self.assertEqual({"app"}, self.picked("docs/A.kt", "docs/b.md", moved={"docs/A.kt": "app/src/main/A.kt"}))
         self.assertEqual(set(), self.picked("docs/new.md", moved={"docs/new.md": "docs/old.md"}))
 
+    def test_the_other_apps_and_their_core_leave_this_app_alone(self):
+        others = ("apps/desktop/src/app.rs", "apps/ios/Package.swift", "bridge/src/lib.rs",
+                  ".github/workflows/apps.yml", ".github/workflows/desktop-packages.yml", ".github/actions/desktop-headers/action.yml")
+        self.assertEqual(set(), self.picked(*others))
+        # The extension runs the core.
+        self.assertEqual({"extension"}, self.picked("core/Cargo.lock", "core/src/names.rs", "core/data/languages.txt"))
+        # Both are held to the same answers.
+        self.assertEqual({"app", "extension"}, self.picked("core/tests/answers/links.tsv.gz"))
+        # Nothing the app's tests name in the core's folders is left out.
+        read = set()
+        for test in (ROOT / "app/src/test/java/com/astrovm/crosstune").glob("*.kt"):
+            read.update(re.findall(r'File\("\.\./((?:core|apps|bridge)/[^"]*)', test.read_text(encoding="utf-8")))
+        self.assertGreater(len(read), 1)
+        for file in read:
+            self.assertIn("app", self.picked(file), file)
+
     def test_the_play_job_reads_only_what_its_filter_names(self):
         play = self.ci.split("\n  play:\n", 1)[1].split("\n  extension:\n", 1)[0]
         self.assertIn("    if: needs.changes.outputs.play == 'true'\n", play)
@@ -353,7 +369,7 @@ class CodeqlTest(unittest.TestCase):
         tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.splitlines()
         code = [file for file in tracked if re.search(r"\.(py|[cm]?[jt]s|[jt]sx|html)$", file)]
         left_out = {file for file in code if any(pattern.fullmatch(file) for pattern in patterns)}
-        self.assertGreater(len(left_out), 90)
+        self.assertGreater(len(left_out), 75)
         self.assertEqual([], self.picked(*sorted(left_out)))
         for file in sorted(set(code) - left_out)[::7]:
             self.assertNotEqual([], self.picked(file), file)

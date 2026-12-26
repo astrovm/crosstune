@@ -151,6 +151,14 @@ class LyricsFinderTest {
     private fun onAlbum(answer: String, name: String) = answer.dropLast(1) + ""","albumName":${quote(name)}}"""
 
     @Test
+    fun aCopyWhoseAlbumIsNullSaysNothingOfItsAlbum() {
+        val sung = onAlbum(lasting(timedOnLrclib, 200.0), "Album")
+        val marked = lasting(instrumentalCopy(), 200.0).dropLast(1) + ""","albumName":null}"""
+        respond("[$sung,$marked,$marked]")
+        assertEquals("First\nSecond", heldBack(found(song.copy(lengthMs = 200_000, album = "Album (Instrumentals)"))))
+    }
+
+    @Test
     fun copiesOnAnAlbumOfInstrumentalsAreAnotherRecordings() {
         // An album of instrumentals holds a recording named as the sung one, and as long: its marks say nothing of the song sung.
         val sung = onAlbum(lasting(timedOnLrclib, 200.0), "Album")
@@ -1426,6 +1434,30 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aStoresSongByNoOneIsNotTheOnePlaying() {
+        for (artist in listOf("null", "\" \"", "\"\"")) {
+            japaneseSong(lrclib = { title -> if (title == "初恋") """[${answer("初恋", "三田 寛子", "五月雨は緑色")}]""" else "[]" })
+            val named = fake.handler
+            fake.handler = { request ->
+                if (request.url.encodedPath == "/search") FakeSpotify.html(request, """{"results":[{"trackId":42,"trackName":"Hatsukoi","artistName":$artist}]}""") else named(request)
+            }
+            assertEquals(artist, Lyrics.None, found(hatsukoi))
+            assertFalse(artist, fake.requestedUrls.any { "/lookup" in it })
+        }
+    }
+
+    @Test
+    fun aRecordingItsOwnStoreGivesNoNameHasNoOtherNames() {
+        for (nameless in listOf("""{"trackName":null,"artistName":"三田 寛子"}""", """{"trackName":"初恋","artistName":null}""")) {
+            japaneseSong()
+            val named = fake.handler
+            fake.handler = { request -> if (request.url.encodedPath == "/lookup") FakeSpotify.html(request, """{"results":[$nameless]}""") else named(request) }
+            assertEquals(nameless, Lyrics.None, found(hatsukoi))
+            assertFalse(nameless, fake.requestedUrls.any { "null" in it })
+        }
+    }
+
+    @Test
     fun aRecordingLrclibMarksInstrumentalUnderItsOwnNamesIsMarked() {
         // The store's own names are this very recording's, so their marks are as good as under the names given.
         japaneseSong(lrclib = { title -> if (title == "初恋") "[${instrumentalCopy("初恋", "三田 寛子")},${instrumentalCopy("初恋", "三田 寛子")}]" else "[]" })
@@ -1538,6 +1570,19 @@ class LyricsFinderTest {
     private val recasedLines = "We walk with Mira through the night\nWe wait by the river until dawn"
 
     /** NetEase has the song, as [lyric] says; elsewhere [others] answers. */
+    @Test
+    fun wordsNetEaseAnswersWithNullAreNoWords() {
+        onNetEase("""{"lrc":{"lyric":null},"yrc":{"lyric":null}}""") { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""") }
+        assertNull(words(song))
+    }
+
+    @Test
+    fun aNetEaseLineTimedPastWhatANumberHoldsIsLeftOut() {
+        val lines = listOf("[99999999999999999999,2000](0,500,0)Lost", "[1000,2000](1000,500,0)First (1500,500,0)line", "[4000,2000](99999999999999999999,500,0)Lost too")
+        onNetEase("""{"yrc":{"lyric":${quote(lines.joinToString("\n"))}}}""") { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""") }
+        assertEquals("First line", words(song))
+    }
+
     private fun onNetEase(lyric: String, others: (Request) -> Response) {
         fake.handler = { request ->
             when {
@@ -3607,6 +3652,15 @@ class LyricsFinderTest {
     /** YouTube Music's lyrics page: [lines] as text to start time, or untimed where the time is null. */
     /** Requests made, besides the NetEase ones asked for words timed word by word. */
     private fun askedBesidesNetEase() = fake.requestedUrls.count { !it.startsWith("https://music.163.com/") }
+
+    @Test
+    fun aLineYouTubeMusicAnswersWithNullIsBlank() {
+        val page = youTubeMusicPage("First line" to 1_000L, "null" to 3_000L, "Second line" to 9_000L).replace("\"null\"", "null")
+        everywhere("[]", page)
+        val found = runBlocking { withYouTubeMusic().lyricsOf(song) } as Lyrics.Found
+        assertEquals("First line\nSecond line", found.words)
+        assertEquals(listOf(LyricLine(1_000, "First line"), LyricLine(3_000, ""), LyricLine(9_000, "Second line")), found.lines)
+    }
 
     private fun youTubeMusicPage(vararg lines: Pair<String, Long?>): String {
         val data = lines.joinToString(",") { (text, start) ->

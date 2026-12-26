@@ -1,0 +1,359 @@
+//! The shared core, as the browser extension's TypeScript calls it.
+
+mod outside;
+
+use crosstune_core::destination;
+use crosstune_core::finder::{Device, Finder};
+use crosstune_core::languages::target_for;
+use crosstune_core::latin::is_korean;
+use crosstune_core::links::{link_for, service_for};
+use crosstune_core::lyrics::{Clock, Lyrics};
+use crosstune_core::matcher;
+use crosstune_core::players::page_song;
+use crosstune_core::services::{ItemType, Service};
+use crosstune_core::translation::Translation;
+use crosstune_core::{Song as Named, sheet};
+use futures_util::future::{Either, select};
+use js_sys::Promise;
+use outside::{Asker, Browser, Drawer};
+use std::pin::pin;
+use std::sync::Arc;
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::JsFuture;
+
+#[wasm_bindgen(typescript_custom_section)]
+const PLAYING: &str = r#"
+/** What a music site's page says it plays. */
+export interface Playing {
+  host: string;
+  title: string;
+  artist: string;
+  album: string;
+  /** The video playing, on YouTube's two sites. */
+  videoId?: string;
+  /** How long it lasts, when the page's player says. */
+  lengthMs?: number;
+}
+"#;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "Playing")]
+    pub type Playing;
+    #[wasm_bindgen(method, getter)]
+    fn host(this: &Playing) -> String;
+    #[wasm_bindgen(method, getter)]
+    fn title(this: &Playing) -> String;
+    #[wasm_bindgen(method, getter)]
+    fn artist(this: &Playing) -> String;
+    #[wasm_bindgen(method, getter)]
+    fn album(this: &Playing) -> String;
+    #[wasm_bindgen(method, getter, js_name = videoId)]
+    fn video_id(this: &Playing) -> Option<String>;
+    #[wasm_bindgen(method, getter, js_name = lengthMs)]
+    fn length_ms(this: &Playing) -> Option<f64>;
+}
+
+/// A service links can open in.
+#[wasm_bindgen(getter_with_clone)]
+pub struct ServiceOption {
+    /// What the options keep it as: "youtubemusic".
+    #[wasm_bindgen(readonly)]
+    pub id: String,
+    #[wasm_bindgen(readonly)]
+    pub name: String,
+}
+
+/// The services the extension may ask, so links can open in them. The other four would need the browser to allow more sites.
+const OFFERED: [Service; 8] = [
+    Service::Spotify,
+    Service::YoutubeMusic,
+    Service::Youtube,
+    Service::AppleMusic,
+    Service::Deezer,
+    Service::Tidal,
+    Service::Soundcloud,
+    Service::AmazonMusic,
+];
+
+fn id(service: Service) -> String {
+    service.key().replace('_', "").to_lowercase()
+}
+
+#[wasm_bindgen]
+#[must_use]
+pub fn services() -> Vec<ServiceOption> {
+    OFFERED.iter().map(|&service| ServiceOption { id: id(service), name: service.label().to_string() }).collect()
+}
+
+fn offered(id_of: &str) -> Option<Service> {
+    OFFERED.into_iter().find(|&service| id(service) == id_of)
+}
+
+/// The service whose own site an address is on.
+#[wasm_bindgen(js_name = serviceOf)]
+#[must_use]
+pub fn service_of(url: &str) -> Option<String> {
+    service_for(url).map(id)
+}
+
+/// What a link is to.
+#[wasm_bindgen(getter_with_clone)]
+pub struct Link {
+    #[wasm_bindgen(readonly)]
+    pub service: String,
+    /// "track", "album", "artist" or "playlist".
+    #[wasm_bindgen(readonly, js_name = type)]
+    pub item: String,
+}
+
+/// What an address is a link to, without asking anyone.
+#[wasm_bindgen(js_name = linkOf)]
+#[must_use]
+pub fn link_of(url: &str) -> Option<Link> {
+    link_for(url).map(|link| Link { service: id(link.service), item: link.item.path().to_string() })
+}
+
+/// Whether an item of this type can be looked up in a service itself, rather than searched for.
+#[wasm_bindgen(js_name = canMatch)]
+#[must_use]
+pub fn can_match(service: &str, item: &str) -> bool {
+    offered(service).zip(ItemType::from_path(item)).is_some_and(|(service, item)| matcher::can_match(service, item))
+}
+
+/// The language lyrics are translated into for a reader's own, by its tag.
+#[wasm_bindgen(js_name = translatedInto)]
+#[must_use]
+pub fn translated_into(reader: &str) -> String {
+    target_for(reader)
+}
+
+/// A song a page plays.
+#[wasm_bindgen]
+pub struct Song(Named);
+
+#[wasm_bindgen]
+impl Song {
+    /// The song a page names, or none for anything else, whose name then goes nowhere.
+    pub fn of(playing: &Playing) -> Option<Song> {
+        let site = format!("https://{}/", playing.host());
+        let song = page_song(service_for(&site), &playing.title(), &playing.artist(), &playing.album())?;
+        // The very video that plays, whose own words are timed for it.
+        let url = playing.video_id().map(|id| format!("{site}watch?v={id}"));
+        Some(Self(Named { url, length_ms: playing.length_ms().map(|ms| ms.max(0.) as u64), ..song }))
+    }
+
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn title(&self) -> String {
+        self.0.title.clone()
+    }
+
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn artist(&self) -> String {
+        self.0.artist.clone()
+    }
+}
+
+/// What a look for a song's words came to.
+#[wasm_bindgen]
+pub enum Outcome {
+    Words = "words",
+    /// The lyrics sites have none.
+    None = "none",
+    Instrumental = "instrumental",
+    /// They wouldn't answer, which says nothing of the song.
+    Unavailable = "unavailable",
+}
+
+#[wasm_bindgen]
+pub struct Look {
+    lyrics: Lyrics,
+    is_final: bool,
+    is_fallback: bool,
+}
+
+#[wasm_bindgen]
+impl Look {
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn outcome(&self) -> Outcome {
+        match self.lyrics {
+            Lyrics::Found(_) => Outcome::Words,
+            Lyrics::None => Outcome::None,
+            Lyrics::Instrumental | Lyrics::LikelyInstrumental => Outcome::Instrumental,
+            Lyrics::Unavailable => Outcome::Unavailable,
+        }
+    }
+
+    /// Whether that's all there is to find, so `retimed` has nothing to add.
+    #[wasm_bindgen(getter, js_name = isFinal)]
+    #[must_use]
+    pub fn is_final(&self) -> bool {
+        self.is_final
+    }
+
+    /// Whether they're words kept for another recording, as no site could be reached.
+    #[wasm_bindgen(getter, js_name = isFallback)]
+    #[must_use]
+    pub fn is_fallback(&self) -> bool {
+        self.is_fallback
+    }
+
+    /// The words as they're shown for a recording this long, with no lines when there are none.
+    #[must_use]
+    pub fn sheet(&self, length_ms: Option<f64>) -> Sheet {
+        let length_ms = length_ms.map(|ms| ms.max(0.) as u64);
+        Sheet(if let Lyrics::Found(found) = &self.lyrics { sheet::Sheet::of(found, length_ms) } else { sheet::Sheet::default() })
+    }
+}
+
+/// A line of a song's words.
+#[wasm_bindgen(getter_with_clone)]
+pub struct Line {
+    #[wasm_bindgen(readonly)]
+    pub text: String,
+    /// The same in Latin letters, when it isn't in them and can be written so in the browser.
+    #[wasm_bindgen(readonly)]
+    pub latin: Option<String>,
+    /// Whether it breaks only between its words.
+    #[wasm_bindgen(readonly, js_name = isKorean)]
+    pub is_korean: bool,
+}
+
+#[wasm_bindgen]
+pub struct Sheet(sheet::Sheet);
+
+#[wasm_bindgen]
+impl Sheet {
+    #[must_use]
+    pub fn lines(&self) -> Vec<Line> {
+        let mut latin = self.0.latin().unwrap_or_default().into_iter();
+        let texts = self.0.texts().into_iter();
+        texts.map(|text| Line { is_korean: is_korean(&text), latin: latin.next().flatten(), text }).collect()
+    }
+
+    /// Whether they can follow the song.
+    #[wasm_bindgen(getter, js_name = isTimed)]
+    #[must_use]
+    pub fn is_timed(&self) -> bool {
+        self.0.is_timed()
+    }
+
+    #[wasm_bindgen(js_name = hasSameWords)]
+    #[must_use]
+    pub fn has_same_words(&self, other: &Self) -> bool {
+        self.0.has_same_words(&other.0)
+    }
+
+    /// The line being sung where the song is, or none before the first.
+    #[must_use]
+    pub fn lit(&self, position_ms: f64) -> Option<usize> {
+        let clock = Clock { position_ms: position_ms as i64, at_ms: 0, speed: 1., playing: false };
+        self.0.lit(&clock, 0).map(|lit| lit.line)
+    }
+}
+
+/// What came of a translation.
+#[wasm_bindgen]
+#[derive(Clone, Copy)]
+pub enum Translated {
+    /// They're in the reader's language already.
+    NotNeeded = "notNeeded",
+    Lines = "lines",
+    Failed = "failed",
+}
+
+#[wasm_bindgen(getter_with_clone)]
+pub struct Translations {
+    #[wasm_bindgen(readonly)]
+    pub outcome: Translated,
+    /// Each line's, blank for one that needs none.
+    #[wasm_bindgen(readonly)]
+    pub lines: Vec<String>,
+}
+
+/// How a link's destination was found.
+#[wasm_bindgen]
+#[derive(Clone, Copy)]
+pub enum How {
+    /// It's the same item, looked up there.
+    Exact = "exact",
+    /// It's the same video or playlist, which both of YouTube's apps have.
+    Direct = "direct",
+    /// It's that service's own search for it.
+    Search = "search",
+}
+
+/// Where a link goes.
+#[wasm_bindgen(getter_with_clone)]
+pub struct Destination {
+    #[wasm_bindgen(readonly)]
+    pub url: String,
+    #[wasm_bindgen(readonly)]
+    pub how: How,
+}
+
+/// Everything the extension asks about songs and links.
+#[wasm_bindgen]
+pub struct Core(Finder);
+
+#[wasm_bindgen]
+impl Core {
+    /// `country` is the person's, two letters, or blank when unknown. `version` is the extension's.
+    #[wasm_bindgen(constructor)]
+    pub fn new(browser: Browser, country: &str, version: &str) -> Core {
+        let browser = Arc::new(Asker::new(browser));
+        let device =
+            Device { outside: browser.clone(), linguist: browser.clone(), country: country.to_string(), version: version.to_string() };
+        Self(Finder::new(device, |name| Arc::new(Drawer::new(browser.clone(), name))))
+    }
+
+    /// Where a link goes for someone who prefers `service`, found within `ms`, or nowhere, to leave it alone.
+    pub async fn redirect(&self, url: &str, service: &str, ms: u32) -> Option<Destination> {
+        let opening = self.0.redirect(url, offered(service)?, ms.into()).await?;
+        let how = match opening.how {
+            destination::How::Matched => How::Exact,
+            destination::How::Itself => How::Direct,
+            destination::How::Search => How::Search,
+        };
+        Some(Destination { url: opening.url, how })
+    }
+
+    /// Looks for a song's words. Once `dropped` settles it stops, and comes to nothing, as each of these does.
+    pub async fn look(&self, song: &Song, dropped: Promise) -> Option<Look> {
+        let first = unless(dropped, self.0.lyrics.first_look(&song.0)).await?;
+        Some(Look { lyrics: first.lyrics, is_final: first.is_final, is_fallback: first.is_fallback })
+    }
+
+    /// The words found, timed better when they can be.
+    pub async fn retimed(&self, song: &Song, look: &Look, dropped: Promise) -> Option<Look> {
+        let lyrics = unless(dropped, self.0.lyrics.retimed(&song.0, look.lyrics.clone())).await?;
+        Some(Look { lyrics, is_final: true, is_fallback: false })
+    }
+
+    /// Whether lines may be in another language than `into`, told on the device.
+    #[wasm_bindgen(js_name = isTranslatable)]
+    pub async fn is_translatable(&self, lines: Vec<String>, into: &str) -> bool {
+        self.0.is_translatable(&lines, into).await
+    }
+
+    pub async fn translate(&self, lines: Vec<String>, into: &str, dropped: Promise) -> Option<Translations> {
+        let translation = unless(dropped, self.0.translate(&lines, into)).await?;
+        let (outcome, lines) = match translation {
+            Translation::NotNeeded => (Translated::NotNeeded, Vec::new()),
+            Translation::Lines(lines) => (Translated::Lines, lines.into_iter().map(Option::unwrap_or_default).collect()),
+            Translation::Failed => (Translated::Failed, Vec::new()),
+        };
+        Some(Translations { outcome, lines })
+    }
+}
+
+/// What `work` comes to, or none once `dropped` settles, which gives up what it still asks.
+async fn unless<T>(dropped: Promise, work: impl Future<Output = T>) -> Option<T> {
+    match select(pin!(work), JsFuture::from(dropped)).await {
+        Either::Left((done, _)) => Some(done),
+        Either::Right(_) => None,
+    }
+}

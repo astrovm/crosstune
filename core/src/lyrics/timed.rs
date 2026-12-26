@@ -1,0 +1,260 @@
+//! Timed words, as LRCLIB and most players write them, "[01:02.34] A line", and as NetEase times them word by word.
+
+use super::{Line, Word};
+use crate::pattern::{Pattern, caseless, pattern};
+use crate::text::{digit_value, filled, is_blank, trim};
+use std::collections::HashSet;
+use std::ops::Range;
+use std::sync::LazyLock;
+
+/// A blank this long or longer is a pause worth showing.
+const PAUSE_MS: i64 = 5_000;
+/// Faster than the fastest rap, by syllables or words.
+const SOUNDS_PER_SECOND: i64 = 12;
+/// Too short to tell: "Oh, yeah" can go by in a moment.
+const MIN_SOUNDS: i64 = 3;
+const RUSHED_LINES: usize = 2;
+/// Past any time a song has, over 31 years: a longer one is a mistake, and adding to it could run over what a number holds.
+const MAX_MS: i64 = 1_000_000_000_000;
+
+static SYLLABLE: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]"));
+static LATIN_WORD: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[A-Za-z\u00C0-\u024F']+"));
+/// A line's time: "[01:02.34]". NetEase ends the stamp of a line it has no time for with "-1", as in "[00:00.00-1]", which is
+/// no part of the time.
+static STAMP: LazyLock<Pattern> = LazyLock::new(|| pattern(r"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?(?:-\d+)?\]"));
+/// A word's time in a line, as enhanced LRC writes it: "<01:02.34>".
+static WORD_STAMP: LazyLock<Pattern> = LazyLock::new(|| pattern(r"<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>"));
+/// A line as NetEase times it word by word: "[start,length]" and then "(start,length,0)" before each word.
+static NETEASE_LINE: LazyLock<Pattern> = LazyLock::new(|| pattern(r"^\[(\d+),(\d+)\]"));
+static NETEASE_WORD: LazyLock<Pattern> = LazyLock::new(|| pattern(r"\((\d+),\d+,\d+\)"));
+/// "[offset:+500]": how many milliseconds sooner every line comes, or later when it's less than none.
+static OFFSET: LazyLock<Pattern> = LazyLock::new(|| caseless(r"\[offset:\s*([+-]?\d+)\s*\]"));
+
+/// The lines of `text`, apart by "\n", "\r" or both.
+pub(super) fn lines_of(text: &str) -> impl Iterator<Item = &str> + Clone {
+    text.split("\r\n").flat_map(|part| part.split(['\n', '\r']))
+}
+
+/// A time in ms, in any script's digits, or none for one longer than any song has.
+pub(super) fn millis(text: &str) -> Option<i64> {
+    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+    digits.chars().next()?;
+    let ms = digits.chars().try_fold(0, |ms: i64, digit| Some(ms * 10 + i64::from(digit_value(digit)?)).filter(|ms| *ms <= MAX_MS))?;
+    Some(if text.starts_with('-') { -ms } else { ms })
+}
+
+/// The fraction is decimals of a second: ".5" is half of one, ".05" a twentieth.
+fn stamp_ms(text: &str, groups: &[Option<Range<usize>>]) -> i64 {
+    let said = |index: usize| groups.get(index).cloned().flatten().map_or("", |group| &text[group]);
+    let of = |index: usize| millis(said(index)).unwrap_or(0);
+    let millis = (0..3).fold(0, |millis, at| millis * 10 + said(3).chars().nth(at).and_then(digit_value).map_or(0, i64::from));
+    (of(1) * 60 + of(2)) * 1000 + millis
+}
+
+fn offset_in(lrc: &str) -> i64 {
+    let starts = lines_of(lrc).find_map(|line| {
+        OFFSET.starts(line)?;
+        let groups = OFFSET.groups_from(line, 0)?;
+        Some(&line[groups.get(1)?.clone()?])
+    });
+    starts.and_then(millis).unwrap_or(0)
+}
+
+/// The timed lines in `lrc`, in the order they're sung, moved as its offset tag says. A line sung more than once carries a
+/// stamp for each time; tags such as "[ar: Artist]" and lines with no stamp aren't words, and are left out.
+pub(super) fn parse(lrc: &str) -> Vec<Line> {
+    let offset = offset_in(lrc);
+    let moved = |ms: i64| (ms - offset).max(0);
+    let mut lines = Vec::new();
+    for raw in lines_of(lrc) {
+        let mut stamps = Vec::new();
+        let mut rest = raw;
+        while let Some(length) = STAMP.starts(rest) {
+            stamps.extend(STAMP.groups_from(rest, 0).map(|groups| moved(stamp_ms(rest, &groups))));
+            rest = &rest[length..];
+        }
+        if stamps.is_empty() {
+            continue;
+        }
+        // Enhanced LRC times each word too; a line sung more than once can't say which time they're for.
+        let words = if stamps.len() == 1 {
+            let found = each_stamp(&WORD_STAMP, rest, |groups| Some(moved(stamp_ms(rest, groups))));
+            timed_words(rest, found.unwrap_or_default())
+        } else {
+            Vec::new()
+        };
+        let text = trim(&WORD_STAMP.replaced(rest, "")).to_string();
+        lines.extend(stamps.into_iter().map(|ms| Line { ms, text: text.clone(), words: words.clone(), end_ms: None }));
+    }
+    lines.sort_by_key(|line| line.ms);
+    lines
+}
+
+/// The lines NetEase times word by word, "[12340,2000](12340,500,0)Hello (12840,600,0)world", in the order they're sung. The
+/// credits it opens with are written another way, and left out, as is a line with a time no number holds.
+pub(super) fn parse_word_by_word(yrc: &str) -> Vec<Line> {
+    let mut lines: Vec<Line> = lines_of(yrc).filter_map(word_by_word_line).filter(|line| !line.text.is_empty()).collect();
+    lines.sort_by_key(|line| line.ms);
+    lines
+}
+
+fn word_by_word_line(raw: &str) -> Option<Line> {
+    let raw = trim(raw);
+    let groups = NETEASE_LINE.groups_from(raw, 0)?;
+    let of = |index: usize| groups.get(index).cloned().flatten();
+    let rest = &raw[of(0)?.end..];
+    if rest.contains(crate::text::is_line_break) {
+        return None;
+    }
+    let (ms, length) = (millis(&raw[of(1)?])?, millis(&raw[of(2)?])?);
+    let words = each_stamp(&NETEASE_WORD, rest, |groups| millis(&rest[groups.get(1)?.clone()?]))?;
+    let words = timed_words(rest, words);
+    let text = trim(&words.iter().map(|word| word.text.as_str()).collect::<String>()).to_string();
+    let end_ms = (length > 0).then_some(ms + length);
+    Some(Line { ms, text, words, end_ms })
+}
+
+/// Each of `stamps` in `text`, and the time `read` reads in it: none when one has no time.
+fn each_stamp(stamps: &Pattern, text: &str, read: impl Fn(&[Option<Range<usize>>]) -> Option<i64>) -> Option<Vec<(Range<usize>, i64)>> {
+    let found = stamps.all_in(text).into_iter();
+    found.map(|place| Some((place.clone(), read(&stamps.groups_from(text, place.start)?)?))).collect()
+}
+
+/// The words in `text`, each after the stamp that times it; none unless every word has one. Spaces stay with the word before
+/// them, so the words together are the line.
+fn timed_words(text: &str, stamps: Vec<(Range<usize>, i64)>) -> Vec<Word> {
+    let mut words: Vec<Word> = Vec::new();
+    let Some((first, _)) = stamps.first() else { return words };
+    if !text[..first.start].chars().all(is_blank) {
+        return words;
+    }
+    let ends = stamps.iter().skip(1).map(|(next, _)| next.start).chain([text.len()]);
+    for ((place, ms), end) in stamps.iter().zip(ends) {
+        let piece = &text[place.end..end];
+        // Only a space, it goes with the word before; a last stamp with nothing after only says when the line ends.
+        if let Some(piece) = filled(piece.to_string()) {
+            words.push(Word { ms: *ms, text: piece });
+        } else if let Some(last) = words.last_mut() {
+            last.text.push_str(piece);
+        }
+    }
+    trim_ends(&mut words);
+    words
+}
+
+/// `words` without the spaces before the first and after the last.
+pub(super) fn trim_ends(words: &mut [Word]) {
+    if let Some(first) = words.first_mut() {
+        first.text = first.text.trim_start_matches(is_blank).to_string();
+    }
+    if let Some(last) = words.last_mut() {
+        last.text.truncate(last.text.trim_end_matches(is_blank).len());
+    }
+}
+
+/// `lines` without the blank ones that only end a line, which most timed words have after each: a blank stays only where
+/// nothing is sung for a while, e.g. a solo, and only once.
+pub(super) fn with_pauses(lines: Vec<Line>) -> Vec<Line> {
+    let nexts: Vec<Option<(i64, bool)>> = lines.iter().skip(1).map(|line| Some((line.ms, line.is_blank()))).chain([None]).collect();
+    let stays =
+        |line: &Line, next: Option<(i64, bool)>| !line.is_blank() || next.is_some_and(|(ms, blank)| !blank && ms - line.ms >= PAUSE_MS);
+    lines.into_iter().zip(nexts).filter(|(line, next)| stays(line, *next)).map(|(line, _)| line).collect()
+}
+
+/// Whether `lines` are timed badly: lines that go by faster than anyone sings them, more than once. One such line can be a
+/// slip; more mean they were timed by guesswork, or for another take.
+pub(super) fn rushed(lines: &[Line]) -> bool {
+    let quick = lines.windows(2).filter(|pair| {
+        let sounds = sounds_in(&pair[0].text);
+        // A line no sheet has a time for says nothing of how quick the one before it is.
+        pair.iter().all(Line::is_timed) && sounds >= MIN_SOUNDS && (pair[1].ms - pair[0].ms) * SOUNDS_PER_SECOND < sounds * 1000
+    });
+    quick.count() >= RUSHED_LINES
+}
+
+/// About how many sounds a line has, to sing it: a word for each in Latin letters, and a syllable for each Japanese kana,
+/// Chinese character or Korean block.
+fn sounds_in(text: &str) -> i64 {
+    (SYLLABLE.all_in(text).len() + LATIN_WORD.all_in(text).len()) as i64
+}
+
+/// Whether the times can be true. Impossible ones aren't useful even when the words and the recording's name match.
+pub(super) fn usable(lines: &[Line], length_ms: Option<i64>) -> bool {
+    let has_words = lines.iter().any(|line| !line.is_blank());
+    let fits = |line: &Line| {
+        line.ms >= 0
+            && length_ms.is_none_or(|length| line.is_blank() || line.ms < length)
+            && line.end_ms.is_none_or(|end| end >= line.ms)
+            && line.words.iter().all(|word| word.ms >= line.ms && line.end_ms.is_none_or(|end| word.ms <= end))
+            && line.words.is_sorted_by_key(|word| word.ms)
+    };
+    has_words && lines.iter().all(fits) && lines.is_sorted_by_key(|line| line.ms)
+}
+
+/// Reuploads of the same timing sheet supply one vote, however many albums list them.
+pub(super) fn independent(copies: Vec<Vec<Line>>) -> Vec<Vec<Line>> {
+    let mut seen = HashSet::new();
+    copies.into_iter().filter(|lines| seen.insert(sung_at(lines))).collect()
+}
+
+/// When each line with words is sung.
+pub(super) fn sung_at(lines: &[Line]) -> Vec<i64> {
+    lines.iter().filter(|line| !line.is_blank()).map(|line| line.ms).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_time_is_one_a_song_can_have() {
+        let times = ["1500", "+7", "-20", "２０", "1000000000000", "-1000000000000"].map(millis);
+        assert_eq!(times, [Some(1_500), Some(7), Some(-20), Some(20), Some(MAX_MS), Some(-MAX_MS)]);
+        assert_eq!(["", "-", "1x", "1000000000001", "99999999999999999999"].map(millis), [None; 5]);
+    }
+
+    #[test]
+    fn no_one_sings_more_than_twelve_sounds_a_second() {
+        let sheet = |apart: i64| (0..4).map(|at| Line::new(at * apart, "Three words sung")).collect::<Vec<Line>>();
+        assert!(!rushed(&sheet(250)));
+        assert!(rushed(&sheet(249)));
+    }
+
+    #[test]
+    fn a_line_with_no_time_is_neither_rushed_nor_rushes_another() {
+        let (first, unmatched) = (Line::new(1_000, "One line of words"), Line::new(Line::UNMATCHED, "Another line of words"));
+        let later = Line::new(9_000, "One line of words");
+        assert!(!rushed(&[unmatched.clone(), unmatched.clone(), unmatched.clone(), first.clone()]));
+        assert!(!rushed(&[unmatched.clone(), first.clone(), unmatched.clone(), later]));
+        assert!(rushed(&[first.clone(), first.clone(), first, unmatched]));
+    }
+
+    #[test]
+    fn a_sheet_is_usable_when_its_times_can_be_true() {
+        let word = |ms: i64| Word { ms, text: "word".to_string() };
+        let line = |ms: i64, words: &[i64], end_ms: Option<i64>| Line {
+            words: words.iter().copied().map(word).collect(),
+            end_ms,
+            ..Line::new(ms, "word")
+        };
+        for (sheet, is) in [
+            (vec![line(0, &[], None)], true),
+            (vec![line(-1, &[], None)], false),
+            (vec![line(5, &[], Some(5))], true),
+            (vec![line(5, &[], Some(4))], false),
+            (vec![line(5, &[5, 9], Some(9))], true),
+            (vec![line(5, &[5, 10], Some(9))], false),
+            (vec![line(5, &[4], None)], false),
+            (vec![line(5, &[9, 6], None)], false),
+            (vec![line(5, &[], None), line(4, &[], None)], false),
+            (vec![line(99, &[], None)], true),
+            (vec![line(100, &[], None)], false),
+            // A blank can come once the song is over.
+            (vec![line(5, &[], None), Line::new(100, "")], true),
+            (vec![Line::new(5, "")], false),
+        ] {
+            assert_eq!(usable(&sheet, Some(100)), is, "{sheet:?}");
+        }
+        assert!(usable(&[line(100, &[], None)], None));
+    }
+}

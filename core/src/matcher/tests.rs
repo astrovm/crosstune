@@ -313,3 +313,65 @@ fn every_lookup_can_wait_on_any_thread() {
     goes_between(&matcher.other_qobuz_link(&song, ""));
     goes_between(&matcher.is_music_video(""));
 }
+
+#[test]
+fn a_clock_set_during_a_lookup_changes_nothing() {
+    // Two codes, the first copy's after `first` ms, and the other's, which more people play, after `second`, or never.
+    let web = |first: u64, second: Option<u64>| {
+        Replay::answering_after(1_800_000_000_000, move |request: &Request| {
+            let copy = |id: u32, popularity: u32| {
+                json(
+                    &json!({"items": [{"id": id, "title": "Song", "artists": [{"name": "Band"}], "popularity": popularity, "duration": 200}]}),
+                )
+            };
+            let row = |isrc: &str| json!({"title": "Song", "artist": {"name": "Band"}, "duration": 200, "isrc": isrc});
+            match &request.url {
+                url if url.contains("isrc=QZ0000000001") => Some((first, copy(1, 20))),
+                url if url.contains("isrc=QZ0000000002") => Some((second?, copy(2, 80))),
+                url if url.contains("api.deezer.com/search") => {
+                    Some((0, json(&json!({"data": [row("QZ0000000001"), row("QZ0000000002")]}))))
+                }
+                _ => Some((0, answer(404, "", &[]))),
+            }
+        })
+    };
+    let on_tidal = |web: &Arc<Replay>| {
+        let song = Song { length_ms: Some(200_000), ..song("Song") };
+        let start = web.steady_ms();
+        let found = web.run(matcher(web).lookup_for_list(Service::Tidal, &song));
+        (found, web.steady_ms() - start)
+    };
+    let start = 1_800_000_000_000;
+    // Set back: the copy found still opens by the lookup's last call, not past its limit.
+    let back = web(3_000, None);
+    back.set_clock(start + 1_000, start - 9_000);
+    assert_eq!(on_tidal(&back), (found("https://tidal.com/browse/track/1"), 4_500));
+    // Set ahead: the more played copy, found soon after the first, is still waited for.
+    let ahead = web(100, Some(300));
+    ahead.set_clock(start + 50, start + 10_000);
+    assert_eq!(on_tidal(&ahead), (found("https://tidal.com/browse/track/2"), 300));
+}
+
+#[test]
+fn a_browser_is_told_of_songs_on_spotify_by_their_embed_pages() {
+    let web = Replay::answering(0, |request: &Request| {
+        let embed = |entity: Value| {
+            let data = json!({"props": {"pageProps": {"state": {"data": {"entity": entity}}}}});
+            answer(200, &format!(r#"<script id="__NEXT_DATA__" type="application/json">{data}</script>"#), &[])
+        };
+        let song = |is_video: bool| json!({"name": "Song", "artists": [{"name": "Band"}, {"name": " "}, {"name": "Guest"}], "duration": 200_000, "isMusicVideo": is_video});
+        match &request.url {
+            url if url.contains("listenbrainz.org") => json(&json!([{"spotify_track_ids": ["video", "audio"]}])),
+            url if url.ends_with("/embed/track/video") => embed(song(true)),
+            url if url.ends_with("/embed/track/audio") => embed(song(false)),
+            _ => answer(404, "", &[]),
+        }
+    });
+    web.be_a_browser();
+    let song = Song { length_ms: Some(200_000), ..Song::of(ItemType::Track, "Song", "Band, Guest") };
+    assert_eq!(web.run(matcher(&web).lookup_for_list(Service::Spotify, &song)), found("https://open.spotify.com/track/audio"));
+    // Its own page would show a browser an empty player.
+    let pages: Vec<String> =
+        web.asked().into_iter().map(|(_, request)| request.url).filter(|url| url.contains("open.spotify.com")).collect();
+    assert_eq!(pages, ["https://open.spotify.com/embed/track/video", "https://open.spotify.com/embed/track/audio"]);
+}

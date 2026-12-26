@@ -1,0 +1,2 @@
+NSMicrophoneUsageDescription = "Crosstune a besoin du micro pour reconnaître les titres.";
+NSAppleMusicUsageDescription = "Crosstune affiche les paroles du morceau en cours dans Apple Music et vous permet de le contrôler.";

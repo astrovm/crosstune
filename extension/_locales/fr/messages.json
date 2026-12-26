@@ -7,6 +7,7 @@
   "optionsAccess": { "message": "Crosstune a besoin d'accéder aux sites de musique pour ouvrir les liens et afficher les paroles." },
   "optionsAmazon": { "message": "Afficher les paroles sur Amazon Music" },
   "optionsAllow": { "message": "Autoriser" },
+  "optionsLicenses": { "message": "Licences" },
   "lyricsNoSong": { "message": "Lance un morceau sur un site de musique" },
   "lyricsLoading": { "message": "Recherche des paroles" },
   "lyricsNone": { "message": "Pas de paroles pour ce morceau" },

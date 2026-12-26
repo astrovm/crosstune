@@ -62,7 +62,7 @@
   "privacy_link": "Kebijakan privasi",
   "language_label": "Bahasa",
   "privacy_title": "Kebijakan Privasi Crosstune",
-  "updated": "Terakhir diperbarui: 14 Desember 2026",
+  "updated": "Terakhir diperbarui: 26 Desember 2026",
   "short_h2": "Singkatnya",
   "short_items": [
     "Tanpa akun, iklan, atau analitik.",
@@ -76,7 +76,7 @@
   "privacy_body": [
     [
       "p",
-      "Crosstune adalah aplikasi Android dari astrovm yang membuka link musik di aplikasi pilihanmu dan menampilkan lirik lagu yang kamu putar. Halaman ini menjelaskan apa yang dipakai aplikasi dan ke mana data itu pergi."
+      "Crosstune adalah aplikasi dari astrovm untuk Android, komputer, dan iPhone yang membuka link musik di aplikasi pilihanmu dan menampilkan lirik lagu yang kamu putar. Halaman ini menjelaskan apa yang dipakai aplikasi dan ke mana data itu pergi."
     ],
     [
       "h2",
@@ -180,11 +180,19 @@
     ],
     [
       "h2",
+      "Di komputer atau iPhone"
+    ],
+    [
+      "p",
+      "Crosstune untuk komputer dan untuk iPhone membaca link, mencari lagu dan lirik, menerjemahkan baris, dan mengenali lagu dengan layanan di atas, dan mengirimkan hal yang sama ke sana. Keduanya tidak punya chord, kartu latihan, ChatGPT, atau laporan masalah, jadi tidak ada yang dikirim untuk itu. Setelanmu dan apa yang ditemukan tetap di perangkat. Di komputer, aplikasi melihat lagu yang diputar lewat kontrol media sistem, atau di Spotify dan Musik di Mac. Di iPhone, aplikasi melihat apa yang diputar aplikasi Musik, jika kamu mengizinkannya. Judul dan artis lagu dikirim ke layanan lirik, seperti di atas. Sekali sehari, aplikasi komputer juga menanyakan nomor versi terbarunya ke GitHub."
+    ],
+    [
+      "h2",
       "Ekstensi browser"
     ],
     [
       "p",
-      "Ekstensi untuk Chrome, Edge, Brave, dan Firefox hanya bekerja di situs musik yang didukungnya. Untuk Spotify, ekstensi mengirim judul dan nama artis ke ListenBrainz dan membaca halaman lagu publik di Spotify. Untuk tujuan lain, ekstensi mengirim data itu ke layanan yang sama dengan aplikasi. Hanya saat panel lirik terbuka, ekstensi juga mengirimnya ke LRCLIB, YouTube Music, NetEase Cloud Music, Letras, dan Genius. Seperti aplikasi, untuk artis TIDAL yang tidak bisa dipastikan Deezer, ekstensi mengirim alamat link artis dan ID MusicBrainz artis itu ke MusicBrainz, serta paling banyak tiga ISRC rekaman ke TIDAL. Dengan terjemahan dinyalakan di panel, baris-barisnya dikirim ke Google Translate atau MyMemory. Baris yang pasti dikenali browsermu dalam bahasamu tidak dikirim. Baris yang tidak bisa dikenalinya tetap dikirim, walaupun dalam bahasamu. Huruf Latin dihitung di browser-mu. Setelannya tetap di browsermu, dan ekstensi tidak mengirim apa pun ke pengembang."
+      "Ekstensi untuk Chrome, Edge, Brave, dan Firefox hanya bekerja di situs musik yang didukungnya. Untuk Spotify, ekstensi mengirim judul dan nama artis ke ListenBrainz dan MusicBrainz serta membaca halaman publik Spotify. Untuk tujuan lain, ekstensi mengirim data itu ke layanan yang sama dengan aplikasi. Hanya saat panel lirik terbuka, ekstensi juga mengirimnya ke LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple, dan Deezer. Seperti aplikasi, untuk artis TIDAL yang tidak bisa dipastikan Deezer, ekstensi mengirim alamat link artis dan ID MusicBrainz artis itu ke MusicBrainz, serta paling banyak tiga ISRC rekaman ke TIDAL. Dengan terjemahan dinyalakan di panel, baris-barisnya dikirim ke Google Translate atau MyMemory. Baris yang pasti dikenali browsermu dalam bahasamu tidak dikirim. Baris yang tidak bisa dikenalinya tetap dikirim, walaupun dalam bahasamu. Huruf Latin dihitung di browser-mu. Setelannya tetap di browsermu, dan ekstensi tidak mengirim apa pun ke pengembang."
     ],
     [
       "h2",

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SITES, clickAvailable, noteLine, sitesToTry, songOnTab, type Highlight } from "../scripts/site-check.ts";
-import { serviceFor, SERVICES } from "../src/services.ts";
+import { serviceOf, services } from "../scripts/node-core.ts";
 import { tabKey } from "../src/song.ts";
 
-const target = { tabId: 7, title: "Africa", artist: "Toto", at: 1, playing: true };
+const SERVICES = services().map(({ id }) => id);
+const target = { tabId: 7, host: "open.spotify.com", title: "Africa", artist: "Toto", album: "", at: 1, playing: true };
 const other = { ...target, tabId: 8, at: 2, playing: false };
 const tabs = { [tabKey(7)]: target, [tabKey(8)]: other };
 
@@ -68,7 +69,8 @@ test("two different lines count only when the player advances", () => {
 test("every site has its own song link and only the two YouTube players use autoplay", () => {
   assert.deepEqual(Object.keys(SITES).sort(), [...SERVICES].sort());
   for (const [name, site] of Object.entries(SITES)) {
-    assert.equal(serviceFor(site.url), name);
+    // Amazon Music only plays: its links are never read.
+    assert.equal(serviceOf(site.url) ?? "amazonmusic", name);
     assert.equal(site.play.length === 0, name === "youtube" || name === "youtubemusic");
     for (const selector of site.play) assert.match(selector, /play|preview|Africa/i);
   }

@@ -1,65 +1,30 @@
-// What's playing: read from what a music site tells the browser (its Media Session, the same thing
-// Android's lockscreen shows), named as a song the way the app names one from a media session.
+// What's playing: what a music site tells the browser (its Media Session, the same thing Android's
+// lockscreen shows), as its tab tells the extension. The core names the song from it.
 
-import { musicVideo, playerSong, youtubeVideo } from "./parsers.ts";
-import { isOn, serviceForHost } from "./services.ts";
+import type { Playing } from "../core/pkg/core.js";
 
-export interface SiteMetadata {
-  title: string;
-  artist: string;
-  album: string;
-}
-
-export interface SongName {
-  title: string;
-  artist: string;
-}
-
-/** What a tab says it plays. */
-export interface TabSong extends SongName {
+/** What a tab says it plays, in the site's own words. */
+export interface TabSong extends Playing {
   tabId: number;
   /** A revoked optional player must also disappear from the current session. */
   amazon?: boolean;
   /** When the tab last said anything changed. */
   at: number;
   playing: boolean;
-  /** How long the recording lasts, when the page's player says. */
-  lengthMs?: number;
-  /** The video playing, on YouTube's two sites. */
-  videoId?: string;
 }
 
-/** What a tab's page says it's doing, for the lines to follow; null when it's not saying. */
-export interface Position {
-  /** Read with the position, even if the next metadata report has not arrived yet. */
-  videoId?: string;
+/** What tells a recording from another, as a site names it. */
+type Recording = Pick<Playing, "title" | "artist" | "videoId">;
+
+/** Where a tab's player is, for the lines to follow. It may have changed before the next settled song report. */
+export interface PlayerPosition extends Recording {
   positionMs: number;
-  durationMs?: number;
+  durationMs: number;
   playing: boolean;
 }
 
-/** The player may have changed before the next settled song report. */
-export type PlayerPosition = Position & SongName & { durationMs: number };
-
-type NamedRecording = SongName & { videoId?: string };
-
-export function sameRecording(a: NamedRecording, b: NamedRecording): boolean {
+export function sameRecording(a: Recording, b: Recording): boolean {
   return a.title === b.title && a.artist === b.artist && a.videoId === b.videoId;
-}
-
-/** The song a site's [metadata] names, or null for anything that isn't one, whose name then goes nowhere. */
-export function songFrom(host: string, metadata: SiteMetadata): SongName | null {
-  const { title, artist, album } = metadata;
-  if (title.trim() === "" || artist.trim() === "") return null;
-  const service = serviceForHost(host);
-  const named =
-    service === "youtube"
-      ? musicVideo(title, artist)
-      : // An album says it's a release, named as it is. Without one these two play people's uploads too.
-        (service === "youtubemusic" || service === "soundcloud") && album === ""
-        ? youtubeVideo(title, artist)
-        : playerSong(title, artist);
-  return named === null ? null : { title: named.title, artist: named.artist };
 }
 
 /** The song to show: the one playing, the latest to start when more than one is; else the last one heard. */
@@ -72,7 +37,7 @@ const TAB_KEY = "tab:";
 
 /** The video a YouTube address is showing, which is what its words are looked up by. */
 export function videoIdOf(host: string, search: string): string | undefined {
-  if (!isOn(host, "youtube.com")) return undefined;
+  if (!host.endsWith(".youtube.com")) return undefined;
   return new URLSearchParams(search).get("v") ?? undefined;
 }
 
@@ -81,17 +46,21 @@ export function tabKey(tabId: number): string {
   return `${TAB_KEY}${tabId}`;
 }
 
+export function isTabKey(key: string): boolean {
+  return key.startsWith(TAB_KEY);
+}
+
 /** The songs among everything kept in the session. */
 export function songsIn(kept: Record<string, unknown>): TabSong[] {
-  return Object.entries(kept).flatMap(([key, value]) => (key.startsWith(TAB_KEY) ? [value as TabSong] : []));
+  return Object.entries(kept).flatMap(([key, value]) => (isTabKey(key) ? [value as TabSong] : []));
 }
 
 export const SONG_MESSAGE = "crosstune-song";
 export const STOP_AMAZON = "crosstune-stop-amazon";
 export const POSITION_MESSAGE = "crosstune-position";
 
-/** What the content script tells the background page: a song, or null when its tab has none. */
+/** What the content script tells the background page: what plays, or null when its tab says nothing. */
 export interface SongMessage {
   type: typeof SONG_MESSAGE;
-  song: (SongName & { playing: boolean; lengthMs?: number; videoId?: string }) | null;
+  song: (Playing & { playing: boolean }) | null;
 }

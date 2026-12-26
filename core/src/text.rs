@@ -95,6 +95,20 @@ pub(crate) fn anycase(letter: char) -> char {
     one.to_lowercase().next().unwrap_or(one)
 }
 
+/// `letter` in lower case, one letter for one: "İ" is "i".
+pub(crate) fn lower(letter: char) -> char {
+    letter.to_lowercase().next().unwrap_or(letter)
+}
+
+/// `letter` as a capital, one letter for one: "ß", which has none, stays, and "ᾳ" is "ᾼ", which is eight or nine letters on.
+pub(crate) fn upper(letter: char) -> char {
+    let mut capital = letter.to_uppercase();
+    match (capital.next(), capital.next()) {
+        (Some(one), None) => one,
+        _ => (8..=9).filter_map(|on| char::from_u32(u32::from(letter) + on)).find(|one| lower(*one) == letter).unwrap_or(letter),
+    }
+}
+
 /// Where `word` at the start of `text` ends, whatever case `text` writes it in.
 pub(crate) fn starts_with_word(text: &str, word: &str) -> Option<usize> {
     let mut letters = text.char_indices();
@@ -118,7 +132,12 @@ pub(crate) fn narrow(text: &str) -> String {
 
 /// `text` with no case and without the marks its letters take apart into: "Édition" as "edition".
 pub(crate) fn unaccented(text: &str) -> String {
-    text.nfd().filter(|&letter| !phone::MARK.contains(letter)).collect::<String>().to_lowercase()
+    without_marks(text, &phone::MARK).to_lowercase()
+}
+
+/// `text` with its letters taken apart, without those that are `marks`.
+pub(crate) fn without_marks(text: &str, marks: &Runs) -> String {
+    text.nfd().filter(|&letter| !marks.contains(letter)).collect()
 }
 
 static LETTERS_AND_DIGITS: LazyLock<Runs> = LazyLock::new(|| Runs::of(phone::LETTER.runs().chain(phone::NUMBER.runs())));
@@ -332,6 +351,13 @@ mod tests {
         );
         assert_eq!((length("𝐟a"), normalize("Édi-tion Ⅶ"), narrow("℃")), (3, "editionⅶ".to_string(), "°C".to_string()));
         assert!(is_japanese('ー') == phone::KATAKANA.contains('ー') && is_japanese('愛') && !is_japanese('a'));
+    }
+
+    #[test]
+    fn a_letter_changes_case_only_for_one_other() {
+        assert_eq!(['a', 'ß', 'ᾳ', 'ᾀ', 'ŉ', 'ǆ', 'ı', '1'].map(upper), ['A', 'ß', 'ᾼ', 'ᾈ', 'ŉ', 'Ǆ', 'I', '1']);
+        assert_eq!(['A', 'İ', 'ẞ', 'ᾼ', 'ǅ', '1'].map(lower), ['a', 'i', 'ß', 'ᾳ', 'ǆ', '1']);
+        assert_eq!((without_marks("Édi̇tion", &phone::MARK), unaccented("ÉDI")), ("Edition".to_string(), "edi".to_string()));
     }
 
     #[test]

@@ -5,7 +5,7 @@ use crate::Song;
 use crate::apis::{Apis, soundcloud_track};
 use crate::json::{self, Json};
 use crate::links::{Input, Link, from_page, from_url, google_song, search_by_name};
-use crate::pages::{self, Failure};
+use crate::pages::{self, Failure, spotify_embed_url};
 use crate::presto;
 use crate::services::{ItemType, Service};
 use crate::text::is_blank;
@@ -13,6 +13,7 @@ use crate::web::{address, asking};
 use crate::web_access::{Answer, Outside, Request, Trouble};
 use crate::youtube_music;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 /// An item read from its service.
@@ -47,6 +48,12 @@ impl From<Failure> for Unresolved {
     }
 }
 
+/// What a short link leads to: an item to read, or a song known by name alone.
+enum Landed {
+    On(Link),
+    ByName(Box<Resolved>),
+}
+
 pub struct Resolver {
     outside: Arc<dyn Outside>,
     apis: Arc<Apis>,
@@ -67,7 +74,10 @@ impl Resolver {
     pub async fn resolve(&self, input: &Input) -> Result<Resolved, Unresolved> {
         match input {
             Input::Link(link) => self.link(link).await,
-            Input::ShortLink(url) => self.short_link(url).await,
+            Input::ShortLink(url) => match self.short_link(url).await? {
+                Landed::On(link) => self.link(&link).await,
+                Landed::ByName(found) => Ok(*found),
+            },
             Input::ShazamTrack(key) => self.shazam_track(key).await,
             Input::Song { url, song } => Ok(by_name(url.clone(), (**song).clone())),
         }
@@ -77,16 +87,23 @@ impl Resolver {
         Ok(self.outside.send(Request::get(url)).await?)
     }
 
-    /// What a link that leads to another leads to.
-    async fn short_link(&self, url: &str) -> Result<Resolved, Unresolved> {
+    /// The item a short link leads to, or none when it can't be told or leads elsewhere.
+    pub async fn follow(&self, url: &str) -> Option<Link> {
+        match self.short_link(url).await {
+            Ok(Landed::On(link)) => Some(link),
+            _ => None,
+        }
+    }
+
+    async fn short_link(&self, url: &str) -> Result<Landed, Failure> {
         let answer = self.fetch(url).await?;
         let landed = address(&answer.url);
         // A shared Google result leads to a search for it, which names the song.
         if let Some(Input::Song { url, song }) = landed.as_ref().and_then(google_song) {
-            return Ok(by_name(url, *song));
+            return Ok(Landed::ByName(Box::new(by_name(url, *song))));
         }
         let link = landed.as_ref().and_then(from_url).or_else(|| from_page(&answer.body));
-        self.link(&link.ok_or_else(|| http_failure(&answer, true).unwrap_or(Failure::InvalidUrl))?).await
+        link.map(Landed::On).ok_or_else(|| http_failure(&answer, true).unwrap_or(Failure::InvalidUrl))
     }
 
     /// An older Shazam link's song, from Shazam's public API. It opens as the song on Apple Music, like newer Shazam links, or
@@ -123,7 +140,10 @@ impl Resolver {
             let page = self.youtube_music(youtube_music::BROWSE_URL, "browseId", &link.id).await;
             return page.and_then(|page| pages::youtube_music_page(&page, item)).ok_or(Failure::MetadataUnavailable);
         }
-        let answer = self.fetch(&metadata_url(link)).await?;
+        // Spotify's own page shows a browser an empty player.
+        let is_embed = service == Service::Spotify && self.outside.is_browser();
+        let url = if is_embed { spotify_embed_url(item, &link.id) } else { metadata_url(link) };
+        let answer = self.fetch(&url).await?;
         if matches!(answer.status, 401 | 403)
             && let Some(song) = self.refused(link).await
         {
@@ -132,7 +152,7 @@ impl Resolver {
         if let Some(failure) = http_failure(&answer, asks_oembed(link)) {
             return Err(failure);
         }
-        let song = read_answer(link, &answer.body)?;
+        let song = if is_embed { pages::spotify_embed(&answer.body, item) } else { read_answer(link, &answer.body)? };
         // iTunes' lookup says a missing item by an empty answer.
         let is_lookup = service == Service::AppleMusic && item != ItemType::Playlist;
         let song = song.ok_or(if is_lookup { Failure::NotFound } else { Failure::MetadataUnavailable })?;
@@ -175,14 +195,23 @@ impl Resolver {
                 song.explicit = None;
                 // An album's edition, which only its songs say: unread until its embed page is.
                 song.edition_unread = is_album;
-                match self.fetch(&format!("https://open.spotify.com/embed/{}/{}", link.item.path(), link.id)).await {
-                    Ok(answer) if answer.is_success() => {
+                // A browser has read its embed page already, and no other.
+                let is_embed = self.outside.is_browser();
+                let embed = if is_embed {
+                    Ok(Some(Cow::Borrowed(page)))
+                } else {
+                    let answer = self.fetch(&spotify_embed_url(link.item, &link.id)).await;
+                    answer.map(|answer| answer.is_success().then_some(Cow::Owned(answer.body)))
+                };
+                match embed {
+                    Ok(Some(embed)) => {
                         // Against how many songs its page says it has, as a cut list of only clean ones isn't a clean album.
                         if is_album {
-                            song.explicit = pages::spotify_embed_explicit(&answer.body, pages::spotify_album_songs(page));
+                            let count = if is_embed { pages::spotify_embed_songs(page) } else { pages::spotify_album_songs(page) };
+                            song.explicit = pages::spotify_embed_explicit(&embed, count);
                         }
-                        song.edition_unread &= pages::is_spotify_data_broken(&answer.body);
-                        let tracks = pages::spotify_track_list(&answer.body);
+                        song.edition_unread &= pages::is_spotify_data_broken(&embed);
+                        let tracks = pages::spotify_track_list(&embed);
                         // A playlist's own page has its first songs' covers.
                         let covers = if is_album { Default::default() } else { pages::spotify_covers(page) };
                         let covered = |track: Song| {
@@ -191,7 +220,7 @@ impl Resolver {
                         };
                         Ok(tracks.unwrap_or_default().into_iter().map(covered).collect())
                     }
-                    Ok(_) => Ok(Vec::new()),
+                    Ok(None) => Ok(Vec::new()),
                     Err(_) => Err(Trouble::Network),
                 }
             }
@@ -291,13 +320,4 @@ fn http_failure(answer: &Answer, is_private_when_refused: bool) -> Option<Failur
 mod recorded;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// No recorded service answers with bytes that are no text.
-    #[test]
-    fn an_answer_that_cant_be_read_says_nothing_of_the_item() {
-        assert_eq!(Failure::from(Trouble::Unreadable), Failure::MetadataUnavailable);
-        assert_eq!(Failure::from(Trouble::Refused(500)), Failure::Network);
-    }
-}
+mod tests;

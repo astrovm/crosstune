@@ -1,0 +1,701 @@
+//! The app's window: what it shows, and what each button does. Each part of it is drawn in a file of its own.
+
+mod card;
+mod header;
+mod player;
+mod settings_page;
+mod sheet;
+mod state;
+#[cfg(test)]
+mod tests;
+mod words;
+
+use crate::computer::Computer;
+use crate::look;
+use crate::playing::Playing;
+use crate::settings::{LinkOpens, NotFound, Settings};
+use crate::texts::{Language, Phrase};
+use crate::updates;
+use crosstune_core::Song;
+use crosstune_core::destination::{How, Opening, named};
+use crosstune_core::finder::{Finder, Found};
+use crosstune_core::kept::Shelf;
+use crosstune_core::languages::target_for;
+use crosstune_core::links::{link_for, parse};
+use crosstune_core::pages::Failure;
+use crosstune_core::resolver::Resolved;
+use crosstune_core::services::{ItemType, Service};
+use crosstune_core::shazam::{Heard, Listen, Outcome};
+use crosstune_core::web_access::Outside;
+use crosstune_device::{Action, Error};
+use futures_util::future::{Either, select};
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
+use gpui_kit::*;
+use sheet::{Did, Place, Reading, Sheet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// How often the players are asked what they play.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// How long a passing word stays, as that a link was copied.
+const SAID_FOR: Duration = Duration::from_secs(3);
+
+/// What the app is made with.
+#[derive(Clone)]
+pub struct Tools {
+    pub finder: Arc<Finder>,
+    pub computer: Arc<dyn Computer>,
+    pub settings: Arc<dyn Shelf>,
+    pub outside: Arc<dyn Outside>,
+    /// Where it's kept when a newer app was last looked for.
+    pub updates: Arc<dyn Shelf>,
+    /// Where the app keeps its files.
+    pub folder: PathBuf,
+    /// The system's languages, the most wanted first.
+    pub locales: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    Songs,
+    Settings,
+}
+
+/// What's in the middle of the window, over the words of what plays.
+#[derive(Clone, Debug)]
+enum Finding {
+    /// The songs named like what was typed.
+    Songs {
+        typed: String,
+        songs: Vec<Song>,
+    },
+    Card(Box<Card>),
+    /// The words of the card's song before it.
+    Words(Entity<Sheet>),
+    Problem {
+        said: Phrase,
+        retry: Option<Retry>,
+    },
+}
+
+/// What may turn out otherwise when it's done again.
+#[derive(Clone, Debug)]
+enum Retry {
+    Find(String),
+    Listen,
+}
+
+/// An item, and its place in a service.
+#[derive(Clone, Debug)]
+struct Card {
+    item: Resolved,
+    /// Where the song was when it was named by its sound.
+    heard: Option<Place>,
+    /// The one it's opened in, none until one is chosen.
+    service: Option<Service>,
+    /// Its address there, none while it's looked for.
+    opening: Option<Opening>,
+    /// Whether it opens as soon as it's found.
+    opens: bool,
+}
+
+impl Card {
+    fn is_missing(&self) -> bool {
+        self.opening.as_ref().is_some_and(|opening| opening.is_missing)
+    }
+
+    /// The address to copy: where it was found, or else where it's from.
+    fn link(&self) -> &str {
+        match &self.opening {
+            Some(opening) if opening.how != How::Search => &opening.url,
+            _ => &self.item.url,
+        }
+    }
+
+    /// The service it's from.
+    fn source(&self) -> Option<Service> {
+        self.item.link.as_ref().map(|link| link.service)
+    }
+}
+
+/// What the app is waiting for. Dropping one ends it.
+#[derive(Default)]
+struct Waits {
+    /// Whether it's of a link rather than of a song by its name, and the task.
+    finding: Option<(bool, Task<()>)>,
+    opening: Option<Task<()>>,
+    listening: Option<Task<()>>,
+    cover: Option<Task<()>>,
+    saying: Option<Task<()>>,
+}
+
+pub struct Crosstune {
+    tools: Tools,
+    settings: Settings,
+    page: Page,
+    input: Entity<InputState>,
+    /// How far into the song it is, from 0 to 1.
+    slider: Entity<SliderState>,
+    /// Whether the slider is held, so it stays under the pointer.
+    is_sliding: bool,
+    /// What's shown last, with what it goes back to before it.
+    shown: Vec<Finding>,
+    playing: Option<Playing>,
+    /// The words of what plays.
+    sheet: Option<Entity<Sheet>>,
+    /// The cover of what plays, once there's one.
+    cover: Option<String>,
+    said: Option<Phrase>,
+    /// The version of a newer app, until it's got or put off.
+    newer: Option<String>,
+    waits: Waits,
+    /// Those that follow the window and the input for as long as it's open.
+    _follows: Vec<Subscription>,
+    _looks: Task<()>,
+}
+
+impl Crosstune {
+    pub fn new(tools: Tools, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let settings = Settings::read(&*tools.settings);
+        look::show(&settings, window, cx);
+        let input = cx.new(|cx| InputState::new(window, cx));
+        let slider = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.001));
+        let slid = cx.subscribe(&slider, |this, _, event, cx| match event {
+            SliderEvent::Change(_) => this.is_sliding = true,
+            SliderEvent::Release(to) => {
+                this.is_sliding = false;
+                let length = this.playing.as_ref().and_then(|playing| playing.session.duration_ms).unwrap_or_default();
+                this.press(Action::Seek((f64::from(to.start()) * length as f64) as u64), cx);
+            }
+        });
+        let typed = cx.subscribe(&input, |this, input, event, cx| {
+            let typed = input.read(cx).value().to_string();
+            match event {
+                InputEvent::PressEnter { .. } => this.find(&typed, false, cx),
+                InputEvent::Change if typed.is_empty() => this.show_nothing(cx),
+                _ => {}
+            }
+        });
+        let system = cx.observe_window_appearance(window, |this, window, cx| look::show(&this.settings, window, cx));
+        let computer = tools.computer.clone();
+        let looks = cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let computer = computer.clone();
+                // One that can't be read plays nothing that can be shown.
+                let sessions = cx.background_spawn(async move { computer.sessions().await.unwrap_or_default() }).await;
+                let now = cx.background_executor().now();
+                if this
+                    .update_in(cx, |this, window, cx| this.plays(Playing::among(sessions, this.playing.as_ref(), now), window, cx))
+                    .is_err()
+                {
+                    return;
+                }
+                cx.background_executor().timer(LOOK_EVERY).await;
+            }
+        });
+        let (outside, updates) = (tools.outside.clone(), tools.updates.clone());
+        let looked = cx.background_spawn(async move { updates::newer(&*outside, &*updates, env!("CARGO_PKG_VERSION")).await });
+        cx.spawn(async move |this, cx| {
+            let newer = looked.await;
+            let _ = this.update(cx, |this, cx| {
+                this.newer = newer;
+                cx.notify();
+            });
+        })
+        .detach();
+        let mut this = Self {
+            tools,
+            settings,
+            page: Page::Songs,
+            input,
+            slider,
+            is_sliding: false,
+            shown: Vec::new(),
+            playing: None,
+            sheet: None,
+            cover: None,
+            said: None,
+            newer: None,
+            waits: Waits::default(),
+            _follows: vec![typed, slid, system],
+            _looks: looks,
+        };
+        this.say_in_input(window, cx);
+        this
+    }
+
+    /// The language chosen, or the closest there is to the system's.
+    fn language(&self) -> Language {
+        Language::closest(self.settings.language.iter().chain(&self.tools.locales).map(String::as_str))
+    }
+
+    fn text(&self, text: Phrase) -> &'static str {
+        self.language().say(text)
+    }
+
+    /// A text that names a service.
+    fn text_of(&self, text: Phrase, service: Service) -> String {
+        self.language().say_with(text, &[service.label()])
+    }
+
+    fn say_in_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let asks = self.text(Phrase::SpotifyLinkPlaceholder);
+        self.input.update(cx, |input, cx| input.set_placeholder(asks, window, cx));
+    }
+
+    /// Changes what's chosen, and keeps it.
+    fn choose(&mut self, change: impl FnOnce(&mut Settings), window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.settings.service();
+        change(&mut self.settings);
+        self.settings.keep(&*self.tools.settings);
+        look::show(&self.settings, window, cx);
+        self.say_in_input(window, cx);
+        self.read_as_chosen(cx);
+        let service = self.settings.service();
+        if service != before {
+            for shown in &mut self.shown {
+                if let Finding::Card(card) = shown {
+                    (card.service, card.opening) = (service, None);
+                }
+            }
+            self.look_for_opening(cx);
+        }
+        cx.notify();
+    }
+
+    /// How the words are read, by what's chosen.
+    fn reading(&self) -> Reading {
+        let language = self.language();
+        Reading {
+            language,
+            shows_latin: self.settings.shows_latin,
+            shows_translation: self.settings.shows_translation,
+            into: self.settings.translate_into.clone().unwrap_or_else(|| self.own_target()),
+            scale: self.settings.words_scale,
+        }
+    }
+
+    /// What words are translated into unless something else is chosen: the app's language, as it's spoken where the person is.
+    fn own_target(&self) -> String {
+        let language = self.language();
+        let system = self.tools.locales.iter().find(|locale| Language::closest([locale.as_str()]) == language);
+        target_for(system.map_or(language.tag(), String::as_str))
+    }
+
+    fn read_as_chosen(&mut self, cx: &mut Context<Self>) {
+        let reading = self.reading();
+        let shown = self.shown.iter().filter_map(|shown| if let Finding::Words(sheet) = shown { Some(sheet) } else { None });
+        for sheet in shown.chain(&self.sheet) {
+            sheet.update(cx, |sheet, cx| sheet.read_as(reading.clone(), cx));
+        }
+    }
+
+    /// The words of a song, whose buttons do as chosen here.
+    fn words_of(&self, song: Song, window: &mut Window, cx: &mut Context<Self>) -> Entity<Sheet> {
+        let (finder, reading) = (self.tools.finder.clone(), self.reading());
+        let sheet = cx.new(|cx| Sheet::new(finder, song, reading, cx));
+        cx.subscribe_in(&sheet, window, |this, _, did, window, cx| match did {
+            Did::TurnLatin => this.choose(|settings| settings.shows_latin = !settings.shows_latin, window, cx),
+            Did::TurnTranslation => this.choose(|settings| settings.shows_translation = !settings.shows_translation, window, cx),
+            Did::Seek(to) => this.press(Action::Seek(*to), cx),
+        })
+        .detach();
+        sheet
+    }
+
+    /// Shows the words of the card's song, those already there when it's the one that plays.
+    fn show_words(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((song, heard)) = self.card().map(|card| (card.item.song.clone(), card.heard)) else { return };
+        let plays = self.playing.as_ref().is_some_and(|playing| (&playing.song.title, &playing.song.artist) == (&song.title, &song.artist));
+        if plays {
+            return self.show_nothing(cx);
+        }
+        let sheet = self.words_of(song, window, cx);
+        sheet.update(cx, |sheet, cx| sheet.follow(heard, cx));
+        self.shown.push(Finding::Words(sheet));
+        cx.notify();
+    }
+
+    /// Says something for a moment.
+    fn say(&mut self, text: Phrase, cx: &mut Context<Self>) {
+        self.said = Some(text);
+        self.waits.saying = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAID_FOR).await;
+            let _ = this.update(cx, |this, cx| {
+                this.said = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Looks for what a text says. One `from_outside` is a link opened with the app, which does with it what was chosen.
+    pub fn find(&mut self, text: &str, from_outside: bool, cx: &mut Context<Self>) {
+        let typed = text.trim().to_string();
+        if typed.is_empty() {
+            return;
+        }
+        self.stop_listening();
+        self.page = Page::Songs;
+        self.shown.clear();
+        self.waits.opening = None;
+        let finder = self.tools.finder.clone();
+        let asked = typed.clone();
+        let looked = cx.background_spawn(async move {
+            // A video that isn't music isn't the app's to open elsewhere.
+            let other = if from_outside { finder.other_video(&asked).await } else { None };
+            match other {
+                Some(address) => Err(address),
+                None => Ok(finder.find(&asked).await),
+            }
+        });
+        let is_link = parse(&typed).is_some();
+        let finding = cx.spawn(async move |this, cx| {
+            let found = looked.await;
+            let _ = this.update(cx, |this, cx| {
+                this.waits.finding = None;
+                match found {
+                    Err(address) => cx.open_url(&address),
+                    Ok(Found::Item(item)) => {
+                        let opens = from_outside && this.settings.link_opens == LinkOpens::InService;
+                        this.show_card(*item, None, opens, cx);
+                    }
+                    Ok(Found::Songs(songs)) => this.shown.push(Finding::Songs { typed, songs }),
+                    Ok(Found::Problem(failure)) => {
+                        let retry = can_change(failure).then_some(Retry::Find(typed));
+                        this.shown.push(Finding::Problem { said: said_of(failure), retry });
+                    }
+                }
+                cx.notify();
+            });
+        });
+        self.waits.finding = Some((is_link, finding));
+        cx.notify();
+    }
+
+    /// Shows an item over what's shown, and looks for it in the service chosen.
+    fn show_card(&mut self, item: Resolved, heard: Option<Place>, opens: bool, cx: &mut Context<Self>) {
+        let service = self.settings.service();
+        self.shown.push(Finding::Card(Box::new(Card { item, heard, service, opening: None, opens })));
+        self.look_for_opening(cx);
+        cx.notify();
+    }
+
+    /// Shows the song that plays, in place of what's shown.
+    fn show_playing(&mut self, cx: &mut Context<Self>) {
+        let Some(song) = self.playing.as_ref().map(|playing| playing.song.clone()) else { return };
+        self.stop_listening();
+        self.waits.finding = None;
+        self.page = Page::Songs;
+        self.shown.clear();
+        self.show_song(Song { artwork: self.cover.clone().or(song.artwork.clone()), ..song }, None, cx);
+    }
+
+    fn show_song(&mut self, song: Song, heard: Option<Place>, cx: &mut Context<Self>) {
+        let link = song.url.as_deref().and_then(link_for);
+        let item = match link {
+            Some(link) => Resolved { url: link.url.clone(), link: Some(link), song },
+            None => named(song),
+        };
+        self.show_card(item, heard, false, cx);
+    }
+
+    /// Goes back to what was shown before, or to the words of what plays.
+    fn go_back(&mut self, cx: &mut Context<Self>) {
+        if self.page == Page::Settings {
+            self.page = Page::Songs;
+        } else {
+            self.stop_listening();
+            self.waits.finding = None;
+            self.waits.opening = None;
+            self.shown.pop();
+            self.look_for_opening(cx);
+        }
+        cx.notify();
+    }
+
+    /// Leaves only the words of what plays.
+    fn show_nothing(&mut self, cx: &mut Context<Self>) {
+        self.shown.clear();
+        self.stop_listening();
+        self.waits.finding = None;
+        self.waits.opening = None;
+        cx.notify();
+    }
+
+    fn card(&mut self) -> Option<&mut Card> {
+        match self.shown.last_mut() {
+            Some(Finding::Card(card)) => Some(card),
+            _ => None,
+        }
+    }
+
+    /// Looks for the card's item in its service, unless that's known.
+    fn look_for_opening(&mut self, cx: &mut Context<Self>) {
+        self.waits.opening = None;
+        let finder = self.tools.finder.clone();
+        let Some(card) = self.card() else { return };
+        let Some(service) = card.service else { return };
+        let before = match &card.opening {
+            Some(opening) if !opening.is_unsure => return,
+            before => before.clone(),
+        };
+        let item = card.item.clone();
+        let looked = cx.background_spawn(async move { finder.opening(service, &item, before.as_ref()).await });
+        self.waits.opening = Some(cx.spawn(async move |this, cx| {
+            let opening = looked.await;
+            let _ = this.update(cx, |this, cx| {
+                this.waits.opening = None;
+                if let Some(card) = this.card() {
+                    card.opening = Some(opening);
+                    if std::mem::take(&mut card.opens) {
+                        this.open(cx);
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Opens the card's item in a service, as soon as it's found there.
+    fn open_in(&mut self, service: Service, cx: &mut Context<Self>) {
+        let Some(card) = self.card() else { return };
+        if card.service != Some(service) {
+            (card.service, card.opening) = (Some(service), None);
+        }
+        if card.opening.as_ref().is_some_and(|opening| !opening.is_unsure) {
+            self.open(cx);
+        } else {
+            card.opens = true;
+            self.look_for_opening(cx);
+        }
+        cx.notify();
+    }
+
+    /// Opens the card's item where it was found, or does what was chosen for one that isn't there.
+    fn open(&mut self, cx: &mut Context<Self>) {
+        let not_found = self.settings.not_found;
+        let Some(card) = self.card() else { return };
+        let Some(opening) = &card.opening else { return };
+        match not_found {
+            NotFound::Ask if opening.is_missing => {}
+            NotFound::Original if opening.is_missing => cx.open_url(&card.item.url),
+            _ => cx.open_url(&opening.url),
+        }
+    }
+
+    fn open_search(&mut self, cx: &mut Context<Self>) {
+        if let Some(opening) = self.card().and_then(|card| card.opening.as_ref()) {
+            cx.open_url(&opening.url);
+        }
+    }
+
+    fn open_original(&mut self, cx: &mut Context<Self>) {
+        if let Some(card) = self.card() {
+            cx.open_url(&card.item.url);
+        }
+    }
+
+    fn copy_link(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.card().map(|card| card.link().to_string()) else { return };
+        cx.write_to_clipboard(ClipboardItem::new_string(link));
+        self.say(Phrase::LinkCopiedToClipboard, cx);
+    }
+
+    /// Takes what a look at the players found.
+    fn plays(&mut self, playing: Option<Playing>, window: &mut Window, cx: &mut Context<Self>) {
+        let place = playing.as_ref().and_then(|playing| {
+            let length = playing.session.duration_ms.filter(|length| *length > 0)?;
+            Some(playing.position_ms(cx.background_executor().now())? as f32 / length as f32)
+        });
+        if let Some(place) = place.filter(|_| !self.is_sliding) {
+            self.slider.update(cx, |slider, cx| slider.set_value(SliderValue::Single(place), window, cx));
+        }
+        if playing == self.playing {
+            return;
+        }
+        let song = playing.as_ref().map(|playing| playing.song.clone());
+        if song.as_ref() != self.playing.as_ref().map(|playing| &playing.song) {
+            self.cover = None;
+            self.sheet = song.clone().map(|song| self.words_of(song, window, cx));
+            self.waits.cover = song.map(|song| {
+                let finder = self.tools.finder.clone();
+                let looked = cx.background_spawn(async move { finder.cover(&song).await });
+                cx.spawn(async move |this, cx| {
+                    let cover = looked.await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.cover = cover;
+                        cx.notify();
+                    });
+                })
+            });
+        }
+        self.playing = playing;
+        self.follow(cx);
+        cx.notify();
+    }
+
+    /// Keeps the words where the song is.
+    fn follow(&self, cx: &mut Context<Self>) {
+        let place = self.playing.as_ref().and_then(|playing| {
+            let (position_ms, at) = playing.place()?;
+            Some(Place { position_ms, at, speed: 1., playing: playing.session.playing, can_seek: playing.session.can.seek })
+        });
+        if let Some(sheet) = &self.sheet {
+            sheet.update(cx, |sheet, cx| sheet.follow(place, cx));
+        }
+    }
+
+    /// Presses a button of the player, and shows it pressed until the player says so.
+    fn press(&mut self, action: Action, cx: &mut Context<Self>) {
+        let Some(playing) = &self.playing else { return };
+        let (now, id) = (cx.background_executor().now(), playing.session.id.clone());
+        match action {
+            Action::Toggle => self.playing = Some(playing.toggled(now)),
+            Action::Seek(to) => self.playing = Some(playing.moved_to(to, now)),
+            Action::Next | Action::Previous => {}
+        }
+        self.follow(cx);
+        let computer = self.tools.computer.clone();
+        cx.background_spawn(async move {
+            if let Err(error) = computer.control(&id, action).await {
+                eprintln!("the player's button didn't work: {error}");
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn is_listening(&self) -> bool {
+        self.waits.listening.is_some()
+    }
+
+    fn stop_listening(&mut self) {
+        self.waits.listening = None;
+    }
+
+    /// Names the song the microphone hears.
+    fn listen(&mut self, cx: &mut Context<Self>) {
+        if self.is_listening() {
+            self.stop_listening();
+            return cx.notify();
+        }
+        self.page = Page::Songs;
+        self.shown.clear();
+        self.waits.finding = None;
+        self.waits.opening = None;
+        let (computer, finder) = (self.tools.computer.clone(), self.tools.finder.clone());
+        let started = cx.background_executor().now();
+        let heard = cx.background_spawn(async move { name_what_plays(&*computer, &finder).await });
+        self.waits.listening = Some(cx.spawn(async move |this, cx| {
+            let heard = heard.await;
+            let _ = this.update(cx, |this, cx| {
+                this.waits.listening = None;
+                match heard {
+                    Ok(heard) => {
+                        // It plays on something else, which can't be moved from here.
+                        let place = heard.offset_ms.map(|position_ms| Place {
+                            position_ms,
+                            at: started,
+                            speed: f64::from(heard.speed),
+                            playing: true,
+                            can_seek: false,
+                        });
+                        this.show_song(heard.song, place, cx);
+                    }
+                    Err(said) => this.shown.push(Finding::Problem { said, retry: Some(Retry::Listen) }),
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+}
+
+/// The song the microphone hears, with its cover, or why there's none.
+async fn name_what_plays(computer: &dyn Computer, finder: &Finder) -> Result<Heard, Phrase> {
+    let (tell, told) = smol::channel::unbounded::<Vec<i16>>();
+    let listening = computer.listen(Box::new(move |sound| {
+        // Nobody listens any more once it's named.
+        let _ = tell.try_send(sound);
+    }));
+    let mut listen = Listen::default();
+    let along = async {
+        while let Ok(sound) = told.recv().await {
+            if let Some(outcome) = listen.hear(&finder.shazam, &sound, false).await {
+                return outcome;
+            }
+        }
+        std::future::pending().await
+    };
+    // Both go on at once; a song named before the end needs no more of the microphone.
+    let outcome = match select(Box::pin(along), listening).await {
+        Either::Left((outcome, _)) => outcome,
+        Either::Right((sound, _)) => heard_all(sound, finder).await?,
+    };
+    match outcome {
+        Outcome::Named(heard) => {
+            let mut heard = *heard;
+            heard.song.artwork = finder.cover(&heard.song).await;
+            Ok(heard)
+        }
+        Outcome::Nothing => Err(Phrase::ErrorNoMatch),
+        Outcome::Offline(_) => Err(Phrase::ErrorNetwork),
+        Outcome::Unavailable => Err(Phrase::ErrorRecognitionUnavailable),
+    }
+}
+
+/// What all the microphone heard comes to.
+async fn heard_all(sound: Result<Vec<i16>, Error>, finder: &Finder) -> Result<Outcome, Phrase> {
+    let sound = sound.map_err(|_| Phrase::ErrorMicrophone)?;
+    Ok(Listen::default().hear(&finder.shazam, &sound, true).await.unwrap_or(Outcome::Nothing))
+}
+
+fn said_of(failure: Failure) -> Phrase {
+    match failure {
+        Failure::InvalidUrl => Phrase::ErrorInvalidUrl,
+        Failure::NotFound => Phrase::ErrorNotFound,
+        Failure::RateLimited => Phrase::ErrorRateLimited,
+        Failure::ServiceUnavailable => Phrase::ErrorServiceUnavailable,
+        Failure::Network => Phrase::ErrorNetwork,
+        Failure::MetadataUnavailable => Phrase::ErrorMetadataUnavailable,
+    }
+}
+
+/// Whether asking again may get another answer.
+fn can_change(failure: Failure) -> bool {
+    !matches!(failure, Failure::InvalidUrl | Failure::NotFound)
+}
+
+/// What an item is, when it's not just a song.
+fn kind(item: ItemType) -> Option<Phrase> {
+    match item {
+        ItemType::Track => None,
+        ItemType::Album => Some(Phrase::TypeAlbum),
+        ItemType::Artist => Some(Phrase::TypeArtist),
+        ItemType::Playlist => Some(Phrase::TypePlaylist),
+    }
+}
+
+impl Render for Crosstune {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = match self.page {
+            Page::Settings => self.settings_page(cx).into_any_element(),
+            Page::Songs => self.body(window, cx),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(self.header(window, cx))
+            .children(self.newer.as_ref().map(|version| self.newer_app(version, cx)))
+            .child(body)
+            .children(self.said.map(|said| header::passing_word(self.text(said), cx)))
+            .children(self.player_bar(window, cx))
+    }
+}

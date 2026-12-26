@@ -2,6 +2,11 @@
 
 mod apis;
 mod cut_title;
+pub mod destination;
+mod entities;
+pub mod finder;
+mod gbk;
+mod hangul;
 mod json;
 mod kana;
 pub mod kept;
@@ -9,6 +14,7 @@ pub mod labels;
 pub mod languages;
 pub mod latin;
 pub mod links;
+pub mod lyrics;
 pub mod matcher;
 pub mod musicbrainz;
 pub mod names;
@@ -24,9 +30,14 @@ mod recorded;
 #[cfg(test)]
 mod replay;
 pub mod resolver;
+pub mod search;
 pub mod services;
+pub mod shazam;
+pub mod sheet;
+pub mod shelf;
 pub mod takes;
 mod text;
+pub mod tracking;
 pub mod translation;
 mod videos;
 mod web;

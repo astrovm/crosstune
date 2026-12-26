@@ -313,7 +313,7 @@ fn first_of(credit: &str) -> Option<String> {
 }
 
 /// The first artist credited, when a credit names more than one.
-pub(super) fn lead_artist(credit: &str) -> Option<String> {
+pub(crate) fn lead_artist(credit: &str) -> Option<String> {
     let trimmed = credit.trim_matches(is_space);
     if guest_marker_end(&Narrow::new(trimmed).read, 0).is_some() {
         return None;

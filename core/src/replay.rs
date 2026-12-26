@@ -66,6 +66,9 @@ pub(crate) struct Replay {
     /// What was asked for a test, and when.
     asked: Mutex<Vec<(u64, Request)>>,
     now: AtomicU64,
+    /// From when the time of day is set, and to what.
+    set_clock: Mutex<Option<(u64, u64)>>,
+    is_browser: AtomicBool,
     sleeping: Mutex<Vec<(u64, Waker)>>,
     /// What was asked that the app didn't ask.
     unheard: Mutex<Vec<String>>,
@@ -115,6 +118,16 @@ impl Replay {
     /// A web that never answers.
     pub(crate) fn silent() -> Arc<Self> {
         Self::answering_after(0, |_| None)
+    }
+
+    /// Asks as a browser does from now on.
+    pub(crate) fn be_a_browser(&self) {
+        self.is_browser.store(true, Ordering::Release);
+    }
+
+    /// Someone sets the computer's clock to another time once it's `at`.
+    pub(crate) fn set_clock(&self, at: u64, to: u64) {
+        *locked(&self.set_clock) = Some((at, to));
     }
 
     /// What was asked since the last time this was, and when.
@@ -175,7 +188,7 @@ impl Outside for Replay {
     fn send(&self, request: Request) -> Waiting<'_, Result<Answer, Trouble>> {
         if let Some(answers) = &self.answers {
             let answer = answers(&request);
-            locked(&self.asked).push((self.now_ms(), request));
+            locked(&self.asked).push((self.steady_ms(), request));
             return answer.map_or_else(|| Box::pin(std::future::pending()) as Waiting<'_, _>, |(ms, said)| self.after(ms, false, said));
         }
         let key = key(&request.url, request.json.as_deref().or(request.form.as_deref()));
@@ -201,9 +214,9 @@ impl Outside for Replay {
     }
 
     fn sleep(&self, ms: u64) -> Waiting<'_, ()> {
-        let until = self.now_ms() + ms;
+        let until = self.steady_ms() + ms;
         Box::pin(std::future::poll_fn(move |context| {
-            if self.now_ms() >= until {
+            if self.steady_ms() >= until {
                 return Poll::Ready(());
             }
             locked(&self.sleeping).push((until, context.waker().clone()));
@@ -212,7 +225,16 @@ impl Outside for Replay {
     }
 
     fn now_ms(&self) -> u64 {
+        let now = self.steady_ms();
+        locked(&self.set_clock).filter(|(at, _)| now >= *at).map_or(now, |(at, to)| to + now - at)
+    }
+
+    fn steady_ms(&self) -> u64 {
         self.now.load(Ordering::Acquire)
+    }
+
+    fn is_browser(&self) -> bool {
+        self.is_browser.load(Ordering::Acquire)
     }
 
     fn nonce(&self) -> String {

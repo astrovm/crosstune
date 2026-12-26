@@ -118,8 +118,16 @@ pub trait Outside: Shared {
     fn sleep(&self, ms: u64) -> Waiting<'_, ()>;
     /// Milliseconds since 1970.
     fn now_ms(&self) -> u64;
+    /// Milliseconds on a clock no one sets, to time a lookup by. An app without one gives the time of day.
+    fn steady_ms(&self) -> u64 {
+        self.now_ms()
+    }
     /// A string no one else has, of 32 letters and digits.
     fn nonce(&self) -> String;
+    /// Whether it asks as a person's browser does. Spotify's pages name their item to anyone but a browser.
+    fn is_browser(&self) -> bool {
+        false
+    }
 }
 
 /// What `asked` answers within `ms`, or none. With no time at all, it isn't even asked.
@@ -136,6 +144,30 @@ pub(crate) async fn within<T>(outside: &dyn Outside, ms: u64, asked: impl Future
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A phone's or a computer's app, which says only what it must.
+    struct App;
+
+    impl Outside for App {
+        fn send(&self, _: Request) -> Waiting<'_, Result<Answer, Trouble>> {
+            Box::pin(std::future::pending())
+        }
+        fn sleep(&self, _: u64) -> Waiting<'_, ()> {
+            Box::pin(std::future::pending())
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn nonce(&self) -> String {
+            String::new()
+        }
+    }
+
+    #[test]
+    fn an_app_that_says_no_more_has_one_clock_and_is_no_browser() {
+        assert_eq!(App.steady_ms(), App.now_ms());
+        assert!(!App.is_browser());
+    }
 
     #[test]
     fn a_request_says_what_it_sends_and_how_much_it_reads() {

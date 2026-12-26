@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Crosstune
+Comment=Open song links in your music service, and follow the lyrics of what plays
+Comment[de]=Song-Links im eigenen Musikdienst öffnen und dem Text des laufenden Songs folgen
+Comment[es]=Abrí links de canciones en tu servicio de música y seguí la letra de lo que suena
+Exec=crosstune %u
+Icon=cc.crosstune.Crosstune
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+Keywords=lyrics;music;songs;
+MimeType=x-scheme-handler/crosstune;
+StartupWMClass=cc.crosstune.Crosstune

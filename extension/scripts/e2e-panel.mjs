@@ -139,6 +139,8 @@ const nothing = () =>
     ["https://music.163.com/", { contentType: "application/json", body: '{"result":{"songs":[]},"code":200}' }],
     ["https://solr.sscdn.co/", { contentType: "text/javascript", body: 'LetrasSug({"response":{"docs":[]}})' }],
     ["https://genius.com/api/search/multi", { contentType: "application/json", body: '{"response":{"sections":[]}}' }],
+    ["https://itunes.apple.com/search", { contentType: "application/json", body: '{"resultCount":0,"results":[]}' }],
+    ["https://api.deezer.com/search/track", { contentType: "application/json", body: '{"data":[],"total":0}' }],
   ]);
 
 async function extensionId(from) {
@@ -263,7 +265,7 @@ try {
   await step("words: they come, and follow the music", async () => {
     await waitForWords(panel, FIRST_LINE);
     assert.ok(asked.some((url) => url.includes("track_name=Africa&artist_name=Toto")));
-    assert.ok(!asked.some((url) => new URL(url).hostname === "music.163.com"), "timed words for this recording need no one else");
+    assert.ok(!asked.some((url) => /genius|sscdn|letras/.test(new URL(url).hostname)), "timed words for this recording need none without times");
     await music.evaluate(() => window.go(15.4));
     await panel.bringToFront();
     await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });

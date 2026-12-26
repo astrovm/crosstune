@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { AMAZON_MATCH } from "../src/hosts.ts";
-import { type TabSong, type Position, type SongName, currentSong, songsIn } from "../src/song.ts";
+import { type PlayerPosition, type TabSong, currentSong, songsIn } from "../src/song.ts";
 
 /** "Africa" by Toto on each site, and how a visitor starts it there. */
 export const SITES: Record<string, { url: string; consent?: string[]; play: string[] }> = {
@@ -47,7 +47,7 @@ export async function clickAvailable(selectors: string[], click: (selector: stri
   return null;
 }
 
-export function songOnTab(kept: Record<string, unknown>, tabId: number, shown: SongName): TabSong | null {
+export function songOnTab(kept: Record<string, unknown>, tabId: number, shown: Pick<TabSong, "title" | "artist">): TabSong | null {
   const song = currentSong(songsIn(kept));
   return song?.tabId === tabId && song.title === shown.title && song.artist === shown.artist ? song : null;
 }
@@ -57,7 +57,7 @@ export interface Highlight {
   at: number;
 }
 
-export function noteLine(lit: Highlight[], text: string, position: Position | null): void {
+export function noteLine(lit: Highlight[], text: string, position: Pick<PlayerPosition, "positionMs" | "playing"> | null): void {
   const last = lit.at(-1);
   if (!position?.playing || text === "" || last?.text === text) return;
   if (last === undefined || position.positionMs > last.at) lit.push({ text, at: position.positionMs });

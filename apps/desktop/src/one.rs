@@ -1,0 +1,114 @@
+//! Keeps one Crosstune open at a time: another opened with a link hands it to the first, and closes.
+
+use http_client::Url;
+use interprocess::local_socket::prelude::*;
+use interprocess::local_socket::{ListenerOptions, Name, Stream};
+use smol::channel::{Receiver, unbounded};
+use std::io::{self, Read, Write};
+use std::path::Path;
+
+/// More than any link has.
+const LONGEST: u64 = 16 * 1024;
+
+/// Hands `link`, or nothing, to the Crosstune that's open already and keeps its files in `folder`. With none open, this is the
+/// one, and says what later ones hand it.
+pub fn or_hand_over(folder: &Path, link: &str) -> io::Result<Option<Receiver<String>>> {
+    if let Ok(mut other) = Stream::connect(name(folder)?) {
+        other.write_all(link.as_bytes())?;
+        return Ok(None);
+    }
+    std::fs::create_dir_all(folder)?;
+    // One that crashed can have left its name behind.
+    let listener = ListenerOptions::new().name(name(folder)?).try_overwrite(true).create_sync()?;
+    let (tell, handed) = unbounded();
+    std::thread::Builder::new().name("links".to_string()).spawn(move || {
+        for other in listener.incoming().flatten() {
+            let mut link = String::new();
+            if other.take(LONGEST).read_to_string(&mut link).is_ok() && tell.try_send(link).is_err() {
+                return;
+            }
+        }
+    })?;
+    Ok(Some(handed))
+}
+
+/// In the person's own folder, where nobody else can reach it.
+#[cfg(unix)]
+fn name(folder: &Path) -> io::Result<Name<'static>> {
+    folder.join("open.sock").to_fs_name::<interprocess::local_socket::GenericFilePath>().map(Name::into_owned)
+}
+
+/// Windows keeps these names in one place, so it's told apart by the folder.
+#[cfg(windows)]
+fn name(folder: &Path) -> io::Result<Name<'static>> {
+    let folder: String = folder.to_string_lossy().chars().map(|letter| if letter.is_alphanumeric() { letter } else { '-' }).collect();
+    format!("crosstune-{folder}").to_ns_name::<interprocess::local_socket::GenericNamespaced>().map(Name::into_owned)
+}
+
+/// The link in what the app was opened with: the link itself, or one inside the app's own, "crosstune://open?link=…".
+pub fn link_in(asked: &str) -> String {
+    let own = Url::parse(asked).ok().filter(|url| url.scheme() == "crosstune");
+    let inside = own.and_then(|url| url.query_pairs().find(|(name, _)| name == "link").map(|(_, link)| link.into_owned()));
+    inside.unwrap_or_else(|| asked.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pretend::Folder;
+
+    #[test]
+    fn a_link_is_handed_to_the_one_open() -> io::Result<()> {
+        let folder = Folder::new("one");
+        let Some(handed) = or_hand_over(folder.path(), "")? else { panic!("nobody else is open") };
+        let long = format!("https://www.youtube.com/watch?v=1&about={}", "a".repeat(8000));
+        for link in ["https://youtu.be/1", "", &long] {
+            assert!(or_hand_over(folder.path(), link)?.is_none());
+            assert_eq!(handed.recv_blocking().ok().as_deref(), Some(link));
+        }
+        // What isn't text is no link, and the next one still comes.
+        Stream::connect(name(folder.path())?)?.write_all(&[0xff, 0xfe])?;
+        assert!(or_hand_over(folder.path(), "https://youtu.be/2")?.is_none());
+        assert_eq!(handed.recv_blocking().ok().as_deref(), Some("https://youtu.be/2"));
+        // Another person's is another's.
+        let other = Folder::new("another");
+        assert!(or_hand_over(other.path(), "")?.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn one_that_closes_is_followed_by_the_next() -> io::Result<()> {
+        let folder = Folder::new("closes");
+        drop(or_hand_over(folder.path(), "")?);
+        // The first link after it finds nobody, and frees its place.
+        for _ in 0..100 {
+            if or_hand_over(folder.path(), "https://youtu.be/1")?.is_some() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("nobody took its place");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn one_that_crashed_is_not_open() -> io::Result<()> {
+        let folder = Folder::new("crashed");
+        std::fs::create_dir_all(folder.path())?;
+        drop(std::os::unix::net::UnixListener::bind(folder.path().join("open.sock"))?);
+        assert!(or_hand_over(folder.path(), "https://youtu.be/1")?.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn the_apps_own_link_has_one_inside() {
+        for (asked, link) in [
+            ("crosstune://open?link=https%3A%2F%2Fyoutu.be%2F1%3Fa%3Db", "https://youtu.be/1?a=b"),
+            ("https://youtu.be/1", "https://youtu.be/1"),
+            ("crosstune://open", "crosstune://open"),
+            ("song band", "song band"),
+        ] {
+            assert_eq!(link_in(asked), link);
+        }
+    }
+}

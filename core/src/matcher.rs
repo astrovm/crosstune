@@ -71,6 +71,11 @@ pub trait Guide: Shared {
     fn japanese(&self, text: &str) -> String {
         crate::kana::romaji(text)
     }
+
+    /// How a text's Chinese is said, "晴天" as "qing tian", or none when it has none or that can't be told.
+    fn pinyin(&self, _text: &str) -> Option<String> {
+        None
+    }
 }
 
 /// An artist another catalogue keeps a page as.

@@ -176,15 +176,15 @@ impl MusicBrainz {
             Request::get(asking(&format!("{API}/{path}"), asked)).with("User-Agent", &self.asker).with("Accept", "application/json");
         let mut next = self.turn.lock().await;
         for again in AGAIN_MS {
-            self.outside.sleep(next.left(self.outside.now_ms())).await;
+            self.outside.sleep(next.left(self.outside.steady_ms())).await;
             // Asked and then dropped, it still counts.
-            next.wait_for(self.outside.now_ms(), GAP_MS);
+            next.wait_for(self.outside.steady_ms(), GAP_MS);
             let answer = self.outside.send(request.clone()).await;
-            let now = self.outside.now_ms();
+            let now = self.outside.steady_ms();
             next.wait_for(now, GAP_MS);
             let answer = answer?;
             match answer.status {
-                503 => next.wait_for(now, busy_for(&answer, now).max(again)),
+                503 => next.wait_for(now, busy_for(&answer, self.outside.now_ms()).max(again)),
                 404 => return Ok(None),
                 _ if answer.is_success() => {
                     let read = json::read(&answer.body).filter(Value::is_object);

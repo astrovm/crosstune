@@ -6,6 +6,8 @@ Open music links in your favorite app. If a friend sends you a Spotify link, you
 
 Free and open source for Android 8.0+, Android TV and Google TV.
 
+There's a [desktop app](apps/desktop) for Linux, Windows and macOS too. It's new, and has no download yet: build it from source.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/en/home-dark.jpg">
@@ -41,7 +43,8 @@ Crosstune’s only server receives reports you send or enable. It keeps no IP ad
 - Music and lyrics services receive the title and artist. When Apple's regional search finds no match or fails, Crosstune can send the title and artist to Apple's US store. To find an album in Presto Music, the Android app sends the album's title and artist to Presto Music's search API.
 - To distinguish releases, Apple can receive Deezer album barcodes and the storefront country. For a possible instrumental, the Android app can check an artist’s name and Apple Music ID in the US store.
 - Translation services receive the lines you translate. If you sign in to ChatGPT, AI features send OpenAI the song, lyrics and your question.
-- The [browser extension](extension) looks up lyrics through LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius while the lyrics panel is open. Translation uses Google Translate or MyMemory.
+- The [browser extension](extension) looks up lyrics through LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple and Deezer while the lyrics panel is open. To find a song on Spotify, it asks ListenBrainz and MusicBrainz. Translation uses Google Translate or MyMemory.
+- The [desktop app](apps/desktop) uses the same services for links, lyrics, translation and song names. Once a day it asks GitHub whether there's a newer version.
 - A Japanese reading report can include the kana picked from the singing and its `whisper` source. Reports never include audio.
 
 [How lookups work](GUIDE.md#what-services-receive)

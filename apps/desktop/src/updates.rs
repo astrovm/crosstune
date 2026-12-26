@@ -1,0 +1,126 @@
+//! A newer Crosstune on GitHub, looked for at most once a day.
+
+use crosstune_core::kept::Shelf;
+use crosstune_core::web_access::{Outside, Request};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Each desktop release's tag. Asked of this list, as the latest release there is the phone's.
+const TAGS: &str = "https://api.github.com/repos/astrovm/crosstune/git/matching-refs/tags/desktop-";
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+
+#[derive(Serialize, Deserialize)]
+struct Looked {
+    at_ms: u64,
+    newest: Option<String>,
+}
+
+/// The version that's out, when it's newer than this one, `installed`.
+pub async fn newer(outside: &dyn Outside, shelf: &dyn Shelf, installed: &str) -> Option<String> {
+    let now = outside.now_ms();
+    let kept: Option<Looked> = shelf.read().and_then(|text| serde_json::from_str(&text).ok());
+    let newest = match kept {
+        Some(looked) if now.checked_sub(looked.at_ms).is_some_and(|gone| gone < DAY_MS) => looked.newest,
+        _ => {
+            let newest = newest(outside).await?;
+            let _ = serde_json::to_string(&Looked { at_ms: now, newest: newest.clone() }).map(|text| shelf.write(&text));
+            newest
+        }
+    };
+    newest.filter(|newest| numbers(newest) > numbers(installed))
+}
+
+/// The page to get it from.
+pub fn page(version: &str) -> String {
+    format!("https://github.com/astrovm/crosstune/releases/tag/desktop-{version}")
+}
+
+/// The newest there is, or none when there's none yet. Nothing at all offline.
+async fn newest(outside: &dyn Outside) -> Option<Option<String>> {
+    let answer = outside.send(Request::get(TAGS).with("Accept", "application/vnd.github+json")).await.ok()?;
+    let tags = serde_json::from_str::<Value>(&answer.body).ok().filter(|_| answer.is_success())?;
+    let versions = tags.as_array()?.iter().filter_map(|tag| tag["ref"].as_str()?.strip_prefix("refs/tags/desktop-"));
+    Some(versions.filter(|version| numbers(version).is_some()).max_by_key(|version| numbers(version)).map(str::to_string))
+}
+
+/// "1.2.3" as its numbers, to tell which comes after. Anything else, as a test version, is none.
+fn numbers(version: &str) -> Option<[u32; 3]> {
+    let numbers: Vec<u32> = version.split('.').map(|part| part.parse().ok()).collect::<Option<_>>()?;
+    numbers.try_into().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pretend::Paper;
+    use crosstune_core::web_access::{Answer, Trouble, Waiting};
+    use std::sync::Mutex;
+
+    /// GitHub, with its clock, and how often it was asked.
+    struct GitHub {
+        says: Result<Answer, Trouble>,
+        now: u64,
+        asked: Mutex<u32>,
+    }
+
+    impl Outside for GitHub {
+        fn send(&self, request: Request) -> Waiting<'_, Result<Answer, Trouble>> {
+            assert_eq!(request.url, TAGS);
+            *self.asked.lock().unwrap_or_else(std::sync::PoisonError::into_inner) += 1;
+            Box::pin(std::future::ready(self.says.clone()))
+        }
+
+        fn sleep(&self, _: u64) -> Waiting<'_, ()> {
+            Box::pin(std::future::pending())
+        }
+
+        fn now_ms(&self) -> u64 {
+            self.now
+        }
+
+        fn nonce(&self) -> String {
+            String::new()
+        }
+    }
+
+    fn github(status: u16, body: &str) -> GitHub {
+        let says = Ok(Answer { status, url: TAGS.to_string(), headers: Vec::new(), body: body.to_string() });
+        GitHub { says, now: 1_800_000_000_000, asked: Mutex::default() }
+    }
+
+    fn looked(github: &GitHub, paper: &Paper, installed: &str) -> (Option<String>, u32) {
+        let found = smol::block_on(newer(github, paper, installed));
+        (found, *github.asked.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+    }
+
+    const OUT: &str = r#"[{"ref":"refs/tags/desktop-0.9.0"},{"ref":"refs/tags/desktop-0.10.1"},{"ref":"refs/tags/desktop-0.11.0-rc.1"},{"ref":"refs/tags/desktop-1.2"},{}]"#;
+
+    #[test]
+    fn a_newer_one_is_told_once_a_day() {
+        let (mut github, paper) = (github(200, OUT), Paper::default());
+        assert_eq!(looked(&github, &paper, "0.9.9"), (Some("0.10.1".to_string()), 1));
+        assert_eq!(looked(&github, &paper, "0.10.1"), (None, 1));
+        github.now += 86_399_999;
+        assert_eq!(looked(&github, &paper, "0.11.0"), (None, 1));
+        github.now += 1;
+        assert_eq!(looked(&github, &paper, "0.11.0"), (None, 2));
+        // A clock set back doesn't stop it.
+        github.now -= 2 * 86_400_000;
+        assert_eq!(looked(&github, &paper, "0.9.9").1, 3);
+        assert_eq!(page("0.10.1"), "https://github.com/astrovm/crosstune/releases/tag/desktop-0.10.1");
+    }
+
+    #[test]
+    fn nothing_is_told_with_nothing_out_or_no_answer() {
+        let paper = Paper::default();
+        for (status, body) in [(404, OUT), (200, "nothing"), (200, "{}")] {
+            assert_eq!(looked(&github(status, body), &paper, "0.1.0"), (None, 1), "{body}");
+            assert_eq!(paper.read(), None);
+        }
+        let offline = GitHub { says: Err(Trouble::Network), ..github(200, "") };
+        assert_eq!(looked(&offline, &paper, "0.1.0"), (None, 1));
+        assert_eq!(paper.read(), None);
+        assert_eq!(looked(&github(200, "[]"), &paper, "0.1.0"), (None, 1));
+        assert!(paper.read().is_some());
+    }
+}
