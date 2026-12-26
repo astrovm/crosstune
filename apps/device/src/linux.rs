@@ -63,8 +63,10 @@ impl Players {
         Ok(lock(&self.memory).sessions(answers, self.started.elapsed()))
     }
 
-    /// Presses a button of the player [id].
-    pub async fn control(&self, id: &str, action: Action) -> Result<(), Error> {
+    /// Presses a button of the player of [session]. A place is one in its song, so a player that's at another by now is
+    /// left where it is: one that missed a look is told to go on as it was.
+    pub async fn control(&self, session: &Session, action: Action) -> Result<(), Error> {
+        let id = session.id.as_str();
         if !mpris::is_player(id) {
             return Err(Error::Failed(format!("{id} isn't a player")));
         }
@@ -80,6 +82,9 @@ impl Players {
                         .await?,
                     pid: None,
                 };
+                if !mpris::is_song_of(session, &answer) {
+                    return Err(Error::Failed(format!("{id} is at another song")));
+                }
                 let at = lock(&self.memory).place(id, &answer, self.started.elapsed());
                 match mpris::jump(&answer.player, position_ms, at) {
                     Some(Jump::To(track, to)) => {
@@ -346,6 +351,16 @@ mod tests {
         block_on(players.sessions()).unwrap()
     }
 
+    /// What the player [id] was told to play: [spotify]'s song.
+    fn playing(id: &str) -> Session {
+        Session {
+            id: format!("org.mpris.MediaPlayer2.{id}"),
+            title: "Song".into(),
+            artist: "Artist, Guest".into(),
+            ..Session::default()
+        }
+    }
+
     fn apps(players: &Players) -> Vec<String> {
         sessions(players)
             .into_iter()
@@ -476,13 +491,18 @@ mod tests {
         let mut unnamed = spotify();
         unnamed.extend(properties([("Metadata", track([]))]));
         let mpv = bus.play("mpv", unnamed);
-        let press = |id: &str, action| {
-            block_on(players.control(&format!("org.mpris.MediaPlayer2.{id}"), action))
-        };
+        let press = |id: &str, action| block_on(players.control(&playing(id), action));
         for action in [Action::Toggle, Action::Next, Action::Seek(60_000)] {
             assert_eq!(press("vlc", action), Ok(()));
         }
-        assert_eq!(press("mpv", Action::Seek(60_000)), Ok(()));
+        // It has no name for what it plays.
+        let unnamed = Session {
+            title: String::new(),
+            artist: String::new(),
+            ..playing("mpv")
+        };
+        let seek = || block_on(players.control(&unnamed, Action::Seek(60_000)));
+        assert_eq!(seek(), Ok(()));
         assert_eq!(
             vlc.pressed(),
             [
@@ -495,7 +515,7 @@ mod tests {
         // It says one place as it plays on, and since when isn't known, so neither is where it is now.
         block_on(players.sessions()).unwrap();
         assert_eq!(
-            press("mpv", Action::Seek(60_000)),
+            seek(),
             Err(Error::Failed(
                 "org.mpris.MediaPlayer2.mpv doesn't say where it is".into()
             ))
@@ -508,11 +528,46 @@ mod tests {
     }
 
     #[test]
+    fn a_place_is_one_in_the_song_it_was_picked_in() {
+        let bus = Bus::start();
+        let players = bus.players();
+        let vlc = bus.play("vlc", spotify());
+        let before = [
+            Session {
+                title: "Song before".into(),
+                ..playing("vlc")
+            },
+            Session {
+                artist: "Artist".into(),
+                ..playing("vlc")
+            },
+        ];
+        for before in &before {
+            let press = |action| block_on(players.control(before, action));
+            assert_eq!(
+                press(Action::Seek(60_000)),
+                Err(Error::Failed(
+                    "org.mpris.MediaPlayer2.vlc is at another song".into()
+                ))
+            );
+            // The next song is the next one of any.
+            assert_eq!(press(Action::Next), Ok(()));
+        }
+        assert_eq!(vlc.pressed(), ["Next", "Next"]);
+    }
+
+    #[test]
     fn a_button_that_can_not_be_pressed_is_an_error() {
         let bus = Bus::start();
         let players = bus.players();
         let _lost = bus.play("lost", properties([]));
-        let press = |id, action| block_on(players.control(id, action));
+        let press = |id: &str, action| {
+            let session = Session {
+                id: id.into(),
+                ..Session::default()
+            };
+            block_on(players.control(&session, action))
+        };
         assert_eq!(
             press("org.freedesktop.DBus", Action::Next),
             Err(Error::Failed("org.freedesktop.DBus isn't a player".into()))
@@ -572,7 +627,7 @@ mod tests {
             );
             assert!(
                 matches!(
-                    block_on(players.control("org.mpris.MediaPlayer2.vlc", Action::Next)),
+                    block_on(players.control(&playing("vlc"), Action::Next)),
                     Err(Error::Failed(_))
                 ),
                 "{address}"

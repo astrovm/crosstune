@@ -27,7 +27,10 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Foundation", "Foundation_Collections", "Media_Control", "Win32_System_Com", "Win32_UI_Shell"] }
 
-# The player its test makes up.
+# The players their tests make up.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSAppleEventManager"] }
+
 [target.'cfg(windows)'.dev-dependencies]
 windows = { version = "0.62.2", features = ["Media", "Media_Playback"] }
 

@@ -160,8 +160,8 @@ impl Computer for Desk {
         Box::pin(std::future::ready(sessions))
     }
 
-    fn control<'a>(&'a self, id: &'a str, action: Action) -> Waiting<'a, Result<(), Error>> {
-        lock(&self.pressed).push((id.to_string(), action));
+    fn control<'a>(&'a self, session: &'a Session, action: Action) -> Waiting<'a, Result<(), Error>> {
+        lock(&self.pressed).push((session.id.clone(), action));
         Box::pin(std::future::ready(if *lock(&self.is_stuck) { Err(Error::Failed("it's gone".to_string())) } else { Ok(()) }))
     }
 

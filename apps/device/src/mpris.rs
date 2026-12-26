@@ -37,6 +37,12 @@ pub fn is_player(name: &str) -> bool {
     name.starts_with(PREFIX) && name != MIRROR
 }
 
+/// Whether a player that says [answer] is still at the song of [session].
+pub fn is_song_of(session: &Session, answer: &Answer) -> bool {
+    let (now, _) = read(session.id.clone(), answer);
+    now.session.title == session.title && now.session.artist == session.artist
+}
+
 /// How to take a player to a place in its song.
 #[derive(Debug, PartialEq)]
 pub enum Jump {

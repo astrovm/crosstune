@@ -37,9 +37,9 @@ impl Players {
         apart("players", move || async_io::block_on(players.read())).await?
     }
 
-    /// Presses a button of the player [id].
-    pub async fn control(&self, id: &str, action: Action) -> Result<(), Error> {
-        let (players, id) = (self.clone(), id.to_string());
+    /// Presses a button of the player of [session].
+    pub async fn control(&self, session: &Session, action: Action) -> Result<(), Error> {
+        let (players, id) = (self.clone(), session.id.clone());
         apart("players", move || {
             async_io::block_on(players.press(&id, action))
         })
@@ -335,7 +335,7 @@ mod tests {
         assert!((900..passed + 1_000).contains(&moved), "{moved}, {passed}");
 
         let press = |action| {
-            async_io::block_on(players.control(&first.id, action)).unwrap();
+            async_io::block_on(players.control(&first, action)).unwrap();
             pressed.recv_timeout(Duration::from_secs(5)).unwrap()
         };
         assert_eq!(
@@ -345,7 +345,11 @@ mod tests {
         assert_eq!(press(Action::Next), "SystemMediaTransportControlsButton(6)");
         assert_eq!(press(Action::Seek(60_000)), format!("to {}", 60 * SECOND));
 
-        let gone = async_io::block_on(players.control("nobody", Action::Next));
+        let nobody = Session {
+            id: "nobody".into(),
+            ..Session::default()
+        };
+        let gone = async_io::block_on(players.control(&nobody, Action::Next));
         assert_eq!(gone, Err(Error::Failed("nobody isn't a player".into())));
     }
 
@@ -364,14 +368,14 @@ mod tests {
         // Before the next look and after it, when the other is the only one left.
         for _ in 0..2 {
             // It says whether the player did it, which one that closed may not.
-            let _ = async_io::block_on(players.control(&closes.id, Action::Next));
+            let _ = async_io::block_on(players.control(&closes, Action::Next));
             let other = pressed.recv_timeout(Duration::from_secs(2));
             assert!(other.is_err(), "{other:?}");
             // Windows can say the one that stays anew as the other ends, so its id may change, but never into the other's.
             assert_ne!(listed(&players, "Stays").id, closes.id);
         }
         let stays = listed(&players, "Stays");
-        async_io::block_on(players.control(&stays.id, Action::Next)).unwrap();
+        async_io::block_on(players.control(&stays, Action::Next)).unwrap();
         assert!(pressed.recv_timeout(Duration::from_secs(5)).is_ok());
     }
 }

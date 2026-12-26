@@ -614,6 +614,14 @@ fn the_slider_moves_only_the_song_its_held_in(cx: &mut TestAppContext) {
     assert_eq!(app.desk.pressed(), []);
     app.desk.refuses(false);
     app.look(cx);
+    // Another player is at the same song by now, somewhere else in it.
+    slides(SliderEvent::Change(to(0.5)), cx);
+    app.desk.plays(vec![session(false), Session { id: "another".to_string(), ..session(true) }]);
+    app.look(cx);
+    slides(SliderEvent::Release(to(0.5)), cx);
+    assert_eq!(app.desk.pressed(), []);
+    app.desk.plays(vec![session(true)]);
+    app.look(cx);
     slides(SliderEvent::Change(to(0.5)), cx);
     // Its album comes late.
     app.desk.plays(vec![Session { album: "Album".to_string(), ..session(true) }]);

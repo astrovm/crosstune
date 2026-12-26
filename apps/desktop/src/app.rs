@@ -142,8 +142,8 @@ pub struct Crosstune {
     input: Entity<InputState>,
     /// How far into the song it is, from 0 to 1.
     slider: Entity<SliderState>,
-    /// The song the slider is held in, for as long as it is: it stays under the pointer, and moves no other song.
-    slides: Option<Song>,
+    /// What the slider is held in, for as long as it is: it stays under the pointer, and moves no other song or player.
+    slides: Option<Playing>,
     /// What's shown last, with what it goes back to before it.
     shown: Vec<Finding>,
     playing: Option<Playing>,
@@ -170,12 +170,11 @@ impl Crosstune {
         let slider = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.001));
         let slid = cx.subscribe(&slider, |this, _, event, cx| match event {
             SliderEvent::Change(_) => {
-                let playing = this.playing.as_ref().map(|playing| playing.song.clone());
-                this.slides = this.slides.take().or(playing);
+                this.slides = this.slides.take().or(this.playing.clone());
             }
             SliderEvent::Release(to) => {
                 let Some((slid, playing)) = this.slides.take().zip(this.playing.as_ref()) else { return };
-                if !is_same_recording(&slid, &playing.song) {
+                if slid.still_in(vec![playing.session.clone()]).is_none() {
                     return;
                 }
                 let length = playing.session.duration_ms.unwrap_or_default();
@@ -584,11 +583,12 @@ impl Crosstune {
         self.follow(cx);
         let computer = self.tools.computer.clone();
         cx.background_spawn(async move {
-            let is_place = matches!(action, Action::Seek(_));
-            if is_place && !computer.sessions().await.is_ok_and(|sessions| shown.is_in(&sessions)) {
-                return;
-            }
-            if let Err(error) = computer.control(&shown.session.id, action).await {
+            let at = match action {
+                Action::Seek(_) => computer.sessions().await.ok().and_then(|sessions| shown.still_in(sessions)),
+                _ => Some(shown.session),
+            };
+            let Some(session) = at else { return };
+            if let Err(error) = computer.control(&session, action).await {
                 eprintln!("the player's button didn't work: {error}");
             }
         })

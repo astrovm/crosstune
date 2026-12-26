@@ -23,9 +23,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     position => Action::Seek(position.parse()?),
                 };
                 let players = Players::default();
-                // Windows names its players at a look, so one is only known by its name after it.
-                players.sessions().await?;
-                Ok(players.control(id, action).await?)
+                let sessions = players.sessions().await?;
+                let Some(session) = sessions.iter().find(|session| session.id == id) else {
+                    return Err(format!("nothing plays in {id}").into());
+                };
+                Ok(players.control(session, action).await?)
             }
             ["listen", seconds] => {
                 let sound = Microphone::default()

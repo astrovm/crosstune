@@ -64,10 +64,10 @@ impl Playing {
         Some(Self { session, song, place: going.or(said) })
     }
 
-    /// Whether its player plays it still, by what the players say. One can say a song's album or its length a little later.
-    pub fn is_in(&self, sessions: &[Session]) -> bool {
-        let its_own = sessions.iter().find(|session| session.id == self.session.id);
-        its_own.and_then(song_of).is_some_and(|song| is_same_recording(&self.song, &song))
+    /// What its player says by now, when it plays the song still. One can say a song's album or its length a little later.
+    pub fn still_in(&self, sessions: Vec<Session>) -> Option<Session> {
+        let its_own = sessions.into_iter().find(|session| session.id == self.session.id);
+        its_own.filter(|session| song_of(session).is_some_and(|song| is_same_recording(&self.song, &song)))
     }
 
     /// The same song, moved to a place in it, until the player says so itself.
@@ -322,7 +322,7 @@ mod tests {
     #[test]
     fn a_player_can_be_at_another_song_by_now() {
         let shown = |length: Option<u64>| Playing::among(vec![Session { duration_ms: length, ..session("a", true) }], None, Instant::now());
-        let is_in = |shown: Option<Playing>, sessions: &[Session]| shown.map(|shown| shown.is_in(sessions));
+        let still_in = |shown: Option<Playing>, sessions: &[Session]| shown.and_then(|shown| shown.still_in(sessions.to_vec()));
         let now =
             |id: &str, title: &str, length: u64| Session { title: title.to_string(), duration_ms: Some(length), ..session(id, false) };
         for (sessions, is_there) in [
@@ -335,9 +335,11 @@ mod tests {
             (vec![Session { ad: true, ..now("a", "Song a", 200_000) }], false),
             (Vec::new(), false),
         ] {
-            assert_eq!(is_in(shown(Some(200_000)), &sessions), Some(is_there), "{sessions:?}");
+            let its_own = sessions.iter().find(|session| session.id == "a").filter(|_| is_there);
+            assert_eq!(still_in(shown(Some(200_000)), &sessions).as_ref(), its_own, "{sessions:?}");
         }
-        assert_eq!(is_in(shown(None), &[Session { duration_ms: None, ..session("a", true) }]), Some(true));
+        let unmeasured = Session { duration_ms: None, ..session("a", true) };
+        assert_eq!(still_in(shown(None), std::slice::from_ref(&unmeasured)), Some(unmeasured));
     }
 
     #[test]

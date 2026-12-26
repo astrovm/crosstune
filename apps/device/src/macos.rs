@@ -22,54 +22,70 @@ use std::time::Duration;
 const ANY_RETURN: i16 = -1;
 const NO_TRANSACTION: i32 = 0;
 
+/// Finds a player among what runs.
+type Find = fn(&Scripted) -> Option<Retained<Descriptor>>;
+
 /// The players on this computer that can be asked.
-#[derive(Default)]
 pub struct Players {
     /// Whether each is still busy with the question before, such as while the person is asked to allow it.
     busy: [Arc<AtomicBool>; PLAYERS.len()],
+    find: Find,
+}
+
+impl Default for Players {
+    fn default() -> Self {
+        Players {
+            busy: Default::default(),
+            find: running,
+        }
+    }
 }
 
 impl Players {
     /// What Apple Music and Spotify say they play, none when neither runs. [Error::MusicDenied] when the person said no.
     /// Made to be asked once a second: it takes about a tenth of a second, and never more than a third.
     pub async fn sessions(&self) -> Result<Vec<Session>, Error> {
-        let answers = join_all(
-            PLAYERS
-                .iter()
-                .zip(&self.busy)
-                .map(|(player, busy)| async move {
-                    // Each waits on a thread of its own, so one that hangs holds back nothing but itself.
-                    if busy.swap(true, Ordering::AcqRel) {
-                        return Ok(None);
-                    }
-                    let busy = Free(Arc::clone(busy));
-                    within(
-                        PATIENCE,
-                        apart("players", move || {
-                            let _busy = busy;
-                            autoreleasepool(|_| read(player))
-                        }),
-                    )
-                    .await??
-                }),
-        )
-        .await;
+        let looks = PLAYERS.iter().zip(&self.busy);
+        let answers = join_all(looks.map(|(player, busy)| look(player, busy, self.find))).await;
         scripted::sessions(answers)
     }
 
-    /// Presses a button of the player [id].
-    pub async fn control(&self, id: &str, action: Action) -> Result<(), Error> {
+    /// Presses a button of the player of [session].
+    pub async fn control(&self, session: &Session, action: Action) -> Result<(), Error> {
+        let id = &session.id;
         let Some(player) = PLAYERS.iter().find(|player| player.id == id) else {
             return Err(Error::Failed(format!("{id} isn't a player")));
         };
-        within(
-            BUTTON_PATIENCE,
-            apart("players", move || {
-                autoreleasepool(|_| press(player, action))
-            }),
-        )
-        .await??
+        let find = self.find;
+        let press = apart("players", move || {
+            autoreleasepool(|_| match find(player) {
+                Some(app) => press(&app, player, action),
+                None => Err(Error::Failed(format!("{} isn't running", player.app))),
+            })
+        });
+        within(BUTTON_PATIENCE, press).await??
     }
+}
+
+/// What [player] plays, none while it's [busy] with the question before.
+async fn look(
+    player: &'static Scripted,
+    busy: &Arc<AtomicBool>,
+    find: Find,
+) -> Result<Option<Session>, Error> {
+    if busy.swap(true, Ordering::AcqRel) {
+        return Ok(None);
+    }
+    let busy = Free(Arc::clone(busy));
+    // Each waits on a thread of its own, so one that hangs holds back nothing but itself.
+    let read = apart("players", move || {
+        let _busy = busy;
+        autoreleasepool(|_| match find(player) {
+            Some(app) => ask(&app, player).map(|told| scripted::session(player, told)),
+            None => Ok(None),
+        })
+    });
+    within(PATIENCE, read).await??
 }
 
 /// Frees a player for the next question, also when the one before panicked.
@@ -90,13 +106,6 @@ fn running(player: &Scripted) -> Option<Retained<Descriptor>> {
     Some(Descriptor::descriptorWithProcessIdentifier(
         app.processIdentifier(),
     ))
-}
-
-fn read(player: &Scripted) -> Result<Option<Session>, Error> {
-    let Some(app) = running(player) else {
-        return Ok(None);
-    };
-    ask(&app, player).map(|told| scripted::session(player, told))
 }
 
 fn ask(app: &Descriptor, player: &Scripted) -> Result<Told, Error> {
@@ -126,15 +135,13 @@ fn ask(app: &Descriptor, player: &Scripted) -> Result<Told, Error> {
     })
 }
 
-fn press(player: &Scripted, action: Action) -> Result<(), Error> {
-    let app =
-        running(player).ok_or_else(|| Error::Failed(format!("{} isn't running", player.app)))?;
+fn press(app: &Descriptor, player: &Scripted, action: Action) -> Result<(), Error> {
     let event = match action {
-        Action::Toggle => event(&app, player.suite, b"PlPs"),
-        Action::Next => event(&app, player.suite, b"Next"),
-        Action::Previous => event(&app, player.suite, b"Prev"),
+        Action::Toggle => event(app, player.suite, b"PlPs"),
+        Action::Next => event(app, player.suite, b"Next"),
+        Action::Previous => event(app, player.suite, b"Prev"),
         Action::Seek(position_ms) => {
-            let event = event(&app, code(b"core"), b"setd");
+            let event = event(app, code(b"core"), b"setd");
             event.setParamDescriptor_forKeyword(&*property(None, b"pPos")?, code(b"----"));
             event.setParamDescriptor_forKeyword(
                 &Descriptor::descriptorWithDouble(position_ms as f64 / 1000.0),
@@ -220,5 +227,346 @@ pub fn allow_microphone() -> Result<(), Error> {
         Ok(())
     } else {
         Err(Error::MicrophoneDenied)
+    }
+}
+
+/// Against a player the tests make up, which answers in their own process: no app is asked anything, and macOS asks nobody
+/// to allow it.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_io::block_on;
+    use objc2::{ClassType, define_class, msg_send, sel};
+    use objc2_foundation::{NSAppleEventManager, NSObject};
+    use std::sync::{Mutex, MutexGuard, Once, PoisonError};
+
+    const MUSIC: &Scripted = &PLAYERS[0];
+    const SPOTIFY: &Scripted = &PLAYERS[1];
+    /// An app nobody has.
+    const NONE: &Scripted = &Scripted {
+        id: "none",
+        app: "Nothing",
+        bundle: "invalid.crosstune.none",
+        suite: code(b"hook"),
+        url: None,
+        length_in_ms: 1.0,
+    };
+
+    #[derive(Clone, Copy)]
+    enum Value {
+        Text(&'static str),
+        Number(f64),
+        State(&'static [u8; 4]),
+        /// An answer with nothing in it.
+        Nothing,
+        /// The number of what went wrong.
+        Wrong(i32),
+    }
+
+    /// A made-up player: what it says, by what it's asked, and what it was told to do.
+    #[derive(Default)]
+    struct Player {
+        says: Vec<(&'static str, Value)>,
+        told: Vec<String>,
+    }
+
+    static PLAYER: Mutex<Option<Player>> = Mutex::new(None);
+
+    define_class!(
+        // SAFETY: NSObject asks nothing of a class made from it, and this one keeps nothing.
+        #[unsafe(super(NSObject))]
+        #[name = "CrosstuneTestPlayer"]
+        struct Answers;
+
+        impl Answers {
+            // SAFETY: these are what the event manager gives a handler.
+            #[unsafe(method(hear:answer:))]
+            fn hear(&self, event: &Descriptor, answer: &Descriptor) {
+                let what = heard(event);
+                let mut player = lock();
+                let Some(player) = player.as_mut() else {
+                    return;
+                };
+                let known = player.says.iter().find(|(asked, _)| *asked == what);
+                let value = match known.map(|(_, value)| *value) {
+                    Some(Value::Text(text)) => {
+                        Descriptor::descriptorWithString(&NSString::from_str(text))
+                    }
+                    Some(Value::Number(number)) => Descriptor::descriptorWithDouble(number),
+                    Some(Value::State(state)) => Descriptor::descriptorWithEnumCode(code(state)),
+                    Some(Value::Nothing) => return,
+                    Some(Value::Wrong(number)) => return wrong(answer, number),
+                    // There's no such thing.
+                    None if what.starts_with("get ") => return wrong(answer, -1728),
+                    None => return player.told.push(what),
+                };
+                answer.setParamDescriptor_forKeyword(&value, code(b"----"));
+            }
+        }
+    );
+
+    fn wrong(answer: &Descriptor, number: i32) {
+        let number = Descriptor::descriptorWithInt32(number);
+        answer.setParamDescriptor_forKeyword(&number, code(b"errn"));
+    }
+
+    fn letters(code: u32) -> String {
+        String::from_utf8_lossy(&code.to_be_bytes()).into_owned()
+    }
+
+    /// An event in words, such as "get pnam of pTrk" or "hook PlPs".
+    fn heard(event: &Descriptor) -> String {
+        let (class, id) = (letters(event.eventClass()), letters(event.eventID()));
+        let of = |key: &[u8; 4]| event.paramDescriptorForKeyword(code(key));
+        let what = of(b"----").map(|what| named(&what)).unwrap_or_default();
+        match (class.as_str(), id.as_str()) {
+            ("core", "getd") => format!("get {what}"),
+            ("core", "setd") => {
+                let to = of(b"data").map(|to| to.doubleValue());
+                format!("set {what} to {}", to.unwrap_or(f64::NAN))
+            }
+            _ => format!("{class} {id}"),
+        }
+    }
+
+    /// The property [what] is, and of what.
+    fn named(what: &Descriptor) -> String {
+        let Some(parts) = what.coerceToDescriptorType(code(b"reco")) else {
+            return format!("no property: {what:?}");
+        };
+        let part = |key: &[u8; 4]| parts.descriptorForKeyword(code(key));
+        let kind = |key| part(key).map(|part| letters(part.typeCodeValue()));
+        let name = kind(b"seld").unwrap_or_default();
+        if kind(b"want").as_deref() != Some("prop") {
+            return format!("{name}, which isn't a property");
+        }
+        match part(b"from").filter(|from| from.descriptorType() == code(b"obj ")) {
+            Some(from) => format!("{name} of {}", named(&from)),
+            None => name,
+        }
+    }
+
+    fn lock() -> MutexGuard<'static, Option<Player>> {
+        PLAYER.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// One test at a time has the player.
+    struct Turn(#[expect(dead_code, reason = "held until the test ends")] MutexGuard<'static, ()>);
+
+    impl Turn {
+        fn told(&self) -> Vec<String> {
+            std::mem::take(&mut lock().as_mut().unwrap().told)
+        }
+
+        fn app(&self) -> Retained<Descriptor> {
+            Descriptor::currentProcessDescriptor()
+        }
+    }
+
+    fn player(says: &[(&'static str, Value)]) -> Turn {
+        static TURN: Mutex<()> = Mutex::new(());
+        static LISTENS: Once = Once::new();
+        let turn = Turn(TURN.lock().unwrap_or_else(PoisonError::into_inner));
+        LISTENS.call_once(|| {
+            // SAFETY: a class made from NSObject is made by new.
+            let answers: Retained<Answers> = unsafe { msg_send![Answers::class(), new] };
+            let events = [
+                (b"core", b"getd"),
+                (b"core", b"setd"),
+                (b"hook", b"PlPs"),
+                (b"hook", b"Next"),
+                (b"hook", b"Prev"),
+                (b"spfy", b"PlPs"),
+            ];
+            for (class, id) in events {
+                // SAFETY: the method above takes what this gives, and its object is never let go of.
+                unsafe {
+                    NSAppleEventManager::sharedAppleEventManager()
+                        .setEventHandler_andSelector_forEventClass_andEventID(
+                            &answers,
+                            sel!(hear:answer:),
+                            code(class),
+                            code(id),
+                        );
+                }
+            }
+            std::mem::forget(answers);
+        });
+        *lock() = Some(Player {
+            says: says.to_vec(),
+            ..Player::default()
+        });
+        turn
+    }
+
+    const SONG: [(&str, Value); 7] = [
+        ("get pPlS", Value::State(b"kPSP")),
+        ("get pnam of pTrk", Value::Text("Söng")),
+        ("get pArt of pTrk", Value::Text("Artist")),
+        ("get pAlb of pTrk", Value::Text("Album")),
+        ("get spur of pTrk", Value::Text("spotify:track:1")),
+        ("get pDur of pTrk", Value::Number(200.5)),
+        ("get pPos", Value::Number(12.25)),
+    ];
+
+    #[test]
+    fn reads_what_a_player_says() {
+        let turn = player(&SONG);
+        let told = ask(&turn.app(), MUSIC).unwrap();
+        assert_eq!(told.state, code(b"kPSP"));
+        assert_eq!(
+            [&told.title, &told.artist, &told.album],
+            ["Söng", "Artist", "Album"]
+        );
+        assert_eq!((told.length, told.position), (Some(200.5), Some(12.25)));
+        // Only Spotify has a link for its tracks.
+        assert_eq!(told.url, None);
+        let told = ask(&turn.app(), SPOTIFY).unwrap();
+        assert_eq!(told.url.as_deref(), Some("spotify:track:1"));
+        assert_eq!(turn.told(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_player_can_say_less() {
+        let turn = player(&[
+            ("get pPlS", Value::State(b"kPSS")),
+            ("get spur of pTrk", Value::Text("")),
+        ]);
+        let told = ask(&turn.app(), SPOTIFY).unwrap();
+        assert_eq!(told.state, code(b"kPSS"));
+        assert!(
+            [&told.title, &told.artist, &told.album]
+                .iter()
+                .all(|text| text.is_empty())
+        );
+        assert_eq!((told.url, told.length, told.position), (None, None, None));
+    }
+
+    #[test]
+    fn a_player_that_doesnt_say_how_it_is_is_an_error() {
+        for (says, why) in [
+            (Value::Wrong(-1743), Error::MusicDenied),
+            (
+                Value::Wrong(-1728),
+                Error::Failed("the player said no (-1728)".into()),
+            ),
+            (
+                Value::Nothing,
+                Error::Failed("the player said nothing".into()),
+            ),
+        ] {
+            let turn = player(&[("get pPlS", says)]);
+            assert_eq!(ask(&turn.app(), MUSIC).unwrap_err(), why);
+        }
+    }
+
+    #[test]
+    fn presses_the_players_buttons() {
+        let turn = player(&[]);
+        for (action, told) in [
+            (Action::Toggle, "hook PlPs"),
+            (Action::Next, "hook Next"),
+            (Action::Previous, "hook Prev"),
+            (Action::Seek(60_500), "set pPos to 60.5"),
+        ] {
+            assert_eq!(press(&turn.app(), MUSIC, action), Ok(()));
+            assert_eq!(turn.told(), [told]);
+        }
+        // Nobody's answer is taken for another's.
+        let number = || event(&turn.app(), MUSIC.suite, b"Next").returnID();
+        assert_ne!(number(), number());
+        // Each has its own.
+        assert_eq!(press(&turn.app(), SPOTIFY, Action::Toggle), Ok(()));
+        assert_eq!(turn.told(), ["spfy PlPs"]);
+        let turn = {
+            drop(turn);
+            player(&[("hook Next", Value::Wrong(-1743))])
+        };
+        let denied = press(&turn.app(), MUSIC, Action::Next);
+        assert_eq!(denied, Err(Error::MusicDenied));
+    }
+
+    #[test]
+    fn asks_and_presses_the_players_that_run() {
+        let turn = player(&SONG);
+        // Both are the tests' own.
+        let players = Players {
+            find: |_| Some(Descriptor::currentProcessDescriptor()),
+            ..Players::default()
+        };
+        for _ in 0..2 {
+            let sessions = block_on(players.sessions()).unwrap();
+            let told: Vec<_> = sessions
+                .iter()
+                .map(|session| (session.id.as_str(), session.title.as_str(), session.playing))
+                .collect();
+            assert_eq!(
+                told,
+                [("apple-music", "Söng", true), ("spotify", "Söng", true)]
+            );
+            // Asked, a player can be asked again.
+            assert!(
+                players
+                    .busy
+                    .iter()
+                    .all(|busy| !busy.load(Ordering::Acquire))
+            );
+        }
+        let music = Session {
+            id: "apple-music".into(),
+            ..Session::default()
+        };
+        assert_eq!(block_on(players.control(&music, Action::Next)), Ok(()));
+        assert_eq!(turn.told(), ["hook Next"]);
+    }
+
+    #[test]
+    fn a_player_that_isnt_running_is_left_alone() {
+        assert!(running(NONE).is_none());
+        let players = Players {
+            find: |_| None,
+            ..Players::default()
+        };
+        assert_eq!(block_on(players.sessions()), Ok(Vec::new()));
+        let music = Session {
+            id: "apple-music".into(),
+            ..Session::default()
+        };
+        assert_eq!(
+            block_on(players.control(&music, Action::Toggle)),
+            Err(Error::Failed("Apple Music isn't running".into()))
+        );
+        // One that ends between the two. No process has this number.
+        let ended = Descriptor::descriptorWithProcessIdentifier(i32::MAX);
+        assert!(matches!(ask(&ended, MUSIC), Err(Error::Failed(_))));
+        let nobody = Session {
+            id: "nobody".into(),
+            ..Session::default()
+        };
+        assert_eq!(
+            block_on(Players::default().control(&nobody, Action::Next)),
+            Err(Error::Failed("nobody isn't a player".into()))
+        );
+    }
+
+    #[test]
+    fn finds_an_app_by_its_process() {
+        // Every Mac someone is signed in to runs it. It's asked nothing.
+        let finder = Scripted {
+            bundle: "com.apple.finder",
+            ..PLAYERS[0]
+        };
+        let app = running(&finder).unwrap();
+        assert_eq!(app.descriptorType(), code(b"kpid"));
+    }
+
+    #[test]
+    fn a_busy_player_isnt_asked_again() {
+        let players = Players::default();
+        for busy in &players.busy {
+            busy.store(true, Ordering::Release);
+        }
+        assert_eq!(block_on(players.sessions()), Ok(Vec::new()));
+        assert!(players.busy.iter().all(|busy| busy.load(Ordering::Acquire)));
     }
 }

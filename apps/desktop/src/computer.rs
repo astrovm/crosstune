@@ -10,7 +10,7 @@ pub type SoFar = Box<dyn FnMut(Vec<i16>) + Send>;
 
 pub trait Computer: Send + Sync {
     fn sessions(&self) -> Waiting<'_, Result<Vec<Session>, Error>>;
-    fn control<'a>(&'a self, id: &'a str, action: Action) -> Waiting<'a, Result<(), Error>>;
+    fn control<'a>(&'a self, session: &'a Session, action: Action) -> Waiting<'a, Result<(), Error>>;
     /// As much of the microphone as a song is named by. Dropped, it lets go of the microphone.
     fn listen(&self, so_far: SoFar) -> Waiting<'_, Result<Vec<i16>, Error>>;
 }
@@ -26,8 +26,8 @@ impl Computer for ThisComputer {
         Box::pin(self.players.sessions())
     }
 
-    fn control<'a>(&'a self, id: &'a str, action: Action) -> Waiting<'a, Result<(), Error>> {
-        Box::pin(self.players.control(id, action))
+    fn control<'a>(&'a self, session: &'a Session, action: Action) -> Waiting<'a, Result<(), Error>> {
+        Box::pin(self.players.control(session, action))
     }
 
     fn listen(&self, so_far: SoFar) -> Waiting<'_, Result<Vec<i16>, Error>> {
