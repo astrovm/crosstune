@@ -50,10 +50,19 @@ test("a body is sent as what it is, with no cookies and without the headers a br
 
 test("MusicBrainz is told who asks, as it wants", async (t) => {
   const asked = t.mock.method(globalThis, "fetch", async () => new Response("{}"));
-  await send(asking("https://musicbrainz.org/ws/2/artist", { headers: ["User-Agent", "Crosstune/1", "Accept", "application/json"] })).done;
-  const [, init] = asked.mock.calls[0]?.arguments as unknown as [string, RequestInit];
+  Object.assign(globalThis, { chrome: { runtime: { getManifest: () => ({ version: "1.2.3" }) } } });
+  t.after(() => Reflect.deleteProperty(globalThis, "chrome"));
+  const headers = ["User-Agent", "Crosstune/1", "Accept", "application/json"];
+  await send(asking("https://musicbrainz.org/ws/2/recording?query=arid%3A1%20AND%20isrc%3A*&fmt=json", { headers })).done;
+  const [url, init] = asked.mock.calls[0]?.arguments as unknown as [string, RequestInit];
+  // Chrome sends its own User-Agent, so the address says it too, and asks the same.
+  assert.deepEqual([...new URL(url).searchParams], [["query", "arid:1 AND isrc:*"], ["fmt", "json"], ["client", "crosstune.extension-1.2.3"]]);
   assert.deepEqual(init.headers, [["User-Agent", "Crosstune/1"], ["Accept", "application/json"]]);
   assert.equal(init.credentials, "omit");
+  // Nobody else is told.
+  await send(asking("https://api.deezer.com/track/1?q=a%20b", { headers })).done;
+  const [other, plain] = asked.mock.calls[1]?.arguments as unknown as [string, RequestInit];
+  assert.deepEqual([other, plain.headers], ["https://api.deezer.com/track/1?q=a%20b", []]);
 });
 
 test("an answer longer than it may be, one given up on and no answer are no answer", async (t) => {

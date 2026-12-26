@@ -14,14 +14,27 @@ const PATIENCE_MS = 5_000;
 const BROWSERS_OWN = /^(user-agent|referer|accept|accept-language|upgrade-insecure-requests|sec-.*)$/i;
 const TOLD_WHO_ASKS = "musicbrainz.org";
 
+const isTold = (url: URL): boolean => url.hostname === TOLD_WHO_ASKS;
+
+/**
+ * Where it's sent. Firefox says who asks as it's told to; Chrome sends its own User-Agent all the same (Chrome 161, 2026-12-26), so
+ * the address names the extension too, the way MusicBrainz has a client do so.
+ */
+function addressOf(sent: Sent): string {
+  const url = new URL(sent.url);
+  if (!isTold(url)) return sent.url;
+  url.searchParams.set("client", `crosstune.extension-${chrome.runtime.getManifest().version}`);
+  return url.href;
+}
+
 /** Headers as the core lists them, each one's name and then its value. */
 function named(list: readonly string[]): [string, string][] {
   return list.flatMap((name, at): [string, string][] => (at % 2 === 0 ? [[name, list[at + 1] ?? ""]] : []));
 }
 
 function headersOf(sent: Sent): [string, string][] {
-  const isTold = new URL(sent.url).hostname === TOLD_WHO_ASKS;
-  const headers = named(sent.headers).filter(([name]) => isTold || !BROWSERS_OWN.test(name));
+  const own = isTold(new URL(sent.url));
+  const headers = named(sent.headers).filter(([name]) => own || !BROWSERS_OWN.test(name));
   if (sent.json !== undefined) return [...headers, ["content-type", "application/json; charset=utf-8"]];
   if (sent.form !== undefined) return [...headers, ["content-type", "application/x-www-form-urlencoded"]];
   return headers;
@@ -50,7 +63,7 @@ export function send(sent: Sent): Asked<Reply> {
   const answer = async (): Promise<Reply> => {
     const body = sent.json ?? sent.form;
     const maxBytes = sent.maxBytes;
-    const response = await fetch(sent.url, {
+    const response = await fetch(addressOf(sent), {
       method: body === undefined ? "GET" : "POST",
       headers: headersOf(sent),
       ...(body === undefined ? {} : { body }),
