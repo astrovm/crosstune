@@ -6,9 +6,16 @@ enum SharedLink {
   /// The most that's handed over, in bytes. A link has a few hundred.
   static let most = 4_000
 
-  /// `text`, or only its web addresses when it's too long.
+  /// `text`, or only its addresses when it's too long.
   static func inText(_ text: String) -> [String] {
-    text.utf8.count < most ? [text] : text.matches(of: #/https?://\S+/#.ignoresCase()).map { String($0.output) }
+    if text.utf8.count < most { return [text] }
+    return text.split(whereSeparator: \.isNewline).flatMap { line in
+      let onTheWeb = line.matches(of: #/https?://\S+/#.ignoresCase()).map { String($0.output) }
+      guard onTheWeb.isEmpty else { return onTheWeb }
+      // "spotify:track:…", or one without its "https://", is one only when it's all of its line.
+      let whole = line.trimmingCharacters(in: .whitespaces)
+      return whole.contains { ":/".contains($0) } && !whole.contains(where: \.isWhitespace) ? [whole] : []
+    }
   }
 
   /// A text of the first of the parts that fit, each once, whole and on lines of its own: part of a link would lead elsewhere.

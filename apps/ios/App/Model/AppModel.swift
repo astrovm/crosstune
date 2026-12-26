@@ -71,6 +71,7 @@ final class AppModel: ObservableObject {
     self.tools = tools
     choices = tools.choices
     player = Player(tools: tools)
+    player.moved = { [weak self] in self?.followShown() }
   }
 
   // MARK: Finding
@@ -168,20 +169,31 @@ final class AppModel: ObservableObject {
     show(song)
   }
 
-  /// Shows the words of a card's song, those already there when it's the player's. One heard while the player is paused plays
-  /// on something else.
+  /// Shows the words of a card's song, those already there when it's the player's.
   func showWords(of card: Card) {
     // To read them is to stay here.
     card.stay()
+    if isPlaying(card) { return showNothing() }
     let song = card.item.song
-    if let playing = player.playing, isSameRecording(one: playing.song, other: song),
-      card.heard == nil || playing.session.isPlaying
-    {
-      return showNothing()
-    }
-    // What it plays on can't be moved from here.
-    let following = card.heard.map { SongWords.Following(place: $0, canSeek: false) }
-    pages.append(.words(SongWords(song: song, tools: tools, following: following) { _ in }))
+    let words = SongWords(song: song, tools: tools, following: following(card)) { [weak player] in player?.seek(toMs: $0, in: song) }
+    pages.append(.words(words))
+  }
+
+  /// Whether it's a card's song that the player plays. One heard while the player is paused plays on something else.
+  private func isPlaying(_ card: Card) -> Bool {
+    guard let playing = player.playing, isSameRecording(one: playing.song, other: card.item.song) else { return false }
+    return card.heard == nil || playing.session.isPlaying
+  }
+
+  /// What a card's words follow: the player once it plays their song, and until then where the song was heard. What that plays on
+  /// can't be moved from here.
+  private func following(_ card: Card) -> SongWords.Following? {
+    isPlaying(card) ? player.following : card.heard.map { SongWords.Following(place: $0, canSeek: false) }
+  }
+
+  private func followShown() {
+    guard case .words(let words) = pages.last, case .card(let card) = pages.dropLast().last else { return }
+    words.follow(following(card))
   }
 
   func copyLink(of card: Card) {

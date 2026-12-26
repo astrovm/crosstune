@@ -13,6 +13,8 @@ final class Player: ObservableObject {
   /// The address of its cover, once there's one.
   @Published private(set) var cover: String?
   @Published private(set) var access: AppleMusic.Access
+  /// What else follows it does so again, each time its place may have changed.
+  var moved: () -> Void = {}
 
   private let tools: Tools
   private var covering: Task<Void, Never>?
@@ -43,6 +45,7 @@ final class Player: ObservableObject {
     if now?.song != playing?.song { change(to: now) }
     if playing != now { playing = now }
     words?.follow(following)
+    moved()
   }
 
   private func change(to now: Playing?) {
@@ -59,7 +62,7 @@ final class Player: ObservableObject {
     }
   }
 
-  private var following: SongWords.Following? {
+  var following: SongWords.Following? {
     playing.flatMap { playing in playing.place.map { SongWords.Following(place: $0, canSeek: playing.canSeek) } }
   }
 
@@ -73,6 +76,7 @@ final class Player: ObservableObject {
     case .next, .previous: break
     }
     words?.follow(following)
+    moved()
     tools.music.press(action)
   }
 

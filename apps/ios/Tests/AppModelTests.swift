@@ -350,6 +350,34 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.app.pages, [])
   }
 
+  func testACardsWordsFollowThePlayerOnceItPlaysTheirSong() async throws {
+    let world = World(track: .tune)
+    world.app.player.look()
+    let song = try XCTUnwrap(world.app.player.playing?.song)
+    let another = Track(title: "Song", artist: "Band", album: "Album", duration: 200)
+    world.player.track = another
+    world.app.player.look()
+    world.app.show(song)
+    world.app.showWords(of: try XCTUnwrap(world.card))
+    let words = try XCTUnwrap(world.words)
+    await until("they're there") { words.isTimed }
+    XCTAssertNil(words.following)
+    world.player.track = .tune
+    world.app.player.look()
+    XCTAssertNotNil(words.following)
+    XCTAssertEqual(words.following, world.app.player.following)
+    // They stay where they are, and play the song from any of their lines.
+    words.play(from: words.lines[9])
+    XCTAssertEqual(world.player.pressed, ["seek 76.0"])
+    XCTAssertEqual(words.following?.place.positionMs, 76_000)
+    XCTAssertTrue(world.words === words)
+    // The next song isn't theirs.
+    world.player.track = another
+    world.app.player.look()
+    XCTAssertNil(words.following)
+    XCTAssertTrue(world.words === words)
+  }
+
   func testASongHeardIsFollowedUnlessThePlayerPlaysIt() async throws {
     let same = Track(title: "Heard", artist: "Singer", album: "Record", duration: 200)
     let world = World(track: same)
@@ -363,7 +391,17 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual([playing.song.title, playing.song.artist], [card.item.song.title, card.item.song.artist])
     // The player is paused, so it's heard from something else.
     world.app.showWords(of: card)
-    XCTAssertEqual(world.words?.following, SongWords.Following(place: try XCTUnwrap(card.heard), canSeek: false))
+    let heard = SongWords.Following(place: try XCTUnwrap(card.heard), canSeek: false)
+    XCTAssertEqual(world.words?.following, heard)
+    world.app.player.look()
+    XCTAssertEqual(world.words?.following, heard)
+    // The player goes on with it.
+    world.player.isPlaying = true
+    world.app.player.look()
+    XCTAssertEqual(world.words?.following, world.app.player.following)
+    world.player.isPlaying = false
+    world.app.player.look()
+    XCTAssertEqual(world.words?.following, heard)
     // One that wasn't heard has nothing else to follow.
     world.app.showPlaying()
     world.app.showWords(of: try XCTUnwrap(world.card))
