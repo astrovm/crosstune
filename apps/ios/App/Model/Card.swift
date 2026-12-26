@@ -1,0 +1,92 @@
+import Combine
+import Foundation
+
+/// An item, and its place in a service.
+@MainActor
+final class Card: ObservableObject {
+  let item: Resolved
+  /// Where the song was when it was named by its sound.
+  let heard: Place?
+  /// The one it's opened in, none until one is chosen.
+  @Published private(set) var service: Service?
+  /// Its address there, none while it's looked for.
+  @Published private(set) var opening: Opening?
+  /// Whether it opens as soon as it's found.
+  @Published private(set) var opens: Bool
+
+  private let tools: Tools
+  private var looking: Task<Void, Never>?
+
+  init(item: Resolved, heard: Place?, opens: Bool, tools: Tools) {
+    self.item = item
+    self.heard = heard
+    self.opens = opens
+    self.tools = tools
+    service = tools.choices.now.service
+    look()
+  }
+
+  var isMissing: Bool { opening?.isMissing == true }
+
+  /// The service it's from.
+  var source: Service? { item.link?.service }
+
+  /// The address to copy: where it was found, or else where it's from. None for a song only known by its name.
+  var link: String? {
+    if let opening, opening.how != .search { return opening.url }
+    return item.url.isEmpty ? nil : item.url
+  }
+
+  /// Looks for it in its service, unless that's known.
+  private func look() {
+    looking?.cancel()
+    guard let service else { return }
+    let before = opening
+    looking = Task {
+      let found = await tools.core.opening(service: service, item: item, before: before)
+      guard !Task.isCancelled else { return }
+      opening = found
+      if opens {
+        opens = false
+        open()
+      }
+    }
+  }
+
+  /// Ends all it waits for, once nobody sees it any more.
+  func close() {
+    looking?.cancel()
+  }
+
+  /// Another service was chosen for everything.
+  func move(to service: Service?) {
+    (self.service, opening) = (service, nil)
+    look()
+  }
+
+  /// Opens it in a service, as soon as it's found there.
+  func open(in service: Service) {
+    if self.service != service { (self.service, opening) = (service, nil) }
+    if let opening, !opening.isUnsure { return open() }
+    opens = true
+    look()
+  }
+
+  /// Opens it where it was found, or does what was chosen for one that isn't there.
+  private func open() {
+    guard let opening else { return }
+    switch tools.choices.now.notFound {
+    case .ask where isMissing: break
+    case .original where isMissing: openOriginal()
+    default: tools.hands.open(opening.url)
+    }
+  }
+
+  func openSearch() {
+    if let opening { tools.hands.open(opening.url) }
+  }
+
+  func openOriginal() {
+    if !item.url.isEmpty { tools.hands.open(item.url) }
+  }
+}

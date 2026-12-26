@@ -1,2 +1,0 @@
-NSMicrophoneUsageDescription = "Crosstune braucht das Mikrofon, um Songs zu erkennen.";
-NSAppleMusicUsageDescription = "Crosstune zeigt den Text des Songs, der in Apple Music läuft, und lässt dich ihn steuern.";

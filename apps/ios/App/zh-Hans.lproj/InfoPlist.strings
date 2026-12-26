@@ -1,2 +1,0 @@
-NSMicrophoneUsageDescription = "Crosstune 需要使用麦克风来识别歌曲。";
-NSAppleMusicUsageDescription = "Crosstune 会显示 Apple Music 中正在播放的歌曲的歌词，并让你控制播放。";

@@ -147,6 +147,7 @@ fn a_song_is_named_by_its_sound() {
     assert_eq!(heard(phone(&[]), sound(160_000), true), Some(Naming::Unavailable));
     assert_eq!(heard(Pretend { is_offline: true, ..Pretend::default() }, sound(160_000), true), Some(Naming::Offline));
     assert_eq!(heard(phone(&[]), Vec::new(), false), None);
+    assert_eq!(seconds_to_hear(), 12.);
 }
 
 #[test]
@@ -160,6 +161,14 @@ fn services_and_languages_are_told() {
     assert!(translated_into().contains(&translated_for("es-419")));
     let song = Song { url: Some(LINK.to_string()), ..song_named("Song", "Band") };
     assert_eq!(item_of(song).link.map(|link| link.service), Some(Service::Deezer));
+}
+
+#[test]
+fn a_player_names_a_song_or_none() {
+    let Some(song) = song_played("Song", "Band") else { panic!("not a song") };
+    assert_eq!((song.title.as_str(), song.artist.as_str()), ("Song", "Band"));
+    assert_eq!((song_played("", ""), song_played("AUD-20240101-WA0003", "")), (None, None));
+    assert_eq!((is_link(LINK), is_link("song band"), is_link("https://example.com/page")), (true, false, false));
 }
 
 #[test]
