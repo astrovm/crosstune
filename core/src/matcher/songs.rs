@@ -628,6 +628,44 @@ mod tests {
     }
 
     #[test]
+    fn a_row_on_another_album_is_the_song_unless_its_name_says_a_take() {
+        for (title, is_told) in [("Song", true), ("Song (Acoustic)", false)] {
+            let rows = [on(title, "One"), on(title, "Two")];
+            let names = Names { titles: vec!["Song".to_string()], ..Names::default() };
+            let chosen = judged(title, names, |judge| judge.chosen(&rows.iter().collect::<Vec<_>>(), None, None).is_some());
+            assert_eq!(chosen, is_told, "{title}");
+        }
+    }
+
+    #[test]
+    fn a_link_as_long_as_the_live_take_is_that_one() {
+        let is_it = |row: &[Row]| judged("Song", Names::default(), |judge| judge.linked_live_edition(row, Some(240 * SECOND)).is_some());
+        let mut silent = on("Song (Live)", "Live at Hall");
+        silent.id = None;
+        assert!(is_it(&[on("Song (Live)", "Live at Hall")]));
+        assert!(!is_it(&[on("Song", "Live at Hall")]) && !is_it(&[silent]));
+    }
+
+    #[test]
+    fn deezers_song_on_a_disco_album_isnt_the_plain_links() {
+        let named = |album: &str| {
+            let (title, artist) = ("Song".to_string(), "Band".to_string());
+            let deezer = vec![DeezerName { title, artist, length: 240 * SECOND, album: album.to_string() }];
+            let rows = [timed("Song", album, Some(240 * SECOND))];
+            judged("Song", Names { deezer, ..Names::default() }, |judge| judge.deezers_song(&rows).is_some())
+        };
+        assert!(named("Album") && !named("Song (Disco Version)"));
+    }
+
+    #[test]
+    fn a_row_in_another_script_fits_when_nothing_leaves_its_name_unproved() {
+        let fits = |row: &Row, names: Names| judged("Love", names, |judge| judge.fits_untranslated(row));
+        let known = |is_edition_ambiguous| Names { titles: vec!["愛".to_string()], is_edition_ambiguous, ..Names::default() };
+        assert!(fits(&on("恋", "Album"), known(false)) && !fits(&on("恋", "Album"), known(true)) && fits(&on("愛", "Album"), known(true)));
+        assert!(!fits(&on("恋 (Love)", "Album"), Names::default()) && fits(&on("愛 (Love)", "Album"), known(false)));
+    }
+
+    #[test]
     fn deezers_name_for_a_live_song_needs_a_live_row() {
         let deezer = |album: &str| {
             let (title, artist) = ("Song".to_string(), "Band".to_string());
@@ -644,15 +682,15 @@ mod tests {
         let edition = Edition { length: 240 * SECOND, live: false };
         let names = Names { linked_edition: Some(edition), ..Names::default() };
         let picked = |album: &str| {
-            let rows = [on("愛 (Live)", "Album"), timed("愛", album, Some(240 * SECOND))];
-            judged("Love", names.clone(), |judge| {
-                let titles = vec!["Love".to_string(), "愛".to_string()];
+            let rows = [on("愛", "Live at Hall"), timed("愛", album, Some(240 * SECOND))];
+            judged("Love: Live", names.clone(), |judge| {
+                let titles = vec!["Love: Live".to_string(), "愛".to_string()];
                 let names = Names { titles, lengths: vec![200 * SECOND, 240 * SECOND], ..judge.names.clone() };
                 id_of(Judge { names: &names, ..judge }.apples_song(&rows)).map(str::to_string)
             })
         };
         assert_eq!(picked("Best").as_deref(), Some("愛 on Best"));
-        assert_ne!(picked("愛 (Disco Version)").as_deref(), Some("愛 on 愛 (Disco Version)"));
+        assert_eq!(picked("愛 (Disco Version)"), None);
     }
 
     #[test]
@@ -709,12 +747,14 @@ mod tests {
     #[test]
     fn a_live_take_makes_its_studio_one_unclear_unless_a_store_has_its_album() {
         let rows = [on("愛", "Album"), on("愛", "Live at Hall")];
-        let known = |album: Option<&str>| {
-            let names = Names { corroborating_album: album.map(str::to_string), ..Names::default() };
+        let known = |album: Option<&str>, takes_on_album: BTreeSet<Take>| {
+            let names = Names { corroborating_album: album.map(str::to_string), takes_on_album, ..Names::default() };
             judged("Love", names, |judge| ids_of(&judge.abroad(&rows)))
         };
-        assert_eq!(known(Some("Album")), ["愛 on Album"]);
-        assert!(known(None).is_empty());
+        assert_eq!(known(Some("Album"), BTreeSet::new()), ["愛 on Album"]);
+        assert!(known(None, BTreeSet::new()).is_empty());
+        // Nor when the album is of a take, which may be the one the row says.
+        assert!(known(Some("Album"), BTreeSet::from([Take::Acoustic])).is_empty());
     }
 
     #[test]
@@ -726,11 +766,12 @@ mod tests {
             })
         };
         assert!(!is_unproved(1) && is_unproved(2));
-        // So does one that repeats the title beside the other name and its reading.
-        let repeated = on("Love (あい) - Love (Ai)", "Other");
-        judged("Love", Names::default(), |judge| {
-            assert!(!judge.is_an_unproved_substitute(&repeated, &[&repeated], &rows));
-            assert!(judge.is_an_unproved_substitute(&rows[2], &[&rows[2]], &rows));
+        // So does one that repeats a title with a note of its own, beside the other name and its reading.
+        let rows = [timed("Love – Remix", "Other", Some(300 * SECOND)), on("Love – Remix (あい) - Love – Remix (Ai)", "Other")];
+        let other = on("Love – Remix (あい) - Love – Remix (Koi)", "Other");
+        judged("Love – Remix", Names::default(), |judge| {
+            assert!(!judge.is_an_unproved_substitute(&rows[1], &[&rows[1]], &rows));
+            assert!(judge.is_an_unproved_substitute(&other, &[&other], &rows));
         });
     }
 
@@ -740,6 +781,10 @@ mod tests {
             |videos: &[Row]| judged("Love", Names::default(), |judge| judge.has_a_sure_own_video(&videos.iter().collect::<Vec<_>>()));
         assert!(is_sure(&[video("Other", "Fan"), video("Love", "Band")]));
         assert!(!is_sure(&[video("Band - Love", "Fan"), video("Love", "Band")]));
+        // The studio take's own is no video of a live one.
+        judged("Love: Live", Names { titles: vec!["Love".to_string()], ..Names::default() }, |judge| {
+            assert!(!judge.has_a_sure_own_video(&[&video("Love", "Band")]));
+        });
     }
 
     #[test]
@@ -755,13 +800,13 @@ mod tests {
         assert_eq!(named("Love", 2).as_deref(), Some("愛 on Album"));
         assert_eq!(named("Love", 1), None);
         assert_eq!(named("Love (Live)", 2), None);
-        // A fan's video, or one that doesn't say how long it is, proves nothing.
-        let (fans, untimed) = (video("Band - 愛 - Love", "Fan"), row("Love - 愛", "Band • 1M views", None));
+        // Not when a fan's names it, nor one that doesn't say how long it is.
+        let rows = [on("愛 Band", "Album"), on("恋", "Album")];
         let names = Names { corroborating_album: Some("Album".to_string()), ..Names::default() };
         judged("Love", names, |judge| {
-            for video in [&fans, &untimed] {
-                assert!(judge.named_by_a_video(&rows.iter().collect::<Vec<_>>(), &[video]).is_none(), "{}", video.name);
-            }
+            let named = |video: &Row| judge.named_by_a_video(&rows.iter().collect::<Vec<_>>(), &[video]).is_some();
+            assert!(named(&video("Love - 愛 Band", "Band")) && !named(&video("Love - 愛 Band", "Fan")));
+            assert!(!named(&row("Love - 愛 Band", "Band • 1M views", None)));
         });
     }
 

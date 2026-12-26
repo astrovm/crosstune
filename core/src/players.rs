@@ -310,5 +310,7 @@ mod tests {
         // Many artists name none, and the title may.
         assert_eq!(on("open.spotify.com", "Song", "Various Artists", ""), None);
         assert_eq!(on("open.spotify.com", "Band - Song", "Various Artists", ""), named("Song", "Band"));
+        // Nor does a radio's name for its hours.
+        assert_eq!(on("open.spotify.com", "Fake FM - Hits 24/7", "Various Artists", ""), None);
     }
 }

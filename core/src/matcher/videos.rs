@@ -411,6 +411,7 @@ mod tests {
         assert!(is_another("Song", "Song - From THE FIRST TAKE") && !is_another("Song", "Song"));
         assert!(!is_another("Song - From THE FIRST TAKE", "Song - From THE FIRST TAKE"));
         assert!(!is_another("Song (2019 Remaster)", "Song (2019 Remaster)"));
+        assert!(is_another("Song", "Song (Reprise)") && !is_another("Song (Reprise)", "Song (Reprise)"));
     }
 
     #[test]
@@ -441,6 +442,18 @@ mod tests {
         judged_as_long("Alive", &|judge| {
             assert!(judge.is_a_sure_video(&long("Alive")) && !judge.is_a_sure_video(&long("A Live")));
         });
+    }
+
+    #[test]
+    fn the_artists_own_video_may_say_more_than_the_name() {
+        let song = Song { length_ms: Some(200_000), ..Song::new("Song", "Band") };
+        let names = Names { titles: vec!["Song".to_string()], artists: vec!["Band".to_string()], ..Names::default() }.read();
+        let judge = Judge { asked: &Asked::of(&song, &NoOne), names: &names };
+        let is_it = |name: &str, channel: &str| judge.is_a_video_as_long(&row(name, channel, Some(200_000)), &[]);
+        assert!(is_it("Song", "Band") && is_it("Song - Film Theme", "Band"));
+        assert!(!is_it("Band: Song - Film Theme", "Fan") && !is_it("Other", "Band"));
+        // Every store answered, so none can have another name for this one.
+        assert!(!judge.could_be_the_artists(&row("Other", "Band", Some(200_000))));
     }
 
     #[test]

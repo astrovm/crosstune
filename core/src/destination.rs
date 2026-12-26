@@ -97,7 +97,7 @@ pub async fn redirect(resolver: &Resolver, matcher: &Matcher, url: &str, service
         return address.as_deref().map(Opening::itself);
     }
     // A video on YouTube is anything, and only a song is the music this is about.
-    if link.service == Service::Youtube && link.item == ItemType::Track && matcher.is_music_video(&link.id).await != Some(true) {
+    if link.service == Service::Youtube && matcher.is_music_video(&link.id).await != Some(true) {
         return None;
     }
     if let Some(address) = address {

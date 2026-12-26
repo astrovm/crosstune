@@ -165,11 +165,6 @@ impl Folds {
         self.simple.get(&code).copied().unwrap_or(code)
     }
 
-    /// Whether `code` folds to more than one letter in a word.
-    pub(crate) fn folds_longer(&self, code: u32) -> bool {
-        self.full.binary_search_by_key(&code, |fold| fold.0).is_ok()
-    }
-
     /// What `code` folds to in a word, which can be more than one letter: "ß" to "ss".
     pub(crate) fn in_a_word(&self, code: u32) -> Vec<u32> {
         match self.full.binary_search_by_key(&code, |fold| fold.0) {
@@ -200,12 +195,20 @@ impl Folds {
 /// Kelvin sign as "k", but "ﬀ" as "ff" and so not as "f" alone.
 pub(crate) fn reads_as(letter: char, folded: char) -> bool {
     let code = u32::from(letter);
-    !FOLDS.folds_longer(code) && FOLDS.simple(code) == u32::from(folded)
+    FOLDS.simple(code) == u32::from(folded)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// So those that fold by themselves to a letter that's folded already are all of its cases.
+    #[test]
+    fn a_letter_that_folds_to_more_is_no_case_of_a_folded_one() {
+        let folds_longer = |code: &u32| FOLDS.full.iter().any(|(longer, _)| longer == code);
+        assert!(!FOLDS.full.iter().flat_map(|(_, folds)| folds).any(folds_longer));
+        assert!(FOLDS.full.iter().filter_map(|(code, _)| FOLDS.simple.get(code)).all(folds_longer));
+    }
 
     #[test]
     fn runs_join_and_leave_out() {

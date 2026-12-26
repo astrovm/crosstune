@@ -290,7 +290,7 @@ impl<'t> Notes<'t> {
 
     /// "Live at Wembley": where it was, after the note's first word.
     fn is_place(&self, lead: usize, end: usize) -> bool {
-        lead + 2 < end && PLACES.contains(&self.word(lead + 1))
+        self.tokens[lead + 1..end].first().is_some_and(|word| PLACES.contains(&word.letters.as_str()))
     }
 
     fn is_descriptor(&self, first: usize, end: usize, range: &Range<usize>, explicit: bool) -> bool {

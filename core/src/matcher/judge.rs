@@ -347,6 +347,17 @@ mod tests {
     }
 
     #[test]
+    fn a_live_row_is_the_song_when_the_edition_as_long_as_the_link_is_live() {
+        let is_another = |live: bool| {
+            let linked_edition = Some(Edition { length: 200_000, live });
+            judged(Names { linked_edition, ..Names::default() }, |judge| {
+                judge.is_a_different_take(&row("Short Hair (Live)", "Band • Album", None))
+            })
+        };
+        assert!(is_another(false) && !is_another(true));
+    }
+
+    #[test]
     fn a_dash_can_introduce_a_title_that_starts_as_a_take_does() {
         judged(Names::default(), |judge| {
             assert_eq!(judge.takes_of_a_video("Band - Short Hair"), BTreeSet::new());

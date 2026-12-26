@@ -67,15 +67,16 @@ impl Search {
         // busy. Spotify is asked for the artist's songs only if they're needed.
         let artist = async { or_gone(self.spotify_artist_id(&song.artist).await) };
         let artist: Artist<'_> = (Box::pin(artist) as Waiting<'_, _>).shared();
+        let asked = artist.clone();
         let head_start = async {
             if is_queued {
                 self.outside.sleep(HEAD_START_MS).await;
-                let _ = artist.clone().await;
+                let _ = asked.await;
             }
-            // It only runs beside the pages, and is never what they come to.
-            std::future::pending().await
         };
-        let (pages, _) = select(pages, pin!(head_start)).await.factor_first();
+        // It only runs beside the pages, and is never what they come to.
+        let head_start = pin!(head_start.then(|()| std::future::pending()));
+        let (pages, _) = select(pages, head_start).await.factor_first();
         let pages = match (pages, artist.peek()) {
             (Ok(pages), _) => pages,
             // A failed list must not hide an earlier rate limit. An unfinished request isn't waited for just to check for one.

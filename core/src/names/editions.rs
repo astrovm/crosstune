@@ -164,7 +164,7 @@ fn guest_written_out(title: &CutTitle, at: Place, word: Place, context: GuestIn)
     if context != GuestIn::Credit && title.after_digit(at) {
         return None;
     }
-    let guest = title.spaces_end(title.after(word, said(title, word, &FEATURING_SAID)? - 1));
+    let guest = title.spaces_end(title.after(word, said(title, word, &FEATURING_SAID)?));
     let bracket = title.next_bracket(guest);
     let end = match title.at(bracket) {
         // A guest starts on a letter that's no space, so past the line break that ends the title only at its end.

@@ -163,6 +163,13 @@ mod tests {
     }
 
     #[test]
+    fn a_device_of_its_own_tells_nothing_of_a_song() {
+        let web = web(&[]);
+        assert_eq!(web.run(NoGuide.pick(&Song::new("Song", "Band"), &["Song | Band".to_string()], false)), None);
+        assert_eq!((NoGuide.pinyin("晴天"), NoGuide.japanese("あい")), (None, "ai".to_string()));
+    }
+
+    #[test]
     fn a_text_is_a_link_or_a_song() {
         let song = json!({"id": 3_135_556, "title": "Song", "duration": 200, "artist": {"name": "Band"}, "album": {"title": "Album"}});
         let typed = json!({"id": 1, "title": "Typed", "duration": 200, "artist": {"name": "Band"}, "album": {"title": "A"}});

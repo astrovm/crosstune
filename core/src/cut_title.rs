@@ -251,10 +251,9 @@ impl CutTitle {
                     at = self.landing;
                     continue;
                 }
-                let after_digit = self.after_digit(at);
-                at = self.next(if after_digit { at } else { word } + 1);
+                at = self.next(if self.after_digit(at) { at } else { word } + 1);
                 // Past the last place the cuts could change, it finds what it found then.
-                if !after_digit && word >= until {
+                if word >= until {
                     break;
                 }
             }

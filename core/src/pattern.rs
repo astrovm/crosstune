@@ -229,8 +229,7 @@ fn letters(codes: &[u32], ignore_case: bool) -> String {
 fn folded(folds: &[u32]) -> String {
     let mut out = String::new();
     for at in 0..folds.len() {
-        let one = FOLDS.same_case(folds[at]).into_iter().filter(|&code| !FOLDS.folds_longer(code));
-        let one = class(&Runs::of(one.map(|code| (code, code))));
+        let one = class(&Runs::of(FOLDS.same_case(folds[at]).into_iter().map(|code| (code, code))));
         let longer = FOLDS.longer_at(&folds[at..]);
         if longer.is_empty() {
             out.push_str(&one);
@@ -609,9 +608,10 @@ mod tests {
 
     #[test]
     fn what_a_phone_would_read_another_way_is_refused() {
-        for source in
-            [")", "(", "[a", r"\q", r"\p{Greek}", r"\pL", "(?x)a", "[a[b]]", "[a&&[b]]", "[a&&b]", "\\", r"\u12", "a{2", r"\uzzzz"]
-        {
+        for source in [
+            ")", "(", "[a", r"\q", r"\p{Greek}", r"\pL", "(?x)a", "[a[b]]", "[a&&[b]]", "[a&&b]", "\\", r"\u12", "a{2", r"\uzzzz",
+            r"\b(?:ab",
+        ] {
             assert!(Writer::written(source, false).is_err(), "{source}");
         }
         assert!(Writer::written(r"(a)\1", true).is_err());
