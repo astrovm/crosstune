@@ -1,7 +1,7 @@
 //! A newer Crosstune on GitHub, looked for at most once a day.
 
 use crosstune_core::kept::Shelf;
-use crosstune_core::web_access::{Outside, Request};
+use crosstune_core::web_access::{Answer, Outside, Request};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -21,8 +21,11 @@ pub async fn newer(outside: &dyn Outside, shelf: &dyn Shelf, installed: &str) ->
     let kept: Option<Looked> = shelf.read().and_then(|text| serde_json::from_str(&text).ok());
     let newest = match kept {
         Some(looked) if now.checked_sub(looked.at_ms).is_some_and(|gone| gone < DAY_MS) => looked.newest,
-        _ => {
-            let newest = newest(outside).await?;
+        kept => {
+            // Offline nobody was asked, so the next start does.
+            let answer = outside.send(Request::get(TAGS).with("Accept", "application/vnd.github+json")).await.ok()?;
+            // Turned away, it isn't asked again before a day either.
+            let newest = newest_in(&answer).unwrap_or_else(|| kept.and_then(|looked| looked.newest));
             let _ = serde_json::to_string(&Looked { at_ms: now, newest: newest.clone() }).map(|text| shelf.write(&text));
             newest
         }
@@ -35,9 +38,8 @@ pub fn page(version: &str) -> String {
     format!("https://github.com/astrovm/crosstune/releases/tag/desktop-{version}")
 }
 
-/// The newest there is, or none when there's none yet. Nothing at all offline.
-async fn newest(outside: &dyn Outside) -> Option<Option<String>> {
-    let answer = outside.send(Request::get(TAGS).with("Accept", "application/vnd.github+json")).await.ok()?;
+/// The newest there is, or none when there's none yet. Nothing at all when the answer doesn't say.
+fn newest_in(answer: &Answer) -> Option<Option<String>> {
     let tags = serde_json::from_str::<Value>(&answer.body).ok().filter(|_| answer.is_success())?;
     let versions = tags.as_array()?.iter().filter_map(|tag| tag["ref"].as_str()?.strip_prefix("refs/tags/desktop-"));
     Some(versions.filter(|version| numbers(version).is_some()).max_by_key(|version| numbers(version)).map(str::to_string))
@@ -53,7 +55,7 @@ fn numbers(version: &str) -> Option<[u32; 3]> {
 mod tests {
     use super::*;
     use crate::pretend::Paper;
-    use crosstune_core::web_access::{Answer, Trouble, Waiting};
+    use crosstune_core::web_access::{Trouble, Waiting};
     use std::sync::Mutex;
 
     /// GitHub, with its clock, and how often it was asked.
@@ -112,15 +114,19 @@ mod tests {
 
     #[test]
     fn nothing_is_told_with_nothing_out_or_no_answer() {
-        let paper = Paper::default();
-        for (status, body) in [(404, OUT), (200, "nothing"), (200, "{}")] {
+        for (status, body) in [(200, "[]"), (404, OUT), (200, "nothing"), (200, "{}")] {
+            let paper = Paper::default();
             assert_eq!(looked(&github(status, body), &paper, "0.1.0"), (None, 1), "{body}");
-            assert_eq!(paper.read(), None);
+            // Asked again only the next day.
+            assert_eq!(looked(&github(200, OUT), &paper, "0.1.0"), (None, 0), "{body}");
         }
-        let offline = GitHub { says: Err(Trouble::Network), ..github(200, "") };
+        let (offline, paper) = (GitHub { says: Err(Trouble::Network), ..github(200, "") }, Paper::default());
         assert_eq!(looked(&offline, &paper, "0.1.0"), (None, 1));
-        assert_eq!(paper.read(), None);
-        assert_eq!(looked(&github(200, "[]"), &paper, "0.1.0"), (None, 1));
-        assert!(paper.read().is_some());
+        assert_eq!(looked(&github(200, OUT), &paper, "0.1.0"), (Some("0.10.1".to_string()), 1));
+        // What was out the day before still is.
+        let mut busy = github(403, "busy");
+        busy.now += 86_400_000;
+        assert_eq!(looked(&busy, &paper, "0.1.0"), (Some("0.10.1".to_string()), 1));
+        assert_eq!(looked(&busy, &paper, "0.1.0"), (Some("0.10.1".to_string()), 1));
     }
 }

@@ -23,10 +23,17 @@ pub fn or_hand_over(folder: &Path, link: &str) -> io::Result<Option<Receiver<Str
     let (tell, handed) = unbounded();
     std::thread::Builder::new().name("links".to_string()).spawn(move || {
         for other in listener.incoming().flatten() {
-            let mut link = String::new();
-            if other.take(LONGEST).read_to_string(&mut link).is_ok() && tell.try_send(link).is_err() {
+            if tell.is_closed() {
                 return;
             }
+            let tell = tell.clone();
+            // Each by itself, so one that never ends what it says holds up no other.
+            let _ = std::thread::Builder::new().name("link".to_string()).spawn(move || {
+                let mut link = String::new();
+                if other.take(LONGEST).read_to_string(&mut link).is_ok() {
+                    let _ = tell.try_send(link);
+                }
+            });
         }
     })?;
     Ok(Some(handed))
@@ -70,6 +77,14 @@ mod tests {
         Stream::connect(name(folder.path())?)?.write_all(&[0xff, 0xfe])?;
         assert!(or_hand_over(folder.path(), "https://youtu.be/2")?.is_none());
         assert_eq!(handed.recv_blocking().ok().as_deref(), Some("https://youtu.be/2"));
+        // One still saying its link holds up no other.
+        let mut slow = Stream::connect(name(folder.path())?)?;
+        slow.write_all(b"https://youtu.be/")?;
+        assert!(or_hand_over(folder.path(), "https://youtu.be/3")?.is_none());
+        assert_eq!(handed.recv_blocking().ok().as_deref(), Some("https://youtu.be/3"));
+        slow.write_all(b"4")?;
+        drop(slow);
+        assert_eq!(handed.recv_blocking().ok().as_deref(), Some("https://youtu.be/4"));
         // Another person's is another's.
         let other = Folder::new("another");
         assert!(or_hand_over(other.path(), "")?.is_some());

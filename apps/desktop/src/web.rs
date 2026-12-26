@@ -21,6 +21,11 @@ pub struct Web {
 
 impl Web {
     pub fn new() -> Self {
+        Self::with(true)
+    }
+
+    /// `https_only` refuses any other address, a redirect's too: what's sent and what comes is nobody else's to read or change.
+    fn with(https_only: bool) -> Self {
         // As the system trusts them, a company's or an antivirus's own certificates too.
         let tls = TlsConfig::builder()
             .provider(TlsProvider::Rustls)
@@ -29,6 +34,7 @@ impl Web {
             .build();
         let config = Config::builder()
             .tls_config(tls)
+            .https_only(https_only)
             .http_status_as_error(false)
             .timeout_global(Some(PATIENCE))
             .max_redirects(REDIRECTS)
@@ -167,7 +173,7 @@ mod tests {
             ("GET /there", b"HTTP/1.1 404 Not Found\r\nX-Said: yes\r\nContent-Type: text/html; charset=iso-8859-1\r\nContent-Length: 4\r\nConnection: close\r\n\r\ncaf\xe9"),
             ("GET /here", moved),
         ])?;
-        let web = Web::new();
+        let web = Web::with(false);
         let answer = sent(&web, Request::get(format!("{at}/here")).with("X-Asked", "why"));
         let answer = answer.map(|answer| (answer.status, answer.url.clone(), answer.header("x-said").map(str::to_string), answer.body));
         assert_eq!(answer, Ok((404, format!("{at}/there"), Some("yes".to_string()), "café".to_string())));
@@ -182,7 +188,7 @@ mod tests {
     fn what_is_sent_is_posted_and_too_much_is_no_answer() -> std::io::Result<()> {
         let said: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\n123456789";
         let (at, asked) = server(vec![("POST /ask", said), ("POST /form", said), ("GET /much", said)])?;
-        let web = Web::new();
+        let web = Web::with(false);
         let answer = sent(&web, Request::post(format!("{at}/ask"), r#"{"a":1}"#.to_string()));
         assert_eq!(answer.map(|answer| answer.body), Ok("123456789".to_string()));
         let form = [("q", "a b".to_string()), ("q", "{}".to_string())];
@@ -201,7 +207,7 @@ mod tests {
     #[test]
     fn a_cover_comes_as_it_is() -> anyhow::Result<()> {
         let (at, _asked) = server(vec![("GET /cover", b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\n\xff\xd8\xff")])?;
-        let web = Web::new();
+        let web = Web::with(false);
         let mut answer = smol::block_on(web.get(&format!("{at}/cover"), AsyncBody::empty(), true))?;
         let mut bytes = Vec::new();
         smol::block_on(smol::io::AsyncReadExt::read_to_end(answer.body_mut(), &mut bytes))?;
@@ -213,15 +219,27 @@ mod tests {
     }
 
     #[test]
-    fn no_two_nonces_are_alike() {
+    fn only_a_safe_address_is_asked() -> std::io::Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        listener.set_nonblocking(true)?;
         let web = Web::new();
+        let at = format!("http://{}/", listener.local_addr()?);
+        assert_eq!(sent(&web, Request::get(at.clone())), Err(Trouble::Network));
+        assert!(smol::block_on(web.get(&at, AsyncBody::empty(), true)).is_err());
+        assert!(listener.accept().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn no_two_nonces_are_alike() {
+        let web = Web::with(false);
         let (one, other) = (web.nonce(), web.nonce());
         assert!(one != other && one.len() == 32 && one.chars().all(|letter| letter.is_ascii_alphanumeric()));
     }
 
     #[test]
     fn time_goes_on() {
-        let web = Web::new();
+        let web = Web::with(false);
         assert!(web.now_ms() > 1_700_000_000_000);
         let before = web.steady_ms();
         smol::block_on(web.sleep(20));

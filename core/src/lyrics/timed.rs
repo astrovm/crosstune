@@ -16,6 +16,9 @@ const MIN_SOUNDS: i64 = 3;
 const RUSHED_LINES: usize = 2;
 /// Past any time a song has, over 31 years: a longer one is a mistake, and adding to it could run over what a number holds.
 const MAX_MS: i64 = 1_000_000_000_000;
+/// More letters than are sung in any song, a line's as often as it's sung: a short sheet can have a long line sung thousands of
+/// times, which would fill the memory.
+const MAX_SUNG: u64 = 1_000_000;
 
 static SYLLABLE: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]"));
 static LATIN_WORD: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[A-Za-z\u00C0-\u024F']+"));
@@ -61,11 +64,13 @@ fn offset_in(lrc: &str) -> i64 {
 }
 
 /// The timed lines in `lrc`, in the order they're sung, moved as its offset tag says. A line sung more than once carries a
-/// stamp for each time; tags such as "[ar: Artist]" and lines with no stamp aren't words, and are left out.
+/// stamp for each time; tags such as "[ar: Artist]" and lines with no stamp aren't words, and are left out. A sheet with more
+/// words than any song is no song's, and has no lines.
 pub(super) fn parse(lrc: &str) -> Vec<Line> {
     let offset = offset_in(lrc);
     let moved = |ms: i64| (ms - offset).max(0);
     let mut lines = Vec::new();
+    let mut sung = 0;
     for raw in lines_of(lrc) {
         let mut stamps = Vec::new();
         let mut rest = raw;
@@ -84,6 +89,10 @@ pub(super) fn parse(lrc: &str) -> Vec<Line> {
             Vec::new()
         };
         let text = trim(&WORD_STAMP.replaced(rest, "")).to_string();
+        sung += stamps.len() as u64 * text.encode_utf16().count() as u64;
+        if sung > MAX_SUNG {
+            return Vec::new();
+        }
         lines.extend(stamps.into_iter().map(|ms| Line { ms, text: text.clone(), words: words.clone(), end_ms: None }));
     }
     lines.sort_by_key(|line| line.ms);
@@ -211,6 +220,15 @@ mod tests {
         let times = ["1500", "+7", "-20", "２０", "1000000000000", "-1000000000000"].map(millis);
         assert_eq!(times, [Some(1_500), Some(7), Some(-20), Some(20), Some(MAX_MS), Some(-MAX_MS)]);
         assert_eq!(["", "-", "1x", "1000000000001", "99999999999999999999"].map(millis), [None; 5]);
+    }
+
+    #[test]
+    fn a_sheet_sings_no_more_than_a_song_can() {
+        // Each of its letters is two to a phone.
+        let sheet = |times: usize, length: usize| "[00:02.00]".repeat(times) + &"𠮷".repeat(length);
+        assert_eq!(parse(&sheet(500, 1_000)).len(), 500);
+        assert_eq!(parse(&(sheet(500, 1_000) + "\n[00:03.00]a")).len(), 0);
+        assert_eq!(parse(&sheet(10_000, 100_000)).len(), 0);
     }
 
     #[test]
