@@ -272,7 +272,7 @@ class CiTest(unittest.TestCase):
         self.assertEqual(set(), self.picked("docs/new.md", moved={"docs/new.md": "docs/old.md"}))
 
     def test_the_other_apps_and_their_core_leave_this_app_alone(self):
-        others = ("apps/desktop/src/app.rs", "apps/ios/Package.swift", "bridge/src/lib.rs",
+        others = ("apps/desktop/src/app.rs", "apps/ios/project.yml", "scripts/ios/texts.py", "bridge/src/lib.rs",
                   ".github/workflows/apps.yml", ".github/workflows/desktop-packages.yml", ".github/actions/desktop-headers/action.yml")
         self.assertEqual(set(), self.picked(*others))
         # The extension runs the core.

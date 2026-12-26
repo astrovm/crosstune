@@ -1,6 +1,6 @@
 # Contributing
 
-Start with the [Android build](#building), the [browser extension](extension/README.md) or the [desktop app](apps/desktop/README.md). See [design and privacy](#design-and-privacy) for what to consider when changing a feature.
+Start with the [Android build](#building), the [browser extension](extension/README.md), the [desktop app](apps/desktop/README.md) or the [iPhone and iPad app](apps/ios/README.md). See [design and privacy](#design-and-privacy) for what to consider when changing a feature.
 
 ## Building
 
@@ -235,6 +235,10 @@ When a new version in `extension/package.json` reaches main, the [extension rele
 ## Desktop app
 
 [`apps/desktop/`](apps/desktop) is Crosstune for Linux, Windows and macOS, in Rust with GPUI, on the shared [`core`](core). [`apps/desktop/README.md`](apps/desktop/README.md) says how to build, test, pack and release it. A release only starts by hand.
+
+## iPhone and iPad app
+
+[`apps/ios/`](apps/ios) is Crosstune for iPhone and iPad, in SwiftUI, on the shared [`core`](core), which [`bridge/`](bridge) gives to Swift. [`apps/ios/README.md`](apps/ios/README.md) says how to build and test it, which needs a Mac.
 
 ## Replaying songs
 
