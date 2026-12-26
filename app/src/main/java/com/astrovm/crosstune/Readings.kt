@@ -151,7 +151,13 @@ internal object Readings {
     }
 
     /** The script [lines] show in, which also has any other script most of the letters are in, as Android 10 on can write those in Latin letters. */
-    fun displayScriptOf(lines: List<String>): Script? = scriptOf(lines) ?: mostlyIn(lines.joinToString("")).takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q }
+    fun displayScriptOf(lines: List<String>): Script? {
+        val text = lines.joinToString("")
+        val script = scriptOf(lines)
+        // Loose Hangul letters, as a laugh's ㅋㅋ, don't make a song in another script Korean.
+        if (script != null && (script != Script.KOREAN || text.any { it in '가'..'힣' || isHan(it) })) return script
+        return mostlyIn(text).takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q } ?: script
+    }
 
     /** The other script most of [text]'s letters are in, so a Russian word in an English song doesn't make it Russian. */
     private fun mostlyIn(text: String): Script? {

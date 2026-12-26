@@ -3,7 +3,7 @@
 
 mod cyrillic;
 
-use crate::hangul::{is_hangul, romaja};
+use crate::hangul::{is_hangul, is_syllable, romaja};
 use crate::kana::{is_han, is_kana};
 use crate::text::{is_letter, is_name_letter};
 
@@ -14,21 +14,24 @@ pub enum Script {
     Cyrillic,
 }
 
-/// The script a song's lines are in, when it can be written in Latin letters here: Korean for any Hangul, and Cyrillic when most
-/// of the letters are, so a Russian word in an English song doesn't make it Russian. Any kana is Japanese, and any kanji with no
-/// Hangul Chinese.
+/// The script a song's lines are in, when it can be written in Latin letters here: Korean for any Hangul, though its loose
+/// letters, as a laugh's ㅋㅋ, don't make a song in Cyrillic Korean, and Cyrillic when most of the letters are, so a Russian word in
+/// an English song doesn't make it Russian. Any kana is Japanese, and any kanji with no Hangul Chinese.
 #[must_use]
 pub fn script_of(lines: &[String]) -> Option<Script> {
     let has = |is_one: fn(char) -> bool| lines.iter().any(|line| line.contains(is_one));
     if has(is_kana) {
         return None;
     }
-    if has(is_hangul) {
+    if has(is_syllable) {
         return Some(Script::Korean);
     }
     let letters = || lines.iter().flat_map(|line| line.chars()).filter(|letter| is_letter(*letter));
     let is_mostly = letters().filter(|letter| cyrillic::is_cyrillic(*letter)).count() * 2 > letters().count();
-    (is_mostly && !has(is_han)).then_some(Script::Cyrillic)
+    if is_mostly && !has(is_han) {
+        return Some(Script::Cyrillic);
+    }
+    has(is_hangul).then_some(Script::Korean)
 }
 
 /// A line of a song in Latin letters, or none for one that already is, as an English one in a Korean song, or has nothing to say.

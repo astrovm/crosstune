@@ -70,8 +70,13 @@ const ENDS: [&[char]; ENDS_PER_VOWEL] = [
     &['ㅎ'],
 ];
 
+/// Whether it's a whole syllable, as Korean's words are written in, and no loose letter, as in ㅋㅋ.
+pub(crate) fn is_syllable(letter: char) -> bool {
+    matches!(letter, '가'..='힣')
+}
+
 pub(crate) fn is_hangul(letter: char) -> bool {
-    matches!(letter, '가'..='힣' | 'ᄀ'..='ᇿ' | '㄰'..='㆏')
+    is_syllable(letter) || matches!(letter, 'ᄀ'..='ᇿ' | '㄰'..='㆏')
 }
 
 /// Hangul in Latin letters, the Revised Romanization way: as it's sung, where the end of a syllable changes with the start of

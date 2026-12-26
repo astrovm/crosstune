@@ -167,6 +167,7 @@ fn russian_ukrainian_and_the_rest_read_as_theyre_said() {
         ("Мир, 12 ветер", "Mir, 12 veter"),
         // A й written as и and its mark is still a y, and a stress is no letter.
         ("мои\u{306} за\u{301}мок", "moy zamok"),
+        ("Привет, мир ㅋㅋ", "Privet, mir ㅋㅋ"),
         // What else a line has is written plain.
         ("«Мир»… Beyoncé — мой друг", "<<Mir>>... Beyonce - moy drug"),
     ];
@@ -201,6 +202,9 @@ fn the_script_is_korean_for_any_hangul_and_cyrillic_when_most_of_the_letters_are
     assert_eq!(script(&["我爱你"]), None);
     assert_eq!(script(&["Привет, мир", "愛"]), None);
     assert_eq!(script(&["사랑 愛"]), Some(Script::Korean));
+    // A laugh in Hangul's loose letters doesn't make a Russian song Korean.
+    assert_eq!(script(&["Привет, мир ㅋㅋ"]), Some(Script::Cyrillic));
+    assert_eq!(script(&["ㅋㅋㅋ"]), Some(Script::Korean));
     // Greek and the rest need Android's letters-to-Latin.
     assert_eq!(script(&["Αγάπη μου"]), None);
 }

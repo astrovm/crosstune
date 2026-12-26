@@ -1981,6 +1981,10 @@ class ReadingsTest {
         assertNull(Readings.displayScriptOf(listOf("OK", "да")))
         assertNull(Readings.displayScriptOf(listOf("нет", "ναι")))
         assertNull(Readings.displayScriptOf(listOf("да", "ναι", "bye")))
+        // A laugh in Hangul's loose letters doesn't make a song in another script Korean, but Korean's words do, and it's no other script's alone.
+        assertEquals(Script.CYRILLIC, Readings.displayScriptOf(listOf("Привет, мир", "ㅋㅋ")))
+        assertEquals(Script.KOREAN, Readings.displayScriptOf(listOf("ㅋㅋㅋ")))
+        for (word in listOf("가", "힣", "ㅋㅋ愛")) assertEquals(word, Script.KOREAN, Readings.displayScriptOf(listOf("Привет, мир", word)))
         // Which script appears first does not affect the majority.
         assertEquals(Script.GREEK, Readings.displayScriptOf(listOf("да", "Αγάπη", "by")))
         assertEquals(Script.GREEK, Readings.displayScriptOf(listOf("Αγάπη", "да", "by")))
