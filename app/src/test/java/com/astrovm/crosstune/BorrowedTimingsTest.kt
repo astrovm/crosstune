@@ -75,9 +75,9 @@ class BorrowedTimingsTest {
     }
 
     @Test
-    fun borrowingAnExactCueKeepsEveryMillisecondEvenWithAnOversizedLrcOffset() {
+    fun borrowingAnExactCueKeepsEveryMillisecondEvenPastWhatADoubleHolds() {
         // Beyond 2^53 a Double loses odd milliseconds. An exact cue needs no estimate.
-        val timed = SyncedLyrics.parse("[offset:-9007199254740993]\n[00:01.00]Follow me\n[00:04.00]Down to the shore")
+        val timed = listOf(LyricLine(9_007_199_254_741_993, "Follow me"), LyricLine(9_007_199_254_744_993, "Down to the shore"))
         val text = timed.map { it.text }
         val spoken = text.map(BorrowedTimings::sound)
         assertEquals(timed, BorrowedTimings.retime(text, spoken, timed, spoken))

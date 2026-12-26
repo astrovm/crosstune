@@ -1,7 +1,9 @@
 package com.astrovm.crosstune
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SyncedLyricsTest {
@@ -26,6 +28,25 @@ class SyncedLyricsTest {
     fun aStampNetEaseEndsWithMinusOneIsReadAndNeverPartOfTheWords() {
         // Its lines with no time of their own, such as a credit, come with one.
         assertEquals(listOf(LyricLine(0, "作曲 : Someone")), SyncedLyrics.parse("[00:00.00-1] 作曲 : Someone"))
+    }
+
+    @Test
+    fun aLineNotMatchedToATimeIsNotRushedNorRushesTheOneBefore() {
+        val unmatched = LyricLine(LyricLine.UNMATCHED_CUE, "Another line of words")
+        val first = LyricLine(1_000, "One line of words")
+        assertFalse(SyncedLyrics.rushed(listOf(unmatched, unmatched, unmatched, first)))
+        assertFalse(SyncedLyrics.rushed(listOf(unmatched, first, unmatched, first.copy(timeMs = 9_000))))
+        assertTrue(SyncedLyrics.rushed(listOf(first, first, first, unmatched)))
+    }
+
+    @Test
+    fun aTimeNoSongHasIsNone() {
+        assertEquals(listOf(LyricLine(1_000, "Kept", listOf(TimedWord(1_000, "Kept")))), SyncedLyrics.parseWordByWord("[99999999999999999999,0](0,1,0)Start\n[0,99999999999999999999](0,1,0)Length\n[0,0](99999999999999999999,1,0)Word\n[1000,0](1000,1,0)Kept"))
+        // The longest one taken, over 31 years, and one more.
+        assertEquals(listOf(1_000_000_000_000), SyncedLyrics.parseWordByWord("[1000000000000,0](0,1,0)Last\n[1000000000001,0](0,1,0)Past").map { it.timeMs })
+        for ((offset, start) in listOf("-1000000000000" to 1_000_000_001_000, "-1000000000001" to 1_000L, "99999999999999999999" to 1_000L)) {
+            assertEquals(offset, listOf(start), SyncedLyrics.parse("[offset:$offset]\n[00:01.00]Line").map { it.timeMs })
+        }
     }
 
     @Test

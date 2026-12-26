@@ -1,5 +1,7 @@
 package com.astrovm.crosstune
 
+import kotlin.math.abs
+
 /**
  * One line of a song's words, and when in the song it's sung; with when each of its [words] is,
  * when the words are timed that closely, and when it ends, when that's known. The words, put
@@ -26,6 +28,9 @@ internal object SyncedLyrics {
     /** A blank this long or longer is a pause worth showing. */
     private const val PAUSE_MS = 5_000L
 
+    /** Longer than any song, and short enough that times can be added. */
+    private const val MAX_MS = 1_000_000_000_000L
+
     /** Faster than the fastest rap, by syllables or words. */
     private const val SOUNDS_PER_SECOND = 12
 
@@ -51,13 +56,16 @@ internal object SyncedLyrics {
     /** "[offset:+500]": how many milliseconds sooner every line comes, or later when it's less than none. */
     private val offsetTag = phoneRegex("""^\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE, RegexOption.MULTILINE)
 
+    /** The time in ms [text] says, or null for one longer than any song has. */
+    fun millis(text: String): Long? = text.toLongOrNull()?.takeIf { abs(it) <= MAX_MS }
+
     /**
      * The timed lines in [lrc], in the order they're sung, moved as its offset tag says. A line sung
      * more than once carries a stamp for each time; tags such as "[ar: Artist]" and lines with no
      * stamp aren't words, and are left out.
      */
     fun parse(lrc: String): List<LyricLine> {
-        val offset = offsetTag.find(lrc)?.let { it.groupValues[1].toLongOrNull() } ?: 0L
+        val offset = offsetTag.find(lrc)?.let { it.groupValues[1].let(::millis) } ?: 0L
         return lrc.lineSequence().flatMap { raw ->
             val stamps = generateSequence(stamp.matchAt(raw, 0)) { stamp.matchAt(raw, it.range.last + 1) }.toList()
             val last = stamps.lastOrNull() ?: return@flatMap emptySequence()
@@ -71,29 +79,33 @@ internal object SyncedLyrics {
 
     /**
      * The lines NetEase times word by word, "[12340,2000](12340,500,0)Hello (12840,600,0)world", in
-     * the order they're sung. The credits it opens with are written another way, and left out.
+     * the order they're sung. The credits it opens with are written another way, and left out, as is
+     * a line with a time no song has.
      */
     fun parseWordByWord(yrc: String): List<LyricLine> =
         yrc.lineSequence().mapNotNull { raw ->
             val match = netEaseLine.matchEntire(raw.trim()) ?: return@mapNotNull null
-            val (start, length, rest) = match.destructured
-            val words = timedWords(rest, netEaseWord) { it.groupValues[1].toLong() }
-            LyricLine(start.toLong(), words.joinToString("") { it.text }.trim(), words, (start.toLong() + length.toLong()).takeIf { length.toLong() > 0 })
+            val (startText, lengthText, rest) = match.destructured
+            val start = millis(startText) ?: return@mapNotNull null
+            val length = millis(lengthText) ?: return@mapNotNull null
+            val words = timedWords(rest, netEaseWord) { millis(it.groupValues[1]) ?: return@mapNotNull null }
+            LyricLine(start, words.joinToString("") { it.text }.trim(), words, (start + length).takeIf { length > 0 })
         }.filter { it.text.isNotEmpty() }.sortedBy { it.timeMs }.toList()
 
     /**
      * The words in [text], each after the stamp that times it, found by [stamps] and read by [timeOf]; none
      * unless every word has one. Spaces stay with the word before them, so the words together are the line.
      */
-    private fun timedWords(text: String, stamps: Regex, timeOf: (MatchResult) -> Long): List<TimedWord> {
+    private inline fun timedWords(text: String, stamps: Regex, timeOf: (MatchResult) -> Long): List<TimedWord> {
         val found = stamps.matchesIn(text).toList()
         if (found.isEmpty() || text.substring(0, found.first().range.first).isNotBlank()) return emptyList()
         val words = mutableListOf<TimedWord>()
         found.forEachIndexed { index, match ->
+            val time = timeOf(match).coerceAtLeast(0)
             val next = found.getOrNull(index + 1)
             val piece = text.substring(match.range.last + 1, if (next == null) text.length else next.range.first)
             // Only a space, it goes with the word before; a last stamp with nothing after only says when the line ends.
-            if (piece.isNotBlank()) words += TimedWord(timeOf(match).coerceAtLeast(0), piece)
+            if (piece.isNotBlank()) words += TimedWord(time, piece)
             else if (words.isNotEmpty()) words[words.lastIndex] = words.last().let { it.copy(text = it.text + piece) }
         }
         if (words.isEmpty()) return emptyList()
@@ -118,12 +130,13 @@ internal object SyncedLyrics {
 
     /**
      * Whether [lines] are timed badly: lines that go by faster than anyone sings them, more than once.
-     * One such line can be a slip; more mean they were timed by guesswork, or for another take.
+     * One such line can be a slip; more mean they were timed by guesswork, or for another take. A line
+     * not matched to a time says nothing of how fast the one before it goes by.
      */
     fun rushed(lines: List<LyricLine>): Boolean =
         lines.zipWithNext().count { (line, next) ->
             val sounds = soundsIn(line.text)
-            sounds >= MIN_SOUNDS && (next.timeMs - line.timeMs) * SOUNDS_PER_SECOND < sounds * 1000L
+            line.heard && next.heard && sounds >= MIN_SOUNDS && (next.timeMs - line.timeMs) * SOUNDS_PER_SECOND < sounds * 1000L
         } >= RUSHED_LINES
 
     /**

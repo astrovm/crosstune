@@ -50,6 +50,62 @@ class CoreLookupsTest {
         found
     }
 
+    @Test
+    fun `the app finds each song's words as the shared core does`() = compare("lyrics") { given, client, told ->
+        var found: Any? = null
+        runTest { found = words(given, client, told) }
+        found
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun TestScope.words(given: JSONObject, client: OkHttpClient, told: Told): Any {
+        val io = UnconfinedTestDispatcher(testScheduler)
+        val youTubeMusicSong: (suspend (MusicMetadata) -> String?)? =
+            if (given.getBoolean("has_youtube_music_song")) { song -> told.known("youtube_music_song", written(song)) as? String } else null
+        val cache = given.optJSONArray("kept")?.let { kept(it) }
+        val finder = LyricsFinder(client, "test", io, given.getLong("busy_pause_ms"), cache, youTubeMusicSong, matching = io)
+        val song = song(given.getJSONObject("song"))
+        val timeoutMs = given.getLong("timeout_ms")
+        val found = when (given.getString("ask")) {
+            "first_look" -> finder.firstLook(song, timeoutMs)
+                .let { JSONObject().put("lyrics", said(it.lyrics)).put("final", it.final).put("fallback", it.fallback) }
+            "retimed" -> said(finder.retimed(song, lyrics(given.getJSONObject("found")), timeoutMs))
+            else -> said(finder.lyricsOf(song, timeoutMs))
+        }
+        return if (cache == null) found else JSONObject().put("found", found)
+            .put("kept", JSONArray(cache.entries().map { (key, words) -> JSONArray(listOf(key, try { JSONObject(words) } catch (_: JSONException) { words })) }))
+    }
+
+    /** What earlier versions kept, each a version, the song it was for and its words. */
+    private suspend fun kept(earlier: JSONArray): LookupCache {
+        val cache = LookupCache(File.createTempFile("lyrics", ".json").apply { delete(); deleteOnExit() }, Dispatchers.Unconfined)
+        (0 until earlier.length()).map(earlier::getJSONArray).forEach { cache.put("${it.getInt(0)}\u0000${RecordingKey.of(song(it.getJSONObject(1)))}", it.getString(2)) }
+        return cache
+    }
+
+    private fun said(lyrics: LyricsFinder.Lyrics): Any = when (lyrics) {
+        is LyricsFinder.Lyrics.Found -> JSONObject().put("words", lyrics.words).putOpt("length_ms", lyrics.lengthMs).putOpt("source", lyrics.source)
+            .put("marked_instrumental", lyrics.markedInstrumental).put("times_borrowed", lyrics.timesBorrowed).put("retry_timing", lyrics.retryTiming)
+            .put("lines", JSONArray(lyrics.lines.map(::said)))
+        LyricsFinder.Lyrics.None -> "none"
+        LyricsFinder.Lyrics.Instrumental -> "instrumental"
+        LyricsFinder.Lyrics.LikelyInstrumental -> "likely_instrumental"
+        LyricsFinder.Lyrics.Unavailable -> "unavailable"
+    }
+
+    private fun said(line: LyricLine): JSONObject = JSONObject().put("ms", line.timeMs).put("text", line.text).putOpt("end", line.endMs)
+        .putOpt("words", line.words.takeIf { it.isNotEmpty() }?.let { words -> JSONArray(words.map { JSONArray(listOf(it.timeMs, it.text)) }) })
+
+    private fun lyrics(said: JSONObject): LyricsFinder.Lyrics = LyricsFinder.Lyrics.Found(
+        said.getString("words"), said.getJSONArray("lines").objects().map(::line), (said.opt("length_ms") as? Number)?.toLong(), said.nonBlankString("source"),
+        said.getBoolean("marked_instrumental"), said.getBoolean("times_borrowed"), said.getBoolean("retry_timing")
+    )
+
+    private fun line(said: JSONObject): LyricLine {
+        val words = said.optJSONArray("words")?.let { words -> (0 until words.length()).map(words::getJSONArray).map { TimedWord(it.getLong(0), it.getString(1)) } }
+        return LyricLine(said.getLong("ms"), said.getString("text"), words.orEmpty(), (said.opt("end") as? Number)?.toLong())
+    }
+
     private suspend fun TestScope.found(given: JSONObject, client: OkHttpClient, told: Told): Any? {
         val song = given.optJSONObject("song")?.let(::song) ?: MusicMetadata("", "")
         val target = given.nonBlankString("target")?.let(MusicService::valueOf)

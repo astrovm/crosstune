@@ -1834,7 +1834,7 @@ internal class LyricsFinder(
         // Null when the song's length isn't known.
         fun asLong(song: JSONObject) = metadata.lengthMs?.let { abs(song.optLong("trackTimeMillis") - it) <= SAME_RECORDING_LENGTH_MS }
         val named = songs.firstOrNull { song ->
-            val artist = song.optString("artistName")
+            val artist = song.nonBlankString("artistName") ?: return@firstOrNull false
             sameTitle(song.optString("trackName"), metadata.title) &&
                 (SongNames.sameArtist(artist, metadata.artist) || !artist.hasLatin() || (asLong(song) == true && !metadata.artist.hasLatin()))
         } ?: songs.firstOrNull { asLong(it) != false }?.takeIf { namedAtHome(metadata, it.optLong("trackId")) }
@@ -1913,11 +1913,9 @@ internal class LyricsFinder(
      */
     private suspend fun ownNames(metadata: MusicMetadata, id: Long): MusicMetadata? = answeredOr(null) {
         (parse(itunesLookupUrl(id, country = "jp")) as? JSONObject)?.optJSONArray("results")?.optJSONObject(0)?.let { song ->
-            val title = song.optString("trackName").trim()
-            val artist = song.optString("artistName").trim()
-            metadata.copy(title = title, artist = artist).takeIf {
-                title.isNotEmpty() && artist.isNotEmpty() && !(SongNames.same(title, metadata.title) && SongNames.same(artist, metadata.artist))
-            }
+            val title = song.nonBlankString("trackName")?.trim() ?: return@let null
+            val artist = song.nonBlankString("artistName")?.trim() ?: return@let null
+            metadata.copy(title = title, artist = artist).takeIf { !(SongNames.same(title, metadata.title) && SongNames.same(artist, metadata.artist)) }
         }
     }
 
@@ -1981,8 +1979,8 @@ internal class LyricsFinder(
             .addQueryParameter("yv", "-1")
             .build()
         val answer = fromNetEaseOnce(lyric.toString()) as? JSONObject
-        val byWord = answer?.optJSONObject("yrc")?.optString("lyric").orEmpty()
-        val lrc = answer?.optJSONObject("lrc")?.optString("lyric").orEmpty()
+        val byWord = answer?.optJSONObject("yrc")?.nonBlankString("lyric").orEmpty()
+        val lrc = answer?.optJSONObject("lrc")?.nonBlankString("lyric").orEmpty()
         // It flags an instrumental itself, and its note, "Pure music, please enjoy", takes the words' place. Its
         // credits go on to name the players, so they're not looked at once it says so.
         if (answer?.optBoolean("pureMusic") == true || lrc.contains(NETEASE_INSTRUMENTAL)) return Lyrics.Instrumental
@@ -2049,7 +2047,8 @@ internal class LyricsFinder(
                 ?: songs.filter { geniusAlternateTitle(metadata, it.optString("title")) }.distinctBy { it.optString("path") }.singleOrNull()
                 ?: return@answeredOr Lyrics.None
             if (song.optBoolean("instrumental")) return@answeredOr Lyrics.Instrumental
-            val page = GENIUS_URL.toHttpUrl().newBuilder().encodedPath(song.optString("path").ifEmpty { return@answeredOr Lyrics.None }).build()
+            val path = song.nonBlankString("path")?.takeIf { it.startsWith('/') } ?: return@answeredOr Lyrics.None
+            val page = GENIUS_URL.toHttpUrl().newBuilder().encodedPath(path).build()
             geniusWords(browserPage(page.toString()), song.optString("title"))?.let { Lyrics.Found(it, source = GENIUS) } ?: Lyrics.None
         }
     } ?: Lyrics.Unavailable
@@ -2103,9 +2102,9 @@ internal class LyricsFinder(
             ?.optJSONObject("componentType")?.optJSONObject("model")?.optJSONObject("timedLyricsModel")?.optJSONObject("lyricsData")
             ?.optJSONArray("timedLyricsData") ?: return null
         val all = data.objects()
-        val texts = all.map { line -> line.optString("lyricLine").trim().takeUnless { it == "♪" }.orEmpty() }
+        val texts = all.map { line -> line.nonBlankString("lyricLine").orEmpty().trim().takeUnless { it == "♪" }.orEmpty() }
         val words = texts.filter { it.isNotEmpty() }.joinToString("\n").ifEmpty { return null }
-        val starts = all.mapNotNull { it.optJSONObject("cueRange")?.optString("startTimeMilliseconds").orEmpty().toLongOrNull() }
+        val starts = all.mapNotNull { it.optJSONObject("cueRange")?.optString("startTimeMilliseconds").orEmpty().let(SyncedLyrics::millis) }
         if (starts.size < all.size) return Lyrics.Found(words, source = YOUTUBE_MUSIC)
         return Lyrics.Found(words, SyncedLyrics.withPauses(texts.zip(starts) { text, start -> LyricLine(start, text) }.sortedBy { it.timeMs }), source = YOUTUBE_MUSIC)
     }
@@ -2266,6 +2265,9 @@ internal class LyricsFinder(
 
     /** One answer: whose song it claims to be, and its words. */
     private class Answer(val title: String, val artist: String, private val json: JSONObject) {
+        /** The album it's on, or nothing when it doesn't say. */
+        private val album = json.nonBlankString("albumName").orEmpty()
+
         fun isFullCredit(song: MusicMetadata): Boolean =
             SongNames.normalize(title) == SongNames.normalize(song.title) &&
                 SongNames.artistNames(artist).map(SongNames::normalize) == SongNames.artistNames(song.artist).map(SongNames::normalize)
@@ -2320,11 +2322,10 @@ internal class LyricsFinder(
         fun isRecording(metadata: MusicMetadata, artists: Set<String>): Boolean {
             if (SongNames.artists(artist).none { it in artists }) return false
             val playedAlbum = metadata.instrumentalAlbum
-            val copyAlbum = json.optString("albumName")
             val sameInstrumentalAlbum = sameInstrumentalAlbum(metadata)
             // A copy with no album says nothing against the played one: it goes by its length and title, as it always did.
-            val albumsMatter = playedAlbum != null || SongNames.albumOfInstrumentals(copyAlbum)
-            if (copyAlbum.isNotBlank() && albumsMatter && !sameInstrumentalAlbum) return false
+            val albumsMatter = playedAlbum != null || SongNames.albumOfInstrumentals(album)
+            if (album.isNotBlank() && albumsMatter && !sameInstrumentalAlbum) return false
             val sameTitle = SongNames.same(title, metadata.title)
             if (!sameTitle && !(sameInstrumentalAlbum && addsInstrumentalTagTo(metadata.title))) return false
             val copyMs = lengthMs() ?: return true
@@ -2335,7 +2336,7 @@ internal class LyricsFinder(
         /** Whether this copy's album matches [metadata]'s named instrumental album. */
         fun sameInstrumentalAlbum(metadata: MusicMetadata): Boolean {
             val playedAlbum = metadata.instrumentalAlbum ?: return false
-            return RecordingKey.sameAlbum(playedAlbum, json.optString("albumName"))
+            return RecordingKey.sameAlbum(playedAlbum, album)
         }
 
         /** LRCLIB may add its instrumental tag after the title the album uses. */
@@ -2363,12 +2364,11 @@ internal class LyricsFinder(
          * "Randy Nota Loca", and a title in another script is written out in letters.
          */
         fun belongsTo(metadata: MusicMetadata) =
-            (SongNames.wordsMatch(title, metadata.title) || SongNames.sameVersion(metadata.title, title, json.optString("albumName"))) &&
+            (SongNames.wordsMatch(title, metadata.title) || SongNames.sameVersion(metadata.title, title, album)) &&
                 SongNames.leadInside(artist, SongNames.withGuests(metadata.artist, metadata.title))
 
         /** The lead artist alone can have another take just as long, even a live remix of a remix. */
         fun sameTake(metadata: MusicMetadata): Boolean {
-            val album = json.optString("albumName")
             if (!SongNames.sameVersion(metadata.title, title, album)) return false
             if (namesTake(title, metadata.title)) return false
             return takeLabels(metadata.title, album = false).containsAll(takeLabels(album, album = true))

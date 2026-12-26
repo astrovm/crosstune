@@ -25,7 +25,8 @@ use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 pub(crate) use artists::{
-    artist_names, artists, artists_of, band_name, first_artist, is_one_of, lookup_artists, narrow_name, whole_artist, without_article,
+    artist_names, artists, artists_of, band_name, first_artist, is_one_of, lead_artist, lookup_artists, narrow_name, whole_artist,
+    without_article,
 };
 pub use artists::{compatible_artists, could_match_part, lead_inside, same_artist};
 pub use china::as_china_writes;
@@ -211,7 +212,7 @@ fn consonants(text: &str) -> Vec<char> {
 }
 
 /// Whether `one` becomes `other` with one letter changed, added or taken away at most.
-fn one_edit_apart(one: &[char], other: &[char]) -> bool {
+pub(crate) fn one_edit_apart(one: &[char], other: &[char]) -> bool {
     let (shorter, longer) = if one.len() <= other.len() { (one, other) } else { (other, one) };
     let Some(same) = shorter.iter().zip(longer).position(|(one, other)| one != other) else { return longer.len() - shorter.len() <= 1 };
     match longer.len() - shorter.len() {

@@ -2,6 +2,7 @@
 //! The app's `CoreAnswersTest` reads the same files, so neither changes alone.
 
 use flate2::read::GzDecoder;
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 
@@ -63,6 +64,19 @@ pub(crate) fn read(name: &str) -> std::io::Result<String> {
     Ok(file)
 }
 
+/// How the app reads texts with the dictionaries the core doesn't have, by the column of `readings.tsv.gz` that has it.
+pub(crate) fn readings(column: &str) -> std::io::Result<HashMap<String, String>> {
+    let file = read("readings")?;
+    let mut lines = file.lines();
+    let at = lines.next().and_then(|columns| columns.split('\t').position(|named| named == column));
+    let read = |line: &str| {
+        let text = unescaped(line.split('\t').next()?);
+        let said = line.split('\t').nth(at?)?;
+        Some((text.clone(), if said == "=" { text } else { unescaped(said) }))
+    };
+    Ok(lines.filter_map(read).collect())
+}
+
 /// Holds what `answers` reads in each text of a file, given the one after it, to what the file keeps.
 pub(crate) fn compare(name: &str, answers: fn(&str, &str) -> Vec<String>) -> std::io::Result<()> {
     let file = read(name)?;
@@ -94,6 +108,10 @@ pub(crate) fn compare(name: &str, answers: fn(&str, &str) -> Vec<String>) -> std
             .collect();
         parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|error| std::panic::resume_unwind(error))).collect()
     });
+    // Only the first are shown, so a file named here gets them all.
+    if let Ok(to) = std::env::var("DIFFERENCES") {
+        std::fs::write(to, wrong.join("\n"))?;
+    }
     let shown = wrong.iter().take(60).map(String::as_str).collect::<Vec<_>>().join("\n");
     assert!(!rows.is_empty() && wrong.is_empty(), "{} answers differ:\n{shown}", wrong.len());
     Ok(())

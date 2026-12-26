@@ -909,8 +909,8 @@ internal class ChordFinder(
             when {
                 name.startsWith("#x") -> codePoint(name.substring(2).toIntOrNull(16), match.value)
                 name.startsWith("#") -> codePoint(name.substring(1).toIntOrNull(), match.value)
-                // Any other by name, as Ultimate Guitar writes "wei&szlig;", "c&oelig;ur" and "&bdquo;".
-                else -> named[name] ?: Html.fromHtml(match.value, Html.FROM_HTML_MODE_LEGACY).toString()
+                // Any other by name, as Ultimate Guitar writes "wei&szlig;", "c&oelig;ur" and "&bdquo;". After a letter, as a space alone, "&ensp;", would be read as none.
+                else -> named[name] ?: Html.fromHtml("x${match.value}", Html.FROM_HTML_MODE_LEGACY).toString().substring(1)
             }
         }
 
