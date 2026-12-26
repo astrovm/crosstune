@@ -1,5 +1,6 @@
-// Builds the extension for Chrome (and Edge, Brave) and for Firefox into dist/chrome and dist/firefox.
-//   node scripts/build.mjs
+// Builds the extension for Chrome (and Edge, Brave) and for Firefox into dist/chrome and dist/firefox,
+// around the shared core that scripts/core.mjs compiled.
+//   node scripts/core.mjs && node scripts/build.mjs
 
 import { build } from "esbuild";
 import { cp, mkdir, rm, writeFile } from "node:fs/promises";
@@ -24,6 +25,8 @@ for (const [target, manifest] of Object.entries(manifests)) {
     target: ["chrome120", "firefox142"],
     legalComments: "none",
   });
+  await cp(join(root, "core/pkg/core_bg.wasm"), join(out, "core.wasm"));
+  await cp(join(root, "core/licenses.html"), join(out, "licenses.html"));
   await cp(join(root, "src/options.html"), join(out, "options.html"));
   await cp(join(root, "src/panel.html"), join(out, "panel.html"));
   await cp(join(root, "src/rules.json"), join(out, "rules.json"));

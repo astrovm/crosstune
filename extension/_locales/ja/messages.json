@@ -7,6 +7,7 @@
   "optionsAccess": { "message": "リンクを開いて歌詞を表示するには、音楽サイトへのアクセスが必要です。" },
   "optionsAmazon": { "message": "Amazon Music で歌詞を表示" },
   "optionsAllow": { "message": "許可" },
+  "optionsLicenses": { "message": "ライセンス" },
   "lyricsNoSong": { "message": "音楽サイトで曲を再生してください" },
   "lyricsLoading": { "message": "歌詞を探しています" },
   "lyricsNone": { "message": "この曲の歌詞はありません" },

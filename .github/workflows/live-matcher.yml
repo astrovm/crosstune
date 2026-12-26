@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/live-matcher.yml
+      - extension/core/**
       - extension/scripts/live-check.ts
       - extension/scripts/live-check-links.json
 
@@ -25,7 +26,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     outputs:
       report: ${{ steps.check.outputs.report }}
     steps:
@@ -36,6 +37,12 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
+      # The version in rust-toolchain.toml, with what compiles for the browser.
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
+        working-directory: extension/core
+      - name: Build the core
+        run: node extension/scripts/core.mjs
       - name: Check live links
         id: check
         env:

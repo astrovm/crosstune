@@ -1,33 +1,27 @@
-// Runs the extension's own resolution logic in node against the live services and prints where
-// a link would go. Read-only: it asks the same public endpoints the extension does.
-//   node scripts/try.mjs <url> <service>        service: spotify youtubemusic youtube applemusic deezer tidal soundcloud amazonmusic
+// Runs the shared core's own resolution in node against the live services, as the extension asks them, and prints
+// where a link would go. Read-only: it asks the same public endpoints the extension does.
+//   npm run core && node scripts/try.mjs <url> <service>        service: spotify youtubemusic youtube applemusic deezer tidal soundcloud amazonmusic
 //   TRACE=1 node scripts/try.mjs <url> <service>    also each request: when it started and ended, its status and its host and path
 
-import { decide } from "../src/destination.ts";
-import { realFetcher } from "../src/http.ts";
-import { SERVICES, isService } from "../src/services.ts";
+import { send } from "../src/browser.ts";
+import { redirected, services } from "./node-core.ts";
 
 const [url, service] = process.argv.slice(2);
-if (url === undefined || !isService(service)) {
-  console.error(`usage: node scripts/try.mjs <url> <${SERVICES.join("|")}>`);
+const known = services().map(({ id }) => id);
+if (url === undefined || !known.includes(service)) {
+  console.error(`usage: node scripts/try.mjs <url> <${known.join("|")}>`);
   process.exit(2);
 }
 const started = Date.now();
-const fetcher = realFetcher(5000);
-/** The same fetcher, printing each request as it ends; no query, so no title or artist, and no header. */
-const traced = async (asked, init) => {
+/** Asks the same, printing each request as it ends; no query, so no title or artist, and no header. */
+const traced = (sent) => {
   const from = Date.now() - started;
-  const { host, pathname } = new URL(asked);
+  const { host, pathname } = new URL(sent.url);
   const line = (status) => console.error(`${String(from).padStart(5)}-${String(Date.now() - started).padStart(5)} ms  ${status}  ${host}${pathname}`);
-  try {
-    const reply = await fetcher(asked, init);
-    line(reply.status);
-    return reply;
-  } catch (error) {
-    line(String(error));
-    throw error;
-  }
+  const asked = send(sent);
+  asked.done.then(({ status }) => line(status), (error) => line(String(error)));
+  return asked;
 };
-const decision = await decide(url, service, { fetch: process.env.TRACE ? traced : fetcher, country: process.env.COUNTRY ?? "" });
+const found = await redirected(url, service, process.env.COUNTRY ?? "", process.env.TRACE ? { send: traced } : {});
 const took = `${Date.now() - started} ms`;
-console.log(decision.kind === "go" ? `${decision.how.padEnd(6)} ${decision.url}  (${took})` : `leave  ${url}  (${took})`);
+console.log(found === undefined ? `leave  ${url}  (${took})` : `${found.how.padEnd(6)} ${found.url}  (${took})`);

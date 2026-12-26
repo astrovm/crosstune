@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HOST_PERMISSIONS } from "../src/hosts.ts";
+import { CORE_URL, web } from "./support.ts";
 
 const amazon = "https://music.amazon.com/*";
 
@@ -170,6 +171,7 @@ test("granting or declining Amazon Music leaves existing site access unchanged",
     hidden = true;
     append() {}
   }
+  web(t);
   const controls = new Map<string, Control>();
   const control = (id: string) => {
     const node = controls.get(id) ?? new Control();
@@ -179,8 +181,10 @@ test("granting or declining Amazon Music leaves existing site access unchanged",
   const requested: string[][] = [];
   let grant = false;
   Object.assign(globalThis, {
+    Option: class {},
     document: { querySelectorAll: () => [], createElement: () => new Control(), getElementById: control },
     chrome: {
+      runtime: { getURL: () => CORE_URL },
       storage: { local: { get: async () => ({}) } },
       permissions: {
         contains: async ({ origins }: { origins: string[] }) => !origins.includes(amazon),

@@ -1,25 +1,24 @@
 // Checks the same public routes as try.mjs, but never logs a title or URL from a service's answer.
+//   npm run core && node scripts/live-check.ts
 import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { decide, type Decision, type How } from "../src/destination.ts";
-import { realFetcher } from "../src/http.ts";
-import { obj } from "../src/json.ts";
-import { linkFor } from "../src/links.ts";
-import { canMatchExactly } from "../src/matcher.ts";
-import { isService, SERVICE_NAMES, type Service } from "../src/services.ts";
+import { canMatch, linkOf, redirected, services, type Destination, type How } from "./node-core.ts";
 
 export interface Check {
   title: string;
   type: "track" | "album" | "artist";
   url: string;
-  destination: Service;
+  /** The service it's looked for in. */
+  destination: string;
 }
+
+const NAMES = new Map(services().map(({ id, name }) => [id, name]));
 
 export type Outcome = How | "leave";
 type Result = { check: Check; outcomes: readonly Outcome[] };
-type Decide = (url: string, destination: Service) => Promise<Decision>;
+type Decide = (url: string, destination: string) => Promise<Pick<Destination, "how"> | undefined>;
 type Report =
   | { status: "healthy" | "inconclusive"; body: string }
   | { status: "regression"; body: string; linksKey: string };
@@ -31,17 +30,16 @@ export function readChecks(input: unknown): Check[] {
   if (!Array.isArray(input) || input.length === 0) throw new Error("The live matcher list has no links.");
   const seen = new Set<string>();
   return input.map((entry: unknown, index) => {
-    const data = obj(entry);
-    const { title, type, url, destination } = data ?? {};
+    const { title, type, url, destination }: Partial<Record<keyof Check, unknown>> = entry ?? {};
     if (typeof title !== "string" || title.trim() === "" || typeof url !== "string" ||
-        (type !== "track" && type !== "album" && type !== "artist") || !isService(destination)) {
+        (type !== "track" && type !== "album" && type !== "artist") || typeof destination !== "string" || !NAMES.has(destination)) {
       throw new Error(`Invalid baseline at row ${index + 1}.`);
     }
-    const source = linkFor(url);
-    if (source === null || source.type !== type || source.service === destination) {
+    const source = linkOf(url);
+    if (source === undefined || source.type !== type || source.service === destination) {
       throw new Error(`Invalid link for ${type} → ${destination} at row ${index + 1}.`);
     }
-    if (!canMatchExactly(destination, type)) throw new Error(`${destination} has no exact lookup for ${type} at row ${index + 1}.`);
+    if (!canMatch(destination, type)) throw new Error(`${destination} has no exact lookup for ${type} at row ${index + 1}.`);
     const key = `${destination}/${type}`;
     if (seen.has(key)) throw new Error(`The live matcher list has a duplicate baseline for ${key}.`);
     seen.add(key);
@@ -60,7 +58,7 @@ export async function runChecks(
     for (const { check, outcomes } of results) {
       if (outcomes.at(-1) === "exact") continue;
       const decision = await resolve(check.url, check.destination);
-      const outcome = decision.kind === "leave" ? "leave" : decision.how;
+      const outcome = decision?.how ?? "leave";
       outcomes.push(outcome);
       onAttempt?.(check, outcome, attempt);
     }
@@ -74,7 +72,7 @@ export async function runChecks(
 }
 
 function nameOf(check: Check): string {
-  return `${check.type === "track" ? "song" : check.type} → ${SERVICE_NAMES[check.destination]}`;
+  return `${check.type === "track" ? "song" : check.type} → ${NAMES.get(check.destination)}`;
 }
 
 export function summarize(results: readonly Result[]): Report {
@@ -105,6 +103,7 @@ export function summarize(results: readonly Result[]): Report {
       "To reproduce from the repository root, use the [fixed link list](https://github.com/astrovm/crosstune/blob/main/extension/scripts/live-check-links.json).",
       "",
       "```sh",
+      "node extension/scripts/core.mjs",
       "COUNTRY=US node extension/scripts/live-check.ts",
       "COUNTRY=US TRACE=1 node extension/scripts/try.mjs '<url>' <destination>",
       "```",
@@ -119,11 +118,10 @@ export function exitStatus(status: Report["status"], dryRun: boolean): number {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const file = new URL("live-check-links.json", import.meta.url);
   const country = process.env.COUNTRY ?? "US";
-  const io = { fetch: realFetcher(5_000), country };
   console.log(`Checking fixed links with COUNTRY=${country}.`);
   const results = await runChecks(
     readChecks(JSON.parse(readFileSync(file, "utf8"))),
-    (url, destination) => decide(url, destination, io),
+    (url, destination) => redirected(url, destination, country),
     (ms) => wait(ms),
     (check, outcome, attempt) => console.log(`Attempt ${attempt}: ${check.title} (${nameOf(check)}) → ${outcome}`),
   );

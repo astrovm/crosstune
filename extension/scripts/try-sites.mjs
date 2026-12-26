@@ -7,7 +7,7 @@
 // --load-extension. The sound is muted. SHOTS names a folder for a screenshot of each site as it was left.
 
 import { SITES, waitForAmazon, clickAvailable, noteLine, sitesToTry, songOnTab } from "./site-check.ts";
-import { fitsLength } from "../src/lyrics.ts";
+import { fitsLength } from "../src/panelview.ts";
 import { POSITION_MESSAGE, sameRecording } from "../src/song.ts";
 import { chromium } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -89,7 +89,7 @@ try {
             lit: !words.hidden && words.classList.contains("following") ? words.querySelector("p.now")?.firstChild?.textContent ?? "" : "",
           };
         }, { tabId, type: POSITION_MESSAGE });
-        const song = songOnTab(seen.kept, tabId, seen);
+        const song = seen.displayed === null ? null : songOnTab(seen.kept, tabId, seen.displayed);
         // The live clock can switch from a preview to the song before session storage catches up.
         const live = seen.position?.durationMs;
         if (song === null || (seen.position && !sameRecording(song, seen.position)) || !fitsLength(song.lengthMs, live)) continue;
@@ -102,7 +102,8 @@ try {
         if (!same) Object.assign(row, { lines: 0, lit: [], position: "" });
         const length = (same ? recording.lengthMs : undefined) ?? duration;
         recording = { ...song, lengthMs: length };
-        row.named = `${song.title} / ${song.artist}${length === undefined ? "" : ` (${Math.round(length / 1000)} s)`}`;
+        // As the panel names it, which can be tidier than the site does.
+        row.named = `${seen.title} / ${seen.artist}${length === undefined ? "" : ` (${Math.round(length / 1000)} s)`}`;
         row.lines = Math.max(row.lines, seen.lines);
         row.message = seen.message;
         const position = seen.position;

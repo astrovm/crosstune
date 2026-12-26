@@ -1,64 +1,66 @@
-// A fake internet for the tests: each request is answered from a table, with the answers the
-// services really gave (trimmed, in fixtures/). A request nobody planned for fails the test.
+// A fake web for the tests: each request is answered from a table, and one nobody planned for is answered by a 404.
 
 import { readFileSync } from "node:fs";
-import { Unreachable, type Fetcher, type Init, type Reply } from "../src/http.ts";
+import type { TestContext } from "node:test";
+import type { Playing } from "../core/pkg/core.js";
 
-export function fixture(name: string): string {
-  return readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+export function read(path: string): string {
+  return readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 }
 
-export type Answer = string | { status?: number; url?: string; text?: string; retryAfter?: string } | "unreachable";
+export interface Asked {
+  url: string;
+  body: string;
+}
 
-/** An answer, or what gives one for a request: at once, or later, as a slow service does. */
-export type Answered = Answer | ((url: string, init: Init | undefined) => Answer | Promise<Answer>);
+/** What a server says to a request, at once or later. */
+export type Answer = object | ((asked: Asked) => object | Response | Promise<Response>);
 
-type Route = [match: string | RegExp, answer: Answered];
+export interface Web {
+  /** By the start of an address; the first that fits answers. */
+  answers: Record<string, Answer>;
+  /** What was asked, in order. */
+  asked: Asked[];
+  offline: boolean;
+}
 
-/** A request given up on, as the browser's fetch is once its signal says so. */
-function givenUp(signal: AbortSignal): Promise<never> {
-  return new Promise((_resolve, reject) => {
-    const stop = (): void => reject(new Unreachable("given up"));
-    if (signal.aborted) stop();
-    else signal.addEventListener("abort", stop, { once: true });
+/** Where the fake browser has the core. */
+export const CORE_URL = "chrome-extension://crosstune/core.wasm";
+
+/** Stands in for the browser's `fetch` until the test ends. */
+export function web(t: TestContext, answers: Record<string, Answer> = {}): Web {
+  const known: Web = { answers, asked: [], offline: false };
+  t.mock.method(globalThis, "fetch", async (address: string | URL, init: RequestInit = {}) => {
+    const url = String(address);
+    if (url === CORE_URL) {
+      const core = readFileSync(new URL("../core/pkg/core_bg.wasm", import.meta.url));
+      return new Response(core, { headers: { "content-type": "application/wasm" } });
+    }
+    const asked = { url, body: String(init.body ?? "") };
+    known.asked.push(asked);
+    if (known.offline) throw new TypeError("Failed to fetch");
+    const answer = Object.entries(known.answers).find(([start]) => url.startsWith(start))?.[1];
+    if (answer === undefined) return new Response(null, { status: 404 });
+    const { promise: given, reject: giveUp } = Promise.withResolvers<never>();
+    init.signal?.addEventListener("abort", () => giveUp(init.signal?.reason), { once: true });
+    const said = await Promise.race([typeof answer === "function" ? answer(asked) : answer, given]);
+    return said instanceof Response ? said : Response.json(said);
   });
+  return known;
 }
 
-export interface Internet {
-  fetch: Fetcher;
-  /** Every URL asked, in order. */
-  asked: string[];
+/** The song most tests play, on a site that names it as it is. */
+export const PLAYING: Playing = { host: "open.spotify.com", title: "Song", artist: "Band", album: "Album" };
+
+export const LRCLIB = "https://lrclib.net/api/search";
+export const GOOGLE = "https://clients5.google.com/translate_a/t";
+
+/** What LRCLIB says of the song. */
+export function sheetOf(words: { syncedLyrics?: string; plainLyrics?: string; instrumental?: boolean; duration?: number }): object {
+  return { trackName: PLAYING.title, artistName: PLAYING.artist, ...words };
 }
 
-export function internet(routes: Route[]): Internet {
-  const asked: string[] = [];
-  const fetch: Fetcher = async (url, init) => {
-    asked.push(url);
-    const route = routes.find(([match]) => (typeof match === "string" ? url.startsWith(match) : match.test(url)));
-    if (route === undefined) throw new Error(`Unplanned request: ${url}`);
-    const answering = Promise.resolve(typeof route[1] === "function" ? route[1](url, init) : route[1]);
-    const answer = await (init?.signal === undefined ? answering : Promise.race([answering, givenUp(init.signal)]));
-    if (answer === "unreachable") throw new Unreachable("offline");
-    const given = typeof answer === "string" ? { text: answer } : answer;
-    const status = given.status ?? 200;
-    const reply: Reply = { status, ok: status >= 200 && status < 300, url: given.url ?? url, text: given.text ?? "" };
-    if (given.retryAfter !== undefined) reply.retryAfter = given.retryAfter;
-    return reply;
-  };
-  return { fetch, asked };
-}
-
-/** A Spotify embed page, which is where the extension reads what a Spotify link is. */
-export function spotifyEmbed(name: string, artist: string, durationMs?: number): string {
-  return embedOf({ type: "track", name, artists: [{ name: artist }], ...(durationMs === undefined ? {} : { duration: durationMs }) });
-}
-
-/** Spotify's embed page of an album: it says the artist under the name. */
-export function spotifyAlbumEmbed(name: string, artist: string): string {
-  return embedOf({ type: "album", name, subtitle: artist });
-}
-
-export function embedOf(entity: object): string {
-  const data = JSON.stringify({ props: { pageProps: { state: { data: { entity } } } } });
-  return `<!doctype html><html><body><script id="__NEXT_DATA__" type="application/json">${data}</script></body></html>`;
+/** Everything under way that needs no more time to go by. */
+export async function settled(): Promise<void> {
+  for (let turn = 0; turn < 20; turn++) await new Promise<void>((resolve) => setImmediate(resolve));
 }

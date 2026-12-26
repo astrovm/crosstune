@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import type { Decision } from "../src/destination.ts";
-import { serviceFor, type Service } from "../src/services.ts";
+import { serviceOf, type How } from "../scripts/node-core.ts";
 import { exitStatus, readChecks, runChecks, summarize, type Check, type Outcome } from "../scripts/live-check.ts";
 
 const checks = [
@@ -25,20 +24,20 @@ test("the checked-in baselines are distinct, cross-service links with an exact l
   assert.throws(() => readChecks([{ ...checks[0], type: "artist" }]), /Invalid link/);
   assert.throws(() => readChecks([{ ...checks[0], destination: "amazonmusic" }]), /no exact lookup/);
   assert.throws(() => readChecks([{ ...checks[1], destination: "spotify" }]), /no exact lookup/);
-  assert.throws(() => readChecks([{ ...checks[2], destination: "youtube" }]), /no exact lookup/);
+  assert.throws(() => readChecks([{ ...checks[2], destination: "spotify" }]), /no exact lookup/);
 });
 
-function decision(outcome: Outcome): Decision {
-  return outcome === "leave" ? { kind: "leave" } : { kind: "go", how: outcome, url: "https://example.com/never-print-this-title" };
+function decision(outcome: Outcome): { how: How; url: string } | undefined {
+  return outcome === "leave" ? undefined : { how: outcome, url: "https://example.com/never-print-this-title" };
 }
 
 test("only links still missing an exact match are retried, twice, two minutes apart", async () => {
-  const scripted: Partial<Record<Service, Outcome[]>> = {
+  const scripted: Record<string, Outcome[]> = {
     applemusic: ["exact"],
     tidal: ["search", "exact"],
     deezer: ["leave", "search", "direct"],
   };
-  const calls: (Service | number)[] = [];
+  const calls: (string | number)[] = [];
   const results = await runChecks(checks, async (url, destination) => {
     assert.equal(url, checks.find((check) => check.destination === destination)?.url);
     calls.push(destination);
@@ -54,7 +53,7 @@ test("only links still missing an exact match are retried, twice, two minutes ap
   assert.match(report.body, /Daft Punk/);
   assert.match(report.body, /leave, search, direct/);
   assert.doesNotMatch(report.body, /Never Gonna Give You Up|Discovery|never-print-this-title/);
-  for (const text of ["extension/scripts/live-check-links.json", "COUNTRY=US node extension/scripts/live-check.ts",
+  for (const text of ["extension/scripts/live-check-links.json", "node extension/scripts/core.mjs", "COUNTRY=US node extension/scripts/live-check.ts",
     "COUNTRY=US TRACE=1 node extension/scripts/try.mjs '<url>' <destination>"]) {
     assert.ok(report.body.includes(text), text);
   }
@@ -97,9 +96,9 @@ test("strictly more than half the links failing makes the run inconclusive, not 
 test("a single provider closing does not hide a regression as a wide outage", async () => {
   const samples = baselines();
   for (const closed of ["applemusic", "spotify", "deezer", "tidal", "soundcloud", "youtubemusic"]) {
-    const provider = (service: Service | null) => service === "youtube" ? "youtubemusic" : service;
+    const provider = (service: string | undefined) => service === "youtube" ? "youtubemusic" : service;
     const results = await runChecks(samples, async (url, destination) => {
-      const unavailable = provider(serviceFor(url)) === closed || provider(destination) === closed ||
+      const unavailable = provider(serviceOf(url)) === closed || provider(destination) === closed ||
         (destination === "tidal" && closed === "deezer");
       return decision(unavailable ? "leave" : "exact");
     }, async () => {});

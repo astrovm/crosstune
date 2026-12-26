@@ -1,0 +1,45 @@
+// The logic all of Crosstune's apps share, written in Rust in the repository's core/ folder and compiled
+// for the browser. It names songs, reads links, finds a song elsewhere, and finds and translates its words.
+
+import init, { Core } from "../core/pkg/core.js";
+import { browserWithKept } from "./browser.ts";
+
+export { Song, serviceOf, services, translatedInto, type Line, type Look, type Outcome, type Playing, type Sheet } from "../core/pkg/core.js";
+
+/** Loads the core, for what it knows without asking anyone. */
+export async function load(): Promise<void> {
+  await init({ module_or_path: chrome.runtime.getURL("core.wasm") });
+}
+
+/** Two letters, or blank when the browser's language names no country. */
+function country(): string {
+  const region = new Intl.Locale(navigator.language).region ?? "";
+  return /^[A-Z]{2}$/.test(region) ? region : "";
+}
+
+let made: Promise<Core> | undefined;
+
+async function make(): Promise<Core> {
+  const [browser] = await Promise.all([browserWithKept(), load()]);
+  return new Core(browser, country(), chrome.runtime.getManifest().version);
+}
+
+/** What answers for songs and links, started the first time it's needed. */
+export function theCore(): Promise<Core> {
+  made ??= make().catch((error: unknown) => {
+    made = undefined;
+    throw error;
+  });
+  return made;
+}
+
+/** Something asked of the core, until it's done or something else takes its place. */
+export class Work {
+  readonly #end = Promise.withResolvers<void>();
+  /** Once it settles, the core stops. */
+  readonly dropped = this.#end.promise;
+
+  end(): void {
+    this.#end.resolve();
+  }
+}

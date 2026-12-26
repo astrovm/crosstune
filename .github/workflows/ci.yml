@@ -70,8 +70,8 @@ jobs:
           else
             echo "app=false" >> "$GITHUB_OUTPUT"
           fi
-          # The extension's tests also read README and the privacy page's strings.
-          if grep -qE '^(extension/|README\.md$|site/strings/|\.github/workflows/ci\.yml$)' <<< "$files"; then
+          # The extension runs the shared core. Its tests also read README and the privacy page's strings.
+          if grep -qE '^(extension/|core/|README\.md$|site/strings/|\.github/workflows/ci\.yml$)' <<< "$files"; then
             echo "extension=true" >> "$GITHUB_OUTPUT"
           else
             echo "extension=false" >> "$GITHUB_OUTPUT"
@@ -197,7 +197,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.extension == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: extension
@@ -211,12 +211,23 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: extension/package-lock.json
+      # The version in rust-toolchain.toml, with its linter, its formatter and what compiles for the browser.
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
+        working-directory: extension/core
 
       - run: npm ci --ignore-scripts
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-      - run: npm run typecheck
+      - name: Format the Rust
+        run: cargo fmt --check
+        working-directory: extension/core
+      - name: Lint the Rust
+        run: cargo clippy --locked --release --target wasm32-unknown-unknown
+        working-directory: extension/core
+      # Builds the core first, whose types the checks after it read.
       - run: npm run package
+      - run: npm run typecheck
       - run: npm test
       # The runner supplies Chromium's libraries. Playwright reports a missing library before the test.
       - run: npx playwright install chromium

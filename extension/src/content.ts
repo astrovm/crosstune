@@ -2,7 +2,7 @@
 // the browser's own media controls, and the position of their <video> or <audio>, for the sites that
 // keep one in the page. It reads and tells the extension; it never changes the page, and sends nothing out.
 
-import { POSITION_MESSAGE, SONG_MESSAGE, STOP_AMAZON, songFrom, videoIdOf, type Position, type SongMessage } from "./song.ts";
+import { POSITION_MESSAGE, SONG_MESSAGE, STOP_AMAZON, videoIdOf, type PlayerPosition, type SongMessage } from "./song.ts";
 import { SecondsClock, progressBarSelector, readingOf, type Reading } from "./timeline.ts";
 
 const PROGRESS_BAR = progressBarSelector(location.hostname);
@@ -40,9 +40,12 @@ function isPlaying(media: HTMLMediaElement | null): boolean {
   return state === "playing" || (state === "none" && clock.moving(performance.now()));
 }
 
+/** What the site names, in its own words. */
 function liveSong() {
   const metadata = navigator.mediaSession.metadata;
-  return metadata === null ? null : songFrom(location.hostname, metadata);
+  if (metadata === null) return null;
+  const { title, artist, album } = metadata;
+  return { host: location.hostname, title, artist, album };
 }
 
 function report(): SongMessage["song"] {
@@ -83,7 +86,7 @@ function check(): void {
   }
 }
 
-function position(): (Position & { durationMs: number }) | null {
+function position(): Pick<PlayerPosition, "positionMs" | "durationMs" | "playing"> | null {
   if (isAdShowing()) return null;
   const media = mediaElement();
   if (media !== null) return { positionMs: Math.round(media.currentTime * 1_000), durationMs: Math.round(media.duration * 1_000), playing: isPlaying(media) };
@@ -108,7 +111,9 @@ chrome.runtime.onMessage.addListener((message: { type?: string } | undefined, _s
   if (timer === undefined || message?.type !== POSITION_MESSAGE) return;
   const current = position();
   const named = liveSong();
-  respond(current === null || named === null ? null : { ...named, ...current, videoId: videoIdOf(location.hostname, location.search) });
+  if (current === null || named === null) return respond(null);
+  const { title, artist } = named;
+  respond({ title, artist, ...current, videoId: videoIdOf(location.hostname, location.search) } satisfies PlayerPosition);
 });
 
 timer = setInterval(check, CHECK_MS);

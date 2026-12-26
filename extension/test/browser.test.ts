@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { createServer, type IncomingMessage, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
+import { test, type TestContext } from "node:test";
+import type { Sent } from "../core/pkg/core.js";
+import { browserWithKept, send, sleep } from "../src/browser.ts";
+
+/** A server on this computer, until the test ends. */
+async function serving(t: TestContext, answer: RequestListener): Promise<string> {
+  const server = createServer(answer);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+}
+
+const asking = (url: string, change: Partial<Sent> = {}) => ({ url, headers: [], maxBytes: 1_000, ...change }) as Sent;
+
+test("an answer comes whole: its status, its headers, its text and where it came from", async (t) => {
+  const url = await serving(t, ({ url: path }, response) => {
+    if (path === "/moved") response.writeHead(302, { location: "/here" }).end();
+    else response.writeHead(503, { "retry-after": "3" }).end("más");
+  });
+  const { status, url: from, headers, body } = await send(asking(`${url}moved`)).done;
+  assert.deepEqual([status, from, body], [503, `${url}here`, "más"]);
+  assert.equal(headers[headers.indexOf("retry-after") + 1], "3");
+  assert.equal(headers.length % 2, 0);
+});
+
+test("a body is sent as what it is, with no cookies and without the headers a browser says itself", async (t) => {
+  const seen: IncomingMessage[] = [];
+  let text = "";
+  const url = await serving(t, (request, response) => {
+    seen.push(request);
+    request.setEncoding("utf8").on("data", (part: string) => (text += part)).on("end", () => response.end());
+  });
+  const headers = ["User-Agent", "Phone", "Referer", "https://example.com/", "Sec-Fetch-Mode", "navigate", "X-Key", "1"];
+  await send(asking(url, { headers })).done;
+  await send(asking(url, { json: '{"a":1}' })).done;
+  await send(asking(url, { form: "q=1" })).done;
+  assert.deepEqual(seen.map(({ method }) => method), ["GET", "POST", "POST"]);
+  assert.deepEqual(seen.map((request) => request.headers["content-type"]), [undefined, "application/json; charset=utf-8", "application/x-www-form-urlencoded"]);
+  assert.equal(text, '{"a":1}q=1');
+  assert.equal(seen[0]?.headers["x-key"], "1");
+  assert.notEqual(seen[0]?.headers["user-agent"], "Phone");
+  assert.equal(seen[0]?.headers.referer, undefined);
+});
+
+test("MusicBrainz is told who asks, as it wants", async (t) => {
+  const asked = t.mock.method(globalThis, "fetch", async () => new Response("{}"));
+  await send(asking("https://musicbrainz.org/ws/2/artist", { headers: ["User-Agent", "Crosstune/1", "Accept", "application/json"] })).done;
+  const [, init] = asked.mock.calls[0]?.arguments as unknown as [string, RequestInit];
+  assert.deepEqual(init.headers, [["User-Agent", "Crosstune/1"], ["Accept", "application/json"]]);
+  assert.equal(init.credentials, "omit");
+});
+
+test("an answer longer than it may be, one given up on and no answer are no answer", async (t) => {
+  const url = await serving(t, ({ url: path }, response) => {
+    if (path !== "/never") response.end("x".repeat(1_001));
+  });
+  await assert.rejects(send(asking(url)).done, /Too long/);
+  assert.equal((await send(asking(url, { maxBytes: 1_001 })).done).body.length, 1_001);
+  const { done, cancel } = send(asking(`${url}never`));
+  cancel();
+  await assert.rejects(done, { name: "AbortError" });
+  await assert.rejects(send(asking("http://127.0.0.1:1/")).done, TypeError);
+});
+
+test("a site has five seconds to answer", async (t) => {
+  const limit = t.mock.method(AbortSignal, "timeout", () => AbortSignal.abort(new DOMException("Late", "TimeoutError")));
+  await assert.rejects(send(asking("https://example.com/")).done, { name: "TimeoutError" });
+  assert.deepEqual(limit.mock.calls[0]?.arguments, [5_000]);
+});
+
+test("a wait ends in time, and one given up on leaves no timer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let ended = 0;
+  const [first, second] = [sleep(100), sleep(100)];
+  void first.done.then(() => ended++);
+  void second.done.then(() => ended++);
+  second.cancel();
+  t.mock.timers.tick(99);
+  await Promise.resolve();
+  assert.equal(ended, 0);
+  t.mock.timers.tick(1);
+  await first.done;
+  assert.equal(ended, 1);
+});
+
+test("what the core finds is kept for the session, apart from the tabs' songs", async () => {
+  const stored: Record<string, unknown> = { "tab:1": { title: "Song" }, "core:lyrics.json": "[1]", "core:broken": 7 };
+  const chrome = {
+    storage: { session: { get: async () => ({ ...stored }), set: async (entry: object) => void Object.assign(stored, entry) } },
+    i18n: { detectLanguage: async (text: string) => ({ isReliable: true, languages: [{ language: text, percentage: 100 }] }) },
+  };
+  Object.assign(globalThis, { chrome });
+  const browser = await browserWithKept();
+  assert.equal(browser.read("lyrics.json"), "[1]");
+  assert.equal(browser.read("broken"), undefined);
+  assert.equal(browser.read("tab:1"), undefined);
+  browser.write("songs.json", "[2]");
+  assert.equal(stored["core:songs.json"], "[2]");
+  chrome.storage.session.set = async () => { throw new Error("No room"); };
+  browser.write("songs.json", "[3]");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(stored["core:songs.json"], "[2]");
+  assert.match(browser.nonce(), /^[0-9a-f]{32}$/);
+  assert.equal((await browser.detectLanguage("es")).languages[0]?.language, "es");
+});

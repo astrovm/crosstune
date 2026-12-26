@@ -266,6 +266,12 @@ class CiTest(unittest.TestCase):
             self.assertNotIn("play", self.picked(file), file)
         self.assertEqual(set(), self.picked("docs/index.html", "site/a.html", "report/worker.mjs"))
 
+    def test_the_extension_is_checked_when_the_core_it_runs_changes(self):
+        for file in ("core/src/links.rs", "core/Cargo.lock", "extension/core/src/lib.rs"):
+            self.assertIn("extension", self.picked("docs/index.html", file), file)
+        for file in ("bridge/src/lib.rs", "apps/desktop/src/main.rs", "app/src/core/A.kt"):
+            self.assertNotIn("extension", self.picked(file), file)
+
     def test_a_file_that_moved_counts_where_it_was(self):
         self.assertEqual({"play", "app"}, self.picked("docs/guard.rb", moved={"docs/guard.rb": ".github/play/guard.rb"}))
         self.assertEqual({"app"}, self.picked("docs/A.kt", "docs/b.md", moved={"docs/A.kt": "app/src/main/A.kt"}))
@@ -353,7 +359,7 @@ class CodeqlTest(unittest.TestCase):
         tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.splitlines()
         code = [file for file in tracked if re.search(r"\.(py|[cm]?[jt]s|[jt]sx|html)$", file)]
         left_out = {file for file in code if any(pattern.fullmatch(file) for pattern in patterns)}
-        self.assertGreater(len(left_out), 90)
+        self.assertGreater(len(left_out), 75)
         self.assertEqual([], self.picked(*sorted(left_out)))
         for file in sorted(set(code) - left_out)[::7]:
             self.assertNotEqual([], self.picked(file), file)

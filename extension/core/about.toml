@@ -1,0 +1,6 @@
+# The licences of what's in the extension, for licenses.html. A crate with another one stops `npm run licenses`, to be looked at.
+accepted = ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "MPL-2.0", "Unicode-3.0", "Unlicense", "Zlib"]
+targets = ["wasm32-unknown-unknown"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }

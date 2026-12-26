@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LYRICS_HOSTS, PLAYER_HOSTS, WATCHED_HOSTS } from "../src/hosts.ts";
 import { manifestFor } from "../src/manifest.ts";
-import { isOn } from "../src/services.ts";
 
 const chrome = manifestFor("chrome", "1.2.3");
 const firefox = manifestFor("firefox", "1.2.3");
@@ -18,6 +17,12 @@ test("Chrome gets a side panel and Firefox a sidebar, each its own", () => {
 test("the permissions are the narrow ones, each with a reason in the store's README", () => {
   assert.deepEqual(chrome["permissions"], ["webNavigation", "storage", "declarativeNetRequestWithHostAccess", "sidePanel", "scripting"]);
   assert.deepEqual(firefox["permissions"], ["webNavigation", "storage", "declarativeNetRequestWithHostAccess", "scripting"]);
+});
+
+test("pages run only the package's own code, the core's module with it", () => {
+  for (const manifest of [chrome, firefox]) {
+    assert.deepEqual(manifest["content_security_policy"], { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" });
+  }
 });
 
 test("no permission for every site, or to read every tab", () => {
@@ -41,7 +46,7 @@ test("Amazon Music plays songs but its links are not redirected", () => {
     assert.equal((manifest["host_permissions"] as string[]).includes("https://music.amazon.com/*"), false);
     assert.deepEqual(manifest["optional_host_permissions"], ["https://music.amazon.com/*"]);
   }
-  assert.ok(!WATCHED_HOSTS.some((host) => isOn(host, "amazon.com")));
+  assert.ok(!WATCHED_HOSTS.some((host) => host.endsWith("amazon.com")));
 });
 
 test("the content script runs only on the music sites, each with host permission", () => {
