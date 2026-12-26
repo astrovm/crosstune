@@ -7,6 +7,7 @@ use crate::links::{Frontend, Link};
 use crate::services::{ItemType, Service};
 use crate::web_access::{Answer, Outside, Request, Trouble, Waiting};
 use flate2::read::GzDecoder;
+use futures_util::FutureExt;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
@@ -26,7 +27,9 @@ pub(crate) fn scenes(name: &str) -> std::io::Result<Vec<Value>> {
     BufReader::new(GzDecoder::new(file)).lines().map(|line| Ok(serde_json::from_str(&line?)?)).collect()
 }
 
-type Answers = Box<dyn Fn(&Request) -> Result<Answer, Trouble> + Send + Sync>;
+type Said = Result<Answer, Trouble>;
+/// What a test's web says, and after how many milliseconds; none when it never says anything.
+type Answers = Box<dyn Fn(&Request) -> Option<(u64, Said)> + Send + Sync>;
 
 /// The web as one scene, or one test, has it.
 #[derive(Default)]
@@ -34,7 +37,6 @@ pub(crate) struct Replay {
     web: Mutex<HashMap<String, VecDeque<Value>>>,
     /// Answers for a test, rather than a scene's.
     answers: Option<Answers>,
-    is_silent: bool,
     /// What was asked for a test, and when.
     asked: Mutex<Vec<(u64, Request)>>,
     now: AtomicU64,
@@ -74,14 +76,19 @@ impl Replay {
         Arc::new(replay)
     }
 
-    /// The web at a time since 1970, with one answer to all.
-    pub(crate) fn answering(now: u64, answers: impl Fn(&Request) -> Result<Answer, Trouble> + Send + Sync + 'static) -> Arc<Self> {
+    /// The web at a time since 1970, with each answer at once.
+    pub(crate) fn answering(now: u64, answers: impl Fn(&Request) -> Said + Send + Sync + 'static) -> Arc<Self> {
+        Self::answering_after(now, move |request| Some((0, answers(request))))
+    }
+
+    /// The web at a time since 1970, with each answer after so many milliseconds, or never.
+    pub(crate) fn answering_after(now: u64, answers: impl Fn(&Request) -> Option<(u64, Said)> + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Self { now: now.into(), answers: Some(Box::new(answers)), ..Self::default() })
     }
 
     /// A web that never answers.
     pub(crate) fn silent() -> Arc<Self> {
-        Arc::new(Self { is_silent: true, ..Self::default() })
+        Self::answering_after(0, |_| None)
     }
 
     /// What was asked since the last time this was, and when.
@@ -126,15 +133,16 @@ impl Replay {
 
 impl Outside for Replay {
     fn send(&self, request: Request) -> Waiting<'_, Result<Answer, Trouble>> {
-        if self.is_silent {
-            return Box::pin(std::future::pending());
-        }
         if let Some(answers) = &self.answers {
             let answer = answers(&request);
             locked(&self.asked).push((self.now_ms(), request));
-            return Box::pin(std::future::ready(answer));
+            return match answer {
+                None => Box::pin(std::future::pending()),
+                Some((0, said)) => Box::pin(std::future::ready(said)),
+                Some((ms, said)) => Box::pin(self.sleep(ms).map(|()| said)),
+            };
         }
-        let key = key(&request.url, request.json.as_deref());
+        let key = key(&request.url, request.json.as_deref().or(request.form.as_deref()));
         let mut web = locked(&self.web);
         // The last answer stays, for a question asked again.
         let heard = web.get_mut(&key).and_then(|heard| if heard.len() > 1 { heard.pop_front() } else { heard.front().cloned() });

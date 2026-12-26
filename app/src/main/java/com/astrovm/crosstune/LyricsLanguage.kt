@@ -26,7 +26,7 @@ internal class AndroidLyricsLanguage(
 ) : LyricsLanguage {
     override suspend fun of(lines: List<String>): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        val text = lines.filter { line -> line.any(Char::isLetter) }.joinToString("\n").take(MAX_CHARS)
+        val text = lines.filter(::hasWords).joinToString("\n").take(MAX_CHARS)
         if (text.isEmpty()) return null
         // Android doesn't allow asking from the main thread.
         return withContext(dispatcher) {
@@ -34,7 +34,7 @@ internal class AndroidLyricsLanguage(
                 val told = (classifier() ?: return@withContext null).detectLanguage(TextLanguage.Request.Builder(text).build())
                 if (told.localeHypothesisCount == 0) return@withContext null
                 val locale = told.getLocale(0)
-                tagOf(locale.language, locale.script, text).takeIf { told.getConfidenceScore(locale) >= SURE }
+                tagOf(locale.language, locale.script, text).takeIf { it.isNotEmpty() && told.getConfidenceScore(locale) >= SURE }
             } catch (_: RuntimeException) {
                 null
             }
@@ -49,14 +49,15 @@ internal class AndroidLyricsLanguage(
 }
 
 /**
- * [language], written in [script] when told, as [AppLanguage.untranslatedTags] has it: by its own
- * code rather than Java's old one, e.g. "in" for Indonesian, and Chinese by how [text] is written.
+ * [language], written in [script] when told, as [AppLanguage.untranslatedTags] has it: by the code
+ * [AppLanguage.codeOf] gives it, and Chinese by how [text] is written.
  */
-internal fun tagOf(language: String, script: String, text: String): String = when (language) {
-    "in" -> "id"
-    "zh" -> if (script == "Hant" || script.isEmpty() && traditional(text)) "zh-TW" else "zh-CN"
-    else -> language
-}
+internal fun tagOf(language: String, script: String, text: String): String =
+    if (language != "zh") AppLanguage.codeOf(language)
+    else if (script == "Hant" || script.isEmpty() && traditional(text)) "zh-TW" else "zh-CN"
+
+/** Whether [line] has words to translate, or to tell its language by. */
+internal fun hasWords(line: String): Boolean = line.codePoints().anyMatch(Character::isLetter)
 
 /**
  * Whether Chinese [text] is written in traditional characters, as in Taiwan and Hong Kong, rather

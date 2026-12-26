@@ -2,6 +2,7 @@
 
 use futures_util::future::{Either, select};
 use std::pin::{Pin, pin};
+use url::form_urlencoded;
 
 /// Pages and answers are far smaller; anything bigger isn't what Crosstune asked for.
 pub const MAX_ANSWER_BYTES: u64 = 8 * 1024 * 1024;
@@ -10,8 +11,11 @@ pub const MAX_ANSWER_BYTES: u64 = 8 * 1024 * 1024;
 pub struct Request {
     pub url: String,
     pub headers: Vec<(String, String)>,
-    /// JSON to send, which makes it a POST; none makes it a GET.
+    /// JSON to send, which makes it a POST; none makes it a GET, unless there's a `form`.
     pub json: Option<String>,
+    /// What to send as a web page's form does, `application/x-www-form-urlencoded` and encoded as that already, which makes it
+    /// a POST.
+    pub form: Option<String>,
     /// Whether to go where a redirect leads, or answer the redirect itself.
     pub follows: bool,
     /// An answer with more than this is none.
@@ -21,12 +25,18 @@ pub struct Request {
 impl Request {
     #[must_use]
     pub fn get(url: impl Into<String>) -> Self {
-        Self { url: url.into(), headers: Vec::new(), json: None, follows: true, max_bytes: MAX_ANSWER_BYTES }
+        Self { url: url.into(), headers: Vec::new(), json: None, form: None, follows: true, max_bytes: MAX_ANSWER_BYTES }
     }
 
     #[must_use]
     pub fn post(url: impl Into<String>, json: String) -> Self {
         Self { json: Some(json), ..Self::get(url) }
+    }
+
+    /// Fields to send, each a name and its value. One name can have many.
+    #[must_use]
+    pub fn form<'f>(url: impl Into<String>, fields: impl IntoIterator<Item = (&'f str, String)>) -> Self {
+        Self { form: Some(form_urlencoded::Serializer::new(String::new()).extend_pairs(fields).finish()), ..Self::get(url) }
     }
 
     #[must_use]
