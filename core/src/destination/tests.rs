@@ -183,8 +183,16 @@ fn an_app_always_gets_somewhere_to_open() {
     let link = crate::links::link_for(&format!("{TRACK}?si=1"));
     assert_eq!(open(&web(&[]), Service::Spotify, &item(link), None), Opening::itself(TRACK));
     let list = Resolved { song: Song::of(ItemType::Playlist, "Mine", ""), ..item(None) };
-    let list = open(&web(&[apple(&json!([]))]), Service::AppleMusic, &list, None);
-    assert_eq!((list.how, list.is_missing, list.is_unsure), (How::Search, true, false));
+    for (service, known) in [
+        (Service::AppleMusic, apple(&json!([]))),
+        // TIDAL's albums are found by the codes of Deezer's.
+        (Service::Tidal, ("https://api.deezer.com/search/album?q=Mine", body(&json!({"data": []})))),
+    ] {
+        let missing = open(&web(&[known]), service, &list, None);
+        assert_eq!((missing.how, missing.is_missing, missing.is_unsure), (How::Search, true, false));
+        let unanswered = open(&web(&[]), service, &list, None);
+        assert_eq!((unanswered.is_missing, unanswered.is_unsure), (false, true));
+    }
 }
 
 #[test]

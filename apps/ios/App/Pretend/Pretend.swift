@@ -73,7 +73,7 @@ final class PretendPhone: Phone {
 enum PretendWeb {
   static let link = "https://www.deezer.com/track/3135556"
   static let album = "https://www.deezer.com/album/7"
-  /// Someone's own, whose songs aren't known, so no other service has it.
+  /// Someone's own, whose songs aren't known, and no album of that name is anywhere, so no other service has it.
   static let playlist = "https://www.deezer.com/playlist/9"
 
   private static let song = track(3_135_556, "Song", "Band", "Album", dusk)
@@ -121,6 +121,8 @@ enum PretendWeb {
       "api.deezer.com/playlist/9",
       #"{"id":9,"title":"Playlist","creator":{"name":"Someone"},"nb_tracks":0,"tracks":{"data":[]}}"#
     ),
+    // A playlist without songs may be an album put up as one, so it's looked for as that. Nobody has it.
+    ("api.deezer.com/search/album?q=Playlist", #"{"data":[]}"#),
     ("api.deezer.com/search/track?q=nothing", #"{"data":[]}"#),
     ("api.deezer.com/search/track?q=Tune", #"{"data":[\#(track(5, "Tune", "Singer", "Record", sea))]}"#),
     ("api.deezer.com/search/track?q=Heard", #"{"data":[\#(track(6, "Heard", "Singer", "Record", wood))]}"#),
