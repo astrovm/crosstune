@@ -1,0 +1,47 @@
+[package]
+name = "crosstune"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-only"
+repository = "https://github.com/astrovm/crosstune"
+publish = false
+description = "Song links in your music service, and the lyrics of what plays"
+
+[dependencies]
+anyhow = "1"
+crosstune-core = { path = "../../core" }
+crosstune-device = { path = "../device" }
+directories = "6.0.0"
+futures-util = "0.3.34"
+gpui-kit = "1.1.0"
+http_client = { package = "gpui_http_client", version = "0.3.0" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smol = "2.0.2"
+sys-locale = "0.3.2"
+ureq = { version = "3.6.0", default-features = false, features = ["brotli", "charset", "gzip", "platform-verifier", "rustls-no-provider", "socks-proxy", "win-system-proxy"] }
+uuid = { version = "1.30.0", features = ["v4"] }
+
+[build-dependencies]
+roxmltree = "0.21.3"
+
+[dev-dependencies]
+gpui-kit = { version = "1.1.0", features = ["test-support"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+
+# The core reads long pages and hears songs, too slow to try by hand without this.
+[profile.dev.package.crosstune-core]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = true
