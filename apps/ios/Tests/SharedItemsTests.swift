@@ -25,22 +25,22 @@ final class SharedItemsTests: XCTestCase {
     }
   }
 
-  func testReadsALinkInATextOfAnyKind() async {
+  func testReadsATextOfAnyKindWithALink() async {
     let text = "Song - \(link)"
     let kinds: [any NSSecureCoding] = [text as NSString, NSAttributedString(string: text), Data(text.utf8) as NSData]
     for kind in kinds {
       let shared = await SharedLink.inItems([item([provider(kind, .plainText)])])
-      XCTAssertEqual(shared, link, "\(type(of: kind))")
+      XCTAssertEqual(shared, text, "\(type(of: kind))")
     }
   }
 
-  func testHandsOverEveryLinkAndAddressesFirst() async throws {
+  func testHandsOverEveryTextOnceAndAddressesFirst() async throws {
     let url = try XCTUnwrap(NSURL(string: link))
     let shared = await SharedLink.inItems([
       item([provider("more at https://example.com/a or https://example.com/b" as NSString, .plainText)], text: "https://example.com/c"),
-      item([NSItemProvider(object: url)], text: "Song - \(link)"),
+      item([NSItemProvider(object: url), provider("Song - \(link)" as NSString, .plainText)], text: "Song - \(link)"),
     ])
-    XCTAssertEqual(shared, "\(link) https://example.com/a https://example.com/b https://example.com/c")
+    XCTAssertEqual(shared, "\(link)\nmore at https://example.com/a or https://example.com/b\nSong - \(link)\nhttps://example.com/c")
   }
 
   func testGoesOnToWhatHasALink() async throws {
@@ -53,7 +53,7 @@ final class SharedItemsTests: XCTestCase {
 
   func testReadsTheTextAroundTheAttachments() async {
     let shared = await SharedLink.inItems([item([], text: "nothing"), item([], text: "see \(link)")])
-    XCTAssertEqual(shared, link)
+    XCTAssertEqual(shared, "see \(link)")
   }
 
   func testFindsNothingInAnythingElse() async {

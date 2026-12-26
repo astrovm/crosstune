@@ -80,7 +80,10 @@ final class AppModel: ObservableObject {
     let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !typed.isEmpty else { return }
     showNothing()
-    finding = .looking(isLink: isLink(text: typed))
+    let isLink = isLink(text: typed)
+    // What's handed over with no music in it names no song.
+    if fromOutside, !isLink { return finding = .problem(.errorInvalidUrl, nil) }
+    finding = .looking(isLink: isLink)
     looking = Task {
       // A video that isn't music isn't the app's to open elsewhere.
       if fromOutside, let video = await tools.core.otherVideo(text: typed) {
@@ -162,6 +165,8 @@ final class AppModel: ObservableObject {
   /// Shows the words of a card's song, those already there when it's the player's. One heard while the player is paused plays
   /// on something else.
   func showWords(of card: Card) {
+    // To read them is to stay here.
+    card.stay()
     let song = card.item.song
     if let playing = player.playing, isSameRecording(one: playing.song, other: song),
       card.heard == nil || playing.session.isPlaying

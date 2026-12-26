@@ -152,6 +152,20 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.hands.opened, [])
   }
 
+  func testATextFromOutsideWithNoMusicIsNoSongsName() throws {
+    let world = World(settings: deezer)
+    world.app.open(try XCTUnwrap(OpenLink.address(for: "Song by Band, more at https://example.com/news")))
+    XCTAssertEqual(world.app.finding, .problem(.errorInvalidUrl, nil))
+  }
+
+  func testASongSharedByItsNameIsFound() async throws {
+    let world = World(settings: deezer)
+    world.app.open(try XCTUnwrap(OpenLink.address(for: "Song by Band\nhttps://www.google.com/search?q=Song+by+Band")))
+    await until("a card") { world.card != nil }
+    XCTAssertEqual(world.card?.item.song.title, "Song")
+    XCTAssertEqual(world.card?.item.song.artist, "Band")
+  }
+
   func testALinkFromOutsideWaitsForAServiceToBeChosen() async throws {
     let world = World()
     world.app.open(try XCTUnwrap(OpenLink.address(for: PretendWeb.link)))
@@ -286,6 +300,19 @@ final class AppModelTests: XCTestCase {
     }
     try await Task.sleep(for: .milliseconds(100))
     XCTAssertNil(card.opening)
+    XCTAssertEqual(world.hands.opened, [])
+  }
+
+  func testACardWhoseWordsAreReadNoLongerOpens() async throws {
+    let world = World()
+    world.app.open(try XCTUnwrap(OpenLink.address(for: PretendWeb.link)))
+    await until("a card") { world.card != nil }
+    let card = try XCTUnwrap(world.card)
+    XCTAssertTrue(card.opens)
+    world.app.showWords(of: card)
+    XCTAssertFalse(card.opens)
+    world.app.choose { $0.service = .deezer }
+    await until("it's found") { card.opening != nil }
     XCTAssertEqual(world.hands.opened, [])
   }
 

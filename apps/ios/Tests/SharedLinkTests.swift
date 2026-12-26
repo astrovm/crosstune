@@ -1,33 +1,42 @@
 import XCTest
 
 final class SharedLinkTests: XCTestCase {
-  func testFindsEachLinkOfAText() {
-    // What a quote or a sentence leaves on one is for the core to cut.
-    let cases: [(String, [String])] = [
-      ("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=a1b2", ["https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=a1b2"]),
-      ("Listen to this: https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=x-_1.", ["https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=x-_1."]),
-      ("曲「Song」（https://music.apple.com/jp/song/1）を聴く", ["https://music.apple.com/jp/song/1）を聴く"]),
-      ("see (https://example.com/a), then https://example.com/b", ["https://example.com/a),", "https://example.com/b"]),
-      ("two lines\nHTTP://EXAMPLE.COM/a\nmore\u{A0}http://b", ["HTTP://EXAMPLE.COM/a", "http://b"]),
-      ("<a href=\"https://例え.jp/曲\">", ["https://例え.jp/曲\">"]),
-      ("https://a/\r\nhttps://b/\thttps://c/", ["https://a/", "https://b/", "https://c/"]),
-      ("no link here", []), ("", []), ("spotify:track:4uLU6hMCjMI75M1A2tKUQC", []), ("https:// nothing", []),
-    ]
-    for (text, links) in cases { XCTAssertEqual(SharedLink.inText(text), links, text) }
+  func testHandsOverATextWithALinkWhole() {
+    for text in [
+      "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=a1b2",
+      "Song by Band\nhttps://www.google.com/search?q=Song+by+Band",
+      "曲「Song」（https://music.apple.com/jp/song/1）を聴く",
+      "two lines\nHTTP://EXAMPLE.COM/a\nmore\u{A0}http://b",
+      "spotify:track:4uLU6hMCjMI75M1A2tKUQC", " Spotify:album:1\n",
+    ] {
+      XCTAssertEqual(SharedLink.inText(text), [text], text)
+    }
+    for text in ["no link here", "", "https:// nothing", "file:///tmp/a.mp3", "spotify: a song", "a song on spotify:track:1"] {
+      XCTAssertEqual(SharedLink.inText(text), [], text)
+    }
   }
 
-  func testKeepsAWebAddressWhole() {
-    for address in ["https://en.wikipedia.org/wiki/Song_(band)", "HTTP://a.b", "http://a.b/?q=\"x\"."] {
+  func testHandsOverOnlyTheLinksOfALongText() {
+    // What a quote or a sentence leaves on one is for the core to cut.
+    let links = ["https://example.com/a),", "HTTP://b", "https://例え.jp/曲\">"]
+    let story = { (length: Int) in "see (\(links[0]) then\n\(links[1])\t\(links[2]) " + String(repeating: "x", count: length) }
+    let most = SharedLink.most - story(0).utf8.count
+    XCTAssertEqual(SharedLink.inText(story(most - 1)), [story(most - 1)])
+    XCTAssertEqual(SharedLink.inText(story(most)), links)
+  }
+
+  func testKeepsAnAddressWhole() {
+    for address in ["https://en.wikipedia.org/wiki/Song_(band)", "HTTP://a.b", "http://a.b/?q=\"x\".", "spotify:track:1"] {
       XCTAssertEqual(SharedLink.whole(address), [address])
     }
-    for other in ["file:///tmp/a.mp3", "spotify:track:1", "app://open?u=https://a.b", "https://", "httpx://a", ""] {
+    for other in ["file:///tmp/a.mp3", "app://open?u=https://a.b", "https://", "httpx://a", "spotify:", ""] {
       XCTAssertEqual(SharedLink.whole(other), [], other)
     }
   }
 
-  func testHandsOverEachLinkOnce() {
+  func testHandsOverEachPartOnce() {
     XCTAssertNil(SharedLink.together([]))
-    XCTAssertEqual(SharedLink.together(["https://a", "https://b", "https://a"]), "https://a https://b")
+    XCTAssertEqual(SharedLink.together(["https://a", "see https://b", "https://a"]), "https://a\nsee https://b")
   }
 
   func testHandsOverNoMoreThanFits() {
@@ -36,7 +45,7 @@ final class SharedLinkTests: XCTestCase {
     XCTAssertEqual(SharedLink.together([link(SharedLink.most), fits, "https://a"]), fits)
     XCTAssertEqual(SharedLink.together([link(SharedLink.most), "https://a"]), "https://a")
     let many = SharedLink.together((1...10_000).map { "https://example.com/\($0)" })
-    XCTAssertEqual(many?.hasPrefix("https://example.com/1 https://example.com/2 "), true)
+    XCTAssertEqual(many?.hasPrefix("https://example.com/1\nhttps://example.com/2\n"), true)
     XCTAssertLessThanOrEqual(many?.utf8.count ?? .max, SharedLink.most)
   }
 }

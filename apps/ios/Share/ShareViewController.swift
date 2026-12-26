@@ -13,11 +13,11 @@ class ShareViewController: UIViewController {
   }
 
   private func handOver() async {
-    guard let items = extensionContext?.inputItems as? [NSExtensionItem], let links = await SharedLink.inItems(items)
+    guard let items = extensionContext?.inputItems as? [NSExtensionItem], let shared = await SharedLink.inItems(items)
     else { return show(.notMusic) }
-    if let url = OpenLink.address(for: links), await handover.open(url, from: self) { return close() }
+    if let url = OpenLink.address(for: shared), await handover.open(url, from: self) { return close() }
     // iOS or its owner refused. The app reads what's copied too.
-    handover.copy(links)
+    handover.copy(shared)
     show(.linkCopied)
   }
 
