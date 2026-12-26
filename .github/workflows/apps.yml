@@ -4,9 +4,6 @@ name: Apps
 on:
   pull_request:
     paths: [apps/device/**, .github/workflows/apps.yml]
-  # TEMPORARY, until the pull request is open.
-  push:
-    branches: [t3/apps-desktop]
 
 permissions:
   contents: read
@@ -19,7 +16,7 @@ env:
 
 # A newer push to the same pull request makes an in-progress run pointless.
 concurrency:
-  group: apps-${{ github.event.pull_request.number || github.ref }}
+  group: apps-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
