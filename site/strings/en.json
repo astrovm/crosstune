@@ -184,7 +184,7 @@
     ],
     [
       "p",
-      "Crosstune for computers and for iPhone read links, find songs, look up lyrics, translate lines and name songs with the services above, and send them the same things. They have no chords, practice cards, ChatGPT or problem reports, so nothing goes out for those. Your settings and what was found stay on the device. On a computer, the app sees which song plays through the system's media controls, or in Spotify and Music on a Mac. On an iPhone, it sees what the Music app plays, if you allow it. The song's title and artist go to the lyrics services, as above, and to Deezer and Apple for its cover. When it opens, at most once a day, the computer app also asks GitHub for the number of its newest version."
+      "Crosstune for computers and for iPhone read links, find songs, look up lyrics, translate lines and name songs with the services above, and send them the same things. They have no chords, practice cards, ChatGPT or problem reports, so nothing goes out for those. Your settings and what was found stay on the device. On a computer, the app sees which song plays through the system's media controls, or in Spotify and Music on a Mac. On an iPhone, it sees what the Music app plays, if you allow it. The song's title and artist go to the lyrics services, as above, and to Deezer and Apple for its cover. When your browser plays a video from YouTube or YouTube Music, the computer app can also send YouTube Music that video's ID, for the video's own lyrics. A line the app is sure is in your language isn't sent for translation. A line it can't tell is sent, even if it's in your language. When it opens, at most once a day, the computer app also asks GitHub for the number of its newest version."
     ],
     [
       "h2",
