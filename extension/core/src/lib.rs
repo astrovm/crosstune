@@ -7,7 +7,7 @@ use crosstune_core::finder::{Device, Finder};
 use crosstune_core::languages::target_for;
 use crosstune_core::latin::is_korean;
 use crosstune_core::links::{link_for, service_for};
-use crosstune_core::lyrics::{Clock, Lyrics, is_same_length};
+use crosstune_core::lyrics::{Clock, Lyrics, is_same_length, is_same_recording};
 use crosstune_core::matcher;
 use crosstune_core::players::page_song;
 use crosstune_core::services::{ItemType, Service};
@@ -164,6 +164,13 @@ impl Song {
     #[must_use]
     pub fn artist(&self) -> String {
         self.0.artist.clone()
+    }
+
+    /// Whether both can be one recording, as far as their names and albums tell. How long each is, the page follows itself.
+    #[wasm_bindgen(js_name = isSameSong)]
+    #[must_use]
+    pub fn is_same_song(&self, other: &Song) -> bool {
+        is_same_recording(&Named { length_ms: None, ..self.0.clone() }, &other.0)
     }
 }
 

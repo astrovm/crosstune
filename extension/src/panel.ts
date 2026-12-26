@@ -259,10 +259,10 @@ function fit(): void {
 
 /**
  * Shows what was found, unless what's on the page is better: a look-up made again never takes away words, nor lines that follow the
- * song. Another recording's words only stay while no one says anything of this one's.
+ * song. Another recording's words, by their length or by what they were looked up for, only stay while no one says anything of this one's.
  */
 function show(answer: Look): void {
-  const isAnothers = !fitsLength(foundMs, askedMs);
+  const isAnothers = cannotFollow() || !fitsLength(foundMs, askedMs);
   const isWorse = isAnothers ? answer.outcome === "unavailable" : answer.outcome !== "words" || (sheet?.isTimed === true && !answer.sheet(lengthMs).isTimed);
   if (found?.outcome === "words" && isWorse) return;
   found = answer;
@@ -321,10 +321,10 @@ function retry(): void {
   if (song !== null && (found?.outcome !== "words" || found.isFallback || cannotFollow())) void look(song);
 }
 
-/** Whether two reports are of one song. An album that comes later can change which song a title names. */
+/** Whether two reports are of one song. An album that comes later can change which song a title names, or say no one sings in it. */
 function isSameSong(one: TabSong, other: TabSong): boolean {
   const [before, after] = [Song.of(one), Song.of(other)];
-  return sameRecording(one, other) && before?.title === after?.title && before?.artist === after?.artist;
+  return sameRecording(one, other) && before !== undefined && after !== undefined && before.isSameSong(after);
 }
 
 async function readSong(): Promise<void> {

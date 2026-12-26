@@ -247,6 +247,21 @@ test("an album that comes late can name another song, whose words are looked for
   await panel.shows(() => assert.deepEqual([panel.node("title").textContent, isAsked()], [title, true]));
 });
 
+test("an album that comes late can say no one sings in the song", async (t) => {
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: WORDS }) });
+  const panel = await open(t, known);
+  panel.play({ lengthMs: 200_000, album: "" });
+  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+  const asked = looks(known);
+  panel.play({ lengthMs: 200_000, album: "Album" });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(looks(known), asked);
+  known.answers = { [LRCLIB]: onLrclib({ duration: 200, instrumental: true }, { duration: 200, instrumental: true }), "https://": {} };
+  panel.play({ lengthMs: 200_000, album: "Album (Instrumental)" });
+  await panel.shows(() => assert.equal(panel.message(), "lyricsInstrumental"));
+  assert.deepEqual(panel.lines(), []);
+});
+
 test("a length that comes late times the words, with no word lost meanwhile", async (t) => {
   const known = web(t, { [LRCLIB]: onLrclib({ duration: 295, syncedLyrics: "[00:12.00]One\n[00:17.00]Two\n[00:22.00]Three" }, { duration: 200, syncedLyrics: WORDS }) });
   const panel = await open(t, known);
@@ -297,6 +312,39 @@ test("a recording no one sings in doesn't keep another's words", async (t) => {
   panel.play({ lengthMs: 400_000 });
   await panel.shows(() => assert.equal(panel.message(), "lyricsInstrumental"));
   assert.deepEqual(panel.lines(), []);
+});
+
+test("a length that comes late can say no one sings in the song", async (t) => {
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: WORDS }) });
+  const panel = await open(t, known);
+  panel.play({});
+  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+  known.answers = { [LRCLIB]: onLrclib({ duration: 400, instrumental: true }, { duration: 400, instrumental: true }), "https://": {} };
+  panel.play({ lengthMs: 400_000 });
+  await panel.shows(() => assert.equal(panel.message(), "lyricsInstrumental"));
+  assert.deepEqual(panel.lines(), []);
+});
+
+test("offline, another recording's words are only read, though they don't say how long theirs is", async (t) => {
+  const known = web(t, { [LRCLIB]: onLrclib({ syncedLyrics: WORDS }) });
+  const panel = await open(t, known);
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => {
+    panel.at(16_000, 200_000);
+    assert.deepEqual([panel.lines(), panel.lit()], [LINES, "Two"]);
+  });
+  panel.network(false);
+  const lent = async (lengthMs: number) => {
+    panel.play({ title: "Other" });
+    await panel.shows(() => assert.equal(panel.message(), "lyricsOffline"));
+    panel.play({ lengthMs });
+    await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+    panel.at(16_000, lengthMs);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return panel.lit();
+  };
+  assert.equal(await lent(400_000), undefined);
+  assert.equal(await lent(201_000), "Two");
 });
 
 test("offline, a length said a little otherwise still gets its own recording's words", async (t) => {
