@@ -27,7 +27,7 @@ use crosstune_core::resolver::Resolved;
 use crosstune_core::services::{ItemType, Service};
 use crosstune_core::shazam::{Heard, Listen, Outcome, SAMPLE_RATE};
 use crosstune_core::web_access::Outside;
-use crosstune_device::Action;
+use crosstune_device::{Action, Error};
 use futures_util::future::{Either, select};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -42,6 +42,8 @@ use std::time::{Duration, Instant};
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// How long a passing word stays, as that a link was copied.
 const SAID_FOR: Duration = Duration::from_secs(3);
+/// Where macOS lists which apps may ask which others what they play.
+const MAY_ASK: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation";
 
 /// What the app is made with.
 #[derive(Clone)]
@@ -144,6 +146,8 @@ pub struct Crosstune {
     /// What's shown last, with what it goes back to before it.
     shown: Vec<Finding>,
     playing: Option<Playing>,
+    /// Whether the person said no to asking the players, on macOS.
+    is_refused: bool,
     /// The words of what plays.
     sheet: Option<Entity<Sheet>>,
     /// The cover of what plays, once there's one.
@@ -184,13 +188,18 @@ impl Crosstune {
         let looks = cx.spawn_in(window, async move |this, cx| {
             loop {
                 let computer = computer.clone();
-                // One that can't be read plays nothing that can be shown.
-                let sessions = cx.background_spawn(async move { computer.sessions().await.unwrap_or_default() }).await;
+                let sessions = cx.background_spawn(async move { computer.sessions().await }).await;
                 let now = cx.background_executor().now();
-                if this
-                    .update_in(cx, |this, window, cx| this.plays(Playing::among(sessions, this.playing.as_ref(), now), window, cx))
-                    .is_err()
-                {
+                let shown = this.update_in(cx, |this, window, cx| {
+                    let is_refused = sessions == Err(Error::MusicDenied);
+                    if is_refused != this.is_refused {
+                        this.is_refused = is_refused;
+                        cx.notify();
+                    }
+                    // One that can't be read plays nothing that can be shown.
+                    this.plays(Playing::among(sessions.unwrap_or_default(), this.playing.as_ref(), now), window, cx);
+                });
+                if shown.is_err() {
                     return;
                 }
                 cx.background_executor().timer(LOOK_EVERY).await;
@@ -215,6 +224,7 @@ impl Crosstune {
             is_sliding: false,
             shown: Vec::new(),
             playing: None,
+            is_refused: false,
             sheet: None,
             cover: None,
             said: None,

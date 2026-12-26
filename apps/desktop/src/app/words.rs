@@ -1,7 +1,7 @@
 //! The middle of the window: what was found, or else the words of what plays.
 
 use super::state::{state, waiting};
-use super::{Crosstune, Finding, Retry};
+use super::{Crosstune, Finding, MAY_ASK, Retry};
 use crate::texts::Phrase;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -34,6 +34,10 @@ impl Crosstune {
                 state(IconName::CircleAlert, self.text(*said), again)
             }
             None if let Some(sheet) = &self.sheet => sheet.clone().into_any_element(),
+            None if self.is_refused => {
+                let settings = Button::new("allow").primary().label(self.text(Phrase::OpenSettingsButton));
+                state(IconName::Music, self.text(Phrase::PlayerFollowAllow), Some(settings.on_click(|_, _, cx| cx.open_url(MAY_ASK))))
+            }
             None => state(IconName::Music, self.text(Phrase::AskFollowGets), None),
         }
     }

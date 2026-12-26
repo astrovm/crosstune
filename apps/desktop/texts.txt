@@ -38,11 +38,13 @@ not_found_original
 not_found_search
 notice_update
 open_in_custom
+open_settings_button
 palette_forest
 palette_ocean
 palette_rose
 palette_sunset
 palette_violet
+player_follow_allow
 privacy_policy
 recognize_button
 retry_button

@@ -2,6 +2,7 @@
 
 use crosstune_core::Song;
 use crosstune_core::links::service_for;
+use crosstune_core::lyrics::is_same_length;
 use crosstune_core::players::{music_video, names_no_song, page_song, session_song};
 use crosstune_device::Session;
 use std::time::{Duration, Instant};
@@ -47,6 +48,9 @@ impl Playing {
         // The first of those that rank the same.
         let best = songs.min_by_key(|(_, session)| (!session.playing, !is_before(session)))?;
         let (song, session) = best;
+        // A player can say a little more or less of its length later on, and the words shown are still its.
+        let is_shown = |before: &&Self| is_before(&session) && is_still(&before.song, &song);
+        let song = before.filter(is_shown).map(|before| before.song.clone()).unwrap_or(song);
         let said = session.position_ms.map(|position| (position, now));
         let going = before
             .filter(|before| is_before(&session) && before.session.playing && session.playing && before.song == song)
@@ -91,6 +95,12 @@ pub fn song_of(session: &Session) -> Option<Song> {
     }?;
     let album = Some(session.album.trim()).filter(|album| !album.is_empty()).map(str::to_string);
     Some(Song { album: song.album.clone().or(album), length_ms: session.duration_ms, url: session.url.clone(), ..song })
+}
+
+/// Whether `now` is the song `before` was, but for a length that's off by no more than two sites' are, or no longer said.
+fn is_still(before: &Song, now: &Song) -> bool {
+    let is_as_long = before.length_ms.is_some() && is_same_length(before.length_ms, now.length_ms);
+    is_as_long && *now == Song { length_ms: now.length_ms, ..before.clone() }
 }
 
 fn named(title: &str, artist: &str) -> Option<Song> {
@@ -242,6 +252,26 @@ mod tests {
         let faster = looked(11_600, Some(1.5), slow.as_ref(), at(start, 2000));
         assert_eq!(position(&faster, at(start, 4000)), Some(14_600));
         assert_eq!(looked(10_000, None, None, start).as_ref().map(Playing::speed), Some(1.));
+    }
+
+    #[test]
+    fn a_length_said_a_little_otherwise_is_no_other_song() {
+        let start = Instant::now();
+        let looked = |id: &str, title: &str, duration_ms: Option<u64>, before: Option<&Playing>| {
+            Playing::among(vec![Session { title: title.to_string(), duration_ms, ..session(id, true) }], before, start)
+        };
+        let length = |playing: &Option<Playing>| playing.as_ref().and_then(|playing| playing.song.length_ms);
+        let first = looked("a", "Song", Some(200_000), None);
+        for (said, kept) in [(Some(203_000), 200_000), (Some(197_000), 200_000), (None, 200_000), (Some(203_001), 203_001)] {
+            let next = looked("a", "Song", said, first.as_ref());
+            assert_eq!(length(&next), Some(kept), "{said:?}");
+            // What the player says is still what its slider goes by.
+            assert_eq!(next.and_then(|next| next.session.duration_ms), said);
+        }
+        // Another song or player is told by its own, and so is a length said only later.
+        assert_eq!(length(&looked("a", "Another", Some(201_000), first.as_ref())), Some(201_000));
+        assert_eq!(length(&looked("b", "Song", Some(201_000), first.as_ref())), Some(201_000));
+        assert_eq!(length(&looked("a", "Song", Some(201_000), looked("a", "Song", None, None).as_ref())), Some(201_000));
     }
 
     #[test]

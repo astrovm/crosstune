@@ -95,6 +95,8 @@ impl Drop for Folder {
 #[derive(Default)]
 pub struct Desk {
     pub sessions: Mutex<Vec<Session>>,
+    /// Whether the person said no to asking the players.
+    pub is_refused: Mutex<bool>,
     pub pressed: Mutex<Vec<(String, Action)>>,
     /// What the microphone hears, or why it can't.
     pub sound: Mutex<Option<Result<Vec<i16>, Error>>>,
@@ -111,6 +113,10 @@ pub struct Desk {
 impl Desk {
     pub fn plays(&self, sessions: Vec<Session>) {
         *lock(&self.sessions) = sessions;
+    }
+
+    pub fn refuses(&self, is_refused: bool) {
+        *lock(&self.is_refused) = is_refused;
     }
 
     /// Lets what plays play on.
@@ -150,7 +156,8 @@ impl Desk {
 impl Computer for Desk {
     fn sessions(&self) -> Waiting<'_, Result<Vec<Session>, Error>> {
         *lock(&self.looks) += 1;
-        Box::pin(std::future::ready(Ok(lock(&self.sessions).clone())))
+        let sessions = if *lock(&self.is_refused) { Err(Error::MusicDenied) } else { Ok(lock(&self.sessions).clone()) };
+        Box::pin(std::future::ready(sessions))
     }
 
     fn control<'a>(&'a self, id: &'a str, action: Action) -> Waiting<'a, Result<(), Error>> {

@@ -580,6 +580,21 @@ fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn players_it_may_not_ask_are_said_so(cx: &mut TestAppContext) {
+    let app = App::open("refused", "", cx);
+    app.desk.refuses(true);
+    app.look(cx);
+    assert_eq!(app.says("state", cx).as_deref(), Some("Let Crosstune see and control the song playing in your music app."));
+    assert_eq!(app.says("allow", cx).as_deref(), Some("Open settings"));
+    app.click("allow", cx);
+    assert_eq!(cx.opened_url().as_deref(), Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"));
+    // Allowed, it shows what plays with nothing else to press.
+    app.desk.refuses(false);
+    app.look(cx);
+    assert_eq!(app.says("state", cx).as_deref(), Some("Play something, and its lyrics show here."));
+}
+
+#[gpui_kit::test]
 fn a_song_is_named_by_its_sound(cx: &mut TestAppContext) {
     let app = App::open("sound", "", cx);
     app.click("listen", cx);
