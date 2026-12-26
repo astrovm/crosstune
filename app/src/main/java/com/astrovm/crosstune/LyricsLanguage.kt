@@ -35,7 +35,8 @@ internal class AndroidLyricsLanguage(
                 val told = (classifier() ?: return@withContext null).detectLanguage(TextLanguage.Request.Builder(text).build())
                 if (told.localeHypothesisCount == 0) return@withContext null
                 val locale = told.getLocale(0)
-                tagOf(locale, text).takeIf { it.isNotEmpty() && told.getConfidenceScore(locale) >= SURE }
+                // Chinese is told by how the whole song is written.
+                tagOf(locale, lines.joinToString("")).takeIf { it.isNotEmpty() && told.getConfidenceScore(locale) >= SURE }
             } catch (_: RuntimeException) {
                 null
             }

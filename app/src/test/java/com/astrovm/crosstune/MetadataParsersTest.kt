@@ -1126,6 +1126,9 @@ class MetadataParsersTest {
     @Test
     fun aSongSaidAgainInJapaneseNeedsItsArtistToBeInJapaneseToo() {
         assertEquals("Plastic Love", MetadataParsers.beforeItInJapanese("Plastic Love 竹内まりや - プラスティック・ラブ 1984"))
+        // In letters that are two of Kotlin's each, and in none.
+        assertEquals("𝐋𝐨𝐯𝐞", MetadataParsers.beforeItInJapanese("𝐋𝐨𝐯𝐞 𠮷田 - 曲"))
+        assertNull(MetadataParsers.beforeItInJapanese("1984 竹内まりや - プラスティック・ラブ"))
         // The second name isn't in Japanese, or the first one isn't all.
         assertNull(MetadataParsers.beforeItInJapanese("Plastic Love 竹内まりや - Plastic Love"))
         assertNull(MetadataParsers.beforeItInJapanese("Plastic Love 竹内まりや feat. Mari - プラスティック・ラブ"))

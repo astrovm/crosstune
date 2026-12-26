@@ -1,6 +1,6 @@
 //! The words in the boxes of Letras's and Genius's pages, each page read in time in step with it.
 
-use super::timed::lines_of;
+use super::timed::{could_be_sung, lines_of};
 use super::{Found, LETRAS, Lyrics};
 use crate::entities;
 use crate::page_parts::{PageParts, without_tags};
@@ -108,7 +108,8 @@ pub(super) fn letras(page: &str) -> Lyrics {
     }
     let words = without_tags(&BREAK.replaced(&STANZA.replaced(words, "\n\n"), "\n"), "");
     let words = trim(&entities::read(&words)).to_string();
-    if words.is_empty() { Lyrics::None } else { Lyrics::Found(Found { words, ..Found::from(LETRAS) }) }
+    // More words than any song has are no song's.
+    if words.is_empty() || !could_be_sung(&words) { Lyrics::None } else { Lyrics::Found(Found { words, ..Found::from(LETRAS) }) }
 }
 
 /// On a page with Letras's own translation beside the song, the song's words, after its name: after the name only when a box ends after
@@ -141,7 +142,7 @@ pub(super) fn genius(page: &str, title: &str) -> Option<String> {
     lines.retain(|line| !is_genius_tag(line));
     let words = BLANK_LINES.replaced(&lines.join("\n"), "\n\n");
     let words = trim(&words);
-    (!words.is_empty()).then(|| words.to_string())
+    (!words.is_empty() && could_be_sung(words)).then(|| words.to_string())
 }
 
 fn is_genius_tag(line: &str) -> bool {

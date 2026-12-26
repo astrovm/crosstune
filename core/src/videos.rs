@@ -395,6 +395,8 @@ mod tests {
             ("NOFX [Reggae & Ska - 2014 Mixtape]", "x", "NOFX [Reggae & Ska - 2014 Mixtape]", "x"),
             ("プラスティック・ラブ - Plastic Love", "竹内まりや", "プラスティック・ラブ - Plastic Love", "竹内まりや"),
             ("Mariya - Plastic Love 竹内まりや - プラスティック・ラブ 1984", "", "Plastic Love", "Mariya"),
+            ("Mariya - 𝐋𝐨𝐯𝐞 𠮷田 - 曲", "", "𝐋𝐨𝐯𝐞", "Mariya"),
+            ("Mariya - 1984 竹内まりや - プラスティック・ラブ", "", "1984 竹内まりや - プラスティック・ラブ", "Mariya"),
             ("Song - Film | Actor | Singer", "Label", "Song - Film | Actor | Singer", "Label"),
             ("Band - \"06 Song\" - Lyrics |HD|", "", "06 Song", "Band"),
             ("Band - 06 Song // Sub Español + Lyrics", "", "Song", "Band"),

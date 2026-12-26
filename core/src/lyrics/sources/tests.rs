@@ -1,6 +1,7 @@
 //! What the scenes don't have: answers that are nearly the song's.
 
 use super::*;
+use crate::lyrics::LETRAS;
 use crate::lyrics::tests::{finder, web_with};
 use serde_json::json;
 
@@ -36,6 +37,13 @@ fn a_title_in_its_own_script_may_have_its_latin_name_after() {
     assert!(!is_it("Hikari", "光(Hikari) Live"));
 }
 
+/// YouTube Music's page of a song's words with these lines.
+fn page_of(lines: &Value) -> Value {
+    json!({"contents": {"elementRenderer": {"newElement": {"type": {
+        "componentType": {"model": {"timedLyricsModel": {"lyricsData": {"timedLyricsData": lines}}}},
+    }}}}})
+}
+
 #[test]
 fn a_videos_words_are_the_songs_only_with_its_credit() {
     let looked = |title: &str, artist: &str| {
@@ -45,10 +53,7 @@ fn a_videos_words_are_the_songs_only_with_its_credit() {
                 "musicVideoType": "MUSIC_VIDEO_TYPE_ATV",
             }}}},
         }});
-        let lines = json!({"timedLyricsData": [{"lyricLine": "Sung", "cueRange": {"startTimeMilliseconds": "1000"}}]});
-        let words = json!({"contents": {"elementRenderer": {"newElement": {"type": {
-            "componentType": {"model": {"timedLyricsModel": {"lyricsData": lines}}},
-        }}}}});
+        let words = page_of(&json!([{"lyricLine": "Sung", "cueRange": {"startTimeMilliseconds": "1000"}}]));
         let web = web_with([
             ("next songvideo00", json!({"tabs": [{"browseEndpoint": {"browseId": "MPLYt_words"}}, video]})),
             ("browse MPLYt_words", words),
@@ -59,6 +64,25 @@ fn a_videos_words_are_the_songs_only_with_its_credit() {
     assert_eq!(looked("Kite", "Lake Choir"), Ok(Some("Sung".to_string())));
     assert_eq!(looked("Kite", "Someone Else"), Ok(None));
     assert_eq!(looked("Boat", "Lake Choir"), Ok(None));
+}
+
+#[test]
+fn more_lines_than_any_song_has_are_no_songs() {
+    let sheet = |count: usize, between: &str| vec!["Sung"; count].join(between);
+    let on_letras = |count| letras(&format!(r#"<div class="lyric-content"><p>{}</p></div>"#, sheet(count, "<br>")));
+    let on_genius = |count| genius(&format!(r#"<div data-lyrics-container="true">{}</div>"#, sheet(count, "<br/>")), "Kite");
+    let on_youtube_music = |count| youtube_music_words(&page_of(&json!(vec![json!({"lyricLine": "Sung"}); count])));
+    let most = 10_000;
+    assert_eq!(on_letras(most), Lyrics::Found(Found { words: sheet(most, "\n"), ..Found::from(LETRAS) }));
+    assert_eq!(on_genius(most), Some(sheet(most, "\n")));
+    assert_eq!(on_youtube_music(most).map(|found| found.words), Some(sheet(most, "\n")));
+    assert_eq!((on_letras(most + 1), on_genius(most + 1), on_youtube_music(most + 1)), (Lyrics::None, None, None));
+}
+
+#[test]
+fn a_line_that_is_no_text_is_blank() {
+    let lines = json!([{"lyricLine": "Sung"}, {"lyricLine": false}, {"lyricLine": 7}, {"lyricLine": null}]);
+    assert_eq!(youtube_music_words(&page_of(&lines)).map(|found| found.words), Some("Sung".to_string()));
 }
 
 #[test]

@@ -3694,6 +3694,16 @@ class LyricsFinderTest {
         assertEquals(listOf(LyricLine(1_000, "First line"), LyricLine(3_000, ""), LyricLine(9_000, "Second line")), found.lines)
     }
 
+    @Test
+    fun moreLinesThanAnySongHasOnYouTubeMusicAreNoSongs() {
+        fun sung(lines: Int): Lyrics {
+            everywhere("[]", youTubeMusicPage(*Array(lines) { "Sung" to null }))
+            return runBlocking { withYouTubeMusic().lyricsOf(song) }
+        }
+        assertEquals(10_000, (sung(10_000) as Lyrics.Found).words.lines().size)
+        assertEquals(Lyrics.None, sung(10_001))
+    }
+
     private fun youTubeMusicPage(vararg lines: Pair<String, Long?>): String {
         val data = lines.joinToString(",") { (text, start) ->
             val cue = start?.let { ""","cueRange":{"startTimeMilliseconds":"$it","endTimeMilliseconds":"0"}""" }.orEmpty()

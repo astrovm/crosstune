@@ -75,18 +75,19 @@ impl AsRef<str> for Written {
 
 /// What its answer about one recording's words says.
 pub(super) fn read(answer: &Value, song: &Song, length_ms: Option<u64>) -> Lyrics {
-    let (lrc, by_word) = (answer["lrc"].text("lyric"), answer["yrc"].text("lyric"));
+    let said = |kind: &str| answer[kind].filled("lyric").unwrap_or_default();
+    let (lrc, by_word) = (said("lrc"), said("yrc"));
     // It flags an instrumental itself, and its note takes the words' place. Its credits go on to name the players, so they're not
     // looked at once it says so.
     if answer["pureMusic"].as_bool() == Some(true) || lrc.contains(INSTRUMENTAL) {
         return Lyrics::Instrumental;
     }
-    match word_by_word(&by_word, &lrc, song).or_else(|| line_by_line(&lrc, song)) {
+    match word_by_word(by_word, lrc, song).or_else(|| line_by_line(lrc, song)) {
         // More words than any song has are no song's.
         Some(found) if !is_misread(&found.words) && could_be_sung(&found.words) => Lyrics::Found(Found { length_ms, ..found }),
         // A mark such as "[Instrumental]" and nothing sung is an instrumental. Words it keeps garbled are none, so another site's are
         // looked for, even when a mark is among them.
-        None if has_instrumental_mark(&lrc, &by_word) => Lyrics::Instrumental,
+        None if has_instrumental_mark(lrc, by_word) => Lyrics::Instrumental,
         _ => Lyrics::None,
     }
 }
@@ -329,6 +330,14 @@ mod tests {
         }
         // Nor is a line sung that often, whose times aren't words either.
         assert_eq!(read("lrc", &format!("{}Fly on", "[00:01.00]".repeat(10_001))), Lyrics::None);
+    }
+
+    #[test]
+    fn words_that_are_no_text_are_none() {
+        for said in [json!(false), json!(7), json!(null), json!(["Fly on"])] {
+            let answer = json!({"lrc": {"lyric": said}, "yrc": {"lyric": said}});
+            assert_eq!(read(&answer, &Song::new("Kite", "Lake Choir"), None), Lyrics::None, "{said}");
+        }
     }
 
     #[test]

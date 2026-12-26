@@ -50,6 +50,15 @@ class GeniusLyricsTest {
     }
 
     @Test
+    fun moreLinesThanAnySongHasAreNoSongs() {
+        fun page(lines: Int) = "<div data-lyrics-container=\"true\">${List(lines) { "Sung" }.joinToString("<br/>")}</div>"
+        respond(page = page(10_000))
+        assertEquals(10_000, (lookup() as Lyrics.Found).words.lines().size)
+        respond(page = page(10_001))
+        assertEquals(Lyrics.None, lookup())
+    }
+
+    @Test
     fun guestCreditCannotSupplyTheWordsOfABandInsideItsName() {
         respond(search(hit(artists = "Fake Duo (with Walkers Band)")))
         assertEquals(Lyrics.None, lookup())

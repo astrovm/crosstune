@@ -755,7 +755,7 @@ internal object MetadataParsers {
         val artist = first.indices.firstOrNull { japanese(first.codePointAt(it)) }?.takeIf { it > 0 } ?: return null
         val besideIt = first.substring(artist).filterNot { it.isWhitespace() || it == '・' }
         if (!besideIt.codePoints().allMatch(::japanese) || title.substring(dash).codePoints().noneMatch(::japanese)) return null
-        return first.substring(0, artist).trim().takeIf { song -> song.any(Char::isLetter) }
+        return first.substring(0, artist).trim().takeIf { song -> song.codePoints().anyMatch(Character::isLetter) }
     }
 
     /** By whole characters: a rare kanji, 𠮷, is two of Kotlin's. */

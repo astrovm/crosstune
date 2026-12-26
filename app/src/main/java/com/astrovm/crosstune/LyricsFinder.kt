@@ -1995,7 +1995,7 @@ internal class LyricsFinder(
         if (content?.contains(LETRAS_INSTRUMENTAL) == true) return Lyrics.Instrumental
         val words = content
             ?.replace(letrasStanza, "\n\n")?.replace(letrasBreak, "\n")?.let(::withoutTags)
-            ?.let { ChordFinder.unescape(it).trim() }?.takeIf { it.isNotEmpty() }
+            ?.let { ChordFinder.unescape(it).trim() }?.takeIf { it.isNotEmpty() && SyncedLyrics.couldBeSung(it) }
         return words?.let { Lyrics.Found(it, source = LETRAS) } ?: Lyrics.None
     }
 
@@ -2056,7 +2056,7 @@ internal class LyricsFinder(
         val opening = lines.firstOrNull()?.takeIf { it.startsWith(title) && " Lyrics" in it }
         val words = lines.drop(if (opening != null) 1 else 0).filterNot { geniusTag.matches(it) }
             .joinToString("\n").replace(blankLines, "\n\n").trim()
-        return words.ifEmpty { null }
+        return words.takeIf { it.isNotEmpty() && SyncedLyrics.couldBeSung(it) }
     }
 
     /** A page that only answers a request that looks like a browser's. */
@@ -2078,7 +2078,8 @@ internal class LyricsFinder(
             ?.optJSONArray("timedLyricsData") ?: return null
         val all = data.objects()
         val texts = all.map { line -> line.nonBlankString("lyricLine").orEmpty().trim().takeUnless { it == "♪" }.orEmpty() }
-        val words = texts.filter { it.isNotEmpty() }.joinToString("\n").ifEmpty { return null }
+        val words = texts.filter { it.isNotEmpty() }.joinToString("\n")
+        if (words.isEmpty() || !SyncedLyrics.couldBeSung(words)) return null
         val starts = all.mapNotNull { it.optJSONObject("cueRange")?.optString("startTimeMilliseconds").orEmpty().let(SyncedLyrics::millis) }
         if (starts.size < all.size) return Lyrics.Found(words, source = YOUTUBE_MUSIC)
         return Lyrics.Found(words, SyncedLyrics.withPauses(texts.zip(starts) { text, start -> LyricLine(start, text) }.sortedBy { it.timeMs }), source = YOUTUBE_MUSIC)

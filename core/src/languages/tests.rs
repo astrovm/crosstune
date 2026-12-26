@@ -111,8 +111,11 @@ fn chinese_is_told_by_how_its_written() {
         assert_eq!(told(tag, 0.99, "我们").as_deref(), Some("zh-TW"), "{tag}");
     }
     assert_eq!(told("zh-MY", 0.99, "我們").as_deref(), Some("zh-TW"));
-    // "I miss you" is written the same in both: the reader's own, and simplified for anyone else.
     let chinese = Device::telling("zh", 0.99);
+    // By the whole song, not just the start of it that the device reads.
+    let long = format!("们{}", "我想你".repeat(333));
+    assert_eq!(language(&chinese, &[&long, "我們這樣說"], "es-AR").as_deref(), Some("zh-TW"));
+    // "I miss you" is written the same in both: the reader's own, and simplified for anyone else.
     for (target, taken) in [("zh-TW", "zh-TW"), ("zh-CN", "zh-CN"), ("es-AR", "zh-CN")] {
         assert_eq!(language(&chinese, &["我想你"], target).as_deref(), Some(taken));
     }

@@ -7,7 +7,7 @@ use super::boxes::{genius, letras};
 use super::look::Look;
 use super::recording::youtube_id;
 use super::scripts::{has_hangul, has_latin};
-use super::timed::{millis, with_pauses};
+use super::timed::{could_be_sung, millis, with_pauses};
 use super::{Finder, Found, GENIUS, Line, Lyrics, SAME_LENGTH_MS, YOUTUBE_MUSIC, distinct_by, netease};
 use crate::Song;
 use crate::hangul::romaja;
@@ -53,12 +53,12 @@ fn youtube_music_words(page: &Value) -> Option<Found> {
     let lines: Vec<(String, Option<i64>)> = data
         .objects("timedLyricsData")
         .map(|line| {
-            let text = trim(&line.text("lyricLine")).to_string();
+            let text = trim(line.filled("lyricLine").unwrap_or_default()).to_string();
             (if text == "♪" { String::new() } else { text }, millis(&line["cueRange"].text("startTimeMilliseconds")))
         })
         .collect();
     let words = lines.iter().map(|(text, _)| text.as_str()).filter(|text| !text.is_empty()).collect::<Vec<&str>>().join("\n");
-    if words.is_empty() {
+    if words.is_empty() || !could_be_sung(&words) {
         return None;
     }
     let timed: Option<Vec<Line>> = lines.iter().map(|(text, start)| Some(Line::new((*start)?, text))).collect();
