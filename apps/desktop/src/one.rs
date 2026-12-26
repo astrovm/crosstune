@@ -11,8 +11,16 @@ use std::path::Path;
 const LONGEST: u64 = 16 * 1024;
 
 /// Hands `link`, or nothing, to the Crosstune that's open already and keeps its files in `folder`. With none open, this is the
-/// one, and says what later ones hand it.
-pub fn or_hand_over(folder: &Path, link: &str) -> io::Result<Option<Receiver<String>>> {
+/// one, and says what later ones hand it. Where the two can't talk, as with a full disk or a folder's name too long for the
+/// system, each is open by itself.
+pub fn or_hand_over(folder: &Path, link: &str) -> Option<Receiver<String>> {
+    handed_over(folder, link).unwrap_or_else(|error| {
+        eprintln!("couldn't tell whether another Crosstune is open: {error}");
+        Some(unbounded().1)
+    })
+}
+
+fn handed_over(folder: &Path, link: &str) -> io::Result<Option<Receiver<String>>> {
     if let Ok(mut other) = Stream::connect(name(folder)?) {
         other.write_all(link.as_bytes())?;
         return Ok(None);
@@ -23,10 +31,17 @@ pub fn or_hand_over(folder: &Path, link: &str) -> io::Result<Option<Receiver<Str
     let (tell, handed) = unbounded();
     std::thread::Builder::new().name("links".to_string()).spawn(move || {
         for other in listener.incoming().flatten() {
-            let mut link = String::new();
-            if other.take(LONGEST).read_to_string(&mut link).is_ok() && tell.try_send(link).is_err() {
+            if tell.is_closed() {
                 return;
             }
+            let tell = tell.clone();
+            // Each by itself, so one that never ends what it says holds up no other.
+            let _ = std::thread::Builder::new().name("link".to_string()).spawn(move || {
+                let mut link = String::new();
+                if other.take(LONGEST).read_to_string(&mut link).is_ok() {
+                    let _ = tell.try_send(link);
+                }
+            });
         }
     })?;
     Ok(Some(handed))
@@ -60,29 +75,37 @@ mod tests {
     #[test]
     fn a_link_is_handed_to_the_one_open() -> io::Result<()> {
         let folder = Folder::new("one");
-        let Some(handed) = or_hand_over(folder.path(), "")? else { panic!("nobody else is open") };
+        let Some(handed) = or_hand_over(folder.path(), "") else { panic!("nobody else is open") };
         let long = format!("https://www.youtube.com/watch?v=1&about={}", "a".repeat(8000));
         for link in ["https://youtu.be/1", "", &long] {
-            assert!(or_hand_over(folder.path(), link)?.is_none());
+            assert!(or_hand_over(folder.path(), link).is_none());
             assert_eq!(handed.recv_blocking().ok().as_deref(), Some(link));
         }
         // What isn't text is no link, and the next one still comes.
         Stream::connect(name(folder.path())?)?.write_all(&[0xff, 0xfe])?;
-        assert!(or_hand_over(folder.path(), "https://youtu.be/2")?.is_none());
+        assert!(or_hand_over(folder.path(), "https://youtu.be/2").is_none());
         assert_eq!(handed.recv_blocking().ok().as_deref(), Some("https://youtu.be/2"));
+        // One still saying its link holds up no other.
+        let mut slow = Stream::connect(name(folder.path())?)?;
+        slow.write_all(b"https://youtu.be/")?;
+        assert!(or_hand_over(folder.path(), "https://youtu.be/3").is_none());
+        assert_eq!(handed.recv_blocking().ok().as_deref(), Some("https://youtu.be/3"));
+        slow.write_all(b"4")?;
+        drop(slow);
+        assert_eq!(handed.recv_blocking().ok().as_deref(), Some("https://youtu.be/4"));
         // Another person's is another's.
         let other = Folder::new("another");
-        assert!(or_hand_over(other.path(), "")?.is_some());
+        assert!(or_hand_over(other.path(), "").is_some());
         Ok(())
     }
 
     #[test]
     fn one_that_closes_is_followed_by_the_next() -> io::Result<()> {
         let folder = Folder::new("closes");
-        drop(or_hand_over(folder.path(), "")?);
+        drop(or_hand_over(folder.path(), ""));
         // The first link after it finds nobody, and frees its place.
         for _ in 0..100 {
-            if or_hand_over(folder.path(), "https://youtu.be/1")?.is_some() {
+            if or_hand_over(folder.path(), "https://youtu.be/1").is_some() {
                 return Ok(());
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -96,7 +119,20 @@ mod tests {
         let folder = Folder::new("crashed");
         std::fs::create_dir_all(folder.path())?;
         drop(std::os::unix::net::UnixListener::bind(folder.path().join("open.sock"))?);
-        assert!(or_hand_over(folder.path(), "https://youtu.be/1")?.is_some());
+        assert!(or_hand_over(folder.path(), "https://youtu.be/1").is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn one_that_cant_talk_to_another_opens_by_itself() -> io::Result<()> {
+        let folder = Folder::new("alone");
+        std::fs::create_dir_all(folder.path())?;
+        // A file where its folder goes.
+        let taken = folder.path().join("taken");
+        std::fs::write(&taken, "")?;
+        for _ in 0..2 {
+            assert!(or_hand_over(&taken, "https://youtu.be/1").is_some_and(|handed| handed.recv_blocking().is_err()));
+        }
         Ok(())
     }
 

@@ -45,10 +45,12 @@ fn written(line: &str) -> String {
 }
 
 static TAG: LazyLock<Pattern> = LazyLock::new(|| caseless("</?[a-z][^<>]*>"));
+/// A tag that starts a new line on a page.
+static BREAK: LazyLock<Pattern> = LazyLock::new(|| caseless(r"</?(?:br|p|div|ul|li|blockquote|h[1-6])(?:[ /][^<>]*)?>"));
 
 /// A row as MyMemory writes it, for a page: "I&#39;m &lt;3", at times with the tags of whoever translated it first.
 fn text_of(row: &str) -> String {
-    let text = TAG.replaced(row, "");
+    let text = TAG.replaced(&BREAK.replaced(row, " "), "");
     let words: Vec<&str> = text.split([' ', '\r']).filter(|word| !word.is_empty()).collect();
     trim(&without_entities(&words.join(" "))).to_string()
 }

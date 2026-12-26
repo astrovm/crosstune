@@ -456,11 +456,13 @@ class TranslatorTest {
         val rows = mapOf(
             "I <3 you" to "Te <3", "The night sky <3 & stars" to "El cielo nocturno <3 y las estrellas", "1 < 2 > 1" to "1 < 2 > 1", "I love you" to "Te <b>quiero</b>",
             "Je t'aime" to "<g id=\"1\">I love</g> <<b>b>you</b> &lt;3", "A <b" to "Un <b", "Well < i" to "Pues < i>", "Tag" to "&lt;b&gt;  a </B>",
-            "Closed" to "</> Cerrado </3> <é>", "Ends" to "Termina <"
+            "Closed" to "</> Cerrado </3> <é>", "Ends" to "Termina <",
+            // Broken as a page is, it's still one line.
+            "Two" to "Dos<br>líneas <BR/> más", "Blocks" to "<p class=\"a\">Uno</p><div>dos</div><ul><li>tres</li></ul><h2>cuatro</h2><blockquote>cinco</blockquote>", "Not one" to "Una <pre>sola</pre><link>"
         )
         myMemory { rows.getValue(it) }
         assertEquals(
-            listOf("Te <3", "El cielo nocturno <3 y las estrellas", null, "Te quiero", "I love <b>you <3", "Un <b", "Pues < i>", "<b> a", "</> Cerrado </3> <é>", "Termina <"),
+            listOf("Te <3", "El cielo nocturno <3 y las estrellas", null, "Te quiero", "I love <b>you <3", "Un <b", "Pues < i>", "<b> a", "</> Cerrado </3> <é>", "Termina <", "Dos líneas más", "Uno dos tres cuatro cinco", "Una sola"),
             translate(rows.keys.toList())
         )
     }

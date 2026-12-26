@@ -44,9 +44,18 @@ class SyncedLyricsTest {
         assertEquals(listOf(LyricLine(1_000, "Kept", listOf(TimedWord(1_000, "Kept")))), SyncedLyrics.parseWordByWord("[99999999999999999999,0](0,1,0)Start\n[0,99999999999999999999](0,1,0)Length\n[0,0](99999999999999999999,1,0)Word\n[1000,0](1000,1,0)Kept"))
         // The longest one taken, over 31 years, and one more.
         assertEquals(listOf(1_000_000_000_000), SyncedLyrics.parseWordByWord("[1000000000000,0](0,1,0)Last\n[1000000000001,0](0,1,0)Past").map { it.timeMs })
-        for ((offset, start) in listOf("-1000000000000" to 1_000_000_001_000, "-1000000000001" to 1_000L, "99999999999999999999" to 1_000L)) {
+        for ((offset, start) in listOf("-1000000000000" to 1_000_000_001_000, "-1000000000001" to 1_000L, "${Long.MIN_VALUE}" to 1_000L, "99999999999999999999" to 1_000L)) {
             assertEquals(offset, listOf(start), SyncedLyrics.parse("[offset:$offset]\n[00:01.00]Line").map { it.timeMs })
         }
+    }
+
+    @Test
+    fun aSheetSingsNoMoreThanASongCan() {
+        // Each of its letters is two to a phone.
+        fun sheet(times: Int, length: Int) = "[00:02.00]".repeat(times) + "𠮷".repeat(length)
+        assertEquals(500, SyncedLyrics.parse(sheet(500, 1_000)).size)
+        assertEquals(emptyList<LyricLine>(), SyncedLyrics.parse(sheet(500, 1_000) + "\n[00:03.00]a"))
+        assertEquals(emptyList<LyricLine>(), SyncedLyrics.parse(sheet(10_000, 100_000)))
     }
 
     @Test

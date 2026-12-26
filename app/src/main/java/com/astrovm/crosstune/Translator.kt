@@ -173,7 +173,10 @@ internal class Translator(
         // Out of the day's translations, it says so with a status other than 200, and "translates" into that notice.
         if (json.optInt("responseStatus") != 200 || json.optBoolean("quotaFinished")) return null
         val translated = json.getJSONObject("responseData").opt("translatedText") as? String ?: return null
-        return translated.split("\n").map { HtmlCompat.fromHtml(withLooseBrackets(it), HtmlCompat.FROM_HTML_MODE_LEGACY).toString().trim() }
+        return translated.split("\n").map { row ->
+            // A line of a song stays one, whatever tags break it.
+            HtmlCompat.fromHtml(withLooseBrackets(row), HtmlCompat.FROM_HTML_MODE_LEGACY).split('\n', ' ').filter(String::isNotEmpty).joinToString(" ").trim()
+        }
     }
 
     /**

@@ -1,6 +1,7 @@
 //! The bridge from the app's side, with a phone that isn't one.
 
 use super::*;
+use crosstune_core::destination::How;
 use crosstune_core::languages::Told;
 use crosstune_core::lyrics::Line;
 use crosstune_core::services::ItemType;
@@ -9,6 +10,7 @@ use std::path::Path;
 use std::sync::{Mutex as Lock, PoisonError};
 
 const LINK: &str = "https://www.deezer.com/track/3135556";
+const SEARCH: &str = "https://listen.tidal.com/search?q=song";
 const SONG: &str = r#"{"id":3135556,"title":"Song","duration":200,"link":"https://www.deezer.com/track/3135556","artist":{"name":"Band"},"album":{"title":"Album"}}"#;
 
 /// A phone whose web gives the first answer whose address is in what's asked, and has nothing else.
@@ -61,7 +63,12 @@ fn a_text_is_a_link_a_song_or_neither() {
     let app = app(&Arc::new(phone(&[("api.deezer.com/track/3135556", SONG), ("api.deezer.com/search", &songs)])));
     let Found::Item { item } = now(app.find(LINK.to_string())) else { panic!("not an item") };
     assert_eq!((item.song.title.as_str(), item.song.artist.as_str(), item.song.item), ("Song", "Band", ItemType::Track));
-    assert_eq!(now(app.opening(Service::Deezer, *item, None)).url, LINK);
+    assert_eq!(now(app.opening(Service::Deezer, *item.clone(), None)).url, LINK);
+    // One the service doesn't have opens as was chosen.
+    let missing = Opening { url: SEARCH.to_string(), how: How::Search, is_unsure: false, is_missing: true, retry: None };
+    for (chosen, opens) in [(Missing::Ask, None), (Missing::Original, Some(LINK)), (Missing::Search, Some(SEARCH))] {
+        assert_eq!(address_of(&item, &missing, chosen).as_deref(), opens);
+    }
     let Found::Songs { songs } = now(app.find("song band".to_string())) else { panic!("not songs") };
     assert_eq!(songs[0].title, "Song");
     assert_eq!(now(app.cover(songs[0].clone())), None);

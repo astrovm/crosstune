@@ -1,7 +1,7 @@
 //! The core's own types, told again for UniFFI, which can't see into another crate. Each must be as it is there, or this won't compile.
 
 use crosstune_core::Song;
-use crosstune_core::destination::{How, Opening};
+use crosstune_core::destination::{How, Missing, Opening};
 use crosstune_core::languages::Told;
 use crosstune_core::links::{Frontend, Link};
 use crosstune_core::lyrics::{FirstLook, Found as Words, Line, Lyrics, Word};
@@ -101,6 +101,13 @@ pub struct Opening {
     pub is_unsure: bool,
     pub is_missing: bool,
     pub retry: Option<Retry>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Missing {
+    Ask,
+    Original,
+    Search,
 }
 
 #[uniffi::remote(Enum)]

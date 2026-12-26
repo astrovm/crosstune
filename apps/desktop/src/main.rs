@@ -34,10 +34,10 @@ fn folder() -> PathBuf {
     ProjectDirs::from("cc", "", "Crosstune").map_or_else(std::env::temp_dir, |dirs| dirs.data_dir().to_path_buf())
 }
 
-fn main() -> std::io::Result<()> {
+fn main() {
     let folder = folder();
-    let link = std::env::args().nth(1).map(|asked| link_in(&asked)).unwrap_or_default();
-    let Some(handed) = or_hand_over(&folder, &link)? else { return Ok(()) };
+    let link = std::env::args_os().nth(1).map(|asked| link_in(&asked.to_string_lossy())).unwrap_or_default();
+    let Some(handed) = or_hand_over(&folder, &link) else { return };
     let web = Arc::new(Web::new());
     let locales: Vec<String> = sys_locale::get_locales().collect();
     let tools = Tools {
@@ -83,5 +83,4 @@ fn main() -> std::io::Result<()> {
         })
         .detach_and_log_err(cx);
     });
-    Ok(())
 }

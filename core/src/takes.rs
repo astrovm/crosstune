@@ -108,7 +108,7 @@ fn in_order(name: &str, artists: &[&str], include_unclear_live: bool) -> Vec<Tak
     let named: Vec<String> = artists.iter().flat_map(|credit| artist_names(credit)).map(|name| normalize(&narrow(&name))).collect();
     let name = narrow(name);
     let tags: Vec<&str> = tags_of(&name).into_iter().filter(|tag| !named.contains(&normalize(tag))).collect();
-    let mut takes: Vec<Take> = tags.iter().flat_map(|tag| others_of(tag, FIRST_WORDS)).collect();
+    let mut takes: Vec<Take> = tags.iter().flat_map(|tag| others_of(tag, FIRST_WORDS, 0)).collect();
     if tags.iter().any(|tag| is_live(tag, include_unclear_live)) {
         takes.push(Take::Live);
     }
@@ -178,7 +178,11 @@ fn is_live(tag: &str, include_unclear: bool) -> bool {
     named || LIVE_PAIRS.contains(&pair_of(&words).as_str()) || NORMALIZED_LIVE_MARKS.iter().any(|mark| letters.starts_with(mark))
 }
 
-fn others_of(tag: &str, first_words: &[(Take, &str)]) -> Vec<Take> {
+/// How deep a tag inside others is still read. No name has more, and each deeper one would take more of the stack.
+const DEEPEST: usize = 16;
+
+/// The takes a tag says, and those in it, `depth` tags inside the name's own.
+fn others_of(tag: &str, first_words: &[(Take, &str)], depth: usize) -> Vec<Take> {
     let words = words_of(tag);
     // A live note can also name a take, as "Live Karaoke" or "ライブカラオケ" does.
     let live = if words.first().is_some_and(|first| LIVE_WORDS.contains(&first.as_str())) {
@@ -200,7 +204,9 @@ fn others_of(tag: &str, first_words: &[(Take, &str)]) -> Vec<Take> {
         .or_else(|| take_of(PAIRS, &pair_of(others)));
     // The last take word names the take the words before it describe: "(Piano Karaoke Version)" is karaoke.
     let mut takes: Vec<Take> = last_of(others, start.is_some()).or(start).into_iter().collect();
-    takes.extend(tags_of(tag).into_iter().flat_map(|tag| others_of(tag, first_words)));
+    if depth < DEEPEST {
+        takes.extend(tags_of(tag).into_iter().flat_map(|tag| others_of(tag, first_words, depth + 1)));
+    }
     takes
 }
 
@@ -240,5 +246,13 @@ mod tests {
             assert_eq!(in_tags(name, false).into_iter().collect::<Vec<_>>(), takes, "{name}");
         }
         assert!(in_tags("Song (Live Crew)", true).contains(&Take::Live));
+    }
+
+    #[test]
+    fn a_tag_too_deep_inside_others_says_nothing() {
+        let demo = |depth: usize| in_tags(&format!("Song {}(Demo){}", "(a ".repeat(depth), " b)".repeat(depth)), false);
+        assert!(demo(16).contains(&Take::Demo));
+        assert!(demo(17).is_empty());
+        assert!(demo(10_000).is_empty());
     }
 }

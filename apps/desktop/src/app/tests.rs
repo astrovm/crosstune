@@ -5,7 +5,8 @@ use super::sheet::Shown;
 use super::*;
 use crate::finder::finder;
 use crate::pretend::{Desk, Folder, Paper, Pretend};
-use crosstune_device::{Can, Session};
+use crate::settings::NotFound;
+use crosstune_device::{Can, Error, Session};
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{TestAppContext, WindowHandle};
@@ -52,7 +53,7 @@ impl App {
                 ("lrclib.net/api/search?track_name=Tune", &tune()),
                 (
                     "lrclib.net/api/search?track_name=Heard",
-                    r#"[{"trackName":"Heard","artistName":"Singer","syncedLyrics":"[00:09.00] One line\n[00:12.00] Another line"}]"#,
+                    r#"[{"trackName":"Heard","artistName":"Singer","syncedLyrics":"[00:19.00] One line\n[00:22.00] Another line"}]"#,
                 ),
                 ("lrclib.net/api/search", "[]"),
                 ("translate_a/t", r#"[["Hello, world","ru"],["This is my song","ru"],["All is well","ru"]]"#),
@@ -347,6 +348,22 @@ fn a_service_without_it_offers_the_rest(cx: &mut TestAppContext) {
         });
         assert_eq!(cx.opened_url().as_deref(), Some(opened), "{chosen:?}");
     }
+    // One from no service there's a link to, such as a file a player plays, is searched for.
+    let file = named(Song { url: Some("file:///music/tune.ogg".to_string()), ..Song::new("Tune", "Band") });
+    let album = app.app.update(cx, |this, cx| {
+        this.settings.not_found = NotFound::Original;
+        let album = this.card().map(|card| std::mem::replace(&mut card.item, file));
+        this.open_original(cx);
+        album
+    });
+    assert_eq!(cx.opened_url().as_deref(), Some("about:blank"));
+    app.app.update(cx, |this, cx| {
+        this.open(cx);
+        if let Some((card, album)) = this.card().zip(album) {
+            card.item = album;
+        }
+    });
+    assert_eq!(cx.opened_url().as_deref(), Some("https://listen.tidal.com/search?q=album"));
     // One found only for now is looked for again when it's next shown, and a song by nobody is named alone.
     app.app.update(cx, |this, cx| {
         if let Some(opening) = this.card().and_then(|card| card.opening.as_mut()) {
@@ -600,6 +617,12 @@ fn a_song_is_named_before_the_microphone_ends(cx: &mut TestAppContext) {
     app.click("listen", cx);
     assert_eq!(app.song(cx).as_deref(), Some("Heard"));
     assert_eq!(app.says("listen", cx).as_deref(), Some("Recognize a song"));
+    // The first step of it, three seconds, was heard by then.
+    let place = app.app.update(cx, |this, cx| {
+        let now = cx.background_executor().now();
+        this.card().and_then(|card| card.heard.as_ref()).map(|place| (place.position_ms, now - place.at))
+    });
+    assert_eq!(place, Some((10_000, Duration::from_secs(3))));
 }
 
 #[gpui_kit::test]
@@ -872,8 +895,13 @@ fn the_words_are_as_large_as_chosen(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_heard_songs_words_follow_it(cx: &mut TestAppContext) {
     let app = App::open("heard-words", "", cx);
-    app.desk.hears(Ok(tone()));
+    let (end, waits) = smol::channel::bounded(1);
+    app.desk.hears_after(waits, tone());
     app.click("listen", cx);
+    // The person is asked for the microphone for five seconds, and it hears the next ten.
+    app.pass(Duration::from_secs(15), cx);
+    assert!(end.try_send(()).is_ok());
+    app.settle(cx);
     // The song goes on until they're asked for.
     app.pass(Duration::from_millis(1500), cx);
     app.click("words", cx);

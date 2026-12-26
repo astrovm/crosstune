@@ -105,7 +105,7 @@ pub fn album_versions(album: &str) -> BTreeSet<Take> {
     let untagged = without_edition_tag(&narrow(album));
     let first_words: Vec<_> = FIRST_WORDS.iter().chain(TRANSLATED).copied().collect();
     let own = tags_of(&untagged).into_iter().filter(|tag| !(is_unplugged(tag) || is_unplugged_show(tag) && !says_another_than_live(tag)));
-    own.flat_map(|tag| others_of(tag, &first_words)).collect()
+    own.flat_map(|tag| others_of(tag, &first_words, 0)).collect()
 }
 
 /// Where a title leaves a take outside its brackets, read the same words and marks as in a tag.

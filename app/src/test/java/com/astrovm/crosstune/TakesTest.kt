@@ -101,6 +101,13 @@ class TakesTest {
     }
 
     @Test
+    fun aTagTooDeepInsideOthersSaysNothing() {
+        fun demo(depth: Int) = Takes.takesInTags("Song " + "(a ".repeat(depth) + "(Demo)" + " b)".repeat(depth))
+        assertEquals(setOf(Takes.Take.DEMO), demo(16))
+        for (depth in listOf(17, 10_000)) assertEquals("$depth", emptySet<Takes.Take>(), demo(depth))
+    }
+
+    @Test
     fun anAlbumKeepsArrangementsApartFromLiveShowsAndEditions() {
         assertEquals(setOf(Takes.Take.KARAOKE, Takes.Take.REMIX), Takes.albumVersions("Hits (Live) (Karaoke) [Remix]"))
         assertEquals(setOf(Takes.Take.REMIX), Takes.albumVersions("Hits (Unplugged) (Remix)"))

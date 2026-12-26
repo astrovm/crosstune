@@ -6,6 +6,7 @@ use crate::matcher::{Match, Matcher, Retry, can_be_missing, can_match};
 use crate::resolver::{Resolved, Resolver};
 use crate::services::{ItemType, Service, search_query};
 use crate::tracking::without_tracking;
+use crate::web::address;
 
 /// How an address was found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,7 +32,30 @@ pub struct Opening {
     pub retry: Option<Retry>,
 }
 
+/// What's done with an item the service chosen for it doesn't have.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Missing {
+    /// The person says.
+    #[default]
+    Ask,
+    /// It opens where it's from.
+    Original,
+    /// The service is searched for it anyway.
+    Search,
+}
+
 impl Opening {
+    /// The address to open for `item`, or none when the person is to say first.
+    #[must_use]
+    pub fn address<'a>(&'a self, item: &'a Resolved, missing: Missing) -> Option<&'a str> {
+        match missing {
+            Missing::Ask if self.is_missing => None,
+            // Searched too when nobody knows where it's from.
+            Missing::Original if self.is_missing => item.original().or(Some(&self.url)),
+            _ => Some(&self.url),
+        }
+    }
+
     fn itself(url: &str) -> Self {
         Self { url: without_tracking(url), how: How::Itself, is_unsure: false, is_missing: false, retry: None }
     }
@@ -111,10 +135,12 @@ pub async fn redirect(resolver: &Resolver, matcher: &Matcher, url: &str, service
     is_worth_it.then_some(opening)
 }
 
-/// A song known by its name alone, to open like one read from a link.
+/// A song known by its name alone, to open like one read from a link. What a player says it plays can be a file, which is no
+/// address to open or share.
 #[must_use]
 pub fn named(song: Song) -> Resolved {
-    Resolved { link: song.url.as_deref().and_then(crate::links::link_for), url: song.url.clone().unwrap_or_default(), song }
+    let url = song.url.clone().filter(|url| address(url).is_some()).unwrap_or_default();
+    Resolved { link: crate::links::link_for(&url), url, song }
 }
 
 #[cfg(test)]
