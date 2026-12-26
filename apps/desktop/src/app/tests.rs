@@ -214,15 +214,6 @@ fn a_song_is_searched_and_opened(cx: &mut TestAppContext) {
     cx.executor().advance_clock(SAID_FOR);
     app.settle(cx);
     assert_eq!(app.says("said", cx), None);
-    // One that's found opens at once, whatever's chosen for those that aren't.
-    for chosen in [NotFound::Ask, NotFound::Original, NotFound::Search] {
-        cx.update(|cx| cx.open_url("about:blank"));
-        app.app.update(cx, |this, cx| {
-            this.settings.not_found = chosen;
-            this.open(cx);
-        });
-        assert_eq!(cx.opened_url().as_deref(), Some(LINK), "{chosen:?}");
-    }
     // Back to the songs, then to the words.
     app.click("back", cx);
     assert_eq!(app.says(("song", 0_usize), cx).as_deref(), Some("Song, Band"));
@@ -318,6 +309,14 @@ fn a_service_without_it_offers_the_rest(cx: &mut TestAppContext) {
     });
     app.click("copy", cx);
     assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("https://tidal.com/album/9"));
+    for chosen in [NotFound::Ask, NotFound::Original, NotFound::Search] {
+        cx.update(|cx| cx.open_url("about:blank"));
+        app.app.update(cx, |this, cx| {
+            this.settings.not_found = chosen;
+            this.open(cx);
+        });
+        assert_eq!(cx.opened_url().as_deref(), Some("https://tidal.com/album/9"), "{chosen:?}");
+    }
     missing(&app, cx);
     assert_eq!(app.says("missing", cx).as_deref(), Some("Not on TIDAL"));
     app.click("original", cx);
@@ -330,8 +329,9 @@ fn a_service_without_it_offers_the_rest(cx: &mut TestAppContext) {
     for (chosen, opened) in [
         (NotFound::Original, "https://www.deezer.com/album/7"),
         (NotFound::Search, "https://listen.tidal.com/search?q=album"),
-        (NotFound::Ask, "https://listen.tidal.com/search?q=album"),
+        (NotFound::Ask, "about:blank"),
     ] {
+        cx.update(|cx| cx.open_url("about:blank"));
         app.app.update(cx, |this, cx| {
             this.settings.not_found = chosen;
             this.open(cx);
@@ -509,6 +509,7 @@ fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
     app.desk.plays(vec![session(true)]);
     app.look(cx);
     assert_eq!(app.says("playing", cx).as_deref(), Some("Tune, Singer"));
+    assert_eq!(app.app.read_with(cx, |this, cx| this.slider.read(cx).value()), SliderValue::Single(0.25));
     assert_eq!(app.says("play", cx).as_deref(), Some("Pause"));
     app.click("play", cx);
     // It shows before the player says so.
@@ -804,9 +805,11 @@ fn a_heard_songs_words_follow_it(cx: &mut TestAppContext) {
     let app = App::open("heard-words", "", cx);
     app.desk.hears(Ok(tone()));
     app.click("listen", cx);
+    // The song goes on until they're asked for.
+    app.pass(Duration::from_millis(1500), cx);
     app.click("words", cx);
     assert_eq!(app.line(0, cx), Some(("One line".to_string(), true)));
-    app.pass(Duration::from_secs(2), cx);
+    app.pass(Duration::from_secs(1), cx);
     assert_eq!(app.lit(cx), Some(1));
     // It plays on something else, which can't be moved from here.
     app.click(("line", 0_usize), cx);
