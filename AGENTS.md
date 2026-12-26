@@ -1,23 +1,34 @@
-# Crosstune agent guide
+# Crosstune
 
-Crosstune opens music links in the listener's preferred app and shows lyrics. [CONTRIBUTING.md](CONTRIBUTING.md) is the maintained source for builds, checks and releases. The pages below add only what is easy to get wrong.
+## Changing a match
 
-## Constraints
+- If the recording is uncertain, open a search. A plausible but wrong song is a
+  regression. Check the [edition rules](GUIDE.md#how-matching-works) and report
+  [before and after counts](CONTRIBUTING.md#checks).
+- When lookup results change, raise the effective [match version](app/src/main/java/com/astrovm/crosstune/ExactMatcher.kt)
+  for the affected service and item type. A higher service-specific version can
+  mask a change to the base version, leaving stale results in **Recent**.
+- For [song replays](CONTRIBUTING.md#replaying-songs), confirm that
+  [`MatchReplayTest.replay`](app/src/test/java/com/astrovm/crosstune/MatchReplayTest.kt)
+  ran. Missing `MATCHCHECK_DIR` or `replay.json` skips the test. Use a fresh
+  label and check for `replay-LABEL.json`. With `--both`, check both
+  `replay-LABEL-up.json` and `replay-LABEL-down.json`. Compare each mode with
+  its baseline on `main`. Keep captured service responses out of Git.
 
-- An uncertain match opens a search. Never guess the song.
-- No accounts, analytics or ads. Audio stays on the device. A change to what leaves the device needs the [privacy updates](CONTRIBUTING.md#design-and-privacy).
-- The repository is public. Keep lyrics, audio, crawled pages, reports and sign-in data out of Git.
-- `docs/` is the published website. Change `site/` and rebuild. Add no other files there.
-- Leave the `third_party/` submodules as they are.
-- Fix a warning or a lint finding. Do not silence it.
-- A green run can contain skipped tests. Read [testing](agents/testing.md) before you report a result.
-- Some merges publish. See [architecture](agents/architecture.md#merges-that-publish).
+## Before opening a PR
 
-## Pages
+- When data leaves the device or changes destination, check the
+  [disclosures for the app, site and extension](CONTRIBUTING.md#design-and-privacy).
+- For [Japanese readings](CONTRIBUTING.md#japanese-readings), check which
+  `golden:` lines the PR needs. When accepting a changed row, use the old kana.
+- Keep the **Missed mutants** title intact. The [weekly report](scripts/mutants-post.sh)
+  finds the open issue by title. The [live matcher](.github/workflows/live-matcher.yml)
+  and [sung readings](.github/workflows/live-sung-readings.yml) jobs find their
+  issues by a marker and replace the body. Put follow-ups in comments.
 
-- [GLOSSARY.md](GLOSSARY.md): terms and misleading synonyms.
-- [agents/domain.md](agents/domain.md): rules that must hold.
-- [agents/architecture.md](agents/architecture.md): parts, entry points, cross-client impact.
-- [agents/testing.md](agents/testing.md): fast check, full check, skip traps, device-only checks.
-- [agents/issue-tracker.md](agents/issue-tracker.md): issues and pull requests.
-- [agents/triage-labels.md](agents/triage-labels.md): labels in use.
+## Before merging
+
+[Pages](.github/workflows/pages.yml) publishes changes under `docs/` on `main`.
+Edit [the site sources](CONTRIBUTING.md#releasing) and rebuild. A new
+[extension version](CONTRIBUTING.md#browser-extension) on `main` triggers
+store submissions wherever credentials are configured.
