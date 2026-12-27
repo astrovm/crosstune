@@ -113,13 +113,7 @@ impl Players {
         let done = within(BUTTON_PATIENCE, pressed.map_err(failed)?.into_future())
             .await?
             .map_err(failed)?;
-        if done {
-            Ok(())
-        } else {
-            // Its app's name alone, as an id can be the path to it, in someone's own folder.
-            let app = smtc::name_in(id);
-            Err(Error::Failed(format!("{app} didn't do it")))
-        }
+        smtc::outcome(id, done)
     }
 
     /// Every player there is, with its app's id.
@@ -131,11 +125,7 @@ impl Players {
                 .map(|player| Ok((player.SourceAppUserModelId()?.to_string(), player)))
                 .collect::<windows::core::Result<_>>()
         });
-        if players.is_err() {
-            // Its service restarted. The next look gets it again.
-            *lock(&self.manager) = None;
-        }
-        players.map_err(failed)
+        smtc::or_anew(&mut lock(&self.manager), players).map_err(failed)
     }
 
     async fn manager(&self) -> Result<Manager, Error> {

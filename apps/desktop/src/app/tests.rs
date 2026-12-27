@@ -1012,6 +1012,37 @@ fn the_words_follow_what_plays(cx: &mut TestAppContext) {
     assert_eq!(app.lit(cx), Some(18));
 }
 
+#[gpui_kit::test]
+fn the_line_being_sung_stays_in_place_as_what_goes_with_it_comes_and_goes(cx: &mut TestAppContext) {
+    // Halfway, by its top, and at the end, where a page that gets shorter moves by itself, by its foot.
+    for (name, seconds, line, is_last) in [("layers", 100, 30, false), ("layers-end", 190, 59, true)] {
+        let app = App::open(name, "", cx);
+        app.desk.plays(vec![Session { position_ms: Some(seconds * 1000), ..session(false) }]);
+        app.look(cx);
+        app.pass(Duration::from_secs(1), cx);
+        assert_eq!(app.lit(cx), Some(line), "{name}");
+        let place = |cx: &mut TestAppContext| {
+            let bounds = app.on(cx, |window, _| window.find(("line", line)).bounds());
+            if is_last { bounds.bottom() } else { bounds.top() }
+        };
+        let sung_at = place(cx);
+        for tool in ["latin", "translate", "latin", "translate"] {
+            app.click(tool, cx);
+            app.pass(Duration::from_secs(1), cx);
+            let now_at = place(cx);
+            assert!((now_at - sung_at).abs() < px(2.), "{name} {tool}: {now_at:?} {sung_at:?}");
+        }
+        // Someone who reads elsewhere still is after it.
+        app.on(cx, |window, cx| window.scroll("lines", ScrollDelta::Pixels(point(px(0.), px(300.))), cx));
+        app.settle(cx);
+        app.click("latin", cx);
+        app.pass(Duration::from_secs(3), cx);
+        assert!(place(cx) > sung_at + px(200.), "{name}");
+        app.pass(Duration::from_secs(3), cx);
+        assert!((place(cx) - sung_at).abs() < px(2.), "{name}");
+    }
+}
+
 /// Copies of the song's words, by how long each says its recording is, with a line from the 48th second on.
 fn copies(of: &[(Option<u32>, &str)]) -> String {
     let copy = |(seconds, line): &(Option<u32>, &str)| {

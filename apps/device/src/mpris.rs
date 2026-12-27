@@ -18,6 +18,9 @@ const NO_TRACK: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
 /// Two lengths this many milliseconds apart are one song's, said by two.
 const SAME_LENGTH_MS: u64 = 2_000;
 
+/// Two places this many milliseconds apart are one playback's, said by two a moment apart.
+const SAME_PLACE_MS: u64 = 5_000;
+
 /// A hung player is asked once in this many times, as each waits for as long as a player gets.
 const HUNG_ASKED_EVERY: u32 = 10;
 
@@ -166,7 +169,7 @@ impl Memory {
 }
 
 /// [playing] with one of each two that Plasma's extension and the browser itself say of the same playback: the one that says who
-/// plays it, then the one with a link, and the extension's when they say as much.
+/// plays it, then the one with a link, and the extension's when they say as much. What it leaves out is as the other says.
 fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
     let (extensions, others): (Vec<Playback>, Vec<Playback>) = playing
         .drain(..)
@@ -191,8 +194,19 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
             let is_heard = !is_there && session.playing;
             (is_heard, !session.artist.is_empty(), session.url.is_some())
         };
-        if says(&extension) >= says(own) {
-            *own = extension;
+        let other = if says(&extension) >= says(own) {
+            std::mem::replace(own, extension).session
+        } else {
+            extension.session
+        };
+        let left = &mut own.session;
+        // One that plays has no link of one that may be another browser's.
+        if is_there || left.playing == other.playing {
+            left.url = left.url.take().or(other.url);
+            left.duration_ms = left.duration_ms.or(other.duration_ms);
+            if left.album.is_empty() {
+                left.album = other.album;
+            }
         }
     }
     playing
@@ -202,13 +216,15 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
 fn same_playback(extension: &Playback, own: &Playback, speaks_for: bool) -> bool {
     let (theirs, its) = (&extension.session, &own.session);
     let plays_alike = theirs.playing == its.playing;
-    // Two links are two tabs, and so are two albums, or two lengths of which only one plays.
+    // Two links are two tabs, and so are two albums, or two lengths or places of which only one plays.
     let is_another_link = theirs.url.is_some() && its.url.is_some() && theirs.url != its.url;
     let says_album = !theirs.album.is_empty() && !its.album.is_empty();
     let is_another = is_another_link || says_album && theirs.album != its.album;
     let lengths = theirs.duration_ms.zip(its.duration_ms);
     let is_as_long = lengths.is_none_or(|(one, other)| one.abs_diff(other) <= SAME_LENGTH_MS);
-    if !its.browser || is_another || !plays_alike && !is_as_long {
+    let places = theirs.position_ms.zip(its.position_ms);
+    let is_as_far = places.is_none_or(|(one, other)| one.abs_diff(other) <= SAME_PLACE_MS);
+    if !its.browser || is_another || !plays_alike && !(is_as_long && is_as_far) {
         return false;
     }
     if speaks_for {
@@ -1084,6 +1100,126 @@ pub mod tests {
             assert_eq!(left(own("Playing"), plasma(178, "Paused")), one);
             assert_eq!(left(own("Paused"), plasma(182, "Playing")), both[1..]);
             assert_eq!(left(own("Playing"), plasma(240, "Playing")), both[1..]);
+        }
+    }
+
+    #[test]
+    fn a_paused_tab_elsewhere_in_the_song_that_plays_is_another() {
+        let at = |seconds: Option<i64>, plays: &'static str, link, speaks_for| {
+            move || {
+                let pid = if speaks_for == Some(7) { 8 } else { 7 };
+                let said = browser("Home", "Artist", link, Some(pid), speaks_for);
+                let mut player = with(said.player, [("PlaybackStatus", plays.into())]);
+                player.remove("Position");
+                if let Some(seconds) = seconds {
+                    player = with(player, [("Position", (seconds * 1_000_000).into())]);
+                }
+                Answer { player, ..said }
+            }
+        };
+        let both = ["firefox.instance_1", "plasma-browser-integration"];
+        for (own, theirs, plays, is_one) in [
+            (Some(120), Some(30), "Paused", false),
+            (Some(120), Some(126), "Paused", false),
+            // The same one, said a moment later.
+            (Some(120), Some(115), "Paused", true),
+            (Some(120), None, "Paused", true),
+            (None, Some(30), "Paused", true),
+            // One of two that play says where it was a while ago.
+            (Some(120), Some(30), "Playing", true),
+        ] {
+            let left = left(
+                at(own, "Playing", None, None),
+                at(theirs, plays, PAGE, Some(7)),
+            );
+            let expected = if is_one { &both[1..] } else { &both[..] };
+            assert_eq!(left, expected, "{own:?} {theirs:?} {plays}");
+        }
+    }
+
+    #[test]
+    fn what_one_of_the_two_leaves_out_the_other_says() {
+        let tab = |artist: &'static str,
+                   album: &'static str,
+                   more: &[(&'static str, Variant<'static>)]| {
+            let mut song = HashMap::from([
+                ("xesam:title", Variant::from("Band - Song")),
+                ("xesam:artist", artist.into()),
+                ("xesam:album", album.into()),
+            ]);
+            song.extend(more.iter().cloned());
+            ("Metadata", Variant::from(song))
+        };
+        let said = |pid, plays: &'static str, metadata| Answer {
+            pid: Some(pid),
+            ..answer(
+                "Firefox",
+                with(spotify(), [metadata, ("PlaybackStatus", plays.into())]),
+            )
+        };
+        let look = |own: Answer, plasma: Answer| {
+            let answers = vec![
+                ("firefox.instance_1", Some(own)),
+                ("plasma-browser-integration", Some(plasma)),
+            ];
+            look(&mut Memory::default(), answers, 0)
+        };
+        let length = || ("mpris:length", Variant::from(200_000_000_u64));
+        let link = || {
+            (
+                "xesam:url",
+                Variant::from("https://www.youtube.com/watch?v=1"),
+            )
+        };
+        let speaks_for = |pid: i32| ("kde:pid", Variant::from(pid));
+        // Firefox knows who, and Plasma which page.
+        let own = said(7, "Playing", tab("Someone", "", &[]));
+        let sessions = look(
+            own,
+            said(
+                8,
+                "Playing",
+                tab("", "Album", &[link(), length(), speaks_for(7)]),
+            ),
+        );
+        let [one] = &sessions[..] else {
+            panic!("{sessions:?}")
+        };
+        assert_eq!(one.id, "org.mpris.MediaPlayer2.firefox.instance_1");
+        assert_eq!(
+            (one.artist.as_str(), one.album.as_str()),
+            ("Someone", "Album")
+        );
+        assert_eq!(
+            one.url.as_deref(),
+            Some("https://www.youtube.com/watch?v=1")
+        );
+        assert_eq!(one.duration_ms, Some(200_000));
+        // The other way round, and what the one that's left says stays.
+        let own = said(7, "Playing", tab("Someone", "Album", &[length()]));
+        let sessions = look(
+            own,
+            said(8, "Playing", tab("Someone", "", &[link(), speaks_for(7)])),
+        );
+        let [one] = &sessions[..] else {
+            panic!("{sessions:?}")
+        };
+        assert_eq!(one.id, "org.mpris.MediaPlayer2.plasma-browser-integration");
+        assert_eq!(
+            (one.album.as_str(), one.duration_ms),
+            ("Album", Some(200_000))
+        );
+        // In a sandbox, the one that's paused may be another browser.
+        for (plays, has_link) in [("Paused", false), ("Playing", true)] {
+            let own = said(7, "Playing", tab("Someone", "Album", &[]));
+            let sessions = look(
+                own,
+                said(8, plays, tab("Someone", "Album", &[link(), speaks_for(42)])),
+            );
+            let [one] = &sessions[..] else {
+                panic!("{sessions:?}")
+            };
+            assert_eq!(one.url.is_some(), has_link, "{plays}");
         }
     }
 

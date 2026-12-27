@@ -1,6 +1,7 @@
 //! What Windows' media sessions say, made into what the app reads. windows.rs asks them.
 //! Its times are in ticks of 100 nanoseconds, and its dates in ticks since the year 1601.
 
+use crate::Error;
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -48,6 +49,24 @@ pub fn place(start: i64, position_ms: u64) -> i64 {
         .unwrap_or(i64::MAX)
         .saturating_mul(TICKS_PER_MS)
         .saturating_add(start)
+}
+
+/// What came of a button of the player [id], which says whether it did it.
+pub fn outcome(id: &str, done: bool) -> Result<(), Error> {
+    if done {
+        return Ok(());
+    }
+    // Its app's name alone, as an id can be the path to it, in someone's own folder.
+    let app = name_in(id);
+    Err(Error::Failed(format!("{app} didn't do it")))
+}
+
+/// [asked] of what's [kept], which is got again after one that fails, as its service restarted.
+pub fn or_anew<T, A, E>(kept: &mut Option<T>, asked: Result<A, E>) -> Result<A, E> {
+    if asked.is_err() {
+        *kept = None;
+    }
+    asked
 }
 
 fn ms(ticks: i64) -> Option<u64> {
@@ -154,6 +173,25 @@ mod tests {
             position: 30 * SECOND,
             updated: 1000 * SECOND,
         }
+    }
+
+    #[test]
+    fn a_button_that_did_nothing_says_whose_without_where_it_is() {
+        assert_eq!(outcome("Spotify.exe", true), Ok(()));
+        let refused = Error::Failed("Player didn't do it".to_string());
+        assert_eq!(outcome(r"C:\Users\Someone\Player.exe", false), Err(refused));
+    }
+
+    #[test]
+    fn what_no_longer_answers_is_got_again() {
+        let mut kept = Some("service");
+        assert_eq!(or_anew(&mut kept, Ok::<_, ()>(1)), Ok(1));
+        assert_eq!(kept, Some("service"));
+        assert_eq!(
+            or_anew(&mut kept, Err::<(), _>("restarted")),
+            Err("restarted")
+        );
+        assert_eq!(kept, None);
     }
 
     #[test]

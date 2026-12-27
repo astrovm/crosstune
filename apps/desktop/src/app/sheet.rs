@@ -68,6 +68,16 @@ enum Layer {
     Failed,
 }
 
+/// Whether the lines are where they were last laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Laid {
+    Still,
+    /// They say more or less than they did then.
+    Changed,
+    /// They're laid out as they are now, for the first time.
+    Again,
+}
+
 /// The words on their way from one place to another.
 #[derive(Clone, Copy)]
 struct Glide {
@@ -120,6 +130,7 @@ pub(super) struct Sheet {
     read_since: Option<Instant>,
     /// Whether the lit line has yet to be brought into place.
     is_off: bool,
+    laid: Laid,
     looking: Option<Task<()>>,
     lighting: Option<Task<()>>,
     translating: Option<Task<()>>,
@@ -144,6 +155,7 @@ impl Sheet {
             put: None,
             read_since: None,
             is_off: false,
+            laid: Laid::Still,
             looking: None,
             lighting: None,
             translating: None,
@@ -200,6 +212,7 @@ impl Sheet {
             self.translating = None;
             self.scroll.set_offset(point(px(0.), px(0.)));
             (self.glide, self.put, self.read_since) = (None, None, None);
+            self.laid = Laid::Changed;
         }
         self.lit = None;
         self.light(cx);
@@ -224,10 +237,15 @@ impl Sheet {
             self.translating = None;
         }
         self.reading = reading;
-        // The lines move as their layers come and go.
-        self.is_off = self.lit.is_some();
+        self.lines_changed();
         self.translate(cx);
         cx.notify();
+    }
+
+    /// The lines move as their layers come and go.
+    fn lines_changed(&mut self) {
+        self.is_off = self.lit.is_some();
+        self.laid = Laid::Changed;
     }
 
     fn ms_at(&self, now: Instant) -> i64 {
@@ -278,7 +296,7 @@ impl Sheet {
             };
             let _ = this.update(cx, |this, cx| {
                 this.layer = layer;
-                this.is_off = this.lit.is_some();
+                this.lines_changed();
                 cx.notify();
             });
         }));
@@ -289,8 +307,16 @@ impl Sheet {
     fn bring_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
         let at = self.scroll.offset().y;
-        if self.put.is_some_and(|put| (put - at).abs() > px(1.)) {
+        if self.laid == Laid::Again {
+            // A page that got shorter moves by itself when it was at its end.
+            (self.laid, self.put) = (Laid::Still, self.put.map(|_| at));
+        } else if self.put.is_some_and(|put| (put - at).abs() > px(1.)) {
             (self.glide, self.put, self.read_since) = (None, Some(at), Some(now));
+        }
+        if self.laid == Laid::Changed {
+            // Where each line will be is known once this frame is laid out.
+            (self.laid, self.glide) = (Laid::Again, None);
+            return window.request_animation_frame();
         }
         if self.read_since.is_some_and(|since| now.saturating_duration_since(since) < READING_FOR) {
             return;
