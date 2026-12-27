@@ -18,17 +18,16 @@ export function offered(service: string): string {
   return services().some(({ id }) => id === service) ? service : DEFAULTS.service;
 }
 
-/** Two letters, or blank when the browser's language names no country. */
-function country(): string {
-  const region = new Intl.Locale(navigator.language).region ?? "";
-  return /^[A-Z]{2}$/.test(region) ? region : "";
+/** Two letters, or blank when `language` names no country. Read by hand: Chrome on Linux may say "en-US@posix", which `Intl` takes for no language at all. */
+export function countryIn(language: string): string {
+  return /^[a-z]{2,3}(?:-[a-z]{4})?-([a-z]{2})\b/i.exec(language)?.[1]?.toUpperCase() ?? "";
 }
 
 let made: Promise<Core> | undefined;
 
 async function make(): Promise<Core> {
   const [browser] = await Promise.all([browserWithKept(), load()]);
-  return new Core(browser, country(), chrome.runtime.getManifest().version);
+  return new Core(browser, countryIn(navigator.language), chrome.runtime.getManifest().version);
 }
 
 /** What answers for songs and links, started the first time it's needed. */

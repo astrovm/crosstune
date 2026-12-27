@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Song, canMatch, coreInNode, fitsLength, linkOf, redirected, serviceOf, services, translatedInto, type Playing } from "../scripts/node-core.ts";
-import { Work } from "../src/core.ts";
+import { Work, countryIn } from "../src/core.ts";
 import { DEFAULTS } from "../src/settings.ts";
 import { GOOGLE, LRCLIB, PLAYING, settled, sheetOf, web } from "./support.ts";
 
@@ -50,6 +50,13 @@ test("a page's song is named as each site writes it, and anything else is no son
     ["www.youtube.com", "A New Approach To An Ancient Linux Terminal Problem", "Brodie Robertson"],
     ["open.spotify.com", "Advertisement", ""], ["open.spotify.com", "  ", "Band"], ["open.spotify.com", "Song", "Various Artists"],
   ] as const) assert.equal(named(host, title, artist), undefined, title);
+});
+
+test("the country is the one the browser's language names, however it's written", () => {
+  for (const [language, country] of [
+    ["es-AR", "AR"], ["pt-br", "BR"], ["zh-Hant-TW", "TW"], ["fil-PH", "PH"], ["en-US@posix", "US"], ["en-US-POSIX", "US"],
+    ["en", ""], ["es-419", ""], ["ca-valencia", ""], ["zh-Hant", ""], ["C", ""], ["", ""],
+  ] as const) assert.equal(countryIn(language), country, language);
 });
 
 test("lengths within three seconds are one recording, or there's no telling they aren't", () => {
