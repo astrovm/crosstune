@@ -854,6 +854,7 @@ mod tests {
             ("Song", "Live Forever (Instrumental)", "Song (Live) (Instrumental)", false),
             ("Song (Acústico)", "Acoustic Nights (Live)", "Song (Live) (Acoustic)", true),
             ("Song", "Karaoke Hits (Live)", "Song (Live) (Karaoke)", true),
+            ("Song", "Karaoke Instrumental Hits (Live)", "Song (Live) (Instrumental)", false),
         ] {
             let song = Song { album: Some(own.to_string()), ..Song::new(link, "Band") };
             assert_eq!(Recording::of_link(&song).is_titled_as_the_album(&song, title), is_it, "{link} on {own}: {title}");
