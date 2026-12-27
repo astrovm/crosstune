@@ -358,8 +358,10 @@ mod tests {
         let passed = looked.elapsed().as_millis() as u64;
         assert!((900..passed + 1_000).contains(&moved), "{moved}, {passed}");
 
+        // As the app does, of the last look: Windows can say it anew when another test's player ends.
         let press = |action| {
-            async_io::block_on(players.control(&first, action)).unwrap();
+            let now = listed(&players, "Crosstune's own");
+            async_io::block_on(players.control(&now, action)).unwrap();
             pressed.recv_timeout(Duration::from_secs(5)).unwrap()
         };
         assert_eq!(
@@ -392,7 +394,7 @@ mod tests {
         // A place in a song is no other's.
         let before = Session {
             title: "Song before".into(),
-            ..first.clone()
+            ..listed(&players, "Crosstune's own")
         };
         let moved = async_io::block_on(players.control(&before, Action::Seek(60_000)));
         let why = format!("{} is at another song", first.app);
