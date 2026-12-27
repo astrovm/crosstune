@@ -51,6 +51,8 @@ const PAIRS: Kinds = &[(Take::Instrumental, "offvocal offvoice"), (Take::Short, 
 const LAST_WORDS: Kinds =
     &[(Take::Remix, "remix"), (Take::Cover, "cover"), (Take::Karaoke, "karaoke"), (Take::Instrumental, "instrumental")];
 const QUALIFIERS: [&str; 4] = ["version", "ver", "edit", "edition"];
+/// What joins an album's songs and what else is on it: "Songs and Instrumentals".
+const JOINS: [&str; 7] = ["and", "with", "plus", "y", "e", "et", "und"];
 const LIVE_PAIRS: [&str; 3] = ["envivo", "aovivo", "endirecto"];
 const LIVE_NOTE_WORDS: [&str; 27] = [
     "at", "from", "in", "on", "version", "ver", "performance", "recording", "session", "sessions", "concert", "tour", "acoustic",
@@ -111,7 +113,12 @@ fn in_order(name: &str, artists: &[&str], include_unclear_live: bool) -> Vec<Tak
     let named: Vec<String> = artists.iter().flat_map(|credit| artist_names(credit)).map(|name| normalize(&narrow(&name))).collect();
     let name = narrow(name);
     let tags: Vec<&str> = tags_of(&name).into_iter().filter(|tag| !named.contains(&normalize(tag))).collect();
-    let mut takes: Vec<Take> = tags.iter().flat_map(|tag| others_of(tag, FIRST_WORDS, 0)).collect();
+    let others = |tag: &&str| {
+        let mut takes = others_of(tag, FIRST_WORDS, 0);
+        takes.extend(is_wordless_too(tag, &takes).then_some(Take::Instrumental));
+        takes
+    };
+    let mut takes: Vec<Take> = tags.iter().flat_map(others).collect();
     if tags.iter().any(|tag| is_live(tag, include_unclear_live)) {
         takes.push(Take::Live);
     }
@@ -120,6 +127,11 @@ fn in_order(name: &str, artists: &[&str], include_unclear_live: bool) -> Vec<Tak
 
 /// The text of each tag in `name`: what's inside brackets, and what follows a dash set apart by spaces.
 pub(crate) fn tags_of(name: &str) -> Vec<&str> {
+    [in_brackets(name), after_dashes(name)].concat()
+}
+
+/// What's inside each of a name's brackets, but those within others.
+pub(crate) fn in_brackets(name: &str) -> Vec<&str> {
     let mut tags = Vec::new();
     let mut depth = 0;
     let mut start = 0;
@@ -136,8 +148,12 @@ pub(crate) fn tags_of(name: &str) -> Vec<&str> {
             }
         }
     }
-    tags.extend(parts_at_dashes(name).into_iter().skip(1));
     tags
+}
+
+/// What follows each of a name's dashes set apart by spaces, up to the next.
+pub(crate) fn after_dashes(name: &str) -> Vec<&str> {
+    parts_at_dashes(name).split_off(1)
 }
 
 /// A name cut at each dash set apart by spaces, which starts the part after it.
@@ -218,6 +234,21 @@ fn others_of(tag: &str, first_words: &[(Take, &str)], depth: usize) -> Vec<Take>
     takes
 }
 
+/// Whether a tag that says a remix or a cover says it's an instrumental too: "(Instrumental Remix)", and not "(Instrumental & Remix)",
+/// one of the two.
+fn is_wordless_too(tag: &str, takes: &[Take]) -> bool {
+    let words = words_of(tag);
+    let mut named = words.iter().take_while(|word| *word != "by");
+    takes.iter().any(|take| matches!(take, Take::Remix | Take::Cover))
+        && !is_of_each(tag, &words)
+        && named.any(|word| take_of(FIRST_WORDS, word) == Some(Take::Instrumental))
+}
+
+/// Whether a tag joins takes that songs are, one or the other, "Acoustic & Instrumental", and none is all of them.
+fn is_of_each(tag: &str, words: &[String]) -> bool {
+    tag.contains(['&', '+', '/', ',']) || words.iter().any(|word| JOINS.contains(&word.as_str()))
+}
+
 fn last_of(words: &[String], already_take: bool) -> Option<Take> {
     let by = words.iter().position(|word| word == "by").unwrap_or(words.len());
     if already_take {
@@ -265,6 +296,14 @@ mod tests {
             ("Song - Piano Karaoke Version", vec![Take::Karaoke]),
             ("Song (Acoustic Cover by Artist)", vec![Take::Cover]),
             ("Song (Band Remix by Artist)", vec![Take::Remix]),
+            ("Song (Instrumental Remix)", vec![Take::Instrumental, Take::Remix]),
+            ("Song (Club Inst. Remix) [HD]", vec![Take::Instrumental, Take::Remix]),
+            ("Song (Instrumental Cover by Artist)", vec![Take::Instrumental, Take::Cover]),
+            ("Song (Instrumental & Remix)", vec![Take::Remix]),
+            ("Song (Instrumental and Remix)", vec![Take::Remix]),
+            ("Song (Remix by The Instrumental Band)", vec![Take::Remix]),
+            ("Song (Remix by Artist) (Instrumental)", vec![Take::Instrumental, Take::Remix]),
+            ("Song (Instrumental Karaoke)", vec![Take::Karaoke]),
             ("Song [TV Size]", vec![Take::Short]),
             ("Song (2024 En Vivo Karaoke)", vec![Take::Live, Take::Karaoke]),
             ("Song (Off Vocal (Demo))", vec![Take::Instrumental, Take::Demo]),

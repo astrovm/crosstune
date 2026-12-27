@@ -432,6 +432,9 @@ class MatcherEditionsTest {
             Triple("Song", "Band - Song (Pt. 1 & 2, HD)", true),
             Triple("Song", "Band - Song (Pt. 1-5)", true),
             Triple("Song", "Band - Song (Part I–V)", true),
+            Triple("Song", "Band - Song (Pt. 1~3)", true),
+            Triple("Song", "Band - Song (Pt. 1〜3)", true),
+            Triple("Song", "Band - Song (Pt. 1～3)", true),
             Triple("Song", "Band - Song (Part 1 to 5) [HD]", true),
             Triple("Song", "Band - Song (Part One Through Five)", true),
             Triple("Song", "Band - Song (Part 1, 2 & 3)", true),
@@ -445,7 +448,23 @@ class MatcherEditionsTest {
             Triple("Song", "Band - Song (Part One + Two / Three)", false),
             Triple("Song", "Band - Song (Pt. 2 & 3)", false),
             Triple("Song", "Band - Song (Pt. 6-9)", false),
+            Triple("Song", "Band - Song (Pt. 6~9)", false),
             Triple("Song", "Band - Song (Part 1-3 of 4)", false),
+            Triple("Song", "Band - Song (Parts 2 & 3)", false),
+            Triple("Song", "Band - Song (Pts. 2 & 3) [HD]", false),
+            Triple("Song", "Band - Song (Parts 1 & 2)", true),
+            Triple("Song", "Band - Song (Pts. 1-5) [HD]", true),
+            // Nor is a list that skips one, though a run has all between its ends.
+            Triple("Song", "Band - Song (Part 1 & 3)", false),
+            Triple("Song", "Band - Song (Part 1-1 & 2)", false),
+            Triple("Song", "Band - Song (Part 1 & 3 of 3)", false),
+            Triple("Song", "Band - Song (Pt. I & III)", false),
+            Triple("Song", "Band - Song (Part 1, 3 and 4 of 4)", false),
+            Triple("Song", "Band - Song (Part 1 & 2 & 4)", false),
+            Triple("Song", "Band - Song (Part 1-3, 5)", false),
+            Triple("Song", "Band - Song (Part 1-3 & 3)", false),
+            Triple("Song", "Band - Song (Pt. 1-3 & 4)", true),
+            Triple("Song", "Band - Song (Pt. 1 & 2-5)", true),
             // What's said of one part.
             Triple("Song", "Band - Song (Part 1, 2024)", false),
             Triple("Song", "Band - Song (Part 1, 1 & 2)", false),
@@ -466,9 +485,42 @@ class MatcherEditionsTest {
             Triple("Part of Me", "Band - Part Of Me (Part 2) [HD]", false),
             // The part of something else the song is from.
             Triple("Song", "Band - Song (From Film Part 2 Soundtrack)", true),
+            Triple("Song", "Band - Song (From Film: The End Part 1)", true),
+            Triple("Song", "Band - Song (From Film: The End Part 1) (Audio)", true),
+            Triple("Song", "Band - Song (From \"Film - Part 1\" Soundtrack) (Official Video)", true),
+            Triple("Song", "Band - Song (From Film Ⅱ)", true),
+            Triple("Song", "Band - Song (Film Ⅱ) [HD]", true),
+            Triple("Song", "Band - Song (Film: The End Part 1) [HD]", true),
+            Triple("Song", "Band - Song (映画 Part 2) [HD]", true),
+            Triple("Song", "[도깨비 OST Part 9] Band - Song (Official Audio)", true),
+            Triple("Song", "[Show OST Part 9] Band - Song", true),
+            Triple("Song", "Band - Song (Show(도깨비) OST Part.9)", true),
+            Triple("Song", "Band - Song [Film Original Soundtrack Part 2]", true),
+            Triple("Song (From Film Part 2)", "Band - Song (From Film Part 2) [HD]", true),
+            // The song's own is still another recording beside a film's name, or a concert's.
+            Triple("Song", "Band - Song (From Film) Part 2", false),
+            Triple("Song", "Band - Song (Another Name, Pt. 2)", false),
+            Triple("Song (Live)", "Band - Song (Live at Home, Part 2) [HD]", false),
+            Triple("Song (Live)", "Band - Song (Live at Home - Part 2) [HD]", false),
+            Triple("Song", "Band - Song (Official Video - Part 2) [HD]", false),
+            Triple("Song", "Band - Song (Pt2) [HD]", false),
+            Triple("Song", "Band - Song Pt. 2 - Official Video", false),
+            Triple("Song", "Band - Song Pt. 2 [HD] - Official Video", false),
         )) assertEquals("$link: $video", expected, opensVideo(link, "Band", video))
         // An artist's name can be written as a part's.
         for (artist in listOf("Part Two Hearts", "Part Two Young Hearts", "Part One of the Band")) assertEquals(artist, true, opensVideo("Song", artist, "$artist - Song (Official Video)"))
+    }
+
+    /** A remaster of a concert is no studio song, in Spanish or Portuguese as in English: "(En Vivo; 2020 Remasterizado)". */
+    @Test
+    fun aRemasteredConcertOpensNoStudioSong() {
+        val studio = row("Song", "Band • Hits • 4:36", "studio00000")
+        for (note in listOf("En Vivo; 2020 Remasterizado", "Ao Vivo Remasterizado", "En Directo / Remastered 2003", "Live; Remastered 2003")) {
+            val live = row("Song ($note)", "Band • Concert • 5:39", "live0000000")
+            val link = MusicMetadata("Song ($note)", "Band", lengthMs = 339_000)
+            assertEquals(note, "live0000000", opens(link, listOf(studio, live), emptyList(), ""))
+            assertEquals(note, null, opens(link, listOf(studio), emptyList(), ""))
+        }
     }
 
     /** A concert's album says it's one, and the song's own name can too, in words that name no take: "(MTV Unplugged)". */

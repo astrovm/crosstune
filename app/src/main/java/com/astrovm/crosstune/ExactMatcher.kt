@@ -1965,10 +1965,11 @@ internal class ExactMatcher(
     /**
      * A live link's rows are live: only a version the link doesn't say itself, "Song (Live Remix)", is another. A guest's name
      * says none, as "(feat. Little Mix)", but a note right after it does, "feat. Guest（Club Mix）", which wide brackets hide.
+     * One sped up or slowed is another too, whichever of the two says it.
      */
     private fun anotherVersionThanLiveLink(name: String, metadata: MusicMetadata): Boolean {
         fun another(title: String) = Takes.saysAnotherVersionThanLive(SongNames.withoutFeaturing(SongNames.narrow(title)))
-        return !another(metadata.title) && another(name)
+        return !another(metadata.title) && another(name) || Takes.sounds(name) != Takes.sounds(metadata.title)
     }
 
     /** [name] is another version than the live take a live link names, so no row of the link's live take. */
@@ -2101,7 +2102,8 @@ internal class ExactMatcher(
      * (Official Video)". One with all, "Song (Pt. 1 & 2)", is the whole song.
      */
     private fun saysAPart(title: String): Boolean = !numbersEveryPart(title) && (numberedPartBeforeNotes(title) != null ||
-        Takes.tagsOf(title).any { numberedPart(it) != null || isOnePart(it) } || endsAsOnePart(SongNames.bareTitle(title)))
+        Takes.inBrackets(title).any(::isOnePart) ||
+        Takes.afterDashes(outsideBrackets(title)).any { numberedPart(it) != null || isOnePart(it) } || endsAsOnePart(SongNames.bareTitle(title)))
 
     /** [title]'s words in ASCII letters and digits, in small, with each sign between them, as wide as they may be written. */
     private fun pieces(title: String): List<String> {
@@ -2139,35 +2141,45 @@ internal class ExactMatcher(
         afterAPart(pieces.subList(at, pieces.size))?.let { (number, after) -> PartInPieces(pieces.take(at), number, after) }
     }
 
-    /** The part that [pieces] join to the one before them, and what follows it: "& 2", "and Part Two", "-5". */
-    private fun joinedPart(pieces: List<String>): Pair<Int, List<String>>? {
+    /** The [number] of a part joined to the one before it, whether [all] between the two are meant too, and what comes [after] it. */
+    private class JoinedPart(val number: Int, val all: Boolean, val after: List<String>)
+
+    /** The part that [pieces] join to the one before them: "& 2", "and Part Two", "-5". */
+    private fun joinedPart(pieces: List<String>): JoinedPart? {
         val with = pieces.firstOrNull() ?: return null
-        val part = pieces.drop(1).let { afterAPart(it) ?: afterANumber(it) } ?: return null
+        val (number, after) = pieces.drop(1).let { afterAPart(it) ?: afterANumber(it) } ?: return null
+        val part = JoinedPart(number, all = with in UP_TO, after)
         if (with in PARTS_TOGETHER) return part
         // A dash or a comma also comes before what's said of one part: "(Part 1, 2024)", "Part 1 - Two Hearts".
-        val next = part.second.firstOrNull()
+        val next = after.firstOrNull()
         val goesOn = next != null && next[0] in WORD_LETTERS && next !in PARTS_TOGETHER + UP_TO + OF_ALL_PARTS
-        return part.takeIf { with in UP_TO && it.first < FEWEST_NO_PARTS && !goesOn }
+        return part.takeIf { (it.all || with == ",") && number < FEWEST_NO_PARTS && !goesOn }
     }
 
     /**
      * Whether [title] names the parts of a song from the first on, and leaves none out: "(Pt. 1 & 2)", "(Part One and Part Two)",
-     * "(Pt. 1-5)", not "(Part 1 & 2 of 3)".
+     * "(Pt. 1-5)", not "(Part 1 & 2 of 3)", nor "(Part 1 & 3)".
      */
     private fun numbersEveryPart(title: String): Boolean {
         val first = aroundAPart(pieces(title)) ?: return false
-        var last = first.number to first.after
-        while (true) last = joinedPart(last.second)?.takeIf { it.first > last.first } ?: break
-        val all = if (last.second.firstOrNull() in OF_ALL_PARTS) afterANumber(last.second.drop(1))?.first else null
-        return first.number == 1 && last.first > 1 && (all == null || all == last.first)
+        var last = first.number
+        var after = first.after
+        while (true) {
+            val next = joinedPart(after) ?: break
+            if (next.number <= last || !next.all && next.number - 1 != last) return false
+            last = next.number
+            after = next.after
+        }
+        val all = if (after.firstOrNull() in OF_ALL_PARTS) afterANumber(after.drop(1))?.first else null
+        return first.number == 1 && last > 1 && (all == null || all == last)
     }
 
     /**
-     * Whether a tag names one part, with nothing before it but what a video is: "(Official Video Part 2 of 3)", not "(From Film
-     * Part 2 Soundtrack)".
+     * Whether a [tag] names one part of the song: with nothing before it but what a video is, "(Official Video Part 2 of 3)", or in
+     * a concert, "(Live at Home, Part 2)". The part of anything else is a film's or a show's: "(Film: The End Part 2)".
      */
-    private fun isOnePart(tag: String): Boolean =
-        aroundAPart(pieces(tag))?.let { part -> part.before.all { it in VIDEO_TAGS || it[0] !in WORD_LETTERS } } ?: false
+    private fun isOnePart(tag: String): Boolean = listOfNotNull(aroundAPart(pieces(tag))?.before, numberedPart(tag)?.title?.let(::pieces))
+        .any { before -> before.all { it in VIDEO_TAGS || it[0] !in WORD_LETTERS && !it[0].isLetter() } || before.any(SongNames.liveWords::contains) }
 
     /** Whether [name] ends with a part's: "Song, Pt. II", "Song Part 2 of 3". A song's own can start with the word: "Part of Me". */
     private fun endsAsOnePart(name: String): Boolean {
@@ -2917,9 +2929,12 @@ internal class ExactMatcher(
             (Takes.namesOnlyLive(album) || Takes.saysInConcert(album) || liveAlbumStarts.any(album::startsWith)) && !namedAfter(title, album)
     }
 
-    /** Whether [album] is the release of the song [title], by its name, with what Apple Music adds to it, " - Single", or without. */
+    /**
+     * Whether [album] is the release of the song [title], by its name, with what Apple Music adds to it, " - Single", or without.
+     * Either may name the song's guests.
+     */
     private fun namedAfter(title: String, album: String): Boolean {
-        fun letters(name: String) = SongNames.normalize(SongNames.narrowName(SongNames.bareTitle(name)))
+        fun letters(name: String) = SongNames.normalize(SongNames.narrowName(SongNames.bareTitle(SongNames.withoutFeaturing(name))))
         return letters(album.removeSuffix(" - single").removeSuffix(" - ep")) == letters(title)
     }
 
@@ -2998,7 +3013,9 @@ internal class ExactMatcher(
         /** The title says it's from a concert in a way that names no take, as "Song (MTV Unplugged)" does. */
         val notesAConcert: Boolean = false,
         /** The link's album says it's live in its own words, and not only by being unplugged. */
-        val atAConcert: Boolean = false
+        val atAConcert: Boolean = false,
+        /** The takes that any word of the title, or its album, can name. */
+        val mayBeOn: Set<Takes.Take> = emptySet()
     )
 
     /** These labels name a new performance, even when it runs as long as the original. */
@@ -3009,8 +3026,21 @@ internal class ExactMatcher(
     private fun numberedPart(title: String): NumberedPart? {
         val text = title.trimEnd { it.isWhitespace() || it in TitleDelimiters.CLOSES || it == '»' }
         val number = text.takeLastWhile { it in '0'..'9' }
-        if (number.isEmpty()) return romanPart(text)
-        return partWithLabel(text.dropLast(number.length), number.trimStart('0').ifEmpty { "0" })
+        val part = if (number.isEmpty()) romanPart(text) else partWithLabel(text.dropLast(number.length), number.trimStart('0').ifEmpty { "0" })
+        return part?.takeUnless { inAFilmsTag(it.title) }
+    }
+
+    /**
+     * Whether [text] ends within a tag that says what film or show the song is from, "Song (From Film", "Song [Show OST": its
+     * parts aren't the song's.
+     */
+    private fun inAFilmsTag(text: String): Boolean {
+        val opened = mutableListOf<Int>()
+        text.forEachIndexed { at, letter ->
+            if (letter in TitleDelimiters.OPENS) opened += at + 1 else if (letter in TitleDelimiters.CLOSES) opened.removeLastOrNull()
+        }
+        val tag = pieces(text.substring(opened.firstOrNull() ?: return false))
+        return tag.firstOrNull() == "from" || tag.any { it in SOUNDTRACKS }
     }
 
     private fun partWithLabel(beforeNumber: String, number: String): NumberedPart? {
@@ -3033,10 +3063,10 @@ internal class ExactMatcher(
         return NumberedPart(before.trimEnd { it.isWhitespace() || it in TitleDelimiters.OPENS }, number)
     }
 
-    private fun requestedRecording(title: String): RequestedRecording {
+    private fun requestedRecording(title: String, onAlbumOf: Set<Takes.Take> = emptySet()): RequestedRecording {
         val text = title.trim()
         return RequestedRecording(Takes.liveAtEnd(text), numberedPart(text), SongNames.normalize(text), liveArrangement(text),
-            notesAConcert = Takes.notesAConcert(text))
+            notesAConcert = Takes.notesAConcert(text), mayBeOn = Takes.looseTakes(text) + Takes.takesInTags(text) + onAlbumOf)
     }
 
     /**
@@ -3044,9 +3074,10 @@ internal class ExactMatcher(
      * own name, as in "Piano Man", only says the take it names.
      */
     private fun requestedRecording(link: MusicMetadata): RequestedRecording {
-        val named = requestedRecording(link.title)
+        val takes = link.album?.let { allTakesOf(it, link.title, link.artist) }.orEmpty()
+        val named = requestedRecording(link.title, takes)
         val album = link.album?.takeIf { !saysATake(link.title) } ?: return named
-        val onAlbum = allTakesOf(album, link.title, link.artist) - Takes.looseTakes(link.title)
+        val onAlbum = takes - Takes.looseTakes(link.title)
         return RequestedRecording(named.live, named.part, named.title, named.arrangement, onAlbum, album + inSongsWords(onAlbum),
             studioAlbum = onAlbum.isEmpty() && album.isNotBlank(), notesAConcert = named.notesAConcert,
             atAConcert = Takes.Take.LIVE in onAlbum && !Takes.hasUnpluggedTag(album) && !Takes.namesUnpluggedShow(album.trim(), link.artist))
@@ -3060,10 +3091,12 @@ internal class ExactMatcher(
 
     /**
      * Whether [title] says what only the link's album does: "Song (Live)" for "Song" on "Hits (Live)", but no take that's only a
-     * word of the album's own name, as "Song (Live) (Instrumental)" does for "Song" on "Live Forever (Instrumental)".
+     * word of the album's own name, as "Song (Live) (Instrumental)" does for "Song" on "Live Forever (Instrumental)". Not when
+     * the link's is sped up or slowed and this one isn't.
      */
     private fun titledAsTheAlbum(wanted: RequestedRecording, link: MusicMetadata, title: String): Boolean =
-        wanted.onAlbum.isNotEmpty() && SongNames.sameVersion(title, link.title, wanted.album) && saysOnlyTheAlbumsTakes(wanted, link, title)
+        wanted.onAlbum.isNotEmpty() && SongNames.sameVersion(title, link.title, wanted.album) &&
+            Takes.sounds(title).containsAll(Takes.sounds(link.title)) && saysOnlyTheAlbumsTakes(wanted, link, title)
 
     private fun saysOnlyTheAlbumsTakes(wanted: RequestedRecording, link: MusicMetadata, title: String): Boolean {
         val said = Takes.takesInTags(title) + if (saysLive(title)) setOf(Takes.Take.LIVE) else emptySet()
@@ -3080,13 +3113,14 @@ internal class ExactMatcher(
      * acoustic alike when it's a concert unplugged, and only then: a studio session is no "Hits (Live at Wembley) (Acoustic)". A
      * name that says one itself may be on an album of remixes or covers, as "Song (Live)" on "Song (Remix)" is. When the link's
      * says none, "Hits", theirs says no other recording, as "Hits (Live)" does: remixes come with their original, and covers are
-     * the artist's own.
+     * the artist's own. When it isn't known, the length tells most of them apart, but no "Hits (Instrumental)".
      */
     private fun isTheAlbumsTake(wanted: RequestedRecording, name: String, album: String, artist: String): Boolean {
         // A concert that both names say, as "(MTV Unplugged)", needs no album to say it too.
         val saidByBoth = if (wanted.notesAConcert && Takes.notesAConcert(name)) OF_A_CONCERT else emptySet()
         val theirs = allTakesOf(album, name, artist) - saidByBoth
-        if (wanted.onAlbum.isEmpty()) return !wanted.studioAlbum || (theirs - WITH_ORIGINALS - Takes.looseTakes(name)).isEmpty()
+        if (wanted.onAlbum.isEmpty()) return (theirs - WITH_ORIGINALS - Takes.looseTakes(name))
+            .none { wanted.studioAlbum || it in AS_LONG_AS_THE_SONG && it !in wanted.mayBeOn }
         fun isSaid(take: Takes.Take) = namesTake(name, take) || take in theirs
         val (concert, others) = (wanted.onAlbum - saidByBoth).partition { it in OF_A_CONCERT }
         val more = theirs - wanted.onAlbum - if (concert.any { it in theirs }) OF_A_CONCERT else emptySet()
@@ -3099,9 +3133,12 @@ internal class ExactMatcher(
     private fun takesByItsAlbum(link: MusicMetadata): Set<Takes.Take> =
         if (link.type == ItemType.TRACK) requestedRecording(link).onAlbum else emptySet()
 
-    /** Whether a row whose name can't be read against the link's says it's no other recording. */
-    private fun mayBe(wanted: RequestedRecording, row: Row): Boolean =
-        keepsRerecording(wanted, row.name, row.album) && isTheAlbumsTake(wanted, row.name, row.album, row.details.first())
+    /**
+     * Whether a row whose name can't be read against the link's says it's no other recording. An album such as "Karaoke Hits" can
+     * be any collection, so only a link that names its own album is held to it.
+     */
+    private fun mayBe(wanted: RequestedRecording, row: Row): Boolean = keepsRerecording(wanted, row.name, row.album) &&
+        (wanted.onAlbum.isEmpty() && !wanted.studioAlbum || isTheAlbumsTake(wanted, row.name, row.album, row.details.first()))
 
     /** A live remix asks for both labels. Neither the concert alone nor a different live arrangement will do. */
     private fun liveArrangement(title: String) = Takes.takesInTags(title).takeIf { Takes.Take.LIVE in it && it.size > 1 }
@@ -4189,11 +4226,11 @@ internal class ExactMatcher(
         return titled && (metadata.type != ItemType.ALBUM || signsAlone(metadata.title) == signsAlone(name))
     }
 
-    /** Whether [name] says a take the link's title doesn't. */
+    /** Whether [name] says a take the link's title doesn't, or that its sound was changed: "(Remix) [Sped Up]" isn't "(Remix)". */
     private fun saysAnotherTake(name: String, metadata: MusicMetadata): Boolean {
         if (saysLive(metadata.title)) return anotherVersionThanLiveLink(name, metadata)
         val own = Takes.takesInTags(metadata.title) + setOfNotNull(Takes.Take.LIVE.takeIf { Takes.hasUnpluggedTag(metadata.title) })
-        return (Takes.takesInTags(name) - own).isNotEmpty()
+        return (Takes.takesInTags(name) - own).isNotEmpty() || !Takes.sounds(metadata.title).containsAll(Takes.sounds(name))
     }
 
     private fun rowLength(isSong: Boolean, details: List<String>): Long? = if (isSong) details.lastOrNull()?.let(::lengthMs) else null
@@ -4656,7 +4693,10 @@ internal class ExactMatcher(
         private val WORD_LETTERS = (('a'..'z') + ('A'..'Z') + ('0'..'9')).toSet()
 
         /** What a tag that names a part of a song starts with: "(Pt. 2)", "(Part II)". */
-        private val PART_LABELS = setOf("part", "pt")
+        private val PART_LABELS = setOf("part", "pt", "parts", "pts")
+
+        /** What names a film's or a show's music: "(Show OST Part 2)". */
+        private val SOUNDTRACKS = setOf("ost", "soundtrack")
 
         /** How a part's number is written, but for its digits. */
         private val PART_NUMBERS = listOf("i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x",
@@ -4664,12 +4704,15 @@ internal class ExactMatcher(
 
         /** What comes between two parts named together: "Pt. 1 & 2". */
         private val PARTS_TOGETHER = setOf("&", "+", "and")
-        /** What comes before the last of a run of parts, "Pt. 1-5", or the next of a list, "Part 1, 2 & 3". */
-        private val UP_TO = setOf("-", "–", "to", "through", ",")
+        /** What comes before the last of a run of parts, with all between them: "Pt. 1-5". */
+        private val UP_TO = setOf("-", "–", "~", "〜", "to", "through")
         /** No song has as many parts: the number after a comma or a dash is a year, or part of a name. */
         private const val FEWEST_NO_PARTS = 100
         /** What comes before how many parts there are: "Part 2 of 3", "Pt. 2/3". */
         private val OF_ALL_PARTS = setOf("of", "/")
+
+        /** The takes with no singer, or nobody else. They last as long as the song, so its length says nothing of which it is. */
+        private val AS_LONG_AS_THE_SONG = setOf(Takes.Take.INSTRUMENTAL, Takes.Take.KARAOKE, Takes.Take.A_CAPPELLA)
 
         /** The takes an unplugged concert is, whichever of them it says. */
         private val OF_A_CONCERT = setOf(Takes.Take.LIVE, Takes.Take.ACOUSTIC)

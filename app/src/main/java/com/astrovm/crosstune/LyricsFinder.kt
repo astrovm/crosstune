@@ -917,10 +917,12 @@ internal class LyricsFinder(
         // Each line written as shown, spaces and all, so what's worked out for it stays with it once it's timed (Issue #1578).
         val lines = rough.map { it.text }.ifEmpty { found.words.lines().filter(String::isNotBlank) }
         val sounds = soundsOf(lines)
+        // Another take's times can run past the end of this one, which then has no line to follow.
+        val length = metadata.lengthMs ?: metadata.heardLengthMs ?: found.lengthMs
         suspend fun timedAs(copy: Answer): List<LyricLine>? {
             val other = copy.synced().filter { it.text.isNotBlank() }
             if (other.isEmpty() || SyncedLyrics.rushed(other)) return null
-            return BorrowedTimings.retime(lines, sounds, other, soundsOf(other.map { it.text }))
+            return BorrowedTimings.retime(lines, sounds, other, soundsOf(other.map { it.text }))?.takeIf { endIn(it, length) }
         }
         if (!wellTimed) {
             copiesAsLong(metadata, found, timeoutMs).firstNotNullOfOrNull { copy -> timedAs(copy)?.let { borrowing(found, it, copy.lengthMs()) } }?.let { return it }

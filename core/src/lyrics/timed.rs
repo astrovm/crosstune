@@ -125,10 +125,13 @@ pub(super) fn parse(lrc: &str) -> Vec<Line> {
         if is_music_mark(&WORD_STAMP.replaced(rest, "")) {
             rest = "";
         }
-        // Enhanced LRC times each word too; a line sung more than once can't say which time they're for.
-        let words = if stamps.len() == 1 {
+        // Enhanced LRC times each word too; a line sung more than once can't say which time they're for. Words out of order, or before
+        // their line, are timed wrong, and only the line's time is left.
+        let words = if let [line] = stamps[..] {
             let found = each_stamp(&WORD_STAMP, rest, |groups| Some(moved(stamp_ms(rest, groups))));
-            timed_words(rest, found.unwrap_or_default())
+            let words = timed_words(rest, found.unwrap_or_default());
+            let is_timed_right = words.is_sorted_by_key(|word| word.ms) && words.first().is_none_or(|first| first.ms >= line);
+            if is_timed_right { words } else { Vec::new() }
         } else {
             Vec::new()
         };
@@ -282,6 +285,23 @@ mod tests {
         let times = ["1500", "+7", "-20", "２０", "1000000000000", "-1000000000000"].map(millis);
         assert_eq!(times, [Some(1_500), Some(7), Some(-20), Some(20), Some(MAX_MS), Some(-MAX_MS)]);
         assert_eq!(["", "-", "1x", "1000000000001", "99999999999999999999"].map(millis), [None; 5]);
+    }
+
+    #[test]
+    fn words_timed_wrong_leave_the_line_its_time() {
+        for (line, words) in [
+            ("<00:10.00>Alpha <00:11.00>bravo", &[10_000, 11_000][..]),
+            ("<00:10.00>Alpha <00:10.00>bravo", &[10_000, 10_000]),
+            ("<00:09.99>Alpha <00:11.00>bravo", &[]),
+            ("<00:12.00>Alpha <00:11.00>bravo", &[]),
+            ("Alpha bravo", &[]),
+        ] {
+            let lines = parse(&format!("[00:10.00]{line}\n[00:20.00]<00:20.00>Charlie <00:21.00>delta"));
+            let times = |line: &Line| line.words.iter().map(|word| word.ms).collect::<Vec<i64>>();
+            assert_eq!(lines.iter().map(times).collect::<Vec<_>>(), [words.to_vec(), vec![20_000, 21_000]], "{line}");
+            assert_eq!((lines[0].ms, lines[0].text.as_str()), (10_000, "Alpha bravo"), "{line}");
+            assert!(usable(&lines, Some(200_000)), "{line}");
+        }
     }
 
     #[test]

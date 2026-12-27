@@ -6,7 +6,7 @@ use crate::names::{
     artists, artists_of, band_name, bare_title, lead_inside, same, same_version, whole_artist, without_guests, words_match,
 };
 use crate::services::ItemType;
-use crate::takes::{Take, has_unplugged_tag, in_tags, says_live, without_disco_note};
+use crate::takes::{Take, has_unplugged_tag, in_tags, says_live, sounds, without_disco_note};
 use crate::text::delimiters::Pairs;
 use crate::text::{bracket_tags, is_blank, is_letter, narrow, normalize};
 use std::collections::{BTreeSet, HashSet};
@@ -162,13 +162,14 @@ pub(super) fn is_titled(song: &Song, name: &str, album: &str) -> bool {
     is_it && (song.item != ItemType::Album || signs_alone(&song.title) == signs_alone(name))
 }
 
-/// Whether a name says a take the link's title doesn't.
+/// Whether a name says a take the link's title doesn't, or that its sound was changed: "(Remix) [Sped Up]" isn't "(Remix)".
 fn says_another_take(name: &str, song: &Song) -> bool {
     if says_live(&song.title) {
         return is_another_than_the_live_link(name, song);
     }
     let own = in_tags(&song.title, true);
     !in_tags(name, true).iter().all(|take| own.contains(take) || *take == Take::Live && has_unplugged_tag(&song.title))
+        || !sounds(name).is_subset(&sounds(&song.title))
 }
 
 /// Whether something found is what's asked for: the same name and at least one artist in common, so remixes, covers and
@@ -336,6 +337,18 @@ mod tests {
             ("Song (Unplugged)", "Song (Unplugged) [Live]", true),
             ("Song (Unplugged)", "Song (Unplugged) [Instrumental]", false),
             ("Song (Live)", "Song (Live) [Acoustic]", false),
+            ("Song (Acoustic)", "Song (Acoustic) [Sped Up]", false),
+            ("Song (Dance Remix)", "Song (Dance Remix) - Slowed + Reverb", false),
+            ("Song (Diplo Remix)", "Song (Diplo Remix) [Speed Up Ver.]", false),
+            ("Song (Diplo Remix)", "Song (Diplo Remix) (Nightcore)", false),
+            ("Song (Diplo Remix)", "Song (Diplo Remix) (8D Audio)", false),
+            ("Song (Live)", "Song (Live) [Slowed]", false),
+            ("Song (Acoustic) [Sped Up]", "Song (Acoustic) - Sped Up", true),
+            ("Song (Acoustic) [Sped Up]", "Song (Acoustic)", false),
+            ("Song (Live) [Sped Up]", "Song - Live (Sped Up)", true),
+            // Nor does a guest's name change the sound, or a song's own.
+            ("Song (Acoustic)", "Song (Acoustic) [feat. Speed]", true),
+            ("Speed (Acoustic)", "Speed - Acoustic", true),
             // A song's short edit is the song.
             ("Song", "Song (Short Version)", true),
         ] {

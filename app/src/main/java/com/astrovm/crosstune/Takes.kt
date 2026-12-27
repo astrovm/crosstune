@@ -23,7 +23,11 @@ internal object Takes {
         val named = artists.flatMap(SongNames::artistNames).map { SongNames.normalize(SongNames.narrow(it)) }
         val tags = tagsOf(SongNames.narrow(name)).filterNot { SongNames.normalize(it) in named }
         return buildSet {
-            tags.forEach { addAll(otherTakesOf(it)) }
+            for (tag in tags) {
+                val said = otherTakesOf(tag)
+                addAll(said)
+                if (wordlessToo(tag, said)) add(Take.INSTRUMENTAL)
+            }
             if (tags.any { isLiveTag(it, includeUnclearLive) }) add(Take.LIVE)
         }
     }
@@ -122,11 +126,23 @@ internal object Takes {
      */
     private fun alsoSaid(tag: String, takes: Set<Take>): Set<Take> {
         val words = SongNames.wordList(tag)
-        val ofEach = tag.any { it in "&+/," } || words.any { it in JOINS }
-        if (ofEach || takes.any { it in TOLD_ALONE }) return emptySet()
         val said = words.takeWhile { it != "by" }.filter { it != UNPLUGGED }.mapNotNull(ALBUM_WORDS::get).filter { it in WAYS_PLAYED }.toSet()
-        return if (Take.INSTRUMENTAL in said) said else emptySet()
+        val ofAll = Take.INSTRUMENTAL in said && !ofEach(tag, words) && takes.none { it in TOLD_ALONE }
+        return if (ofAll) said else emptySet()
     }
+
+    /**
+     * Whether a [tag] that says a remix or a cover, one of [takes], says it's an instrumental too: "(Instrumental Remix)", and not
+     * "(Instrumental & Remix)", one of the two.
+     */
+    private fun wordlessToo(tag: String, takes: Set<Take>): Boolean {
+        val words = SongNames.wordList(tag)
+        return (Take.REMIX in takes || Take.COVER in takes) && !ofEach(tag, words) &&
+            words.takeWhile { it != "by" }.any { VERSION_WORDS[it] == Take.INSTRUMENTAL }
+    }
+
+    /** Whether a [tag], in its [words], joins takes that songs are, one or the other, "Acoustic & Instrumental", and none is all of them. */
+    private fun ofEach(tag: String, words: List<String>): Boolean = tag.any { it in "&+/," } || words.any { it in JOINS }
 
     /**
      * The take the last word of an album's [title] says every song on it is: "Hits Instrumentals", as "Hits (Instrumentals)". An
@@ -222,6 +238,16 @@ internal object Takes {
         tagsOf(name).map { tag ->
             SongNames.normalize(tag.takeWhile { it !in TAG_BRACKET_OPENS }).let { if (it == "fromthefirsttake") "thefirsttake" else it }
         }.filter { it in VIDEO_RECORDINGS }.toSet()
+
+    /** What a note says was done to a recording's sound: "(Sped Up)", "Slowed + Reverb", "(8D Audio)". */
+    private val SOUNDS = setOf("sped", "speed", "slowed", "reverb", "nightcore", "daycore", "8d")
+
+    /**
+     * What [title]'s notes say was done to its sound. Whatever was changed so is another recording, and neither its takes nor
+     * its other notes say so: "Song (Acoustic) [Sped Up]" is acoustic too. A guest's name says nothing of it.
+     */
+    fun sounds(title: String): Set<String> =
+        tagsOf(SongNames.withoutFeaturing(SongNames.narrow(title))).flatMap(SongNames::wordList).filter { it in SOUNDS }.toSet()
 
     /**
      * [title] says it's another version, a cover, karaoke, a remix, by a word or a mark anywhere in it, but not for the word
@@ -332,7 +358,10 @@ internal object Takes {
     private val DISCO_LABELS = DISCO_LATIN_ENDINGS.map { "disco$it" }.toSet() + DISCO_JAPANESE_LABELS
 
     /** The text of each tag in [name]: what's inside brackets, and what follows a dash set apart by spaces. */
-    fun tagsOf(name: String): List<String> {
+    fun tagsOf(name: String): List<String> = inBrackets(name) + afterDashes(name)
+
+    /** What's inside each of [name]'s brackets, but those within others. */
+    fun inBrackets(name: String): List<String> {
         val tags = mutableListOf<String>()
         var depth = 0
         var start = 0
@@ -342,8 +371,11 @@ internal object Takes {
                 char in TAG_BRACKET_CLOSES && depth > 0 -> if (--depth == 0) tags += name.substring(start, at)
             }
         }
-        return tags + partsAtDashes(name).drop(1)
+        return tags
     }
+
+    /** What follows each of [name]'s dashes set apart by spaces, up to the next. */
+    fun afterDashes(name: String): List<String> = partsAtDashes(name).drop(1)
 
     /** The brackets that hold a tag; 「」 hold a show's name, or a quote. */
     private const val TAG_BRACKET_OPENS = "([【〔（［"

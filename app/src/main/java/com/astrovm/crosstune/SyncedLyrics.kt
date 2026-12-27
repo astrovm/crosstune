@@ -118,7 +118,8 @@ internal object SyncedLyrics {
             val last = stamps.lastOrNull() ?: return@flatMap emptySequence()
             val rest = raw.substring(last.range.last + 1).let { if (isMusicMark(wordStamp.replace(it, ""))) "" else it }
             // Enhanced LRC times each word too; a line sung more than once can't say which time they're for.
-            val words = if (stamps.size == 1) timedWords(rest, wordStamp) { it.toMillis() - offset } else emptyList()
+            val words = if (stamps.size == 1) timedWords(rest, wordStamp) { it.toMillis() - offset }.takeIf { timedRight(it, last.toMillis() - offset) }.orEmpty()
+                else emptyList()
             val text = wordStamp.replace(rest, "").trim()
             sung += stamps.size.toLong() * text.length
             lines += stamps.size
@@ -164,6 +165,10 @@ internal object SyncedLyrics {
         words[words.lastIndex] = words.last().let { it.copy(text = it.text.trimEnd()) }
         return words
     }
+
+    /** Whether [words] are in order, and none before [lineMs], when their line starts. Others are timed wrong, which says nothing of the line. */
+    private fun timedRight(words: List<TimedWord>, lineMs: Long): Boolean =
+        words.all { it.timeMs >= lineMs } && words.zipWithNext().all { (word, next) -> word.timeMs <= next.timeMs }
 
     /** How many of a line's [words] have been sung by [positionMs]. */
     fun wordsSungBy(words: List<TimedWord>, positionMs: Long): Int = words.count { it.timeMs <= positionMs }

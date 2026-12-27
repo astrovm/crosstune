@@ -1,8 +1,8 @@
 //! What an album, a video or a link says of the take it has: live, unplugged, a disco version.
 
 use super::{
-    DEEPEST, FIRST_WORDS, Kinds, LIVE_PAIRS, MARKS, PAIRS, Take, in_tags, is_live, is_number, others_of, pair_of, parts_at_dashes, tags_of,
-    take_of, words_of,
+    DEEPEST, FIRST_WORDS, JOINS, Kinds, LIVE_PAIRS, MARKS, PAIRS, Take, in_tags, is_live, is_number, is_of_each, others_of, pair_of,
+    parts_at_dashes, tags_of, take_of, words_of,
 };
 use crate::names::{artist_names, bare_title, says_another_version, without_edition_tag, without_featuring};
 use crate::notes::{LIVE_WORDS, NORMALIZED_LIVE_MARKS, word_list, written_words};
@@ -19,8 +19,6 @@ const TRANSLATED: Kinds = &[(Take::Acoustic, "acustico acustica")];
 /// a release often starts with the song itself.
 const OF_EVERY_SONG: Kinds =
     &[(Take::Instrumental, "instrumentals"), (Take::Demo, "demos"), (Take::ACappella, "acapellas acappellas cappellas")];
-/// What joins an album's songs and what else is on it: "Songs and Instrumentals".
-const JOINS: [&str; 7] = ["and", "with", "plus", "y", "e", "et", "und"];
 /// What can join a new mix and its remaster, or end them, in an album's name: "Remix and Remaster Edition".
 const NEW_MIX_JOINS: [&str; 3] = ["and", "edition", "version"];
 /// What's written for an instrument in the first place, and is no arrangement of a song: "Piano Works", "Guitar Concertos".
@@ -40,6 +38,8 @@ const CONCERT_NOTES: [&str; 12] = [
     "inconcerto",
 ];
 const SHOW_PLACES: [&str; 4] = ["in", "at", "from", "live"];
+/// What a note says was done to a recording's sound: "(Sped Up)", "Slowed + Reverb", "(8D Audio)".
+const SOUNDS: [&str; 7] = ["sped", "speed", "slowed", "reverb", "nightcore", "daycore", "8d"];
 const DISCO_ENDINGS: [&str; 3] = ["version", "mix", "ver"];
 const VIDEO_RECORDINGS: [&str; 11] = [
     "English Version",
@@ -211,11 +211,10 @@ pub fn album_versions(album: &str) -> BTreeSet<Take> {
 fn also_said(tag: &str, takes: &[Take], first_words: &[(Take, &str)]) -> Vec<Take> {
     let is_told_alone = takes.iter().any(|take| matches!(take, Take::Karaoke | Take::Cover | Take::Remix));
     let words = words_of(tag);
-    let is_of_each = tag.contains(['&', '+', '/', ',']) || words.iter().any(|word| is(word, &JOINS));
     let named = words.iter().take_while(|word| *word != "by").filter(|word| *word != UNPLUGGED);
     let is_how = |take: &Take| matches!(take, Take::Instrumental | Take::Acoustic | Take::Piano | Take::Guitar | Take::MusicBox);
     let said: Vec<Take> = named.filter_map(|word| take_of(first_words, word)).filter(is_how).collect();
-    if is_told_alone || is_of_each || !said.contains(&Take::Instrumental) { Vec::new() } else { said }
+    if is_told_alone || is_of_each(tag, &words) || !said.contains(&Take::Instrumental) { Vec::new() } else { said }
 }
 
 /// The take an album's last word says every song on it is: "Hits Instrumentals", as "Hits (Instrumentals)". An album can be named
@@ -320,6 +319,13 @@ pub fn video_recording_notes(name: &str) -> BTreeSet<String> {
         .map(|note| if note == "fromthefirsttake" { "thefirsttake".to_string() } else { note })
         .filter(|note| known.contains(note))
         .collect()
+}
+
+/// What a title's notes say was done to its sound. Whatever was changed so is another recording, and neither its takes nor its
+/// other notes say so: "Song (Acoustic) [Sped Up]" is acoustic too. A guest's name says nothing of it.
+pub(crate) fn sounds(title: &str) -> BTreeSet<String> {
+    let own = without_featuring(&narrow(title));
+    tags_of(&own).into_iter().flat_map(word_list).filter(|word| is(word, &SOUNDS)).collect()
 }
 
 /// Whether a title says it's another version, a cover, karaoke or a remix, by a word or a mark anywhere in it, but not for

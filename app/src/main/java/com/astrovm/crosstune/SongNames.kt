@@ -538,8 +538,9 @@ internal object SongNames {
 
     /** Words in a tag that make it another recording, though it also says it's remastered or in mono. */
     private val OTHER_RECORDING = setOf(
-        "live", "remix", "remixes", "acoustic", "demo", "demos", "instrumental", "instrumentals", "unplugged", "karaoke", "cover", "covers",
-        "session", "sessions", "acapella", "acapellas", "acappella", "acappellas", "cappella", "cappellas"
+        "live", "vivo", "directo", "concert", "concierto", "remix", "remixes", "acoustic", "acustico", "acustica", "acoustique", "demo",
+        "demos", "instrumental", "instrumentals", "unplugged", "karaoke", "cover", "covers", "session", "sessions", "acapella", "acapellas",
+        "acappella", "acappellas", "cappella", "cappellas"
     )
 
     /**

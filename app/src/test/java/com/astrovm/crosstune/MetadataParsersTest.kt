@@ -21,6 +21,25 @@ class MetadataParsersTest {
         assertEquals(song, MetadataParsers.creditedSong(artist))
     }
 
+    /** "Stereo" and "mono" are an edition's words, and a song's too: "Stereo Love" by whoever is before the dash. */
+    @Test
+    fun aSongNamedForItsSoundIsNoEdition() {
+        for ((title, song, artist) in listOf(
+            Triple("Band & Guest - Stereo Love (Official Music Video)", "Stereo Love", "Band & Guest"),
+            Triple("Band - Stereo Hearts (feat. Guest)", "Stereo Hearts (feat. Guest)", "Band"),
+            Triple("Band - Stereo Hearts ft. Guest", "Stereo Hearts ft. Guest", "Band"),
+            Triple("Band - Mono No Aware", "Mono No Aware", "Band"),
+            Triple("Band - Stereo Love - Radio Edit", "Stereo Love - Radio Edit", "Band"),
+            Triple("Band - Remastered - Song", "Remastered - Song", "Band"),
+            Triple("Band - Live Forever Remastered", "Live Forever Remastered", "Band"),
+        )) assertEquals(title, MusicMetadata(song, artist), MetadataParsers.youtubeVideo(title, "Label"))
+        for (title in listOf(
+            "Song - 2009 Stereo Mix", "Song - Mono", "Song - Mono (Film OST)", "Song - Mono ft. Guest", "Song - Digital Stereo Remaster Deluxe",
+            "Song - Remastered Tonight", "Song - En Vivo Remasterizado 2020", "Song - Live Remastered", "Song ft. Guest - Live - Mono",
+            "Song - Remastered 2011 - Radio Edit"
+        )) assertEquals(title, MusicMetadata(title, "Band"), MetadataParsers.youtubeVideo(title, "Band"))
+    }
+
     @Test
     fun aDashInsideARecordingNoteDoesNotNameTheArtist() {
         for (title in listOf("Song （Live - 2011）", "Song ［Take – 2］", "Song 〔Acoustic — 2008〕", "Song 【Live- 2011】", "Song (Live- 2011)")) {

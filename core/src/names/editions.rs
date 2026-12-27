@@ -25,9 +25,10 @@ const EDITION_WORDS: &str = r"original|(?:album|single|short|original|radio)\s+(
 /// The song a film or show opens, ends or plays it in, in Chinese, Japanese or English, or its soundtrack, as K-pop says.
 const TIE_IN: &str = r"主[題题][曲歌]|挿入歌|插曲|片[頭头尾]曲|\bOST\b|\btheme\s+song\b";
 /// Words in a tag that make it another recording, though it also says it's remastered or in mono.
-const OTHER_RECORDING: [&str; 20] = [
-    "live", "remix", "remixes", "acoustic", "demo", "demos", "instrumental", "instrumentals", "unplugged", "karaoke", "cover", "covers",
-    "session", "sessions", "acapella", "acapellas", "acappella", "acappellas", "cappella", "cappellas",
+const OTHER_RECORDING: [&str; 27] = [
+    "live", "vivo", "directo", "concert", "concierto", "remix", "remixes", "acoustic", "acustico", "acustica", "acoustique", "demo",
+    "demos", "instrumental", "instrumentals", "unplugged", "karaoke", "cover", "covers", "session", "sessions", "acapella", "acapellas",
+    "acappella", "acappellas", "cappella", "cappellas",
 ];
 
 static FEATURING: LazyLock<Pattern> = LazyLock::new(|| caseless(r"(?:feat|ft|featuring)\b"));
@@ -518,6 +519,15 @@ mod tests {
             ("Hits (Instrumentals, Remastered)", "Hits (Instrumentals, Remastered)"),
             ("Hits (Demos 2024 Remaster)", "Hits (Demos 2024 Remaster)"),
             ("Song (Mono Acapella)", "Song (Mono Acapella)"),
+            ("Song (En Vivo; 2020 Remasterizado)", "Song (En Vivo; 2020 Remasterizado)"),
+            ("Song (Ao Vivo Remasterizado)", "Song (Ao Vivo Remasterizado)"),
+            ("Song (En Directo / Remastered 2003)", "Song (En Directo / Remastered 2003)"),
+            ("Song - In Concert Remastered", "Song - In Concert Remastered"),
+            ("Song (En Concierto) [Mono]", "Song (En Concierto)"),
+            ("Song (En Concierto, Mono)", "Song (En Concierto, Mono)"),
+            ("Song (Acústico, Remasterizado)", "Song (Acústico, Remasterizado)"),
+            ("Song (Versión Acústica Remasterizada)", "Song (Versión Acústica Remasterizada)"),
+            ("Song (Acoustique, Remastered)", "Song (Acoustique, Remastered)"),
             ("(電影《我的少女時代》主題曲)", "(電影《我的少女時代》主題曲)"),
             ("小幸運 (電影《我的少女時代》主題曲)", "小幸運"),
             ("Song (M/V)", "Song"),

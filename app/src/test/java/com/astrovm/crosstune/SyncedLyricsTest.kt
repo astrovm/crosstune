@@ -262,6 +262,26 @@ class SyncedLyricsTest {
         assertEquals(listOf(LyricLine(1_000, "Hi there"), LyricLine(5_000, "Hi there")), SyncedLyrics.parse("[00:01.00][00:05.00]<00:01.00>Hi <00:01.30>there"))
     }
 
+    /** Words out of order, or before their line, are timed wrong, which says nothing of when the line is sung. */
+    @Test
+    fun wordsTimedWrongLeaveTheLineItsTime() {
+        val right = listOf(20_000L, 21_000L)
+        for ((line, words) in listOf(
+            "<00:10.00>Alpha <00:11.00>bravo" to listOf(10_000L, 11_000L),
+            "<00:10.00>Alpha <00:10.00>bravo" to listOf(10_000L, 10_000L),
+            "<00:09.99>Alpha <00:11.00>bravo" to emptyList(),
+            "<00:12.00>Alpha <00:11.00>bravo" to emptyList(),
+            "Alpha bravo" to emptyList()
+        )) {
+            val lines = SyncedLyrics.parse("[00:10.00]$line\n[00:20.00]<00:20.00>Charlie <00:21.00>delta")
+            assertEquals(line, listOf(words, right), lines.map { it.words.map(TimedWord::timeMs) })
+            assertEquals(line, 10_000L to "Alpha bravo", lines[0].timeMs to lines[0].text)
+            assertTrue(line, TimingEvidence.usable(lines, 200_000))
+        }
+        // With all moved to the start, neither is before the other.
+        assertEquals(listOf(0L, 0L), SyncedLyrics.parse("[offset:+5000]\n[00:01.00]<00:00.50>Alpha <00:02.00>bravo").single().words.map(TimedWord::timeMs))
+    }
+
     @Test
     fun netEaseWordByWordLinesAreReadWithoutItsCredits() {
         val yrc = """

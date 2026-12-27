@@ -108,6 +108,23 @@ class TakesTest {
         }
     }
 
+    /** Nobody sings on "(Instrumental Remix)", and "(Instrumental & Remix)" is one of the two. */
+    @Test
+    fun aRemixOrACoverCanBeAnInstrumentalToo() {
+        val (remix, cover, instrumental) = listOf(Takes.Take.REMIX, Takes.Take.COVER, Takes.Take.INSTRUMENTAL)
+        for ((tag, takes) in listOf(
+            "(Instrumental Remix)" to setOf(remix, instrumental),
+            "(Club Inst. Remix) [HD]" to setOf(remix, instrumental),
+            "(Instrumental Cover by Artist)" to setOf(cover, instrumental),
+            "(Remix by Artist) (Instrumental)" to setOf(remix, instrumental),
+            "(Instrumental & Remix)" to setOf(remix),
+            "(Instrumental and Remix)" to setOf(remix),
+            "(Remix by The Instrumental Band)" to setOf(remix),
+            "(Instrumental Karaoke)" to setOf(Takes.Take.KARAOKE)
+        )) assertEquals(tag, takes, Takes.takesInTags("Song $tag"))
+        assertEquals(remix, Takes.saysAnotherTake("Song (Instrumental Remix)"))
+    }
+
     @Test
     fun aTagTooDeepInsideOthersSaysNothing() {
         fun demo(depth: Int) = Takes.takesInTags("Song " + "(a ".repeat(depth) + "(Demo)" + " b)".repeat(depth))

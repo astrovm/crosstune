@@ -775,12 +775,27 @@ fn a_video_of_a_part_isnt_the_whole_song() {
         ("Song", "Band - Song (Part 2)", false),
         ("Song", "Band - Song (Pt. 2) (Official Video)", false),
         ("Song", "Band - Song [Part II]", false),
+        ("Song", "Band - Song (Part 1 & 3 of 3)", false),
+        ("Song", "Band - Song (Parts 2 & 3)", false),
+        ("Song", "Band - Song (Part 1-3 of 3)", true),
         ("Song", "Band - Song (Official Video)", true),
         ("Song (Part 2)", "Band - Song (Part 2)", true),
     ] {
         let link = Song { length_ms: Some(240_000), ..song(title) };
         assert_eq!(opened_on_youtube(&link, &[], &[(video, "Band")]).is_some(), expected, "{title}: {video}");
     }
+}
+
+/// An instrumental lasts as long as the song, so a link that says no album doesn't open one whose album alone says it.
+#[test]
+fn a_link_with_no_album_opens_no_album_without_the_singer() {
+    let link = Song { length_ms: Some(240_000), ..song("Song") };
+    let opened = |rows: &[(&str, &str)]| opened_on_youtube(&link, rows, &[]);
+    for album in ["Karaoke Hits", "Hits (Instrumental)"] {
+        assert_eq!(opened(&[("Song", album)]), None, "{album}");
+        assert_eq!(opened(&[("Song", album), ("Song", "Best")]).as_deref(), Some("song 1"), "{album}");
+    }
+    assert_eq!(opened(&[("Song", "Hits (Live)")]).as_deref(), Some("song 0"));
 }
 
 /// A video of another part says the song goes by its name here, so whoever picks isn't offered one named nothing like it.

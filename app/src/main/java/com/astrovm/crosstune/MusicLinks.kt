@@ -221,8 +221,9 @@ internal object MusicLinks {
     fun looksLikeALink(text: String): Boolean {
         if (urlRegex.containsMatchIn(text)) return true
         val words = text.map { if (it.isWhitespace()) ' ' else it }.joinToString("").split(' ').filter(String::isNotEmpty)
-        // "www.memory" is a song, and an address goes on past its host.
-        if (words.any { it.startsWith("www.", ignoreCase = true) && isALink(it) }) return true
+        // "www.memory" is a song, and an address goes on past its host. It can be in brackets or quotes, "(www.example.com/news)".
+        val bare = words.map { word -> word.trimStart { !it.isLetterOrDigit() } }
+        if (bare.any { it.startsWith("www.", ignoreCase = true) && isALink(it) }) return true
         return words.isNotEmpty() && words.all(::isALink)
     }
 

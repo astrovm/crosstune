@@ -4886,6 +4886,26 @@ class LyricsFinderTest {
         }
     }
 
+    /** A longer take can have two copies that agree, with a last line sung after this one's end, where nothing would be followed. */
+    @Test
+    fun wordsTakeNoTimesPastTheEndOfTheSong() {
+        // Their last lines are at 72.2 and 72.8 seconds.
+        val copies = arrayOf(
+            lasting(answer("Asphalt Lady", "Sugiyama Kiyotaka & Omega Tribe", "", synced = romaji), 78.0),
+            lasting(answer("ASPHALT LADY", "S.Kiyotaka & Omega Tribe", "", synced = shifted(romaji, 600)), 79.0)
+        )
+        remixTimedEarly(*copies)
+        val timed = SyncedLyrics.parse(early)
+        for ((lengthMs, moves) in listOf(69_799L to false, 69_800L to true)) {
+            for (song in listOf(remix.copy(lengthMs = lengthMs), remix.copy(heardLengthMs = lengthMs))) {
+                assertEquals("$song", moves, (found(song) as Lyrics.Found).lines != timed)
+            }
+            // Or by the recording its words are of, when the song doesn't say.
+            val own = Lyrics.Found(timed.joinToString("\n") { it.text }, timed, lengthMs = lengthMs, source = LyricsFinder.NETEASE)
+            assertEquals("$lengthMs", moves, (runBlocking { finder().retimed(remix, own) } as Lyrics.Found).lines != timed)
+        }
+    }
+
     private val sungAt = listOf(24_000L, 28_000L, 31_000L, 35_000L, 39_000L, 43_000L, 46_000L, 50_000L, 54_000L, 63_500L, 71_000L)
 
     @Test

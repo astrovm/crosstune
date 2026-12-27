@@ -85,6 +85,8 @@ class LiveAlbumOnStoresTest {
     /** A song [name]d so on an [album], which [isIt] a link titled [title]'s, or isn't. */
     private data class Named(val title: String, val name: String, val album: String, val isIt: Boolean)
 
+    private data class Titled(val title: String, val own: String?, val name: String, val album: String, val opens: Int?)
+
     /** The number of the song each store opens. */
     private fun opened(song: MusicMetadata, vararg songs: Kept): Map<MusicService, Int?> = runBlocking {
         val matcher = matcher(*songs)
@@ -141,11 +143,18 @@ class LiveAlbumOnStoresTest {
     /** With the studio song gone from a store, its live album's of the same name isn't the link's. */
     @Test
     fun theLiveAlbumsSongAloneIsNotFoundForAStudioLink() {
-        for (album in listOf("Hits (Live)", "Hits (アンプラグド)", "Hits (Unplugged)", "Live at the Hall", "Hits (Instrumental)")) {
+        for (album in listOf("Hits (Live)", "Hits (アンプラグド)", "Hits (Unplugged)", "Live at the Hall")) {
             assertEquals(album, everywhere(null), opened(studio, Kept(1, album = album)))
             // Not knowing the link's album, it may be the very one.
             assertEquals(album, everywhere(1), opened(studio.copy(album = null), Kept(1, album = album)))
             assertEquals(album, everywhere(1), opened(studio.copy(album = " "), Kept(1, album = album)))
+        }
+        // But no album with no singer on it: its songs last as long as the ones they're of, so nothing else would tell.
+        for (album in listOf("Hits (Instrumental)", "Karaoke Hits", "Hits (Acapellas)")) {
+            for (own in listOf("Hits", null, " ")) {
+                assertEquals("$own: $album", everywhere(null), opened(studio.copy(album = own), Kept(1, album = album)))
+                assertEquals("$own: $album", everywhere(2), opened(studio.copy(album = own), Kept(1, album = album), Kept(2, album = "Best")))
+            }
         }
         // Remixes come with their original, and covers are the artist's own.
         for (album in listOf("Song (Remixes)", "Hits (Covers)", "Hits - Covers")) assertEquals(album, everywhere(1), opened(studio, Kept(1, album = album)))
@@ -173,6 +182,22 @@ class LiveAlbumOnStoresTest {
         fun onDeezer(link: MusicMetadata, name: String, album: String) = opened(link, Kept(1, name, album))[MusicService.DEEZER]
         for (album in listOf("Hits (Instrumental)", "Hits (Karaoke)", "Karaoke Hits")) assertNull(album, onDeezer(acoustic, "Song (Acoustic)", album))
         for (album in listOf("Song (Remix)", "Hits (Covers)", "Hits")) assertEquals(album, 1, onDeezer(acoustic, "Song (Acoustic)", album))
+    }
+
+    /** An album says its songs have no singer, as the link or the song's own name has to: a link that says it's live doesn't. */
+    @Test
+    fun anAlbumWithNoSingerIsOnlyForALinkThatSaysSo() {
+        fun onDeezer(title: String, own: String?, name: String, album: String) =
+            opened(studio.copy(title = title, album = own), Kept(1, name, album))[MusicService.DEEZER]
+        for ((title, own, name, album, opens) in listOf(
+            Titled("Song (Instrumental)", null, "Song", "Hits (Instrumental)", 1),
+            Titled("Song (Instrumental)", null, "Song (Instrumental)", "Hits (Instrumental)", 1),
+            Titled("Song (Off Vocal)", null, "Song (Off Vocal)", "Hits (Instrumental)", 1),
+            Titled("Song (Live)", null, "Song (Live)", "Hits (Instrumental)", null),
+            Titled("Song (Live)", "Best", "Song (Live)", "Karaoke Hits", null),
+            Titled("Song (Live)", "Hits (Instrumental)", "Song (Live)", "Hits (Instrumental)", 1),
+            Titled("Karaoke Queen", null, "Karaoke Queen", "Karaoke Hits", 1)
+        )) assertEquals("$title on $own: $name on $album", opens, onDeezer(title, own, name, album))
     }
 
     /** Live songs an edition adds say so themselves, so the album's own are the studio's. */
@@ -479,6 +504,33 @@ class LiveAlbumOnStoresTest {
             assertEquals(album, everywhere(null), opened(live.copy(album = album), Kept(1, album = "Best")))
         }
         assertEquals(everywhere(null), opened(MusicMetadata("Live in Harmony", "Band", album = "Live in Paris"), Kept(1, "Live in Harmony", "Best")))
+        // Its guest is in either name, in brackets or not.
+        for ((title, album) in listOf("feat. Other" to "", "(feat. Other)" to "", "" to "feat. Other", "feat. Other" to "feat. Other")) {
+            val link = MusicMetadata("Live from Within $title".trim(), "Band", album = "Live from Within $album".trim() + " - EP")
+            assertEquals("$title, $album", everywhere(1), opened(link, Kept(1, link.title, "Best")))
+        }
+    }
+
+    /** Labels sell a song's sped-up and slowed copies next to it, a remix's and an acoustic take's too. */
+    @Test
+    fun aChangedCopyOfAVersionIsAnother() {
+        for (title in listOf("Song (Acoustic)", "Song (Dance Remix)", "Song (Live)")) {
+            val link = MusicMetadata(title, "Band")
+            for (copy in listOf("[Sped Up]", "- Slowed + Reverb", "(Speed Up Ver.)", "(Nightcore)", "(8D Audio)")) {
+                val changed = Kept(1, "$title $copy")
+                assertEquals("$title $copy", everywhere(null), opened(link, changed))
+                assertEquals("$title $copy", everywhere(2), opened(link, changed, Kept(2, title)))
+                // The copy's own link opens the copy, and never the other.
+                val asked = link.copy(title = changed.name)
+                assertEquals("$title $copy", everywhere(1), opened(asked, Kept(2, title), changed))
+                assertEquals("$title $copy", everywhere(null), opened(asked, Kept(2, title)))
+            }
+            // A guest's name says nothing of the sound.
+            assertEquals(title, everywhere(1), opened(link, Kept(1, "$title [feat. Speed]")))
+        }
+        val concert = MusicMetadata("Song (MTV Unplugged) - Sped Up", "Band", album = "Hits (MTV Unplugged)")
+        assertEquals(everywhere(null), opened(concert, Kept(1, "Song (MTV Unplugged)", concert.album)))
+        assertEquals(everywhere(1), opened(concert, Kept(1, "Song (MTV Unplugged) [Sped Up]", concert.album)))
     }
 
     /** They're for the piano in the first place, whichever album they're on. */

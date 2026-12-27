@@ -316,7 +316,9 @@ pub fn looks_like_a_link(text: &str) -> bool {
     let words = || text.split(is_blank).filter(|word| !word.is_empty());
     // "www.memory" is a song, and an address goes on past its host.
     let is_an_address = |word: &str| word.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("www.")) && is_a_link(word);
-    URL.is_in(text) || words().any(is_an_address) || words().next().is_some() && words().all(is_a_link)
+    // It can be in brackets or quotes, "(www.example.com/news)".
+    let bare = || words().map(|word| word.trim_start_matches(|letter: char| !letter.is_alphanumeric()));
+    URL.is_in(text) || bare().any(is_an_address) || words().next().is_some() && words().all(is_a_link)
 }
 
 fn is_a_link(value: &str) -> bool {

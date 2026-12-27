@@ -205,6 +205,14 @@ internal object MetadataParsers {
     /** A dash between spaces, of each kind, as the artist's dash in a video's title. */
     private val SPACED_DASHES = TitleDelimiters.DASHES.map { " $it " }
 
+    /** The words of an edition: "2009 Stereo Mix", "Original Mono Single Version", "En Vivo Remasterizado". */
+    private val EDITION_NOTES = setOf(
+        "mono", "stereo", "mix", "mixes", "mixdown", "version", "ver", "original", "album", "single", "edit", "master", "mastered",
+        "recording", "take", "promo", "lp", "ep", "digital", "audio", "sound", "true", "full", "in", "high", "quality", "hq", "hd",
+        "uk", "us", "long", "short", "extended", "early", "alternate", "enhanced", "inch", "rpm", "live", "en", "ao", "vivo",
+        "directo", "concert", "concierto", "acoustic", "acustico", "acustica", "acoustique", "unplugged", "instrumental", "demo"
+    )
+
     /** The brackets of a tag, "(Official Video [4K])", which [bracketTags] reads. Its words are looked for in it after. */
     private val TAG_OPENS = TitleDelimiters.tagOpens
     private val TAG_CLOSES = TitleDelimiters.tagCloses
@@ -738,14 +746,32 @@ internal object MetadataParsers {
         // a full-width bracket says of the video, as past "[4K]", which is cut before: "Song - Remastered 2011 【4K】".
         val read = withoutVideoNoise(rawTitle, TitleDelimiters.versionOpens, TitleDelimiters.versionCloses)
         val untagged = SongNames.withoutVideoTags(read)
-        val tagOnly = untagged != read && SPACED_DASHES.none { it in untagged }
-        val separator = if (channel.endsWith(TOPIC) || tagOnly && !sessionCaption) null else artistSeparatorRange(rawTitle)
+        val dash = artistSeparatorRange(rawTitle)
+        val tagOnly = dash?.let { isAnEdition(rawTitle.removeRange(0..it.last)) } ?: (untagged != read && SPACED_DASHES.none { it in untagged })
+        val separator = dash.takeUnless { channel.endsWith(TOPIC) || tagOnly && !sessionCaption }
         if (separator == null) return MusicMetadata(rawTitle, author)
         val left = rawTitle.substring(0, separator.first).trim()
         val right = rawTitle.substring(separator.last + 1).trim()
         if (sessionCaption && Songless.isCaption(left, right)) return MusicMetadata(rawTitle, "", unnamed = true)
         if (tagOnly) return MusicMetadata(rawTitle, author)
         return creditedVideoName(rawTitle, author, left, right)
+    }
+
+    /**
+     * Whether what follows a dash is an edition, "2009 Stereo Mix" or "En Vivo Remasterizado", or else a song named with a word of
+     * one, "Stereo Love". Null when its words, up to a bracket or another dash, don't say.
+     */
+    private fun isAnEdition(text: String): Boolean? {
+        val note = SongNames.withoutFeaturing(text).takeWhile { it !in TitleDelimiters.tagOpens }
+        val first = SPACED_DASHES.fold(note) { cut, dash -> cut.substringBefore(dash) }
+        val words = SongNames.words(first)
+        val remastered = words.any { it.startsWith("remaster") }
+        val saysItsSound = "mono" in words || "stereo" in words
+        return if (words.all { it in EDITION_NOTES || it.startsWith("remaster") || it.all(Char::isDigit) }) {
+            true.takeIf { first == note && (remastered || saysItsSound) }
+        } else {
+            false.takeIf { saysItsSound && !remastered }
+        }
     }
 
     private fun creditedVideoName(rawTitle: String, author: String, left: String, right: String): MusicMetadata {

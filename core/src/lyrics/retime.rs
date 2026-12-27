@@ -4,7 +4,7 @@ use super::borrowed::{AGREE_MS, agrees, matching_lines, retimed, sound, sound_or
 use super::copies::Copy;
 use super::recording::initials_of_file;
 use super::scripts::{Script, script_of};
-use super::timed::{independent, lines_of, rushed, sung_at, usable};
+use super::timed::{end_in, independent, lines_of, rushed, sung_at, usable};
 use super::{Finder, Found, LRCLIB, Line, TIMED_BY, Timing, YOUTUBE_MUSIC, distinct_by, is_same_length};
 use crate::Song;
 use crate::hangul::romaja;
@@ -68,12 +68,15 @@ impl Finder {
             lines = lines_of(&found.words).filter(|line| !line.chars().all(is_blank)).collect();
         }
         let sounds = self.sounds_of(&lines);
+        // Another take's times can run past the end of this one, which then has no line to follow.
+        let length = song.length_ms.or(song.heard_length_ms).or(found.length_ms);
         let timed_as = |copy: &Copy| {
             let other: Vec<Line> = copy.lines().iter().filter(|line| is_sung(line)).cloned().collect();
             if other.is_empty() || rushed(&other) {
                 return None;
             }
-            retimed(&lines, &sounds, &other, &self.sounds_of(&other.iter().map(|line| line.text.as_str()).collect::<Vec<&str>>()))
+            let heard = self.sounds_of(&other.iter().map(|line| line.text.as_str()).collect::<Vec<&str>>());
+            retimed(&lines, &sounds, &other, &heard).filter(|timed| end_in(timed, length))
         };
         if !is_well_timed {
             let lengths = [song.length_ms.or(song.heard_length_ms), found.length_ms];

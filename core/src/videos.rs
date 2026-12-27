@@ -3,6 +3,7 @@
 use crate::Song;
 use crate::labels;
 use crate::names;
+use crate::notes::word_list;
 use crate::pattern::{Pattern, SPACES_START, caseless, pattern};
 use crate::players;
 use crate::text::delimiters::{Pairs, SPACED_DASHES, TAG, TAG_DASHES, VERSION};
@@ -18,6 +19,10 @@ pub(crate) const TOPIC: &str = " - Topic";
 const SONG_CLOSES: [char; 2] = ['」', '』'];
 const MUSIC_TAG_WORDS: &str = r"\b(?:official|oficial|officiel|offiziell\w*|ufficiale|oficjalny|resmi|videoclip|videoclipe|clipe|audio|lyrics?|letra|visuali[sz]er|mv|m/v)\b|клип|официальн|رسمي|كليب|公式|官方|歌詞|歌词|가사|뮤직비디오";
 const MAX_FILE_TRACK_DIGITS: usize = 3;
+/// The words of an edition: "2009 Stereo Mix", "Original Mono Single Version", "En Vivo Remasterizado".
+const EDITION_NOTES: &str = "mono stereo mix mixes mixdown version ver original album single edit master mastered recording take promo lp ep digital \
+    audio sound true full in high quality hq hd uk us long short extended early alternate enhanced inch rpm live en ao vivo directo concert \
+    concierto acoustic acustico acustica acoustique unplugged instrumental demo";
 
 /// The artist on the first line, and the song in the first 「」 or 『』 after them with something in it: "YOASOBI「アイドル」".
 static BRACKETED_SONG: LazyLock<Pattern> =
@@ -285,7 +290,8 @@ fn named_with(title: &str, channel: &str, session_caption: bool) -> Song {
     // before only such a tag is. The tag is read past what a full-width bracket says of the video.
     let read = without_video_noise(title, &VERSION);
     let untagged = names::without_video_tags(&read);
-    let tag_only = untagged != read && !SPACED_DASHES.iter().any(|dash| untagged.contains(dash));
+    let is_edition = separator(title).and_then(|dash| is_an_edition(&title[dash.end..]));
+    let tag_only = is_edition.unwrap_or_else(|| untagged != read && !SPACED_DASHES.iter().any(|dash| untagged.contains(dash)));
     let splits = !channel.ends_with(TOPIC) && (!tag_only || session_caption);
     let Some(dash) = separator(title).filter(|_| splits) else { return Song::new(title, author) };
     let (left, right) = (trim(&title[..dash.start]), trim(&title[dash.end..]));
@@ -293,6 +299,25 @@ fn named_with(title: &str, channel: &str, session_caption: bool) -> Song {
         return Song { unnamed: true, ..Song::new(title, "") };
     }
     if tag_only { Song::new(title, author) } else { credited(title, author, left, right) }
+}
+
+/// Whether what follows a dash is an edition, "2009 Stereo Mix" or "En Vivo Remasterizado", or else a song named with a word of
+/// one, "Stereo Love". None when its words, up to a bracket or another dash, don't say.
+fn is_an_edition(text: &str) -> Option<bool> {
+    let named = names::without_featuring(text);
+    let note = named.split(|letter| TAG.opens.contains(&letter)).next().unwrap_or_default();
+    let dash = SPACED_DASHES.iter().filter_map(|dash| note.find(dash)).min();
+    let words = word_list(&note[..dash.unwrap_or(note.len())]);
+    let is_remaster = |word: &String| word.starts_with("remaster");
+    let is_an_editions = |word: &String| {
+        is_remaster(word) || word.bytes().all(|digit| digit.is_ascii_digit()) || EDITION_NOTES.split_whitespace().any(|note| note == word)
+    };
+    let is_remastered = words.iter().any(is_remaster);
+    let says_its_sound = words.iter().any(|word| word == "mono" || word == "stereo");
+    match words.iter().all(is_an_editions) {
+        true => (dash.is_none() && (is_remastered || says_its_sound)).then_some(true),
+        false => (says_its_sound && !is_remastered).then_some(false),
+    }
 }
 
 fn credited(title: &str, author: &str, left: &str, right: &str) -> Song {
@@ -393,6 +418,24 @@ mod tests {
             ("Band - Song (Official Video) [HD]", "BandVEVO", "Song", "Band"),
             ("Song - Remastered 2011", "Band - Topic", "Song - Remastered 2011", "Band"),
             ("Song - Remastered 2011", "Band", "Song - Remastered 2011", "Band"),
+            // A song can be named for how it sounds.
+            ("Band & Guest - Stereo Love (Official Music Video)", "Label", "Stereo Love", "Band & Guest"),
+            ("Band - Stereo Hearts (feat. Guest)", "Label", "Stereo Hearts (feat. Guest)", "Band"),
+            ("Band - Stereo Hearts ft. Guest", "Label", "Stereo Hearts ft. Guest", "Band"),
+            ("Band - Mono No Aware", "Label", "Mono No Aware", "Band"),
+            ("Song - 2009 Stereo Mix", "Band", "Song - 2009 Stereo Mix", "Band"),
+            ("Song - Mono", "Band", "Song - Mono", "Band"),
+            ("Song - Mono (Film OST)", "Band", "Song - Mono (Film OST)", "Band"),
+            ("Song - Mono ft. Guest", "Band", "Song - Mono ft. Guest", "Band"),
+            ("Song - Digital Stereo Remaster Deluxe", "Band", "Song - Digital Stereo Remaster Deluxe", "Band"),
+            ("Song - Remastered Tonight", "Band", "Song - Remastered Tonight", "Band"),
+            ("Song - En Vivo Remasterizado 2020", "Band", "Song - En Vivo Remasterizado 2020", "Band"),
+            ("Song - Live Remastered", "Band", "Song - Live Remastered", "Band"),
+            ("Song ft. Guest - Live - Mono", "Band", "Song ft. Guest - Live - Mono", "Band"),
+            ("Song - Remastered 2011 - Radio Edit", "Band", "Song - Remastered 2011 - Radio Edit", "Band"),
+            ("Band - Remastered - Song", "Label", "Remastered - Song", "Band"),
+            ("Band - Stereo Love - Radio Edit", "Label", "Stereo Love - Radio Edit", "Band"),
+            ("Band - Live Forever Remastered", "Label", "Live Forever Remastered", "Band"),
             ("Luz - Ciro", "Ciro", "Luz", "Ciro"),
             ("07 - Song - Artist", "", "Artist", "Song"),
             ("Artist- Song", "", "Song", "Artist"),

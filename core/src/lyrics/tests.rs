@@ -988,6 +988,26 @@ fn well_timed_words_give_way_only_far_from_what_two_copies_agree_on() {
     }
 }
 
+/// A longer take can have two copies that agree, with a last line sung after this one's end, where nothing would be followed.
+#[test]
+fn words_take_no_times_past_the_end_of_the_song() {
+    let sheet = |ends: &str| format!("[00:10.00]The light is low\n[01:42.00]I count the boats\n[{ends}]Nothing is ever lost");
+    let starts = |ends: [&str; 2], length_ms: Option<u64>, of_words: Option<u64>| {
+        let copy = |ends| json!({"trackName": "Kite", "artistName": "Lake Choir", "duration": 214, "syncedLyrics": sheet(ends)});
+        let web = web_with([("lrclib track_name=Kite& artist_name=Lake%20Choir", json!(ends.map(copy)))]);
+        let own = ["The light is low", "I count the boats", "Nothing is ever lost"].into_iter().zip([10_000, 90_000, 190_000]);
+        let lines: Vec<Line> = own.map(|(text, ms)| Line::new(ms, text)).collect();
+        let words = lines.iter().map(|line| line.text.as_str()).collect::<Vec<&str>>().join("\n");
+        let song = Song { length_ms, ..Song::new("Kite (Live)", "Lake Choir") };
+        let found = Found { words, lines, length_ms: of_words, ..Found::from(LRCLIB) };
+        web.run(finder(&web).timed_better(&song, found)).lines.last().map(|line| line.ms)
+    };
+    assert_eq!(starts(["03:25.00", "03:26.00"], Some(200_000), None), Some(190_000));
+    assert_eq!(starts(["03:22.00", "03:23.00"], Some(200_000), None), Some(202_000));
+    assert_eq!(starts(["03:25.00", "03:26.00"], None, Some(200_000)), Some(190_000));
+    assert_eq!(starts(["03:25.00", "03:26.00"], None, None), Some(205_000));
+}
+
 #[test]
 fn words_timed_word_by_word_show_when_nothing_else_has_any() {
     // With no length to go by, NetEase's first is taken; then one as long as the store says the song is, which has no words.

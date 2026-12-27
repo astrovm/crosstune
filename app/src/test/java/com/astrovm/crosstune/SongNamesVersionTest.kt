@@ -299,6 +299,12 @@ class SongNamesVersionTest {
         assertEquals("Ji Ji Ji", SongNames.withoutEditionTag("Ji Ji Ji - Remasterizado"))
         assertEquals("Ji Ji Ji", SongNames.withoutEditionTag("Ji Ji Ji (Remasterizada 2012)"))
         assertEquals("Ji Ji Ji (Live)", SongNames.withoutEditionTag("Ji Ji Ji (Live) - Remasterizado"))
+        assertEquals("Ji Ji Ji (En Concierto)", SongNames.withoutEditionTag("Ji Ji Ji (En Concierto) [Mono]"))
+        // A remaster of another recording is still that one.
+        for (tag in listOf(
+            "(En Vivo; 2020 Remasterizado)", "(Ao Vivo Remasterizado)", "(En Directo / Remastered 2003)", "- In Concert Remastered",
+            "(En Concierto, Mono)", "(Acústico, Remasterizado)", "(Versión Acústica Remasterizada)", "(Acoustique, Remastered)"
+        )) assertEquals("Ji Ji Ji $tag", SongNames.withoutEditionTag("Ji Ji Ji $tag"))
     }
 
     @Test
