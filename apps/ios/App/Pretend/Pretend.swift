@@ -121,6 +121,7 @@ enum PretendWeb {
       "api.deezer.com/playlist/9",
       #"{"id":9,"title":"Playlist","creator":{"name":"Someone"},"nb_tracks":0,"tracks":{"data":[]}}"#
     ),
+    ("api.deezer.com/artist/1", #"{"id":1,"name":"Band","picture_big":"\#(dusk)"}"#),
     // A playlist without songs may be an album put up as one, so it's looked for as that. Nobody has it.
     ("api.deezer.com/search/album?q=Playlist", #"{"data":[]}"#),
     ("api.deezer.com/search/track?q=nothing", #"{"data":[]}"#),

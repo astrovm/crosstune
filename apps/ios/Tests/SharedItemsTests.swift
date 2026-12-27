@@ -17,11 +17,10 @@ final class SharedItemsTests: XCTestCase {
   }
 
   func testReadsAnAddress() async throws {
-    let address = "https://en.wikipedia.org/wiki/Song_(band)"
-    let url = try XCTUnwrap(NSURL(string: address))
+    let url = try XCTUnwrap(NSURL(string: link))
     for given in [NSItemProvider(object: url), provider(url, .url)] {
       let shared = await SharedLink.inItems([item([given])])
-      XCTAssertEqual(shared, address)
+      XCTAssertEqual(shared, link)
     }
   }
 
@@ -30,23 +29,20 @@ final class SharedItemsTests: XCTestCase {
     let kinds: [any NSSecureCoding] = [text as NSString, NSAttributedString(string: text), Data(text.utf8) as NSData]
     for kind in kinds {
       let shared = await SharedLink.inItems([item([provider(kind, .plainText)])])
-      XCTAssertEqual(shared, text, "\(type(of: kind))")
+      XCTAssertEqual(shared, link, "\(type(of: kind))")
     }
   }
 
-  func testHandsOverEveryTextOnceAndAddressesFirst() async throws {
-    let url = try XCTUnwrap(NSURL(string: link))
-    let shared = await SharedLink.inItems([
-      item([provider("more at https://example.com/a or https://example.com/b" as NSString, .plainText)], text: "https://example.com/c"),
-      item([NSItemProvider(object: url), provider("Song - \(link)" as NSString, .plainText)], text: "Song - \(link)"),
-    ])
-    XCTAssertEqual(shared, "\(link)\nmore at https://example.com/a or https://example.com/b\nSong - \(link)\nhttps://example.com/c")
-  }
-
-  func testSpotifysOwnAddressComesBeforeALinkInTheText() async throws {
-    let own = try XCTUnwrap(NSURL(string: "spotify:track:4uLU6hMCjMI75M1A2tKUQC"))
-    let shared = await SharedLink.inItems([item([NSItemProvider(object: own)], text: "Also https://www.deezer.com/track/3135556")])
-    XCTAssertEqual(shared, "spotify:track:4uLU6hMCjMI75M1A2tKUQC\nAlso https://www.deezer.com/track/3135556")
+  func testAddressesComeFirstThenTextsThenWhatsAroundThem() async throws {
+    let own = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
+    let around = item([provider("Song - deezer.com/track/2" as NSString, .plainText)], text: "deezer.com/track/3")
+    let page = NSItemProvider(object: try XCTUnwrap(NSURL(string: "https://example.com/a")))
+    let address = NSItemProvider(object: try XCTUnwrap(NSURL(string: own)))
+    let shared = await SharedLink.inItems([around, item([page, address])])
+    XCTAssertEqual(shared, own)
+    // An address with no music doesn't hide the text beside it.
+    let text = await SharedLink.inItems([item([page], text: "deezer.com/track/4"), around])
+    XCTAssertEqual(text, "deezer.com/track/2")
   }
 
   func testLeavesFilesOut() async throws {
@@ -57,12 +53,12 @@ final class SharedItemsTests: XCTestCase {
     XCTAssertEqual(shared, link)
     // Words that only start like one are no file.
     let notes = await SharedLink.inItems([item([provider("File: concert notes\n\(link)" as NSString, .plainText)])])
-    XCTAssertEqual(notes, "File: concert notes\n\(link)")
+    XCTAssertEqual(notes, link)
   }
 
   func testReadsTheTextAroundTheAttachments() async {
     let shared = await SharedLink.inItems([item([], text: "a song"), item([], text: "see \(link)")])
-    XCTAssertEqual(shared, "a song\nsee \(link)")
+    XCTAssertEqual(shared, link)
   }
 
   func testFindsNothingInAnythingElse() async {

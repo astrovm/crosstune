@@ -27,10 +27,12 @@ extension Tools {
     let hands = PretendHands()
     hands.tell = tell
 
+    let phone = PretendPhone(clock: clock, cutOffFile: folder.appending(path: "cut-off"))
+    if let language = said["PRETEND_READS"] { phone.reads(language) }
+
     return Tools(
       core: Crosstune(
-        phone: PretendPhone(clock: clock, cutOffFile: folder.appending(path: "cut-off")),
-        folder: folder.appending(path: "found").path(percentEncoded: false), country: "US", version: "1.0"),
+        phone: phone, folder: folder.appending(path: "found").path(percentEncoded: false), country: "US", version: "1.0"),
       clock: clock, music: AppleMusic(player: player), microphone: Microphone(input: microphone),
       choices: Choices(shelf: FileShelf(file: folder.appending(path: "settings.json")), reader: Reader.language()), hands: hands)
   }

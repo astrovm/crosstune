@@ -36,7 +36,7 @@ private final class TestController: ShareViewController {
 
 @MainActor
 final class ShareViewControllerTests: XCTestCase {
-  private let link = "https://example.com/a?b=c"
+  private let link = "https://www.deezer.com/track/1?b=c"
 
   private func controller(sharing text: String, opens: Bool) async throws -> (TestController, FakeContext, FakeHandover) {
     let item = NSExtensionItem()
@@ -53,34 +53,24 @@ final class ShareViewControllerTests: XCTestCase {
 
   func testOpensCrosstuneAndGoesAway() async throws {
     let (controller, context, handover) = try await controller(sharing: link, opens: true)
-    XCTAssertEqual(handover.opened.map(\.absoluteString), ["crosstune://open?link=https%3A%2F%2Fexample.com%2Fa%3Fb%3Dc"])
+    XCTAssertEqual(handover.opened.map(\.absoluteString), ["crosstune://open?link=https%3A%2F%2Fwww.deezer.com%2Ftrack%2F1%3Fb%3Dc"])
     XCTAssertEqual(handover.copied, [])
     XCTAssertEqual(context.closed, 1)
     XCTAssertNil(controller.notice)
   }
 
   func testCopiesTheSameWhenItCannotOpen() async throws {
-    let text = "News \(link) song https://example.com/b"
-    let (controller, context, handover) = try await controller(sharing: text, opens: false)
+    let (controller, context, handover) = try await controller(sharing: "News \(link) song https://tidal.com/track/2", opens: false)
     XCTAssertEqual(controller.notice?.kind, .linkCopied)
-    XCTAssertEqual(handover.copied, [text])
+    XCTAssertEqual(handover.copied, [link])
     XCTAssertEqual(handover.opened.compactMap(OpenLink.link), handover.copied)
     XCTAssertEqual(context.closed, 0)
     controller.notice?.close()
     XCTAssertEqual(context.closed, 1)
   }
 
-  /// Copied, they'd be searched as a song's name.
-  func testWordsWithNoLinkAreNotCopied() async throws {
-    let (controller, context, handover) = try await controller(sharing: "Meet me at 8", opens: false)
-    XCTAssertEqual(controller.notice?.kind, .notMusic)
-    XCTAssertEqual(handover.opened.compactMap(OpenLink.link), ["Meet me at 8"])
-    XCTAssertEqual(handover.copied, [])
-    XCTAssertEqual(context.closed, 0)
-  }
-
-  func testSaysWhenThereIsNothingToRead() async throws {
-    let (controller, context, handover) = try await controller(sharing: " ", opens: true)
+  func testSaysWhenThereIsNoMusic() async throws {
+    let (controller, context, handover) = try await controller(sharing: "Meet me at 8 https://example.com/private", opens: true)
     XCTAssertEqual(controller.notice?.kind, .notMusic)
     XCTAssertEqual(handover.opened, [])
     XCTAssertEqual(handover.copied, [])

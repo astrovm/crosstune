@@ -43,6 +43,10 @@ targets:
       - Shared
       - Generated/Phrase.swift
       - Generated/Localizable.xcstrings
+      - { path: ../../bridge/target/ios/swift/crosstune_bridge.swift, group: Generated }
+    dependencies:
+      # An extension is a program of its own, so it has its own core.
+      - { framework: ../../bridge/target/ios/CrosstuneBridge.xcframework, embed: false }
     settings:
       APPLICATION_EXTENSION_API_ONLY: true
       INFOPLIST_FILE: Share/Info.plist

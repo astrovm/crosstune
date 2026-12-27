@@ -220,6 +220,13 @@ final class CrosstuneUITests: XCTestCase {
     see("title", says: "Other")
   }
 
+  func testAnArtistSaysItIsOne() throws {
+    try start()
+    find("https://www.deezer.com/artist/1")
+    see("title", says: "Band")
+    see("about", says: "Artist")
+  }
+
   func testTheAppToOpenThingsInIsChosen() throws {
     try start("{}")
     find("https://www.deezer.com/track/3135556")
@@ -345,6 +352,13 @@ final class CrosstuneUITests: XCTestCase {
     tap("translate-again")
     goes("translate-again")
     waitUntil("the translation is there") { element("line-0").label.contains("Hello, world") }
+  }
+
+  func testWordsInTheReadersLanguageOfferNoTranslation() throws {
+    try start(#"{"shows_translation":true}"#, plays: true, language: "ru", with: ["PRETEND_READS": "ru"])
+    see("latin")
+    goes("translate")
+    XCTAssertEqual(element("line-0").label, "Привет, мир")
   }
 
   func testASongWithNoWordsSaysSo() throws {
