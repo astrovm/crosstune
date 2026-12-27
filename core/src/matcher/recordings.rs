@@ -192,10 +192,12 @@ pub(super) fn names_take(title: &str, take: Take) -> bool {
 
 /// A live link's rows are live: only a version the link doesn't say itself, "Song (Live Remix)", is another. A guest's name
 /// says none, as "(feat. Little Mix)", but a note right after it does, "feat. Guest（Club Mix）", which wide brackets hide. One
-/// sped up or slowed is another too, whichever of the two says it.
+/// that says a version itself can be given another still, "Song (Live) (Acoustic) [Instrumental]". One sped up or slowed is
+/// another too, whichever of the two says it.
 pub(super) fn is_another_than_the_live_link(name: &str, song: &Song) -> bool {
     let is_another = |title: &str| says_another_than_live(&without_featuring(&narrow(title)));
-    !is_another(&song.title) && is_another(name) || sounds(name) != sounds(&song.title)
+    let is_unsaid = |take: &Take| *take != Take::Live && !names_take(&song.title, *take) && !loose(&song.title).contains(take);
+    is_another(name) && (!is_another(&song.title) || in_tags(name, true).iter().any(is_unsaid)) || sounds(name) != sounds(&song.title)
 }
 
 /// Whether a name is another version than the live take a live link names.
@@ -398,7 +400,10 @@ fn around_a_part(pieces: &[String]) -> Option<(&[String], i32, &[String])> {
 /// The part that `pieces` join to the one before them, whether all between the two are meant too, and what follows it: "& 2", "and
 /// Part Two", "-5".
 fn joined_part(pieces: &[String]) -> Option<(i32, bool, &[String])> {
-    let (with, next) = pieces.split_first()?;
+    // "1, 2, and 3" is "1, 2 and 3".
+    let after_a_comma =
+        pieces.strip_prefix(&[",".to_string()]).filter(|rest| rest.first().is_some_and(|with| TOGETHER.contains(&with.as_str())));
+    let (with, next) = after_a_comma.unwrap_or(pieces).split_first()?;
     let (number, rest) = after_a_part(next).or_else(|| after_a_number(next))?;
     // A dash or a comma also comes before what's said of one part: "(Part 1, 2024)", "Part 1 - Two Hearts".
     let goes_on = |piece: &String| is_a_word(piece) && ![&TOGETHER[..], &UP_TO, &OF_ALL_PARTS].concat().contains(&piece.as_str());
@@ -476,6 +481,8 @@ pub(super) struct Recording {
     notes_a_concert: bool,
     /// The takes that any word of the title, or its album, can name.
     may_be_on: BTreeSet<Take>,
+    /// What the title says was done to its sound. Labels sell "Song (Sped Up)" next to the song.
+    sounds: BTreeSet<String>,
 }
 
 /// Whether a row says it's this part of the song, by its name or its album, or a video by any of its names.
@@ -630,6 +637,7 @@ impl Recording {
             is_at_a_concert: false,
             notes_a_concert: notes_a_concert(title),
             may_be_on: loose(title).union(&in_tags(title, true)).copied().collect(),
+            sounds: sounds(title),
         }
     }
 
@@ -654,15 +662,13 @@ impl Recording {
     }
 
     /// Whether a title says what only the link's album does: "Song (Live)" for "Song" on "Hits (Live)", but no take that's only a word
-    /// of the album's own name, as "Song (Live) (Instrumental)" does for "Song" on "Live Forever (Instrumental)". Not when the link's is
-    /// sped up or slowed and this one isn't.
+    /// of the album's own name, as "Song (Live) (Instrumental)" does for "Song" on "Live Forever (Instrumental)".
     pub(super) fn is_titled_as_the_album(&self, song: &Song, title: &str) -> bool {
         let is_the_albums = |take: Take| {
             self.on_album.contains(&take) || loose(&song.title).contains(&take) || take == Take::Karaoke && is_karaoke_album(&self.album)
         };
         !self.on_album.is_empty()
             && same_version(title, &song.title, &self.album)
-            && sounds(&song.title).is_subset(&sounds(title))
             && in_tags(title, true).into_iter().all(is_the_albums)
             && (!says_live(title) || is_the_albums(Take::Live))
     }
@@ -719,6 +725,7 @@ impl Recording {
         });
         self.arrangement.as_ref().is_none_or(|takes| *takes == row_takes(full, album, artist, &[artist]))
             && self.is_no_rerecording(full, album)
+            && sounds(full).is_subset(&self.sounds)
             && is_the_part
             && (!self.live || says_live(name) || is_live_album(album, name, artist))
             && self.is_the_albums_take(name, album, artist)
@@ -835,6 +842,25 @@ mod tests {
         assert!(adds("Song (Live) (feat. Little Mix)", "Song (Live) (Club Mix)"));
         assert!(!adds("Song (Live) (Club Mix)", "Song (Live) (Club Mix)"));
         assert!(!adds("Song", "Song (Club Mix)"));
+    }
+
+    #[test]
+    fn a_version_of_a_live_versions_own_is_another() {
+        let adds = |link: &str, name: &str| adds_a_version_to_a_live_link(name, &Song::new(link, "Band"));
+        for (link, name, is_another) in [
+            ("Song (Live) (Acoustic)", "Song (Live) (Acoustic) [Instrumental]", true),
+            ("Song (Live) (Acoustic)", "Song (Acoustic) (Instrumental)", true),
+            ("Song (Live) (Remix)", "Song (Live) (Remix) (Karaoke)", true),
+            ("Song (Live) (Acoustic)", "Song (Live) (Acoustic)", false),
+            ("Song (Live Acoustic)", "Song (Live) (Acoustic)", false),
+            ("Song (Live at Home, Acoustic)", "Song (Live) (Acoustic)", false),
+            ("Song (Live) (Acoustic)", "Song (Live) [Unplugged]", false),
+            ("Song (Live) (Off Vocal)", "Song (Live) (Instrumental)", false),
+            ("Song (Live)", "Song (Live) (Off Vocal)", true),
+            ("Song (ライブ)", "Song (Live) (인스트)", true),
+        ] {
+            assert_eq!(adds(link, name), is_another, "{link}: {name}");
+        }
     }
 
     #[test]
@@ -1110,6 +1136,8 @@ mod tests {
             "Song (Part 1 & 2 & 4)",
             "Song (Part 1-3, 5)",
             "Song (Part 1-3 & 3)",
+            "Song (Parts 1, 2, and 3 of 4)",
+            "Song (Parts 1, 2, and 4)",
             "Song (Parts 2 & 3)",
             "Song (Pts. 2 & 3) [HD]",
             "Song (Parts VI-IX)",
@@ -1158,6 +1186,8 @@ mod tests {
             "Song (Part 1 to 5) [HD]",
             "Song (Part One Through Five)",
             "Song (Part 1, 2 & 3)",
+            "Song (Parts 1, 2, and 3)",
+            "Song (Parts 1, 2, & 3 of 3)",
             "Song (Part 1, 2, 3 and Pt. 4 of 4)",
             "Song Pt. 1-99",
             "Song (Pt. 01-03)",

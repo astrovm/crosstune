@@ -3,7 +3,7 @@
 use crate::Song;
 use crate::pattern::{Pattern, caseless, pattern};
 use crate::services::{ItemType, Service};
-use crate::text::{is_blank, is_digit, is_line_break, trim};
+use crate::text::{is_blank, is_digit, is_letter, is_line_break, trim};
 use crate::web::{address, asking, every_segment, host, is_on, path, query, segments};
 use std::sync::LazyLock;
 use url::Url;
@@ -317,7 +317,7 @@ pub fn looks_like_a_link(text: &str) -> bool {
     // "www.memory" is a song, and an address goes on past its host.
     let is_an_address = |word: &str| word.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("www.")) && is_a_link(word);
     // It can be in brackets or quotes, "(www.example.com/news)".
-    let bare = || words().map(|word| word.trim_start_matches(|letter: char| !letter.is_alphanumeric()));
+    let bare = || words().map(|word| word.trim_start_matches(|letter: char| !(is_letter(letter) || is_digit(letter))));
     URL.is_in(text) || bare().any(is_an_address) || words().next().is_some() && words().all(is_a_link)
 }
 

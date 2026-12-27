@@ -337,11 +337,11 @@ pub fn says_another_besides_live(title: &str) -> bool {
 }
 
 /// The same, with live written in Japanese or Korean as live too. Nor are the words that say how or where a live take was
-/// played: "(Live ver.)", "[MTV Unplugged]", "(Acústico MTV)", "(Live) - 2023 Mix". Another cut like "(TV Size)", or another
-/// arrangement like a remix, a cover or karaoke, still is.
+/// played: "(Live ver.)", "[MTV Unplugged]", "(Acústico MTV)", "(Live) - 2023 Mix". Another cut like "(TV Size)", one with no
+/// singer like "(Off Vocal)", or another arrangement like a remix, a cover or karaoke, still is.
 #[must_use]
 pub fn says_another_than_live(title: &str) -> bool {
-    if in_tags(title, true).contains(&Take::Short) {
+    if in_tags(title, true).iter().any(|take| matches!(take, Take::Short | Take::Instrumental)) {
         return true;
     }
     let words = script_runs(&written_words(&narrow(title)));

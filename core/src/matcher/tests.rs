@@ -660,6 +660,32 @@ fn a_live_link_opens_no_studio_song_with_live_in_its_name() {
 
 /// Another concert's song goes by the same name, and can be found first, last about as long and be played more.
 #[test]
+fn a_changed_copy_of_a_song_is_not_it() {
+    let mut wrong = Vec::new();
+    for title in ["Song", "Song (Acoustic)", "Song (Dance Remix)", "Song (Live)"] {
+        for copy in ["[Sped Up]", "- Slowed + Reverb", "(8D Audio)", "- Sped Up", "- Nightcore"] {
+            for length_ms in [None, Some(240_000)] {
+                let link = Song { length_ms, ..song(title) };
+                let named = format!("{title} {copy}");
+                let on_video = format!("Band - {named}");
+                let (changed, own) = ((named.as_str(), "Hits"), (title, "Hits"));
+                for (songs, videos, expected) in [
+                    (vec![changed], vec![], None),
+                    (vec![], vec![(on_video.as_str(), "Band")], None),
+                    (vec![changed, own], vec![], Some("song 1")),
+                ] {
+                    let opened = opened_on_youtube(&link, &songs, &videos);
+                    if opened.as_deref() != expected {
+                        wrong.push(format!("{title} {length_ms:?} {songs:?} {videos:?}: {opened:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new(), "{}", wrong.join("\n"));
+}
+
+#[test]
 fn a_concerts_song_opens_over_another_concerts() {
     let row = |id: u64, title: &str, album: &str, seconds: u64| {
         json!({"id": id, "title": title, "artist": {"name": "Band"}, "artists": [{"name": "Band"}], "album": {"title": album}, "duration": seconds,

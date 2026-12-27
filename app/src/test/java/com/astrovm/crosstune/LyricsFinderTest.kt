@@ -1690,6 +1690,38 @@ class LyricsFinderTest {
         assertEquals(true, fake.requestedUrls.any { it == "https://itunes.apple.com/lookup?id=42&country=jp" })
     }
 
+    /** LRCLIB's first answer gives way to a better one, whichever of the song's names it's under. */
+    @Test
+    fun wordsUnderTheSongsOwnNameAreBetteredAsAnyOthers() {
+        fun timed(last: String) = "[00:30.00]夜の川を渡る\n[$last]灯りがひとつ"
+        for ((seconds, plain, synced, givesWay) in listOf(
+            listOf(200, "", timed("03:00.00"), false),
+            listOf(260, "", timed("04:00.00"), true),
+            listOf(200, "夜の川を渡る\n灯りがひとつ", "", true),
+            listOf(200, "", "[00:30.00]kimi no koe ga kikoeru\n[03:00.00]boku wa zutto matte iru yo", true)
+        )) for (onNetEase in listOf(true, false)) {
+            val atHome = """[{"trackName":"初恋","artistName":"三田 寛子","duration":$seconds,"plainLyrics":${quote("$plain")},"syncedLyrics":${quote("$synced")}}]"""
+            val songs = if (onNetEase) """{"id":1,"name":"Hatsukoi","artists":[{"name":"Hiroko Mita"}],"duration":200000}""" else ""
+            japaneseSong(lrclib = { if (it == "初恋") atHome else "[]" }, netEase = { """{"result":{"songs":[$songs]}}""" }, lyric = timed("03:01.00"))
+            val source = if (onNetEase && givesWay == true) LyricsFinder.NETEASE else LyricsFinder.LRCLIB
+            assertEquals("$seconds $plain $synced $onNetEase", source, (found(hatsukoi.copy(lengthMs = 200_000)) as Lyrics.Found).source)
+        }
+    }
+
+    @Test
+    fun untimedWordsGiveWayToOnesTimedUnderTheSongsOwnName() {
+        val asPlayed = """[{"trackName":"Hatsukoi","artistName":"Hiroko Mita","duration":200,"plainLyrics":${quote("夜の川を渡る\n灯りがひとつ")}}]"""
+        val latin = "[00:30.00]kimi no koe ga kikoeru\n[03:00.00]boku wa zutto matte iru yo"
+        val atHome = """[{"trackName":"初恋","artistName":"三田 寛子","duration":200,"syncedLyrics":${quote(latin)}}]"""
+        japaneseSong(
+            lrclib = { if (it == "初恋") atHome else asPlayed },
+            netEase = { """{"result":{"songs":[{"id":1,"name":"Hatsukoi","artists":[{"name":"Hiroko Mita"}],"duration":200000}]}}""" },
+            lyric = "[00:30.00]夜の川を渡る\n[03:01.00]灯りがひとつ"
+        )
+        val found = found(hatsukoi.copy(lengthMs = 200_000)) as Lyrics.Found
+        assertEquals(LyricsFinder.LRCLIB to "kimi no koe ga kikoeru\nboku wa zutto matte iru yo", found.source to found.words)
+    }
+
     @Test
     fun aStoresSongByNoOneIsNotTheOnePlaying() {
         for (artist in listOf("null", "\" \"", "\"\"")) {

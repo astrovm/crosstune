@@ -274,7 +274,13 @@ impl Finder {
         // The recording playing is the one to time them for; the store's may be another take.
         let length_ms = song.length_ms.or(recording.and_then(|recording| recording.length_ms));
         if let Some(own) = own {
-            let better = tries.better_seen(self.words_on_lrclib(own, own, marks, tries.look).await, Check::accepts);
+            let answer = self.words_on_lrclib(own, own, marks, tries.look).await;
+            // What LRCLIB has under this name is its first answer, and may be bettered as one, when it has none under the other.
+            if !tries.check.has_words && matches!(answer, Lyrics::Found(_)) {
+                let Some(check) = Check::of(&answer, tries.check.song) else { return Some(answer) };
+                tries.check = check;
+            }
+            let better = tries.better_seen(answer, Check::accepts);
             if better.is_some() {
                 return better;
             }

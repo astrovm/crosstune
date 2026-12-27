@@ -370,7 +370,7 @@ class MusicLinksTest {
         assertFalse("just some words", MusicLinks.looksLikeALink("just some words"))
         assertTrue(MusicLinks.looksLikeALink(" https://example.com/news\nhttps://example.org "))
         val messages = listOf("https://example.com/news song", "Meet me at 8,\ndetails (HTTPS://example.com)", "See WWW.example.com/invite?code=demo",
-            "Hear (www.example.com/private)", "Hear <www.example.com/private>", "Hear “www.example.com/private”", "Hear ((www.example.com/a?b))")
+            "Hear (www.example.com/private)", "Hear <www.example.com/private>", "Hear “www.example.com/private”", "Hear ((www.example.com/a?b))", "Hear ①www.example.com/private")
         for (text in messages) assertTrue(text, MusicLinks.looksLikeALink(text))
         for (text in listOf("example.com/news song", "song https://", "http song", "www.memory Band", "www. Band", "(www.memory) Band")) assertFalse(text, MusicLinks.looksLikeALink(text))
         assertFalse(MusicLinks.looksLikeALink("example.t/song"))

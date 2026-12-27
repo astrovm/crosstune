@@ -117,6 +117,24 @@ class TitlesAgainstMainTest {
     }
 
     @Test
+    fun anEditionIsToldByAllOfItsWords() {
+        val rule = BETTER.single { it.name == "an edition after a dash is told by all of its words" }
+        fun applies(title: String, here: String, main: String) = rule.applies(reading(title, here = here, main = main, field = "youtubeVideo"))
+        fun name(song: String, artist: String) = "$song${TitleFuzz.PART}$artist"
+        for (edition in listOf("Remaster2 HQ", "Mono (Lyrics)", "Stereo ft. X", "Original [ft. X] Stereo", "2011 Remaster - Demo")) {
+            assertTrue(edition, applies("Song - $edition", name("Song - $edition", "Band"), name(edition, "Song")))
+            assertFalse(edition, applies("Song - $edition", name(edition, "Song"), name("Song - $edition", "Band")))
+        }
+        for (song in listOf("Stereo Love", "Mono No Aware (Remaster)")) {
+            assertTrue(song, applies("Band - $song", name(song, "Band"), name("Band - $song", "Label")))
+            assertFalse(song, applies("Band - $song", name("Band - $song", "Label"), name(song, "Band")))
+        }
+        // Nor does it say anything of a dash before other words.
+        assertFalse(applies("Band - Song", name("Song", "Band"), name("Band - Song", "Label")))
+        assertFalse(applies("Song - HQ", name("Song - HQ", "Band"), name("HQ", "Song")))
+    }
+
+    @Test
     fun aRareKanjiIsReadAsTheCommonOne() {
         val rule = BETTER.single { it.name == "a rare kanji is read as any other" }
         fun applies(title: String, here: String) = rule.applies(reading(title, here = here, main = title, field = "youtubeVideo"))
@@ -403,6 +421,13 @@ class TitlesAgainstMainTest {
                 (asciiForm(reading.title) != reading.title || TitleDelimiters.EM_DASH in reading.title || " – " in reading.title) &&
                     (halves(reading.main(), reading.here()) || halves(reading.here(), reading.main()))
             },
+            // "Song - 2009 Stereo Mix HQ" is that song's edition, as each word after the dash is one of an edition, and "Band -
+            // Stereo Love" is "Stereo Love" by "Band", as one isn't. Main went by the end of the title alone.
+            Better("an edition after a dash is told by all of its words", SONGS) { reading ->
+                val here = song(reading.here()).orEmpty()
+                halves(reading.here(), reading.main()) && isAnEdition(song(reading.main()).orEmpty()) ||
+                    halves(reading.main(), reading.here()) && SOUND.containsMatchIn(here) && !isAnEdition(here)
+            },
             Better("a dash inside wide brackets does not split artist and song", SONGS) { reading ->
                 val main = reading.main()?.split(TitleFuzz.PART)?.takeIf { it.size == 2 } ?: return@Better false
                 val here = reading.here()?.split(TitleFuzz.PART)?.takeIf { it.size == 2 }
@@ -458,6 +483,18 @@ class TitlesAgainstMainTest {
             val beforeHereSong = mainSong.substring(0, mainSong.length - hereSong.length)
             return beforeHereSong.startsWith(rest) && Regex("^$DASH_BETWEEN$").matches(beforeHereSong.substring(rest.length))
         }
+
+        /** Whether what's [said] after a dash, up to a bracket, a guest or another dash, is an edition's words, one for its sound among them. */
+        private fun isAnEdition(said: String): Boolean {
+            val words = said.replace(GUEST_BETWEEN, " ").split(AFTER_THE_NOTE, 2).first().lowercase().split(NO_WORD).filter(String::isNotEmpty)
+            return words.any(SOUND::containsMatchIn) && words.all { word -> word in EDITION_WORDS || word.startsWith("remaster") || word.all(Char::isDigit) }
+        }
+
+        private val GUEST_BETWEEN = Regex("""[(\[]\s*(?:ft|feat|featuring)\b[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
+        private val AFTER_THE_NOTE = Regex("""[(\[]|\s[-–—]\s|\s(?:ft|feat|featuring)\b""", RegexOption.IGNORE_CASE)
+        private val NO_WORD = Regex("""[^\p{L}\p{N}]+""")
+        private val SOUND = Regex("""\b(?:mono|stereo|remaster)""", RegexOption.IGNORE_CASE)
+        private val EDITION_WORDS = setOf("mono", "stereo", "mix", "version", "original", "album", "single", "edit", "audio", "live", "acoustic", "demo", "hq", "hd")
 
         private const val DASH_BETWEEN = """[\s\p{Z}]*[-–—][\s\p{Z}]*"""
 

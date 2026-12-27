@@ -739,7 +739,8 @@ internal object SongNames {
     /**
      * [candidate] is the recording [title] names, also when it says what version that is other
      * than in its name: "Song (Remix)" is "Song (2022 Remix)", or "Song" on the album "NEVER
-     * ENDING SUMMER REMIX". The original "Song", on an album that doesn't say so, is another.
+     * ENDING SUMMER REMIX". The original "Song", on an album that doesn't say so, is another, and
+     * so is "Song (Remix) [Sped Up]".
      */
     fun sameVersion(title: String, candidate: String, album: String = ""): Boolean {
         if (same(title, candidate)) return true
@@ -747,7 +748,7 @@ internal object SongNames {
         val bare = bareTitle(named)
         val song = withoutEditionTag(candidate)
         val bareSong = bareTitle(song)
-        if (bare == named || !sameName(bare, bareSong)) return false
+        if (bare == named || !sameName(bare, bareSong) || !Takes.sounds(title).containsAll(Takes.sounds(candidate))) return false
         // What the tags say, "(Remix)", has to be said there too, in the notes: "Live Forever" isn't "Live Forever (Live)".
         val version = versionWords(named.removePrefix(bare))
         val said = listOf(candidate.trim().removePrefix(bareSong), album).flatMap { spelledOut(it) + Takes.labelsInEnglish(it).filterNotNull() }

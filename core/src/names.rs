@@ -280,6 +280,12 @@ mod tests {
             ("Song (映画版)", "Song", "Hits (Live)", false),
             ("Song (ライブ) (映画版)", "Song (Live)", "", false),
             ("Song (ライブ Remix)", "Song (ライブ)", "", false),
+            // Nor one whose sound was changed.
+            ("Song (Acoustic)", "Song (Acoustic) [Sped Up]", "", false),
+            ("Song (Remix)", "Song (2022 Remix) - Slowed + Reverb", "", false),
+            ("Song (Acoustic) [Sped Up]", "Song (Acoustic) - Sped Up", "", true),
+            ("Song (Acoustic) [Sped Up]", "Song (Acoustic)", "", false),
+            ("Song (Acoustic)", "Song (Acoustic) [feat. Speed]", "", true),
         ] {
             assert_eq!(same_version(title, candidate, album), is_it, "{title} is {candidate} on {album}");
         }

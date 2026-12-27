@@ -5,7 +5,7 @@ use crate::Song;
 use crate::notes::{LIVE_WORDS, VERSION_MARKS, VERSION_WORDS, live_marks_anywhere, word_list};
 use crate::pattern::{Pattern, caseless};
 use crate::phone;
-use crate::takes::labels_in_english;
+use crate::takes::{labels_in_english, sounds};
 use crate::text::{is_blank, normalize, trim};
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -90,7 +90,7 @@ pub fn same_but_kanji(one: &str, other: &str) -> bool {
 
 /// Whether `candidate` is the recording `title` names, also when it says what version that is other than in its name: "Song
 /// (Remix)" is "Song (2022 Remix)", or "Song" on the album "NEVER ENDING SUMMER REMIX". The original "Song", on an album that
-/// doesn't say so, is another.
+/// doesn't say so, is another, and so is "Song (Remix) [Sped Up]".
 #[must_use]
 pub fn same_version(title: &str, candidate: &str, album: &str) -> bool {
     if same(title, candidate) {
@@ -101,7 +101,7 @@ pub fn same_version(title: &str, candidate: &str, album: &str) -> bool {
     let bare = bare_title(named);
     let song = without_edition_tag(candidate);
     let bare_song = bare_title(&song);
-    if bare == named || !same_name(&bare, &bare_song) {
+    if bare == named || !same_name(&bare, &bare_song) || !sounds(candidate).is_subset(&sounds(title)) {
         return false;
     }
     // What the tags say, "(Remix)", has to be said there too, in the notes: "Live Forever" isn't "Live Forever (Live)".

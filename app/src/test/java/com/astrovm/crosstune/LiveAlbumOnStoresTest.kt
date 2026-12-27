@@ -514,7 +514,7 @@ class LiveAlbumOnStoresTest {
     /** Labels sell a song's sped-up and slowed copies next to it, a remix's and an acoustic take's too. */
     @Test
     fun aChangedCopyOfAVersionIsAnother() {
-        for (title in listOf("Song (Acoustic)", "Song (Dance Remix)", "Song (Live)")) {
+        for (title in listOf("Song", "Song (Acoustic)", "Song (Dance Remix)", "Song (Live)")) {
             val link = MusicMetadata(title, "Band")
             for (copy in listOf("[Sped Up]", "- Slowed + Reverb", "(Speed Up Ver.)", "(Nightcore)", "(8D Audio)")) {
                 val changed = Kept(1, "$title $copy")
@@ -531,6 +531,24 @@ class LiveAlbumOnStoresTest {
         val concert = MusicMetadata("Song (MTV Unplugged) - Sped Up", "Band", album = "Hits (MTV Unplugged)")
         assertEquals(everywhere(null), opened(concert, Kept(1, "Song (MTV Unplugged)", concert.album)))
         assertEquals(everywhere(1), opened(concert, Kept(1, "Song (MTV Unplugged) [Sped Up]", concert.album)))
+    }
+
+    /** A concert's acoustic take can have its own copy with no singer, and each says so in a tag of its own. */
+    @Test
+    fun aVersionOfALiveVersionIsAnother() {
+        for ((title, name) in listOf(
+            "Song (Live) (Acoustic)" to "Song (Live) (Acoustic) [Instrumental]", "Song (Live) (Acoustic)" to "Song (Acoustic) (Instrumental)",
+            "Song (Live) (Remix)" to "Song (Live) (Remix) (Karaoke)", "Song (Live)" to "Song (Live) (Off Vocal)", "Song (ライブ)" to "Song (Live) (인스트)"
+        )) for (album in listOf("Hits", "Hits (Live)")) {
+            val link = MusicMetadata(title, "Band")
+            assertEquals("$title: $name", everywhere(null), opened(link, Kept(1, name, album)))
+            assertEquals("$title: $name", everywhere(2), opened(link, Kept(1, name, album), Kept(2, title, album)))
+        }
+        // What it says of itself, in one tag or in two, is no other.
+        for ((title, name) in listOf(
+            "Song (Live Acoustic)" to "Song (Live) (Acoustic)", "Song (Live) (Acoustic)" to "Song (Live) (Acoustic) [Unplugged]",
+            "Song (Live) (Off Vocal)" to "Song (Live) (Off Vocal) [Instrumental]"
+        )) assertEquals("$title: $name", everywhere(1), opened(MusicMetadata(title, "Band"), Kept(1, name)))
     }
 
     /** They're for the piano in the first place, whichever album they're on. */

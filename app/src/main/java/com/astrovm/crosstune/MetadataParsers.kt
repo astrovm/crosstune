@@ -209,7 +209,7 @@ internal object MetadataParsers {
     private val EDITION_NOTES = setOf(
         "mono", "stereo", "mix", "mixes", "mixdown", "version", "ver", "original", "album", "single", "edit", "master", "mastered",
         "recording", "take", "promo", "lp", "ep", "digital", "audio", "sound", "true", "full", "in", "high", "quality", "hq", "hd",
-        "uk", "us", "long", "short", "extended", "early", "alternate", "enhanced", "inch", "rpm", "live", "en", "ao", "vivo",
+        "uk", "us", "short", "extended", "early", "alternate", "enhanced", "inch", "rpm", "live", "en", "ao", "vivo",
         "directo", "concert", "concierto", "acoustic", "acustico", "acustica", "acoustique", "unplugged", "instrumental", "demo"
     )
 
@@ -764,7 +764,8 @@ internal object MetadataParsers {
     private fun isAnEdition(text: String): Boolean? {
         val note = SongNames.withoutFeaturing(text).takeWhile { it !in TitleDelimiters.tagOpens }
         val first = SPACED_DASHES.fold(note) { cut, dash -> cut.substringBefore(dash) }
-        val words = SongNames.words(first)
+        // In every script, as "アイドル Stereo" is no edition either.
+        val words = SongNames.writtenWords(first)
         val remastered = words.any { it.startsWith("remaster") }
         val saysItsSound = "mono" in words || "stereo" in words
         return if (words.all { it in EDITION_NOTES || it.startsWith("remaster") || it.all(Char::isDigit) }) {

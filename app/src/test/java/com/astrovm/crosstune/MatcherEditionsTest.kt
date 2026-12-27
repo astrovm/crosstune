@@ -463,6 +463,10 @@ class MatcherEditionsTest {
             Triple("Song", "Band - Song (Part 1 & 2 & 4)", false),
             Triple("Song", "Band - Song (Part 1-3, 5)", false),
             Triple("Song", "Band - Song (Part 1-3 & 3)", false),
+            Triple("Song", "Band - Song (Parts 1, 2, and 3 of 4)", false),
+            Triple("Song", "Band - Song (Parts 1, 2, and 4)", false),
+            Triple("Song", "Band - Song (Parts 1, 2, and 3)", true),
+            Triple("Song", "Band - Song (Parts 1, 2, & 3 of 3)", true),
             Triple("Song", "Band - Song (Pt. 1-3 & 4)", true),
             Triple("Song", "Band - Song (Pt. 1 & 2-5)", true),
             // What's said of one part.
@@ -520,6 +524,21 @@ class MatcherEditionsTest {
             val link = MusicMetadata("Song ($note)", "Band", lengthMs = 339_000)
             assertEquals(note, "live0000000", opens(link, listOf(studio, live), emptyList(), ""))
             assertEquals(note, null, opens(link, listOf(studio), emptyList(), ""))
+        }
+    }
+
+    /** Nor when it's all that's found, by a song's row or a video's. */
+    @Test
+    fun aChangedCopyOfAVersionIsNotIt() {
+        for (title in listOf("Song", "Song (Acoustic)", "Song (Live)")) for (copy in listOf("[Sped Up]", "- Slowed + Reverb", "(8D Audio)", "- Nightcore")) {
+            for (lengthMs in listOf(null, 240_000L)) {
+                val link = MusicMetadata(title, "Band", lengthMs = lengthMs)
+                val changed = row("$title $copy", "Band • Hits • 4:00", "changed0000")
+                assertEquals("$title $copy, $lengthMs", null, opens(link, listOf(changed), emptyList(), ""))
+                assertEquals("$title $copy, $lengthMs", null, opens(link, emptyList(), listOf(row("Band - $title $copy", "Band • 1M views • 4:00", "changed0000")), ""))
+                assertEquals("$title $copy, $lengthMs", "own00000000", opens(link, listOf(changed, row(title, "Band • Hits • 4:00", "own00000000")), emptyList(), ""))
+                assertEquals("$title $copy, $lengthMs", "changed0000", opens(link.copy(title = "$title $copy"), listOf(changed), emptyList(), ""))
+            }
         }
     }
 

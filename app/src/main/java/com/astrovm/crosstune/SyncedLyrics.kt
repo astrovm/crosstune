@@ -79,13 +79,12 @@ internal object SyncedLyrics {
         !isSitesAd(line) && withoutPerformanceNotes(line).let { it.isNotBlank() && !isMusicMark(it) }
 
     /**
-     * When the last of [lines] that's sung is, or its last word where they're timed too. A note on how it's sung that ends a sheet, "(x2)",
-     * is no line of it, nor is a site's ad. Null when nothing is.
+     * When the last of [lines] that's sung is, or the last word where they're timed too, which can be of a line that another starts
+     * over. A note on how it's sung that ends a sheet, "(x2)", is no line of it, nor is a site's ad. Null when nothing is.
      */
-    fun lastSungMs(lines: List<LyricLine>): Long? {
-        val line = lines.asReversed().firstNotNullOfOrNull { if (it.heard && isSungLine(it.text)) withoutPerformanceNotes(it) else null } ?: return null
-        return maxOf(line.timeMs, line.words.lastOrNull { isSungLine(it.text) }?.timeMs ?: 0)
-    }
+    fun lastSungMs(lines: List<LyricLine>): Long? =
+        lines.mapNotNull { if (it.heard && isSungLine(it.text)) withoutPerformanceNotes(it) else null }
+            .map { line -> maxOf(line.timeMs, line.words.lastOrNull { isSungLine(it.text) }?.timeMs ?: 0) }.maxOrNull()
 
     /** Whether [words] are a song's: more than ads and notes, and no more than one could have. */
     fun couldBeSung(words: String): Boolean =

@@ -1494,6 +1494,9 @@ internal class LyricsFinder(
         fun acceptsNetEase(answer: Lyrics, timedApart: (Lyrics.Found, Lyrics.Found) -> Boolean): Boolean =
             accepts(answer, timedApart) && (firstFound || timing(answer) > 0)
 
+        /** What LRCLIB has under the song's [own] name is its first answer, and may be bettered as one, when it has none under the other. */
+        fun after(own: Lyrics?): UnderNameCheck? = if (own is Lyrics.Found && !firstFound) of(own, metadata) else this
+
         companion object {
             fun of(first: Lyrics, metadata: MusicMetadata): UnderNameCheck? {
                 val romanized = (first as? Lyrics.Found)?.let { romanizedScript(it.words) }
@@ -1514,16 +1517,18 @@ internal class LyricsFinder(
         own: MusicMetadata?,
         lengthMs: Long?,
         timeoutMs: Long,
-        check: UnderNameCheck,
+        given: UnderNameCheck,
         answers: MutableList<Lyrics>
     ): Lyrics? {
+        val ownAnswer = own?.let { fromLrclib(it, timeoutMs) }
+        val check = given.after(ownAnswer) ?: return ownAnswer
         fun judged(answer: Lyrics, netEase: Boolean = false): Lyrics? {
             answers += answer
             val ok = if (netEase) check.acceptsNetEase(answer, ::timedApart) else check.accepts(answer, ::timedApart)
             return if (ok) answer else null
         }
         suspend fun tried(answer: Lyrics, netEase: Boolean = false): Lyrics? = judged(answer.seen(), netEase)
-        own?.let { judged(fromLrclib(it, timeoutMs)) }?.let { return it }
+        ownAnswer?.let { judged(it) }?.let { return it }
         // Under its own names the artist may still be credited as the music app names them, as
         // "I Re'in For Re'in" is, rather than "アイリーン・フォーリーン".
         tried(fromNetEase(own ?: metadata, lengthMs, timeoutMs, alsoBy = metadata.artist), netEase = true)?.let { return it }

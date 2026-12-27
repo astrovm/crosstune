@@ -83,7 +83,7 @@ pub(crate) fn song(title: &str, musicians: &[String], composer: Option<&str>) ->
 }
 
 fn could_name(name: &str) -> bool {
-    name.encode_utf16().count() <= MOST_OF_A_NAME
+    name.encode_utf16().nth(MOST_OF_A_NAME).is_none()
 }
 
 /// Who a title's credit names, by surname and the names or initials before it: "Davis, M" is one, "Taylor Swift, Jack Antonoff"

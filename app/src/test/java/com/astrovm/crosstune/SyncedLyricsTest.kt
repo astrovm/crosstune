@@ -342,7 +342,10 @@ class SyncedLyricsTest {
             "[03:10.00]<03:10.00>Last <03:35.00>(x2)" to 190_000L,
             "[03:10.00]<03:10.00>Last <03:35.00>(repeat <03:36.00>2 times)" to 190_000L,
             "[03:10.00]<03:10.00>Last <03:35.00>♪" to 190_000L,
-            "[03:10.00]<03:09.00>Last" to 190_000L
+            "[03:10.00]<03:09.00>Last" to 190_000L,
+            // The next line can start while the last word of the one before is still to come.
+            "[03:00.00]<03:00.00>Held <03:25.00>long\n[03:10.00]<03:10.00>Over <03:11.00>it" to 205_000L,
+            "[03:00.00]<03:00.00>Held <03:25.00>(x2)\n[03:10.00]Over it" to 190_000L
         )) assertEquals(sheet, ms, last(sheet))
         assertEquals(5L, SyncedLyrics.lastSungMs(listOf(LyricLine(5, "Sung"), LyricLine(LyricLine.UNMATCHED_CUE, "Not placed"))))
         assertEquals(null, SyncedLyrics.lastSungMs(listOf(LyricLine(5, "(x2)"))))

@@ -32,11 +32,13 @@ class MetadataParsersTest {
             Triple("Band - Stereo Love - Radio Edit", "Stereo Love - Radio Edit", "Band"),
             Triple("Band - Remastered - Song", "Remastered - Song", "Band"),
             Triple("Band - Live Forever Remastered", "Live Forever Remastered", "Band"),
+            Triple("Band - Long Live Remastered", "Long Live Remastered", "Band"),
+            Triple("Band - アイドル Stereo", "アイドル Stereo", "Band"),
         )) assertEquals(title, MusicMetadata(song, artist), MetadataParsers.youtubeVideo(title, "Label"))
         for (title in listOf(
             "Song - 2009 Stereo Mix", "Song - Mono", "Song - Mono (Film OST)", "Song - Mono ft. Guest", "Song - Digital Stereo Remaster Deluxe",
             "Song - Remastered Tonight", "Song - En Vivo Remasterizado 2020", "Song - Live Remastered", "Song ft. Guest - Live - Mono",
-            "Song - Remastered 2011 - Radio Edit"
+            "Song - Long Version Remastered", "Song - Remastered 2011 - Radio Edit"
         )) assertEquals(title, MusicMetadata(title, "Band"), MetadataParsers.youtubeVideo(title, "Band"))
     }
 

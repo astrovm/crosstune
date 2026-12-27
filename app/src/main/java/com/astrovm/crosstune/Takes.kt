@@ -262,11 +262,11 @@ internal object Takes {
      * As [saysAnotherVersionBesidesLive], with live written in Japanese or Korean as live too: "偽の歌 (ライブ)" is no other
      * version. Nor are the words that say how or where a live take was played: "(Live ver.)", "(En Vivo)", "[MTV Unplugged]",
      * "(Acústico MTV)", "(Live) - 2023 Mix", "(Live Session)", "(Live at Wembley, World Tour 2019)". Another cut like
-     * "(Short ver.)", "(TV ver.)", "(Movie ver.)" or "(TV Size)", or another arrangement like remix, cover, karaoke,
-     * instrumental, piano or standalone acoustic, still is.
+     * "(Short ver.)", "(TV ver.)", "(Movie ver.)" or "(TV Size)", one with no singer like "(Off Vocal)", or another arrangement
+     * like remix, cover, karaoke, piano or standalone acoustic, still is.
      */
     fun saysAnotherVersionThanLive(title: String): Boolean {
-        if (Take.SHORT in takesInTags(title)) return true
+        if (takesInTags(title).any { it == Take.SHORT || it == Take.INSTRUMENTAL }) return true
         val words = SongNames.writtenWords(SongNames.narrow(title)).flatMap(::scriptRuns)
         val excused = buildString {
             append(LIVE_PRESENTATION_WORDS)

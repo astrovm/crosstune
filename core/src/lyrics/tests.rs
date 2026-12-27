@@ -758,6 +758,65 @@ fn words_sung_past_the_recordings_end_give_way_to_ones_that_fit() {
 }
 
 #[test]
+fn words_under_the_songs_own_name_are_bettered_as_any_others() {
+    let timed = |ms: u64| {
+        let (minutes, seconds) = (ms / 60_000, ms / 1_000 % 60);
+        format!("[00:30.00]夜の川を渡る\n[{minutes:02}:{seconds:02}.00]灯りがひとつ")
+    };
+    // What LRCLIB has under the name the song has at home, how long its recording is, and whether NetEase's copy is better.
+    for (seconds, plain, synced, gives_way) in [
+        (200, "", timed(180_000), false),
+        (260, "", timed(240_000), true),
+        (200, "夜の川を渡る\n灯りがひとつ", String::new(), true),
+        (200, "", "[00:30.00]kimi no koe ga kikoeru\n[03:00.00]boku wa zutto matte iru yo".to_string(), true),
+    ] {
+        for has_netease in [true, false] {
+            let at_home = json!([{"trackName": "初恋", "artistName": "三田 寛子", "duration": seconds, "plainLyrics": plain, "syncedLyrics": synced}]);
+            let on_netease =
+                json!({"id": 1, "name": "Hatsukoi", "duration": 200_000, "artists": [{"name": "Hiroko Mita"}], "album": {"name": "Album"}});
+            let songs = if has_netease { json!([on_netease]) } else { json!([]) };
+            let web = web_with([
+                ("itunes.apple.com/search", json!({"results": [{"trackId": 42, "trackName": "Hatsukoi", "artistName": "三田 寛子"}]})),
+                ("itunes.apple.com/lookup", json!({"results": [{"trackName": "初恋", "artistName": "三田 寛子"}]})),
+                ("lrclib track_name=%E5%88%9D%E6%81%8B", at_home),
+                ("music.163.com/api/search", json!({"result": {"songs": songs}})),
+                ("music.163.com/api/song/lyric id=1&", json!({"lrc": {"lyric": timed(181_000)}})),
+            ]);
+            let looked = web.run(finder(&web).lyrics_of(&Song { length_ms: Some(200_000), ..Song::new("Hatsukoi", "Hiroko Mita") }));
+            let source = if has_netease && gives_way { "netease" } else { "lrclib" };
+            assert_eq!(
+                found(&looked).map(|found| found.source.clone()),
+                Some(Some(source.to_string())),
+                "{seconds} {plain} {synced} {has_netease}"
+            );
+        }
+    }
+}
+
+#[test]
+fn untimed_words_give_way_to_ones_timed_under_the_songs_own_name() {
+    let words = "夜の川を渡る\n灯りがひとつ";
+    let as_played = json!([{"trackName": "Hatsukoi", "artistName": "Hiroko Mita", "duration": 200, "plainLyrics": words}]);
+    let latin = "[00:30.00]kimi no koe ga kikoeru\n[03:00.00]boku wa zutto matte iru yo";
+    let at_home = json!([{"trackName": "初恋", "artistName": "三田 寛子", "duration": 200, "syncedLyrics": latin}]);
+    let on_netease =
+        json!({"id": 1, "name": "Hatsukoi", "duration": 200_000, "artists": [{"name": "Hiroko Mita"}], "album": {"name": "Album"}});
+    let web = web_with([
+        ("itunes.apple.com/search", json!({"results": [{"trackId": 42, "trackName": "Hatsukoi", "artistName": "三田 寛子"}]})),
+        ("itunes.apple.com/lookup", json!({"results": [{"trackName": "初恋", "artistName": "三田 寛子"}]})),
+        ("lrclib track_name=Hatsukoi", as_played),
+        ("lrclib track_name=%E5%88%9D%E6%81%8B", at_home),
+        ("music.163.com/api/search", json!({"result": {"songs": [on_netease]}})),
+        ("music.163.com/api/song/lyric id=1&", json!({"lrc": {"lyric": "[00:30.00]夜の川を渡る\n[03:01.00]灯りがひとつ"}})),
+    ]);
+    let looked = web.run(finder(&web).lyrics_of(&Song { length_ms: Some(200_000), ..Song::new("Hatsukoi", "Hiroko Mita") }));
+    assert_eq!(
+        found(&looked).map(|found| (found.source.as_deref(), found.words.as_str())),
+        Some((Some("lrclib"), "kimi no koe ga kikoeru\nboku wa zutto matte iru yo"))
+    );
+}
+
+#[test]
 fn a_note_on_how_its_sung_is_no_words() {
     for (plain, timed) in [("(x2)", ""), ("♪", ""), ("♪♪\n♫ Music ♫", ""), ("", "[00:01.00]♪\n[00:09.00]♫"), ("", "[00:01.00](x2)")]
     {

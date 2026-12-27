@@ -256,13 +256,15 @@ pub(super) fn independent(copies: Vec<Vec<Line>>) -> Vec<Vec<Line>> {
     copies.into_iter().filter(|lines| seen.insert(sung_at(lines))).collect()
 }
 
-/// When the last of `lines` that's sung is, or its last word where they're timed too. A note on how it's sung that ends a sheet, "(x2)",
-/// is no line of it, nor is a site's ad. None when nothing is.
+/// When the last of `lines` that's sung is, or the last word where they're timed too, which can be of a line that another starts
+/// over. A note on how it's sung that ends a sheet, "(x2)", is no line of it, nor is a site's ad. None when nothing is.
 fn last_sung_ms(lines: &[Line]) -> Option<i64> {
     let is_heard = |line: &&Line| line.is_timed() && is_sung(&line.text);
-    let line = lines.iter().rev().filter(is_heard).find_map(|line| without_notes(line.clone()))?;
-    let word = line.words.iter().rfind(|word| is_sung(&word.text));
-    Some(word.map_or(line.ms, |word| word.ms.max(line.ms)))
+    let last_of = |line: Line| {
+        let word = line.words.iter().rfind(|word| is_sung(&word.text));
+        word.map_or(line.ms, |word| word.ms.max(line.ms))
+    };
+    lines.iter().filter(is_heard).filter_map(|line| without_notes(line.clone())).map(last_of).max()
 }
 
 /// Whether all that's sung of `lines` is in a recording this long, or there's no telling.
@@ -321,6 +323,9 @@ mod tests {
             ("[03:10.00]<03:10.00>Last <03:35.00>(repeat <03:36.00>2 times)", 190_000),
             ("[03:10.00]<03:10.00>Last <03:35.00>♪", 190_000),
             ("[03:10.00]<03:09.00>Last", 190_000),
+            // The next line can start while the last word of the one before is still to come.
+            ("[03:00.00]<03:00.00>Held <03:25.00>long\n[03:10.00]<03:10.00>Over <03:11.00>it", 205_000),
+            ("[03:00.00]<03:00.00>Held <03:25.00>(x2)\n[03:10.00]Over it", 190_000),
         ] {
             assert_eq!(last(sheet), Some(ms), "{sheet}");
         }

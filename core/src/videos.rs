@@ -3,7 +3,7 @@
 use crate::Song;
 use crate::labels;
 use crate::names;
-use crate::notes::word_list;
+use crate::notes::written_words;
 use crate::pattern::{Pattern, SPACES_START, caseless, pattern};
 use crate::players;
 use crate::text::delimiters::{Pairs, SPACED_DASHES, TAG, TAG_DASHES, VERSION};
@@ -21,7 +21,7 @@ const MUSIC_TAG_WORDS: &str = r"\b(?:official|oficial|officiel|offiziell\w*|uffi
 const MAX_FILE_TRACK_DIGITS: usize = 3;
 /// The words of an edition: "2009 Stereo Mix", "Original Mono Single Version", "En Vivo Remasterizado".
 const EDITION_NOTES: &str = "mono stereo mix mixes mixdown version ver original album single edit master mastered recording take promo lp ep digital \
-    audio sound true full in high quality hq hd uk us long short extended early alternate enhanced inch rpm live en ao vivo directo concert \
+    audio sound true full in high quality hq hd uk us short extended early alternate enhanced inch rpm live en ao vivo directo concert \
     concierto acoustic acustico acustica acoustique unplugged instrumental demo";
 
 /// The artist on the first line, and the song in the first 「」 or 『』 after them with something in it: "YOASOBI「アイドル」".
@@ -307,11 +307,11 @@ fn is_an_edition(text: &str) -> Option<bool> {
     let named = names::without_featuring(text);
     let note = named.split(|letter| TAG.opens.contains(&letter)).next().unwrap_or_default();
     let dash = SPACED_DASHES.iter().filter_map(|dash| note.find(dash)).min();
-    let words = word_list(&note[..dash.unwrap_or(note.len())]);
+    // In every script, as "アイドル Stereo" is no edition either.
+    let words = written_words(&note[..dash.unwrap_or(note.len())]);
     let is_remaster = |word: &String| word.starts_with("remaster");
-    let is_an_editions = |word: &String| {
-        is_remaster(word) || word.bytes().all(|digit| digit.is_ascii_digit()) || EDITION_NOTES.split_whitespace().any(|note| note == word)
-    };
+    let is_an_editions =
+        |word: &String| is_remaster(word) || word.chars().all(is_digit) || EDITION_NOTES.split_whitespace().any(|note| note == word);
     let is_remastered = words.iter().any(is_remaster);
     let says_its_sound = words.iter().any(|word| word == "mono" || word == "stereo");
     match words.iter().all(is_an_editions) {
@@ -431,11 +431,14 @@ mod tests {
             ("Song - Remastered Tonight", "Band", "Song - Remastered Tonight", "Band"),
             ("Song - En Vivo Remasterizado 2020", "Band", "Song - En Vivo Remasterizado 2020", "Band"),
             ("Song - Live Remastered", "Band", "Song - Live Remastered", "Band"),
+            ("Song - Long Version Remastered", "Band", "Song - Long Version Remastered", "Band"),
             ("Song ft. Guest - Live - Mono", "Band", "Song ft. Guest - Live - Mono", "Band"),
             ("Song - Remastered 2011 - Radio Edit", "Band", "Song - Remastered 2011 - Radio Edit", "Band"),
             ("Band - Remastered - Song", "Label", "Remastered - Song", "Band"),
             ("Band - Stereo Love - Radio Edit", "Label", "Stereo Love - Radio Edit", "Band"),
             ("Band - Live Forever Remastered", "Label", "Live Forever Remastered", "Band"),
+            ("Band - Long Live Remastered", "Label", "Long Live Remastered", "Band"),
+            ("Band - アイドル Stereo", "Label", "アイドル Stereo", "Band"),
             ("Luz - Ciro", "Ciro", "Luz", "Ciro"),
             ("07 - Song - Artist", "", "Artist", "Song"),
             ("Artist- Song", "", "Song", "Artist"),
