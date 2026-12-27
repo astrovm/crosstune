@@ -608,8 +608,8 @@ impl Crosstune {
         if let [.., Finding::Card(card), Finding::Words(sheet)] = self.shown.as_slice() {
             let playing = self.playing.as_ref().filter(|_| self.is_playing(card));
             let its = if playing.is_some() { place } else { card.heard };
-            // One that came without its length is as long as the player says.
-            let length_ms = playing.filter(|_| card.item.song.length_ms.is_none()).and_then(|playing| playing.session.duration_ms);
+            // It's as long as the player says, which has the recording that's heard.
+            let length_ms = playing.and_then(|playing| playing.session.duration_ms);
             sheet.update(cx, |sheet, cx| {
                 sheet.lasts(length_ms, cx);
                 sheet.follow(its, cx);

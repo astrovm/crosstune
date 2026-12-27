@@ -1373,7 +1373,7 @@ fn a_song_heard_with_no_place_is_not_the_one_the_player_has_paused(cx: &mut Test
 }
 
 #[gpui_kit::test]
-fn a_card_with_no_length_is_as_long_as_the_player_says(cx: &mut TestAppContext) {
+fn a_cards_words_are_as_long_as_the_player_says(cx: &mut TestAppContext) {
     let app = App::open("as-long", "", cx);
     let copy = |length: u32, says: &str| {
         format!(r#"{{"trackName":"Tune","artistName":"Singer","duration":{length},"syncedLyrics":"[00:10.00] {says}\n[00:20.00] More"}}"#)
@@ -1392,17 +1392,20 @@ fn a_card_with_no_length_is_as_long_as_the_player_says(cx: &mut TestAppContext) 
         app.look(cx);
         assert_eq!(app.line(0, cx), Some((says.to_string(), true)));
     }
-    // One that has its own length keeps its words, whatever the player rounds it to.
-    let known = Song { title: "Tune".to_string(), artist: "Singer".to_string(), length_ms: Some(200_000), ..Song::default() };
+    // So is one that came with its own length: the player has the recording that's heard.
+    app.web.answer(
+        "lrclib.net/api/search?track_name=Air",
+        200,
+        &copies(&[(Some(197), "Shorter"), (Some(204), "Longer")]).replace("Tune", "Air"),
+    );
+    let known = Song { title: "Air".to_string(), artist: "Singer".to_string(), length_ms: Some(200_000), ..Song::default() };
     app.app.update(cx, |this, cx| this.show_song(known, cx));
     app.settle(cx);
     app.click("words", cx);
-    app.desk.plays(vec![Session { duration_ms: Some(202_000), ..session(false) }]);
+    assert_eq!(app.line(0, cx).map(|(line, _)| line).as_deref(), Some("Shorter"));
+    app.desk.plays(vec![Session { title: "Air".to_string(), duration_ms: Some(202_500), ..session(false) }]);
     app.look(cx);
-    app.app.read_with(cx, |this, cx| {
-        let Some(Finding::Words(sheet)) = this.shown.last() else { panic!("no words") };
-        assert_eq!(sheet.read(cx).song.length_ms, Some(200_000));
-    });
+    assert_eq!(app.line(0, cx), Some(("Longer".to_string(), true)));
 }
 
 /// The words of a song nobody said the length of, a line at 10 seconds in what LRCLIB has for one of 200, with a player 12 seconds in.

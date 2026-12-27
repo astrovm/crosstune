@@ -165,8 +165,8 @@ impl Memory {
     }
 }
 
-/// [playing] with one of each two that Plasma's extension and the browser itself say of the same playback: the one
-/// with a link, and the extension's when both or neither have one.
+/// [playing] with one of each two that Plasma's extension and the browser itself say of the same playback: the one that says who
+/// plays it, then the one with a link, and the extension's when they say as much.
 fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
     let (extensions, others): (Vec<Playback>, Vec<Playback>) = playing
         .drain(..)
@@ -187,8 +187,11 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
             continue;
         };
         // Told by the song alone, it may be of another browser: one that plays isn't lost to one that doesn't.
-        let hides_what_plays = !is_there && own.session.playing && !plays;
-        if !hides_what_plays && (extension.session.url.is_some() || own.session.url.is_none()) {
+        let says = |Playback { session, .. }: &Playback| {
+            let is_heard = !is_there && session.playing;
+            (is_heard, !session.artist.is_empty(), session.url.is_some())
+        };
+        if says(&extension) >= says(own) {
             *own = extension;
         }
     }
@@ -976,6 +979,19 @@ pub mod tests {
             left(says(None, Some(7), None), says(None, Some(8), Some(7))),
             plasma
         );
+        // One that says whose song it is comes first.
+        let by = |artist, link, pid, speaks_for| {
+            move || browser("Song", artist, link, Some(pid), speaks_for)
+        };
+        assert_eq!(
+            left(by("Artist", None, 7, None), by("", PAGE, 8, Some(7))),
+            own
+        );
+        assert_eq!(
+            left(by("", PAGE, 7, None), by("Artist", None, 8, Some(7))),
+            plasma
+        );
+        assert_eq!(left(by("", PAGE, 7, None), by("", None, 8, Some(7))), own);
     }
 
     #[test]
@@ -1149,11 +1165,23 @@ pub mod tests {
     fn a_paused_browser_doesnt_hide_the_one_that_plays() {
         // In a sandbox, neither has the process Plasma speaks for.
         let at = |status: &'static str, pid, speaks_for: Option<i32>| {
-            let link = PAGE.filter(|_| speaks_for.is_some());
+            linked(
+                status,
+                pid,
+                speaks_for,
+                PAGE.filter(|_| speaks_for.is_some()),
+            )
+        };
+        fn linked(
+            status: &'static str,
+            pid: u32,
+            speaks_for: Option<i32>,
+            link: Option<&'static str>,
+        ) -> Option<Answer> {
             let said = browser("Song", "Artist", link, Some(pid), speaks_for);
             let player = with(said.player, [("PlaybackStatus", status.into())]);
             Some(Answer { player, ..said })
-        };
+        }
         let (firefox, chromium, plasma) = (
             "firefox.instance_1",
             "chromium.instance2",
@@ -1189,6 +1217,18 @@ pub mod tests {
         assert_eq!(alone(plays, paused), [firefox]);
         assert_eq!(alone(paused, plays), [plasma]);
         assert_eq!(alone(plays, plays), [plasma]);
+        // Nor with a link that the one that plays doesn't say.
+        for (own, theirs, left) in [
+            (paused, plays, plasma),
+            (plays, paused, firefox),
+            (plays, plays, firefox),
+        ] {
+            let answers = vec![
+                (firefox, linked(own, 7, None, PAGE)),
+                (plasma, linked(theirs, 9, Some(42), None)),
+            ];
+            assert_eq!(ids(answers), [left], "{own} {theirs}");
+        }
         // The browser it speaks for may say it a moment later.
         let own = |own| {
             ids(vec![
