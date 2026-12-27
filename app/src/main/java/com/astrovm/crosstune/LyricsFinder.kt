@@ -980,9 +980,9 @@ internal class LyricsFinder(
         val byWord = async { (fromNetEase(metadata, null, timeoutMs).seen() as? Lyrics.Found)?.takeIf { timing(it) == WORD_TIMED } }
         val elsewhere = async { anywhere(metadata, timeoutMs, recording = tie) }
         val own = official.await()
-        // Other copies cannot improve this recording's own times, unless they go on past its end. Only
-        // capitalized words need their case evidence before those copies are cancelled.
-        if (own != null && RecordingKey.youTubeId(metadata) != null && timing(own) >= WELL_TIMED && fits(own, metadata)) {
+        // Other copies cannot improve this recording's own times. Only capitalized words need
+        // their case evidence before those copies are cancelled.
+        if (own != null && isTimedForThisVideo(own, metadata)) {
             finishCaseEvidence(own, timeoutMs, { elsewhere.await(); byWord.await() }) { byWord.cancel(); elsewhere.cancel() }
             return@coroutineScope Best(own, own = true)
         }
@@ -993,6 +993,10 @@ internal class LyricsFinder(
         if (found is Lyrics.Found && fits(found, metadata) && !fits(word, metadata)) return@coroutineScope Best(found)
         Best(if (found is Lyrics.Found) rushedTimedAs(word, found) else word)
     }
+
+    /** Whether [own] has the times of the very recording that plays, and doesn't go on past its end. */
+    private fun isTimedForThisVideo(own: Lyrics.Found, metadata: MusicMetadata): Boolean =
+        RecordingKey.youTubeId(metadata) != null && timing(own) >= WELL_TIMED && fits(own, metadata)
 
     private suspend fun finishCaseEvidence(
         own: Lyrics.Found, timeoutMs: Long, awaitCopies: suspend () -> Unit, cancelCopies: () -> Unit
