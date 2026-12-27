@@ -33,16 +33,17 @@ async function onNavigation(details: chrome.webNavigation.WebNavigationBaseCallb
   const seen = lastSeen.get(tabId);
   lastSeen.set(tabId, { url, at: details.timeStamp });
   if (seen !== undefined && seen.url === url && details.timeStamp - seen.at < SAME_NAVIGATION_MS) return;
-  if (sentFrom.get(tabId) === url) {
-    sentFrom.delete(tabId);
-    return;
-  }
-  const settings = await loadSettings();
-  if (!settings.enabled) return;
+  // Wherever a tab goes next, nothing still looked for its last link is for it.
   const mine = ++counter;
   latest.set(tabId, mine);
 
   try {
+    if (sentFrom.get(tabId) === url) {
+      sentFrom.delete(tabId);
+      return;
+    }
+    const settings = await loadSettings();
+    if (!settings.enabled) return;
     const core = await theCore();
     const destination = await core.redirect(url, offered(settings.service), DEADLINE_MS);
     if (destination === undefined || latest.get(tabId) !== mine) return;

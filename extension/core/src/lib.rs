@@ -7,7 +7,7 @@ use crosstune_core::finder::{Device, Finder};
 use crosstune_core::languages::target_for;
 use crosstune_core::latin::is_korean;
 use crosstune_core::links::{link_for, service_for};
-use crosstune_core::lyrics::{self, Clock, Found, Lyrics, is_same_length, is_same_recording};
+use crosstune_core::lyrics::{Clock, Found, Lyrics, is_same_length, is_same_recording};
 use crosstune_core::matcher;
 use crosstune_core::players::page_song;
 use crosstune_core::services::{ItemType, Service};

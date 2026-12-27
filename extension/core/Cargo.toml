@@ -21,6 +21,9 @@ js-sys = "0.3.108"
 wasm-bindgen = "=0.2.131"
 wasm-bindgen-futures = "0.4.81"
 
+[lints.rust]
+warnings = "deny"
+
 [lints.clippy]
 all = { level = "deny", priority = -1 }
 unwrap_used = "deny"

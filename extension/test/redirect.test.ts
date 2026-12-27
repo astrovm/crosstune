@@ -14,7 +14,7 @@ test("a link goes where the settings say, once, and never against whoever browse
   const track = { id: 1, title: "Song", artist: { name: "Band" }, duration: 200, isrc: "QZ0000000001" };
   const known = web(t, {
     "https://api.deezer.com/track/1": track,
-    "https://api.deezer.com/track/2": () => slow,
+    "https://api.deezer.com/track/2": async () => (await slow).clone(),
     "https://api.tidal.com/v1/tracks?isrc=": { items: [{ id: 9, title: "Song", artists: [{ name: "Band" }], duration: 200 }] },
     "https://music.youtube.com/youtubei/v1/next": {
       currentVideoEndpoint: { watchEndpoint: { watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType: "MUSIC_VIDEO_TYPE_ATV" } } } },
@@ -100,7 +100,15 @@ test("a link goes where the settings say, once, and never against whoever browse
   opens("https://www.deezer.com/track/2", { tabId: 8 });
   opens(SONG, { tabId: 8 });
   await goes(FOUND);
+  // Going Back while a link is looked for stays too.
+  opens(SONG, { tabId: 11 });
+  await goes(FOUND);
+  opens("https://www.deezer.com/track/2", { tabId: 11 });
+  opens(SONG, { tabId: 11 });
+  // Only a tab still at the link goes where it says.
+  opens("https://www.deezer.com/track/2", { tabId: 12 });
   answer(Response.json({ ...track, id: 2 }));
-  await goes();
+  await goes(FOUND);
+  assert.equal(tabs[12], FOUND);
   assert.ok(known.asked.length > 0);
 });
