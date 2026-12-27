@@ -206,6 +206,11 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
             left.itself = Some(Box::new(left.clone()));
             left.url = left.url.take().or(other.url);
             left.duration_ms = left.duration_ms.or(other.duration_ms);
+            // Where it is goes with how fast it plays: the lines follow both.
+            if left.position_ms.is_none() && other.position_ms.is_some() {
+                left.position_ms = other.position_ms;
+                left.speed = other.speed.or(left.speed);
+            }
             for (left, other) in [
                 (&mut left.artist, other.artist),
                 (&mut left.album, other.album),
@@ -1302,6 +1307,62 @@ pub mod tests {
                 tab(song, PAGE, true, "Paused", theirs),
             );
             assert_eq!(one.url.as_deref(), link, "{own:?} {theirs:?}");
+        }
+    }
+
+    #[test]
+    fn one_that_does_not_say_where_the_song_is_leaves_it_as_the_other_says_it() {
+        let at = |link, by_plasma, has_place, speed: Option<f64>| {
+            let mut tab = tab(
+                ("Home", "Artist"),
+                link,
+                by_plasma,
+                "Playing",
+                (true, has_place),
+            );
+            tab.player.remove("Rate");
+            if let Some(speed) = speed {
+                tab.player = with(tab.player, [("Rate", speed.into())]);
+            }
+            tab
+        };
+        for (own, theirs, place) in [
+            (
+                at(None, false, true, Some(1.5)),
+                at(PAGE, true, false, Some(1.0)),
+                (Some(12_345), Some(1.5)),
+            ),
+            (
+                at(PAGE, false, true, Some(1.5)),
+                at(PAGE, true, false, None),
+                (Some(12_345), Some(1.5)),
+            ),
+            (
+                at(PAGE, false, false, None),
+                at(None, true, true, Some(1.5)),
+                (Some(12_345), Some(1.5)),
+            ),
+            // One that says where it is but not how fast says nothing against what the other does.
+            (
+                at(None, false, true, None),
+                at(PAGE, true, false, Some(2.0)),
+                (Some(12_345), Some(2.0)),
+            ),
+            // What's shown as it says it stays so.
+            (
+                at(None, false, true, Some(1.5)),
+                at(PAGE, true, true, None),
+                (Some(12_345), None),
+            ),
+            (
+                at(None, false, false, Some(1.5)),
+                at(PAGE, true, false, None),
+                (None, None),
+            ),
+        ] {
+            let one = one_of(own, theirs);
+            assert_eq!((one.position_ms, one.speed), place);
+            assert_eq!(one.url.as_deref(), PAGE);
         }
     }
 
