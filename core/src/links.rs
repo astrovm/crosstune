@@ -126,35 +126,50 @@ fn is_number(id: &str) -> bool {
 /// What a text is a link to. One with more than one link, as a post sharing a song, is about the first that's music.
 #[must_use]
 pub fn parse(text: &str) -> Option<Input> {
-    // A bare ID is taken for a Spotify track's, the most commonly shared item, but only as the whole text: a line of a post can
-    // be a word as long.
-    let by_id = spotify(ItemType::Track, trim(text)).map(Input::Link);
-    by_id.or_else(|| text.split(['\n', '\r']).find_map(parse_line)).or_else(|| now_playing_song(text))
+    first_in(text).map(|(_, input)| input)
 }
 
-/// What a line of a text links to, by the first of its addresses that's music. One of Spotify's own, or one without its scheme, is
-/// a word of the line, or all of it.
-fn parse_line(line: &str) -> Option<Input> {
+/// The part of a text that makes it a link, and links to the same alone: an address, an ID, or a song Now Playing shares with
+/// its search. What's around it stays out of what one app hands to another.
+#[must_use]
+pub fn link_in(text: &str) -> Option<&str> {
+    first_in(text).map(|(part, _)| part)
+}
+
+fn first_in(text: &str) -> Option<(&str, Input)> {
+    // A bare ID is taken for a Spotify track's, the most commonly shared item, but only as the whole text: a line of a post can
+    // be a word as long.
+    let alone = trim(text);
+    let by_id = spotify(ItemType::Track, alone).map(|link| (alone, Input::Link(link)));
+    by_id.or_else(|| text.split(['\n', '\r']).find_map(first_in_line)).or_else(|| now_playing_song(text))
+}
+
+/// The first of a line's addresses that's music. One of Spotify's own, or one without its scheme, is a word of the line, or all of it.
+fn first_in_line(line: &str) -> Option<(&str, Input)> {
     let urls = URL.all_in(line);
     if urls.is_empty() {
         // With a blank in it, it's no address alone: what's written beside one is no part of it.
         let alone = Some(trim(line)).filter(|line| !line.contains(is_blank));
-        return alone.and_then(parse_address).or_else(|| parse_words(line));
+        return alone.and_then(link_at).or_else(|| first_in_words(line));
     }
     let mut from = 0;
     for url in urls {
         let words = &line[std::mem::replace(&mut from, url.end)..url.start];
-        if let Some(input) = parse_words(words).or_else(|| parse_address(line[url].trim_end_matches(URL_END))) {
-            return Some(input);
+        if let Some(found) = first_in_words(words).or_else(|| link_at(line[url].trim_end_matches(URL_END))) {
+            return Some(found);
         }
     }
-    parse_words(&line[from..])
+    first_in_words(&line[from..])
 }
 
-/// What the first of some words that's a link is to. Each is without what a sentence puts around it.
-fn parse_words(words: &str) -> Option<Input> {
+/// The first of some words that's a link, without what a sentence puts around it.
+fn first_in_words(words: &str) -> Option<(&str, Input)> {
     let around = |letter: char| URL_END.contains(&letter) || matches!(letter, '(' | '[' | '{' | '\'');
-    words.split(|letter| is_blank(letter) || QUOTES.contains(&letter)).find_map(|word| parse_address(word.trim_matches(around)))
+    words.split(|letter| is_blank(letter) || QUOTES.contains(&letter)).find_map(|word| link_at(word.trim_matches(around)))
+}
+
+fn link_at(value: &str) -> Option<(&str, Input)> {
+    parse_address(value).map(|input| (value, input))
 }
 
 /// What an address alone is a link to. With nothing around it, as a browser says where it goes, a quote in it is its own.
@@ -178,14 +193,16 @@ pub(crate) fn parse_address(value: &str) -> Option<Input> {
 /// A song as Now Playing shares it: the song in the phone's language, then a Google search for it. The search isn't encoded,
 /// only its spaces become "+", so it's compared as text. Any other search isn't a song. What an app shares beside it, as the
 /// search alone, comes on the lines before, where a link to music is the first of the text.
-fn now_playing_song(text: &str) -> Option<Input> {
+fn now_playing_song(text: &str) -> Option<(&str, Input)> {
     let (before, search) = text.rsplit_once(NOW_PLAYING_SEARCH)?;
-    let (song, search) = (trim(before).rsplit(is_line_break).next().map(trim)?, trim(search));
+    let before = before.trim_end_matches(is_blank);
+    let line = before.rsplit(is_line_break).next()?;
+    let (song, search, both) = (trim(line), trim(search), trim(&text[before.len() - line.len()..]));
     NOW_PLAYING.iter().find_map(|(shared, searched)| {
         let (title, artist) = said_as(shared, song)?;
         let asked = said(searched, title, artist)?.replace(' ', "+");
         let is_name = |name: &str| !name.chars().all(is_blank);
-        (is_name(title) && is_name(artist) && search == asked).then(|| song_by_name(&Song::new(title, artist), None))
+        (is_name(title) && is_name(artist) && search == asked).then(|| (both, song_by_name(&Song::new(title, artist), None)))
     })
 }
 
@@ -309,8 +326,10 @@ fn is_a_link(value: &str) -> bool {
         return true;
     }
     let host = value.split(['/', '?', '#', ':']).next().unwrap_or_default();
-    let has_domain = host.rsplit_once('.').is_some_and(|(_, last)| last.chars().count() >= 2);
-    has_domain && (value.len() > host.len() || service_of(host).is_some())
+    // A host can end in a dot, "example.com./news".
+    let name = host.strip_suffix('.').unwrap_or(host);
+    let has_domain = name.rsplit_once('.').is_some_and(|(_, last)| last.chars().count() >= 2);
+    has_domain && (value.len() > host.len() || service_of(name).is_some())
 }
 
 /// The item an address is of, on any service Crosstune reads.

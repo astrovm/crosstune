@@ -103,6 +103,28 @@ class ServiceApisTest {
     }
 
     @Test
+    fun aTidalListsSongKeepsWhatTellsItsRecording() {
+        fun read(rest: String) = ServiceApis.tidalTrack(JSONObject("""{"id":7,"title":"Song","artist":{"name":"Band"},$rest}"""))
+        val song = MusicMetadata("Song", "Band", url = "https://tidal.com/browse/track/7")
+        assertEquals(
+            song.copy(lengthMs = 215_000, album = "Hits (Live)", explicit = false, isrc = "GBARL9300135"),
+            read(""""isrc":" GBARL9300135 ","album":{"title":"Hits (Live)"},"explicit":false,"duration":215""")
+        )
+        assertEquals(song, read(""""isrc":"null","album":{"title":" "},"explicit":"no","duration":0"""))
+    }
+
+    @Test
+    fun aTidalPageGivesNoMoreSongsThanWereAskedOfIt() {
+        fake.handler = { request ->
+            val items = JSONArray((0 until 130).map { JSONObject().put("id", it).put("title", "Song $it") })
+            FakeSpotify.html(request, JSONObject().put("items", items).put("totalNumberOfItems", 200).toString())
+        }
+        val tracks = runBlocking { apis().tidalTracks(ItemType.PLAYLIST, "0f-uuid") }
+        assertEquals(200, tracks.size)
+        assertEquals("Song 99", tracks.last().title)
+    }
+
+    @Test
     fun aFullTidalPageEndsAtEitherTheReportedTotalOrTheAppsLimit() {
         fun fetch(total: Int, offsets: List<Int>, nameless: Set<Int> = emptySet()): List<MusicMetadata> {
             val asked = mutableListOf<Int>()

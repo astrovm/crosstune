@@ -13,7 +13,7 @@ use crosstune_core::Song;
 use crosstune_core::destination::{Missing, Opening, named};
 use crosstune_core::finder::{Device, Finder, Found as Item};
 use crosstune_core::languages::{TRANSLATED_INTO, target_for};
-use crosstune_core::links::parse;
+use crosstune_core::links::{self, parse};
 use crosstune_core::lyrics::{self, FirstLook, Lyrics};
 use crosstune_core::matcher::Waits;
 use crosstune_core::pages::Failure;
@@ -191,6 +191,12 @@ pub fn is_same_recording(one: &Song, other: &Song) -> bool {
 #[uniffi::export]
 pub fn song_played(title: &str, artist: &str) -> Option<Song> {
     session_song(title, artist).filter(|_| !names_no_song(title, artist))
+}
+
+/// The part of a text that links to something that can be found, and does alone too.
+#[uniffi::export]
+pub fn link_in(text: &str) -> Option<String> {
+    links::link_in(text).map(str::to_string)
 }
 
 /// Whether a text is a link to something that can be found, rather than a song's name.

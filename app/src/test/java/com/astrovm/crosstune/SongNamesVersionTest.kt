@@ -267,6 +267,9 @@ class SongNamesVersionTest {
     fun aTagThatAlsoNamesAnotherRecordingIsntJustAnEdition() {
         assertEquals("Hotel California", SongNames.withoutEditionTag("Hotel California (2013 Remaster)"))
         assertEquals("Hotel California (Live; 2013 Remaster)", SongNames.withoutEditionTag("Hotel California (Live; 2013 Remaster)"))
+        for (album in listOf("Hits (Instrumentals, Remastered)", "Hits (Demos 2024 Remaster)", "Hits (Remastered Acapellas)")) {
+            assertEquals(album, SongNames.withoutEditionTag(album))
+        }
         assertEquals("Song - Stereo MC's Remix", SongNames.withoutEditionTag("Song - Stereo MC's Remix"))
         assertEquals("Song - Acoustic Mono Demo", SongNames.withoutEditionTag("Song - Acoustic Mono Demo (feat. A)"))
         // Only the last part after a dash is a tag: the name before it stays.

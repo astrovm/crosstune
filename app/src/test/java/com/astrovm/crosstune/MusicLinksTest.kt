@@ -350,6 +350,10 @@ class MusicLinksTest {
             "music.youtube.com"
         ).forEach { assertTrue(it, MusicLinks.looksLikeALink(it)) }
 
+        // A host can end in a dot, which a sentence or a name can too.
+        for (text in listOf("example.com./private", "example.com.:443/a", "deezer.com.")) assertTrue(text, MusicLinks.looksLikeALink(text))
+        for (text in listOf("Mr.Big.", "S.O.S.", "S.O.S./a", "feat./a", "example.com.")) assertFalse(text, MusicLinks.looksLikeALink(text))
+
         // What made a link before still does: a scheme, a bare path, a bare id.
         listOf("spotify:track:11dFghVXANMlKmJXsNCbNl", "/track/11dFghVXANMlKmJXsNCbNl", "11dFghVXANMlKmJXsNCbNl")
             .forEach { assertTrue(it, MusicLinks.looksLikeALink(it)) }

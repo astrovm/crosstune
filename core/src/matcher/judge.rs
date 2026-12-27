@@ -167,7 +167,7 @@ impl Judge<'_> {
     pub(super) fn is_by_the_artist(&self, row: &Row) -> bool {
         let is_known = |name: &str| self.names.wanted.shares_lead(name, self.names.whole_credit.as_deref(), self.asked.length, row.length);
         let credit = row.artist();
-        let mut halves = credit.match_indices(is_blank).map(|(at, _)| credit.split_at(at));
+        let mut halves = credit.match_indices(is_blank).map(|(at, blank)| (&credit[..at], &credit[at + blank.len()..]));
         is_known(credit) || length(credit) <= MOST_LETTERS && halves.any(|(one, other)| is_known(one) && is_known(other))
     }
 
@@ -341,6 +341,16 @@ mod tests {
         // A longer one is no two names, and each space of it could part them. Its first does here.
         let long = |spaces: usize| format!("Band{}樂團", " ".repeat(spaces));
         assert!(is_it(&long(MOST_LETTERS - 6)) && !is_it(&long(MOST_LETTERS - 5)));
+    }
+
+    #[test]
+    fn a_name_after_another_is_read_without_the_blank_between() {
+        judged(Names::default(), |judge| {
+            let names = Names { artists: vec!["Band feat. Guest".to_string()], ..judge.names.clone() }.read();
+            let judge = Judge { names: &names, ..judge };
+            assert!(judge.is_by_the_artist(&row("Short Hair", "Band the Guest", None)));
+            assert!(!judge.is_by_the_artist(&row("Short Hair", "Band the Other", None)));
+        });
     }
 
     #[test]

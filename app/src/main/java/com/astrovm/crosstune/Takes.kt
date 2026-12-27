@@ -137,6 +137,14 @@ internal object Takes {
         return words.firstOrNull() in setOf("piano", "guitar") && words.getOrNull(1) in WORKS
     }
 
+    /** Whether a note of [title] says it's from a concert or unplugged, wherever in the note, as in "(MTV Unplugged)" or "(武道館ライブ)". */
+    fun notesAConcert(title: String): Boolean = tagsOf(SongNames.narrow(SongNames.withoutFeaturing(title))).any { tag ->
+        val words = SongNames.wordList(tag)
+        val letters = SongNames.normalize(tag)
+        words.any(CONCERT_NOTES::contains) || words.zipWithNext(String::plus).any(CONCERT_NOTES::contains) ||
+            (SongNames.liveMarks + UNPLUGGED_MARKS).any(letters::contains)
+    }
+
     /** Where a title leaves a take outside its brackets, read the same words and marks as in a tag. */
     fun looseTakes(title: String): Set<Take> {
         val text = SongNames.narrow(SongNames.withoutFeaturing(title))
@@ -393,7 +401,9 @@ internal object Takes {
         "live", "live ver", "live version", "en vivo", "ao vivo", "ライブ", "ライヴ", "ライブバージョン", "ライヴバージョン", "现场版", "現場版", "라이브", "라이브버전"
     ).map(SongNames::normalize).toSet()
     private val LIVE_NOTE_WORDS = setOf(
-        "at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session", "sessions", "concert", "tour"
+        "at", "from", "in", "on", "version", "ver", "performance", "recording", "session", "sessions", "concert", "tour", "acoustic", "unplugged",
+        "remix", "cover", "karaoke", "demo", "demos", "instrumental", "instrumentals", "inst", "piano", "guitar", "acapella", "acappella",
+        "cappella"
     )
     private val VIDEO_RECORDINGS = listOf(
         "English Version", "Japanese Version", "Korean Version", "Spanish Version", "Versión Español", "Reprise",
@@ -405,6 +415,11 @@ internal object Takes {
     private val MIX_QUALIFIERS = setOf("stereo", "mono")
     private const val ASCII_WORD = "abcdefghijklmnopqrstuvwxyz0123456789"
     private const val UNPLUGGED = "unplugged"
+
+    /** What says in a note, wherever in it, where or how a concert was played: "(BBC Session)", "(In Concert)", "(Acústico MTV)". */
+    private val CONCERT_NOTES = setOf("live", "vivo", "directo", UNPLUGGED, "acustico", "acustica", "acoustique", "session", "sessions",
+        "concert", "concierto", "inconcerto")
+
     private val UNPLUGGED_MARKS = listOf(UNPLUGGED, "アンプラグド", "언플러그드").map(SongNames::normalize)
 
     /** What a take's name may end in that says nothing of the take: "(Unplugged Remix Version)" is a remix. */

@@ -34,6 +34,11 @@ const PRESENTATION: [&str; 6] = ["unplugged", "mtv", "session", "sessions", "con
 const UNPLUGGED: &str = "unplugged";
 /// The takes a tag after "Unplugged" may end in, in its words.
 const TAKE_ENDINGS: [&str; 8] = ["remix", "cover", "karaoke", "instrumental", "remixes", "covers", "instrumentals", "inst"];
+/// What says in a note, wherever in it, where or how a concert was played: "(BBC Session)", "(In Concert)", "(Acústico MTV)".
+const CONCERT_NOTES: [&str; 12] = [
+    "live", "vivo", "directo", "unplugged", "acustico", "acustica", "acoustique", "session", "sessions", "concert", "concierto",
+    "inconcerto",
+];
 const SHOW_PLACES: [&str; 4] = ["in", "at", "from", "live"];
 const DISCO_ENDINGS: [&str; 3] = ["version", "mix", "ver"];
 const VIDEO_RECORDINGS: [&str; 11] = [
@@ -226,6 +231,17 @@ pub fn loose(title: &str) -> BTreeSet<Take> {
     let by_pair = words.windows(2).filter_map(|pair| take_of(PAIRS, &pair.concat()));
     let by_mark = MARKS.iter().filter(|(_, mark)| letters.contains(mark.as_str())).map(|(take, _)| *take);
     by_word.chain(by_pair).chain(by_mark).collect()
+}
+
+/// Whether a title's note says it's from a concert or unplugged, wherever in the note, as in "(MTV Unplugged)" or "(武道館ライブ)".
+#[must_use]
+pub fn notes_a_concert(title: &str) -> bool {
+    tags_of(&narrow(&without_featuring(title))).into_iter().any(|tag| {
+        let (words, letters) = (word_list(tag), normalize(tag));
+        words.iter().any(|word| is(word, &CONCERT_NOTES))
+            || words.windows(2).any(|pair| is(&pair.concat(), &CONCERT_NOTES))
+            || NORMALIZED_LIVE_MARKS.iter().chain(UNPLUGGED_MARKS.iter()).any(|mark| letters.contains(mark.as_str()))
+    })
 }
 
 fn is_unplugged(tag: &str) -> bool {

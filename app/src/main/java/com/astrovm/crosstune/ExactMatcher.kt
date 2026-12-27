@@ -2096,9 +2096,15 @@ internal class ExactMatcher(
     private fun unexpectedPart(titles: List<String>, names: Names): Boolean =
         titles.any(::saysAPart) && names.titles.none(::saysAPart)
 
-    /** Whether [title] says it's a part of the song, at its end or in any of its tags: "Song (Part II) (Official Video)". */
+    /**
+     * Whether [title] says it's a part of the song, at its end or in any of its tags: "Song (Part II) (Official Video)". A song's
+     * own name can start with the word: "Artist - Part of Me".
+     */
     private fun saysAPart(title: String): Boolean = numberedPartBeforeNotes(title) != null ||
-        Takes.tagsOf(title).any { numberedPart(it) != null || SongNames.wordList(it).firstOrNull() in PART_LABELS }
+        Takes.tagsOf(title).any { numberedPart(it) != null || startsWithAPart(SongNames.wordList(it)) }
+
+    private fun startsWithAPart(words: List<String>): Boolean =
+        words.size > 1 && words[0] in PART_LABELS && (words[1].all(Char::isDigit) || words[1] in PART_NUMBERS)
 
     private fun conflictingLengths(rows: List<Row>, names: Names, sourceLength: Long?): List<Long> =
         rows.filter { row -> disprovesSongLength(row, names, sourceLength) ||
@@ -2918,7 +2924,9 @@ internal class ExactMatcher(
         /** That album's name, with how a song's own name says those takes. */
         val album: String = "",
         /** The link's album is known, and neither it nor the title says a take. */
-        val studioAlbum: Boolean = false
+        val studioAlbum: Boolean = false,
+        /** The title says it's from a concert in a way that names no take, as "Song (MTV Unplugged)" does. */
+        val notesAConcert: Boolean = false
     )
 
     /** These labels name a new performance, even when it runs as long as the original. */
@@ -2955,7 +2963,8 @@ internal class ExactMatcher(
 
     private fun requestedRecording(title: String): RequestedRecording {
         val text = title.trim()
-        return RequestedRecording(Takes.liveAtEnd(text), numberedPart(text), SongNames.normalize(text), liveArrangement(text))
+        return RequestedRecording(Takes.liveAtEnd(text), numberedPart(text), SongNames.normalize(text), liveArrangement(text),
+            notesAConcert = Takes.notesAConcert(text))
     }
 
     /**
@@ -2967,7 +2976,7 @@ internal class ExactMatcher(
         val album = link.album?.takeIf { !saysATake(link.title) } ?: return named
         val onAlbum = allTakesOf(album, link.title, link.artist) - Takes.looseTakes(link.title)
         return RequestedRecording(named.live, named.part, named.title, named.arrangement, onAlbum, album + inSongsWords(onAlbum),
-            studioAlbum = onAlbum.isEmpty() && album.isNotBlank())
+            studioAlbum = onAlbum.isEmpty() && album.isNotBlank(), notesAConcert = named.notesAConcert)
     }
 
     /** The [takes] an album says, as a song's own name would say them. */
@@ -2976,28 +2985,39 @@ internal class ExactMatcher(
     /** [album]'s name with how its song's own would say its takes, so "Song" on "Hits (アンプラグド)" is "Song (Live)". */
     private fun albumInSongsWords(name: String, album: String, artist: String): String = album + inSongsWords(takesOf(album, name, artist))
 
-    /** Whether [title] says what only the link's album does: "Song (Live)" for "Song" on "Hits (Live)". */
+    /**
+     * Whether [title] says what only the link's album does: "Song (Live)" for "Song" on "Hits (Live)", but no take that's only a
+     * word of the album's own name, as "Song (Live) (Instrumental)" does for "Song" on "Live Forever (Instrumental)".
+     */
     private fun titledAsTheAlbum(wanted: RequestedRecording, link: MusicMetadata, title: String): Boolean =
-        wanted.onAlbum.isNotEmpty() && SongNames.sameVersion(title, link.title, wanted.album)
+        wanted.onAlbum.isNotEmpty() && SongNames.sameVersion(title, link.title, wanted.album) && saysOnlyTheAlbumsTakes(wanted, link, title)
+
+    private fun saysOnlyTheAlbumsTakes(wanted: RequestedRecording, link: MusicMetadata, title: String): Boolean {
+        val said = Takes.takesInTags(title) + if (saysLive(title)) setOf(Takes.Take.LIVE) else emptySet()
+        val karaoke = if (karaokeAlbum(wanted.album)) setOf(Takes.Take.KARAOKE) else emptySet()
+        return (said - wanted.onAlbum - Takes.looseTakes(link.title) - karaoke).isEmpty()
+    }
 
     /** Whether a title says it's a take, and not only its album. */
     private fun saysATake(title: String): Boolean = saysLive(title) || Takes.saysAnotherTake(title) != null
 
     /**
      * Whether a name or its album says the takes the link's album does, when only that says some, and its album no more: not
-     * "Hits (Acoustic) (Instrumental)" for "Hits (Acoustic)", nor the other way, though a concert is live and acoustic alike. A
-     * name that says one itself may be on an album of remixes or covers, as "Song (Live)" on "Song (Remix)" is. When the link's says
-     * none, "Hits", theirs says no other recording, as "Hits (Live)" does: remixes come with their original, and covers are the
-     * artist's own.
+     * "Hits (Acoustic) (Instrumental)" for "Hits (Acoustic)", nor the other way, though an album that's either is live and
+     * acoustic alike when it's a concert unplugged. A name that says one itself may be on an album of remixes or covers, as "Song
+     * (Live)" on "Song (Remix)" is. When the link's says none, "Hits", theirs says no other recording, as "Hits (Live)" does:
+     * remixes come with their original, and covers are the artist's own.
      */
     private fun isTheAlbumsTake(wanted: RequestedRecording, name: String, album: String, artist: String): Boolean {
         // "Karaoke Hits" says it in its name, unless that's the link's album too.
         val karaoke = karaokeAlbum(album) && !karaokeAlbum(wanted.album)
-        val theirs = if (karaoke) allTakesOf(album, name, artist) + Takes.Take.KARAOKE else allTakesOf(album, name, artist)
+        // A concert that both names say, as "(MTV Unplugged)", needs no album to say it too.
+        val saidByBoth = if (wanted.notesAConcert && Takes.notesAConcert(name)) OF_A_CONCERT else emptySet()
+        val theirs = (if (karaoke) allTakesOf(album, name, artist) + Takes.Take.KARAOKE else allTakesOf(album, name, artist)) - saidByBoth
         if (wanted.onAlbum.isEmpty()) return !wanted.studioAlbum || (theirs - WITH_ORIGINALS - Takes.looseTakes(name)).isEmpty()
         fun isSaid(take: Takes.Take) = namesTake(name, take) || take in theirs
-        val (concert, others) = wanted.onAlbum.partition { it in OF_A_CONCERT }
-        val more = theirs - wanted.onAlbum - if (concert.isEmpty()) emptySet() else OF_A_CONCERT
+        val (concert, others) = (wanted.onAlbum - saidByBoth).partition { it in OF_A_CONCERT }
+        val more = theirs - wanted.onAlbum - if (concert.any { it in theirs }) OF_A_CONCERT else emptySet()
         return (concert.isEmpty() || concert.any(::isSaid)) && others.all(::isSaid) &&
             Takes.looseTakes(name).containsAll(if (saysATake(name)) more - WITH_ORIGINALS else more)
     }
@@ -4535,6 +4555,10 @@ internal class ExactMatcher(
 
         /** What a tag that names a part of a song starts with: "(Pt. 2)", "(Part II)". */
         private val PART_LABELS = setOf("part", "pt")
+
+        /** How a part's number is written, but for its digits. */
+        private val PART_NUMBERS = setOf("i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x",
+            "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 
         /** The takes an unplugged concert is, whichever of them it says. */
         private val OF_A_CONCERT = setOf(Takes.Take.LIVE, Takes.Take.ACOUSTIC)

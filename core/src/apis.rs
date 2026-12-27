@@ -9,7 +9,7 @@ use crate::pattern::{Pattern, pattern};
 use crate::presto;
 use crate::services::ItemType;
 use crate::song::list_of;
-use crate::text::{filled, is_blank};
+use crate::text::{filled, is_blank, trim};
 use crate::web::asking;
 use crate::web_access::{Answer, Outside, Request, Trouble};
 use base64::Engine;
@@ -94,8 +94,10 @@ impl Apis {
         // Each page starts after the last one's songs, those with no name too, so none is asked for twice.
         for offset in (0..MAX_TRACKS).step_by(PAGE) {
             let page = self.tidal(&format!("{kind}/{id}/tracks"), &[("limit", &PAGE.to_string()), ("offset", &offset.to_string())]).await?;
-            let listed = page.objects("items").count();
-            tracks.extend(page.objects("items").filter_map(tidal_track));
+            // No more than were asked for, whatever it sends.
+            let items: Vec<&Value> = page.objects("items").take(PAGE).collect();
+            let listed = items.len();
+            tracks.extend(items.into_iter().filter_map(tidal_track));
             let total = page.positive("totalNumberOfItems").and_then(|total| usize::try_from(total).ok()).unwrap_or(0);
             if listed < PAGE || offset + listed >= total {
                 break;
@@ -280,14 +282,22 @@ fn unless_null(answer: &Value, key: &str) -> Option<String> {
     filled(answer.text(key)).filter(|said| said != "null")
 }
 
-/// A TIDAL song, with its version, such as "Remix", as TIDAL shows it, and its album's cover.
+/// A TIDAL song, with its version, such as "Remix", as TIDAL shows it, its album and that one's cover.
 pub(crate) fn tidal_track(answer: &Value) -> Option<Song> {
     let title = filled(answer.text("title"))?;
     let title = unless_null(answer, "version").map_or_else(|| title.clone(), |version| format!("{title} ({version})"));
     let artists: Vec<String> = answer.objects("artists").filter_map(|artist| filled(artist.text("name"))).collect();
     let artist = if artists.is_empty() { filled(answer["artist"].text("name")).unwrap_or_default() } else { artists.join(", ") };
-    let url = Some(format!("https://tidal.com/browse/track/{}", answer.whole("id").unwrap_or(0)));
-    Some(Song { artwork: unless_null(&answer["album"], "cover").as_deref().map(tidal_cover), url, ..Song::new(&title, &artist) })
+    let album = &answer["album"];
+    Some(Song {
+        artwork: unless_null(album, "cover").as_deref().map(tidal_cover),
+        url: Some(format!("https://tidal.com/browse/track/{}", answer.whole("id").unwrap_or(0))),
+        length_ms: answer.seconds("duration"),
+        album: filled(album.text("title")),
+        explicit: answer["explicit"].as_bool(),
+        isrc: unless_null(answer, "isrc").map(|code| trim(&code).to_string()),
+        ..Song::new(&title, &artist)
+    })
 }
 
 /// TIDAL names a cover by an id, whose dashes are folders on its image server.

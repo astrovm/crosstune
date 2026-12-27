@@ -6,6 +6,9 @@ use crate::services::search_query;
 
 fn answers(text: &str, next: &str) -> Vec<String> {
     let read = parse(text);
+    // What's handed on of a text says the same as all of it, and the same is handed on of that.
+    let handed = link_in(text);
+    assert!(handed.is_some() == read.is_some() && handed.and_then(parse) == read && handed.and_then(link_in) == handed, "{text}");
     let link = if let Some(Input::Link(link)) = &read { Some(link) } else { None };
     let other = match &read {
         Some(Input::ShortLink(url)) => Some(vec!["short", url]),
@@ -67,6 +70,30 @@ fn a_now_playing_song_can_be_named_like_a_place_in_its_wording() {
     for (title, artist) in [("{artist}", "Band"), ("Song", "{title}"), (&"{artist}".repeat(10_000), &"x".repeat(100_000))] {
         let Some(Input::Song { song, .. }) = shared(title, artist) else { panic!("{artist:.10}'s is no song") };
         assert!(song.title == title && song.artist == artist, "{artist:.10}");
+    }
+}
+
+#[test]
+fn only_a_texts_link_is_handed_on() {
+    let id = "4cOdK2wGLETKBW3PvgPWqT";
+    let (uri, now_playing) = (format!("spotify:track:{id}"), "Moon by Luna\n https://www.google.com/search?q=Moon+by+Luna");
+    let long = "word\n".repeat(20_000);
+    for (text, wanted) in [
+        (format!("https://example.com/{long:.4000} {uri}\ndeezer.com/track/1"), uri.as_str()),
+        (format!("{long}open.spotify.com?uri={id}\nhttps://www.deezer.com/track/1"), &format!("open.spotify.com?uri={id}")),
+        (format!(" {id}\n"), id),
+        ("Hear 「deezer.com/track/1」, or https://tidal.com/track/2".to_string(), "deezer.com/track/1"),
+        ("see (https://www.deezer.com/track/1).".to_string(), "https://www.deezer.com/track/1"),
+        (format!("https://example.com/a\n{long}\n \u{2028} {now_playing} \n"), now_playing),
+        (format!("Song\r\n{now_playing}"), now_playing),
+    ] {
+        assert_eq!(link_in(&text), Some(wanted), "{text:.60}");
+        assert_eq!(parse(wanted), parse(&text), "{text:.60}");
+    }
+    let nothing =
+        ["", "Meet me at 8", "https://example.com/private", "example.com./private", "Moon by Luna\nhttps://www.google.com/search?q=Sun"];
+    for text in nothing {
+        assert_eq!(link_in(text), None, "{text}");
     }
 }
 

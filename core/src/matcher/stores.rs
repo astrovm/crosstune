@@ -401,6 +401,11 @@ mod tests {
             ("Hits (Instrumental)", "Hits (Live) (Instrumental)", false),
             ("Hits (Live) (Instrumental)", "Hits (Live) (Instrumental)", true),
             ("Hits (Live) (Instrumental)", "Hits (Instrumental)", false),
+            ("Hits (Live Instrumental)", "Hits (Instrumentals)", false),
+            ("Hits (Live Instrumental)", "Hits (Live) [Instrumentals]", true),
+            ("Hits (Instrumentals 2024 Remaster)", "Hits", false),
+            ("Hits (Instrumentals 2024 Remaster)", "Hits (Instrumentals)", true),
+            ("Hits (Demos Remastered)", "Hits", false),
             ("Hits (Live)", "Hits (Live) (Acoustic)", true),
             ("Hits (Acoustic)", "Hits (Live) (Acoustic)", true),
         ] {

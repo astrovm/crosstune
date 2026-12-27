@@ -24,6 +24,9 @@ pub struct Showing {
     asked_ms: Option<u64>,
     /// How long the recording they were found for was said to be, or the first they could follow.
     found_ms: Option<u64>,
+    /// How long the first recording their lines could follow was said to be: that's the one they're for, when they don't say. Half a
+    /// minute of a song, all that some sites play of it, isn't.
+    timed_ms: Option<u64>,
 }
 
 impl Showing {
@@ -59,9 +62,10 @@ impl Showing {
         }
         self.length_ms = length_ms;
         if let Some(lyrics) = &self.lyrics {
-            self.sheet = self.sheet_of(lyrics, self.found_ms);
+            self.sheet = self.sheet_of(lyrics, self.timed_ms);
             if self.sheet.is_timed() {
                 self.found_ms = self.found_ms.or(length_ms);
+                self.timed_ms = self.timed_ms.or(length_ms);
             }
         }
         true
@@ -71,20 +75,31 @@ impl Showing {
     /// little that changed, a copy that can follow it is nearer than words that no longer do.
     #[must_use]
     pub fn is_outdated(&self) -> bool {
-        let has_times = |found: &Found| found.lines.iter().any(Line::is_timed);
-        self.lyrics.as_ref().is_some_and(|lyrics| {
-            let cannot_follow = !self.sheet.is_timed() && matches!(lyrics, Lyrics::Found(found) if has_times(found));
-            lyrics.is_outdated(self.asked_ms, self.length_ms) || cannot_follow && self.asked_ms != self.length_ms
-        })
+        let is_another = |lyrics: &Lyrics| lyrics.is_outdated(self.asked_ms, self.length_ms);
+        self.lyrics.as_ref().is_some_and(is_another) || self.cannot_follow() && self.asked_ms != self.length_ms
+    }
+
+    /// Whether the words found are timed, for this song or for another recording of it.
+    #[must_use]
+    pub fn has_times(&self) -> bool {
+        matches!(&self.lyrics, Some(Lyrics::Found(found)) if found.lines.iter().any(Line::is_timed))
+    }
+
+    /// Whether they're timed, but for another recording.
+    fn cannot_follow(&self) -> bool {
+        self.has_times() && !self.sheet.is_timed()
     }
 
     /// Shows what was found, unless what's there is better.
     pub fn found(&mut self, lyrics: Lyrics) -> Changed {
-        let sheet = self.sheet_of(&lyrics, self.asked_ms);
+        let can_follow = |length_ms: &u64| matches!(&lyrics, Lyrics::Found(found) if Sheet::of(found, Some(*length_ms)).is_timed());
+        let timed_ms = self.asked_ms.filter(can_follow);
+        let sheet = self.sheet_of(&lyrics, timed_ms);
         if self.stays(&lyrics, &sheet) {
             return Changed::Nothing;
         }
-        self.found_ms = self.asked_ms.or(self.length_ms.filter(|_| sheet.is_timed()));
+        let followed_ms = self.length_ms.filter(|_| sheet.is_timed());
+        (self.found_ms, self.timed_ms) = (self.asked_ms.or(followed_ms), timed_ms.or(followed_ms));
         if self.lyrics.as_ref() == Some(&lyrics) && self.sheet == sheet {
             return Changed::Nothing;
         }
@@ -93,10 +108,10 @@ impl Showing {
         if has_same_words { Changed::Times } else { Changed::Words }
     }
 
-    /// The words as they're shown for the song. Those that don't say how long their recording is are for one of `found_ms`.
-    fn sheet_of(&self, lyrics: &Lyrics, found_ms: Option<u64>) -> Sheet {
+    /// The words as they're shown for the song. Those that don't say how long their recording is are for one of `timed_ms`.
+    fn sheet_of(&self, lyrics: &Lyrics, timed_ms: Option<u64>) -> Sheet {
         match lyrics {
-            Lyrics::Found(found) => Sheet::of(&Found { length_ms: found.length_ms.or(found_ms), ..found.clone() }, self.length_ms),
+            Lyrics::Found(found) => Sheet::of(&Found { length_ms: found.length_ms.or(timed_ms), ..found.clone() }, self.length_ms),
             _ => Sheet::default(),
         }
     }
@@ -226,6 +241,35 @@ mod tests {
         showing.found(words("One", false, None));
         showing.lasts(Some(200_500));
         assert!(!showing.is_outdated());
+    }
+
+    #[test]
+    fn the_words_of_half_a_minute_of_a_song_follow_the_whole_of_it() {
+        let whole = |length_ms| {
+            let lines = vec![Line::new(1_000, "One"), Line::new(180_000, "Late")];
+            Lyrics::Found(Found { words: "One\nLate".to_string(), lines, length_ms, ..Found::default() })
+        };
+        let plain = || words("Two", false, None);
+        // The words found for 30 seconds of the song, whether they're outdated once the whole of it plays, and what then stays.
+        for (found, is_outdated, second, after) in [
+            (whole(None), true, Lyrics::Unavailable, (Some("One"), true)),
+            (whole(None), true, whole(None), (Some("One"), true)),
+            (whole(Some(200_000)), false, Lyrics::None, (Some("One"), true)),
+            (whole(Some(200_000)), false, plain(), (Some("One"), true)),
+            (whole(Some(240_000)), true, Lyrics::Unavailable, (Some("One"), false)),
+            (whole(Some(240_000)), true, plain(), (Some("Two"), false)),
+        ] {
+            let case = format!("{found:?} {second:?}");
+            let mut showing = Showing::new(Some(30_000));
+            showing.look();
+            showing.found(found);
+            assert_eq!((shown(&showing), showing.has_times(), showing.cannot_follow()), ((Some("One"), false), true, true), "{case}");
+            showing.lasts(Some(200_000));
+            assert_eq!(showing.is_outdated(), is_outdated, "{case}");
+            showing.look();
+            showing.found(second);
+            assert_eq!(shown(&showing), after, "{case}");
+        }
     }
 
     #[test]

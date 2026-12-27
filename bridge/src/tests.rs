@@ -287,6 +287,7 @@ fn a_player_names_a_song_or_none() {
     assert_eq!((song.title.as_str(), song.artist.as_str()), ("Song", "Band"));
     assert_eq!((song_played("", ""), song_played("AUD-20240101-WA0003", "")), (None, None));
     assert_eq!((is_link(LINK), is_link("song band"), is_link("https://example.com/page")), (true, false, false));
+    assert_eq!((link_in(&format!("Hear {LINK}, now")), link_in("https://example.com/page")), (Some(LINK.to_string()), None));
 }
 
 #[test]

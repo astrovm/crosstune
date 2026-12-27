@@ -231,7 +231,7 @@ internal class MainViewModel(
     /** Songs kept for offline, and what's fetched ahead for them. */
     val offlineKeeping = OfflineKeeping(
         screen, viewModelScope, offline, preferences, playback, lyricsFinder, artwork, translator, chordFinder, systemDispatcher,
-        lyricsLearning::translateInto, ::sameSong, { playingNow.followedNow }, sings = sungReadings != null, lyricsLearning::sungReadingsOf, heardReadings
+        lyricsLearning::translationFor, ::sameSong, { playingNow.followedNow }, sings = sungReadings != null, lyricsLearning::sungReadingsOf, heardReadings
     )
 
     /** What's asked about the words, of ChatGPT or the translator. */

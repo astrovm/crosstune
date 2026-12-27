@@ -411,9 +411,30 @@ class MatcherEditionsTest {
             Triple("Song", "Band - Song (Pt. 2) (Official Video)", false),
             Triple("Song", "Band - Song (Live, Part 2)", false),
             Triple("Song", "Band - Song [Part II]", false),
+            Triple("Song", "Band - Song (Part Two) [HD]", false),
+            Triple("Song", "Band - Song (Part 2 of 3, HD)", false),
             Triple("Song", "Band - Song (Official Video)", true),
             Triple("Song (Part 2)", "Band - Song (Part 2)", true),
+            // The song's own name can start with the word.
+            Triple("Part of Me", "Band - Part Of Me (Official Video)", true),
+            Triple("Part-Time Lover", "Band - Part-Time Lover", true),
+            Triple("Part of Me", "Band - Part Of Me (Part 2) [HD]", false),
         )) assertEquals("$link: $video", expected, opensVideo(link, "Band", video))
+    }
+
+    /** A concert's album says it's one, and the song's own name can too, in words that name no take: "(MTV Unplugged)". */
+    @Test
+    fun aConcertsVideoOpensByTheNoteItsLinkHasToo() {
+        for ((title, album) in listOf(
+            "Song (MTV Unplugged)" to "MTV Unplugged - Summer Solstice",
+            "Song (Acústico MTV)" to "Hits (En Vivo)",
+            "Song (BBC Session)" to "Hits (Live)",
+        )) {
+            val link = MusicMetadata(title, "Band", album = album, lengthMs = 240_000)
+            fun opened(video: String) = opens(link, emptyList(), listOf(row(video, "Band • 1M views • 4:00", "video000000")), "")
+            assertEquals(title, "video000000", opened("Band - $title"))
+            assertEquals(title, null, opened("Band - ${title.substringBefore(" (")} (Official Video)"))
+        }
     }
 
     /** Whether a song listed only as a [video], its artist's own, opens it. */

@@ -52,8 +52,11 @@ const LAST_WORDS: Kinds =
     &[(Take::Remix, "remix"), (Take::Cover, "cover"), (Take::Karaoke, "karaoke"), (Take::Instrumental, "instrumental")];
 const QUALIFIERS: [&str; 4] = ["version", "ver", "edit", "edition"];
 const LIVE_PAIRS: [&str; 3] = ["envivo", "aovivo", "endirecto"];
-const LIVE_NOTE_WORDS: [&str; 14] =
-    ["at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session", "sessions", "concert", "tour"];
+const LIVE_NOTE_WORDS: [&str; 27] = [
+    "at", "from", "in", "on", "version", "ver", "performance", "recording", "session", "sessions", "concert", "tour", "acoustic",
+    "unplugged", "remix", "cover", "karaoke", "demo", "demos", "instrumental", "instrumentals", "inst", "piano", "guitar", "acapella",
+    "acappella", "cappella",
+];
 
 /// How a tag of another take starts. Singing, or playing, a song "てみた" is a fan's cover of it.
 static MARKS: LazyLock<Vec<(Take, String)>> = LazyLock::new(|| {
@@ -233,6 +236,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_title_notes_a_concert_wherever_in_its_tag_it_says_so() {
+        for title in [
+            "Song (MTV Unplugged)",
+            "Song - MTV Unplugged",
+            "Song (Acústico MTV)",
+            "Song (BBC Sessions)",
+            "Song (In Concert)",
+            "Song (In Concerto)",
+            "Song (Grabado En Vivo)",
+            "ソング (武道館ライブ)",
+            "ソング (MTVアンプラグド)",
+        ] {
+            assert!(notes_a_concert(title), "{title}");
+        }
+        for title in ["Song", "Live Forever", "Song (Violin Concerto)", "Song (feat. Live Crew)", "Song (Radio Edit)"] {
+            assert!(!notes_a_concert(title), "{title}");
+        }
+    }
+
+    #[test]
     fn a_tag_says_the_take_it_starts_or_ends_with() {
         for (name, takes) in [
             ("Song (Live from Budokan)", vec![Take::Live]),
@@ -246,6 +269,8 @@ mod tests {
             ("Song (2024 En Vivo Karaoke)", vec![Take::Live, Take::Karaoke]),
             ("Song (Off Vocal (Demo))", vec![Take::Instrumental, Take::Demo]),
             ("Song (ライブカラオケ)", vec![Take::Live, Take::Karaoke]),
+            ("Song (Live Karaoke)", vec![Take::Live, Take::Karaoke]),
+            ("Hits (Live Instrumentals)", vec![Take::Live]),
             ("Song-Live", vec![]),
         ] {
             assert_eq!(in_tags(name, false).into_iter().collect::<Vec<_>>(), takes, "{name}");
@@ -260,6 +285,9 @@ mod tests {
             ("Hits [Demos]", vec![Take::Demo]),
             ("Hits (Acapellas)", vec![Take::ACappella]),
             ("Hits (Live) (Acústico)", vec![Take::Acoustic]),
+            ("Hits (Live Instrumentals)", vec![Take::Instrumental]),
+            ("Hits (Instrumentals 2024 Remaster)", vec![Take::Instrumental]),
+            ("Hits (Demos Remastered)", vec![Take::Demo]),
             ("Hits (Remix)", vec![Take::Remix]),
             ("Hits (Remastered Remix)", vec![Take::Remix]),
             ("Hits (Remix Remaster by Artist)", vec![Take::Remix]),

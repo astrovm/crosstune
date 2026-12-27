@@ -53,6 +53,12 @@ fn is_better_take(own: &Found, rest: &Lyrics, song: &Song) -> bool {
     is_this_take && rest.timing() >= own.timing()
 }
 
+/// Whether words are timed well for this take, so that others, however well they're timed, are no better when they're another's.
+fn is_only_this_takes(own: &Found, rest: &Lyrics, song: &Song) -> bool {
+    let is_anothers = matches!(rest, Lyrics::Found(rest) if !rest.is_timed_for(song.length_ms));
+    is_anothers && own.timing() >= Timing::Well && own.is_timed_for(song.length_ms)
+}
+
 /// What keeps LRCLIB's first answer from being final, and what another's must improve on.
 struct Check<'s> {
     song: &'s Song,
@@ -158,6 +164,7 @@ impl Finder {
             None => others.await,
         };
         let found = match own {
+            Some(own) if is_only_this_takes(&own, &rest, song) => Lyrics::Found(own),
             Some(own) if !is_better_take(&own, &rest, song) => better(Lyrics::Found(own), rest),
             _ => rest,
         };
@@ -329,6 +336,28 @@ mod tests {
         let in_korean = words("neon nae mameul molla\ngeu ttae uri dasi\nnaega neol bureul ttae", Some(1), Some(200_000));
         assert_eq!(accepts(&in_korean, &words("사랑해", Some(1), None)), Some(true));
         assert_eq!(accepts(&in_korean, &words("愛してる", Some(1), None)), Some(false));
+    }
+
+    #[test]
+    fn words_timed_for_this_take_give_way_to_no_other_takes() {
+        let song = Song { length_ms: Some(200_000), ..Song::new("Song", "Band") };
+        let words = |ms: &[i64], length_ms: Option<u64>| Found {
+            words: "Sung".to_string(),
+            lines: ms.iter().map(|ms| Line::new(*ms, "Sung")).collect(),
+            length_ms,
+            ..Found::default()
+        };
+        let another_takes = Lyrics::Found(words(&[1], Some(260_000)));
+        let is_only = |own: &Found, rest: &Lyrics| is_only_this_takes(own, rest, &song);
+        assert!(is_only(&words(&[1], Some(201_000)), &another_takes));
+        assert!(is_only(&words(&[1], None), &another_takes));
+        // Another take's too, with no times, or with some past the song's end, they're no better than those.
+        assert!(!is_only(&words(&[1], Some(260_000)), &another_takes));
+        assert!(!is_only(&words(&[], None), &another_takes));
+        assert!(!is_only(&words(&[1, 240_000], None), &another_takes));
+        // Others that may be this take's are weighed by their times.
+        assert!(!is_only(&words(&[1], None), &Lyrics::Found(words(&[1], None))));
+        assert!(!is_only(&words(&[1], None), &Lyrics::None));
     }
 
     #[test]

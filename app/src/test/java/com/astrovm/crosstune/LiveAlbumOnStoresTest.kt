@@ -489,6 +489,62 @@ class LiveAlbumOnStoresTest {
         }
     }
 
+    /** An acoustic album isn't a concert, though a concert unplugged is both. */
+    @Test
+    fun anAcousticAlbumsSongIsNoConcerts() {
+        val acoustic = MusicMetadata("Song", "Band", album = "Hits (Acoustic)", lengthMs = 240_000)
+        val byAlbum = stores - MusicService.TIDAL
+        for (album in listOf("Live at Wembley", "Hits (Live)")) {
+            val opened = opened(acoustic, Kept(1, "Song (Acoustic)", album, 240), Kept(2, album = album, seconds = 240))
+            assertEquals(album, byAlbum.associateWith { null }, opened - MusicService.TIDAL)
+        }
+        for (album in listOf("MTV Unplugged", "Hits (Acoustic)", "Best")) {
+            assertEquals(album, everywhere(1), opened(acoustic, Kept(1, "Song (Acoustic)", album, 240)))
+        }
+    }
+
+    /** "Live Forever" isn't live, whatever else its album is, nor are the songs of "Karaoke Hits" anything but karaoke. */
+    @Test
+    fun aWordOfTheAlbumsNameIsNoWordOnItsTake() {
+        val link = MusicMetadata("Song", "Band", album = "Live Forever (Instrumental)", lengthMs = 240_000)
+        val concerts = Kept(1, "Song (Live) (Instrumental)", "Best", 240)
+        assertEquals(everywhere(null), opened(link, concerts))
+        assertEquals(everywhere(null), opened(link, concerts.copy(name = "Song (Instrumental) - Live")))
+        assertEquals(everywhere(2), opened(link, concerts, Kept(2, "Song (Instrumental)", "Best", 240)))
+        // One whose tag says it's live is.
+        assertEquals(everywhere(1), opened(link.copy(album = "Hits (Live) (Instrumental)"), concerts))
+        assertEquals(everywhere(1), opened(link.copy(title = "Piano Man", album = "Piano Hits (Live)"), Kept(1, "Piano Man (Piano) (Live)", "Best", 240)))
+        val karaoke = "Karaoke Hits (Instrumental)"
+        assertEquals(everywhere(1), opened(link.copy(album = karaoke), Kept(1, "Song (Karaoke) (Instrumental)", karaoke, 240)))
+    }
+
+    /** One tag can say that every song on an album is live and has no voice, or that it's a remaster of recordings without one. */
+    @Test
+    fun anAlbumsOneTagCanSayMoreThanOneThing() {
+        val link = MusicMetadata("Song", "Band", album = "Hits (Live Instrumental)", lengthMs = 240_000)
+        val instrumental = Kept(1, "Song", "Hits (Instrumentals)", 240)
+        assertEquals(everywhere(null), opened(link, instrumental))
+        assertEquals(everywhere(2), opened(link, instrumental, Kept(2, "Song", "Hits (Live) [Instrumentals]", 240)))
+        for (album in listOf("Hits (Instrumentals 2024 Remaster)", "Hits (Instrumentals, Remastered)")) {
+            assertEquals(album, everywhere(null), opened(link.copy(album = album), Kept(2, "Song", "Hits", 240)))
+            assertEquals(album, everywhere(1), opened(link.copy(album = album), Kept(2, "Song", "Hits", 240), instrumental))
+        }
+        assertEquals(everywhere(null), opened(link.copy(album = "Hits (Demos Remastered)"), Kept(2, "Song", "Hits", 240)))
+    }
+
+    /** A note both songs have says which take they are, whichever of their albums says it too: "(MTV Unplugged)". */
+    @Test
+    fun aConcertThatBothNamesSayNeedsNoAlbumToSayIt() {
+        for (note in listOf("(MTV Unplugged)", "- MTV Unplugged", "(Acústico)", "(In Concert)", "(BBC Session)", "(武道館ライブ)")) {
+            val link = MusicMetadata("Song $note", "Band", album = "Hits (MTV Unplugged)", lengthMs = 240_000)
+            for ((ours, theirs) in listOf("Hits (MTV Unplugged)" to "Hits", "Hits" to "Hits (MTV Unplugged)", "Hits (Live)" to "Best")) {
+                assertEquals("$note on $ours, $theirs", everywhere(1), opened(link.copy(album = ours), Kept(1, "Song $note", theirs, 240)))
+            }
+            assertEquals(note, everywhere(null), opened(link, Kept(1, "Song $note", "Hits (Instrumental)", 240)))
+            assertEquals(note, everywhere(null), opened(link, Kept(1, "Song", "Hits", 240)))
+        }
+    }
+
     /** "Piano" and "Man" are the song's own name, so its album still says which take it is. */
     @Test
     fun aWordOfTheSongsNameIsNoWordOnItsTake() {

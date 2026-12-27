@@ -5554,6 +5554,28 @@ class MainViewModelTest {
         assertNull(model.uiState.lyricsFor)
     }
 
+    /** Their letters alone, they'd both be the band's one song with no name. */
+    @Test
+    fun wordsShownForASongNamedBySignsAreNotShownForAnother() {
+        val note = MusicMetadata("♪", "Band")
+        val star = MusicMetadata("★", "Band")
+        val file = File.createTempFile("lyrics", ".json").apply { delete() }
+        val cache = LookupCache(file, Dispatchers.Unconfined)
+        runBlocking {
+            for ((song, words) in listOf(note to "Of the note", star to "Of the star")) {
+                cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.ofWords(song)}", """{"words":"$words","lines":[]}""")
+            }
+        }
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, song = note, cache = cache)
+        for ((song, words) in listOf(note to "Of the note", star to "Of the star", note to "Of the note")) {
+            playback.playing.value = null
+            playback.onThePhone = Heard.Song(song, null, app = "com.spotify")
+            until("the words of ${song.title}") { model.uiState.lyricsFor == song && model.uiState.lyrics == words }
+        }
+        file.delete()
+    }
+
     private fun lateLyrics(leave: (MainViewModel, FakePlayback) -> Unit) {
         val arrived = CountDownLatch(1)
         val release = CountDownLatch(1)

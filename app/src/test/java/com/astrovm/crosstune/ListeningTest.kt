@@ -3148,6 +3148,20 @@ class ListeningTest {
     }
 
     @Test
+    fun aSongKeptOfflineInALanguageItsReaderKnowsIsNotSentToBeTranslated() {
+        prefs().edit().putString("translate_into", "de-AT").putStringSet("untranslated_languages", setOf("fr")).commit()
+        MainActivity.lyricsLanguageFactory = { LyricsLanguage { "de" } }
+        assertFalse(hostsAskedKeepingWith("lyrics_translation").any { GOOGLE_TRANSLATE_HOST in it || "mymemory" in it })
+    }
+
+    @Test
+    fun aSongKeptOfflineInALanguageLeftUntranslatedIsNotSentToBeTranslated() {
+        prefs().edit().putString("translate_into", "de").putStringSet("untranslated_languages", setOf("fr")).commit()
+        MainActivity.lyricsLanguageFactory = { LyricsLanguage { "fr" } }
+        assertFalse(hostsAskedKeepingWith("lyrics_translation").any { GOOGLE_TRANSLATE_HOST in it || "mymemory" in it })
+    }
+
+    @Test
     fun aSongKeptOfflineKeepsItsChordsWhenSwitchedOn() {
         assertTrue(hostsAskedKeepingWith("lyrics_chords").any { "ultimate-guitar" in it })
     }

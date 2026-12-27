@@ -29,8 +29,8 @@ internal class OfflineKeeping(
     private val chordFinder: ChordFinder?,
     /** Where a song's words are read: the dictionary loads the first time, and the screen would freeze meanwhile. */
     private val readDispatcher: CoroutineDispatcher,
-    /** The language words are translated into. */
-    private val into: () -> String,
+    /** The language a song's lines are translated into, or null when the reader needs no translation of them. */
+    private val into: suspend (List<String>) -> String?,
     private val sameSong: (MusicMetadata, MusicMetadata) -> Boolean,
     /** The song a music app plays now, and how it's followed. */
     private val playing: () -> Pair<MusicMetadata, Following>?,
@@ -168,18 +168,19 @@ internal class OfflineKeeping(
         if (lyrics == LyricsFinder.Lyrics.Unavailable) return Fetched.NOT
         val found = lyrics as? LyricsFinder.Lyrics.Found ?: return Fetched.ALL
         val lines = found.lines.map { it.text }.ifEmpty { found.words.lines() }
-        if (uiState.learning.translation) translator?.translate(lines, into())
-        if (uiState.chords.on) {
-            when (chordFinder?.chordsOf(song, lines)) {
-                ChordFinder.Chords.Unavailable, ChordFinder.Chords.WikiTimedOut, ChordFinder.Chords.WikiCheck -> return Fetched.NOT
-                else -> Unit
-            }
-        }
+        if (uiState.learning.translation) into(lines)?.let { translator?.translate(lines, it) }
+        if (uiState.chords.on && !fetchChords(song, lines)) return Fetched.NOT
         val script = Readings.scriptOf(lines)
         // Asked as when the words show: romaji and kana are made from the readings too.
         val sung = if (uiState.learning.reads && script == Script.JAPANESE) sungReadings(song, lines, withContext(readDispatcher) { Readings.of(lines, script) }) else emptyList()
         // Readings turned off while UtaTen was asked: none are wanted any more, so the song has all it needs.
         return if (sung != null || !sings || !uiState.learning.reads) Fetched.ALL else Fetched.UNREAD
+    }
+
+    /** Looks up the song's chords, and says whether it could: there may be none. */
+    private suspend fun fetchChords(song: MusicMetadata, lines: List<String>): Boolean = when (chordFinder?.chordsOf(song, lines)) {
+        ChordFinder.Chords.Unavailable, ChordFinder.Chords.WikiTimedOut, ChordFinder.Chords.WikiCheck -> false
+        else -> true
     }
 
     companion object {

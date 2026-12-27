@@ -3,6 +3,9 @@
 
 use super::{Line, SAME_LENGTH_MS, Word};
 
+/// The longest that what follows a song sleeps.
+const LONGEST_WAIT_MS: u64 = 3_600_000;
+
 #[cfg(test)]
 mod tests;
 
@@ -56,7 +59,8 @@ impl Clock {
     }
 
     /// How long from `now_ms` until the song is at the next of `times`, or none when nothing changes again, or the song isn't
-    /// moving on. What follows the song sleeps till then, rather than look at every frame.
+    /// moving on. What follows the song sleeps till then, rather than look at every frame, but for an hour at most: a player can say
+    /// it goes so slowly that no clock counts that far.
     #[must_use]
     pub fn until_next(&self, now_ms: i64, times: &[i64]) -> Option<u64> {
         if !self.playing || self.speed <= 0.0 {
@@ -64,7 +68,7 @@ impl Clock {
         }
         let position = self.position_at(now_ms);
         let next = next_after(times, position)?;
-        Some(((next.saturating_sub(position) as f64 / self.speed).ceil() as u64).max(1))
+        Some(((next.saturating_sub(position) as f64 / self.speed).ceil() as u64).clamp(1, LONGEST_WAIT_MS))
     }
 }
 

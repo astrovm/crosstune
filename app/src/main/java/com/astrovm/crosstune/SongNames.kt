@@ -525,7 +525,10 @@ internal object SongNames {
     private const val MIN_SONGS_IN_A_TITLE = 3
 
     /** Words in a tag that make it another recording, though it also says it's remastered or in mono. */
-    private val OTHER_RECORDING = setOf("live", "remix", "acoustic", "demo", "instrumental", "unplugged", "karaoke", "cover", "session", "sessions")
+    private val OTHER_RECORDING = setOf(
+        "live", "remix", "remixes", "acoustic", "demo", "demos", "instrumental", "instrumentals", "unplugged", "karaoke", "cover", "covers",
+        "session", "sessions", "acapella", "acapellas", "acappella", "acappellas", "cappella", "cappellas"
+    )
 
     /**
      * "A & B feat. C" is credited as just "A" on some services, so each name counts on its own,

@@ -7,7 +7,7 @@ use crosstune_core::finder::{Device, Finder};
 use crosstune_core::languages::target_for;
 use crosstune_core::latin::is_korean;
 use crosstune_core::links::{link_for, service_for};
-use crosstune_core::lyrics::{Clock, Found, Lyrics, is_same_length, is_same_recording};
+use crosstune_core::lyrics::{Clock, Lyrics, is_same_length, is_same_recording};
 use crosstune_core::matcher;
 use crosstune_core::players::page_song;
 use crosstune_core::services::{ItemType, Service};
@@ -141,13 +141,6 @@ pub fn fits_length(one: Option<f64>, other: Option<f64>) -> bool {
     is_same_length(one.map(whole), other.map(whole))
 }
 
-/// `Look::is_outdated` for a look that has found nothing yet.
-#[wasm_bindgen(js_name = isNoneOutdated)]
-#[must_use]
-pub fn is_none_outdated(asked_ms: Option<f64>, length_ms: Option<f64>) -> bool {
-    Lyrics::None.is_outdated(asked_ms.map(whole), length_ms.map(whole))
-}
-
 /// A song a page plays.
 #[wasm_bindgen]
 pub struct Song(Named);
@@ -183,7 +176,7 @@ impl Song {
     }
 }
 
-/// What a look for a song's words came to.
+/// What the looks for a song's words came to.
 #[wasm_bindgen]
 pub enum Outcome {
     Words = "words",
@@ -194,6 +187,7 @@ pub enum Outcome {
     Unavailable = "unavailable",
 }
 
+/// What a look for a song's words came to, for `Showing` to show.
 #[wasm_bindgen]
 pub struct Look {
     lyrics: Lyrics,
@@ -203,22 +197,40 @@ pub struct Look {
 
 #[wasm_bindgen]
 impl Look {
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn outcome(&self) -> Outcome {
-        match self.lyrics {
-            Lyrics::Found(_) => Outcome::Words,
-            Lyrics::None => Outcome::None,
-            Lyrics::Instrumental | Lyrics::LikelyInstrumental => Outcome::Instrumental,
-            Lyrics::Unavailable => Outcome::Unavailable,
-        }
-    }
-
     /// Whether that's all there is to find, so `retimed` has nothing to add.
     #[wasm_bindgen(getter, js_name = isFinal)]
     #[must_use]
     pub fn is_final(&self) -> bool {
         self.is_final
+    }
+}
+
+/// The words a page shows of one song, which stay there while nearer ones are looked for.
+#[wasm_bindgen]
+pub struct Showing {
+    words: sheet::Showing,
+    is_fallback: bool,
+}
+
+#[wasm_bindgen]
+impl Showing {
+    /// Nothing yet, of a song this long.
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new(length_ms: Option<f64>) -> Self {
+        Self { words: sheet::Showing::new(length_ms.map(whole)), is_fallback: false }
+    }
+
+    /// What the look for them came to, or none while they're looked for.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn outcome(&self) -> Option<Outcome> {
+        self.words.lyrics().map(|lyrics| match lyrics {
+            Lyrics::Found(_) => Outcome::Words,
+            Lyrics::None => Outcome::None,
+            Lyrics::Instrumental | Lyrics::LikelyInstrumental => Outcome::Instrumental,
+            Lyrics::Unavailable => Outcome::Unavailable,
+        })
     }
 
     /// Whether they're words kept for another recording, as no site could be reached.
@@ -228,28 +240,42 @@ impl Look {
         self.is_fallback
     }
 
-    /// Whether what was found for a recording said to be `asked_ms` long is to be looked for again, now that it's said to be
-    /// `length_ms`.
-    #[wasm_bindgen(js_name = isOutdated)]
+    /// Whether they're timed, for this song or for another recording of it.
+    #[wasm_bindgen(getter, js_name = hasTimes)]
     #[must_use]
-    pub fn is_outdated(&self, asked_ms: Option<f64>, length_ms: Option<f64>) -> bool {
-        self.lyrics.is_outdated(asked_ms.map(whole), length_ms.map(whole))
+    pub fn has_times(&self) -> bool {
+        self.words.has_times()
     }
 
-    /// Whether they're words that say they're for a recording of another length.
-    #[wasm_bindgen(js_name = isAnothers)]
+    /// Whether other words may be nearer for a song as long as this one is now said to be, once some look came to an end.
+    #[wasm_bindgen(getter, js_name = isOutdated)]
     #[must_use]
-    pub fn is_anothers(&self, length_ms: Option<f64>) -> bool {
-        matches!(&self.lyrics, Lyrics::Found(found) if !found.is_timed_for(length_ms.map(whole)))
+    pub fn is_outdated(&self) -> bool {
+        self.words.is_outdated()
     }
 
-    /// The words as they're shown for a recording this long, with no lines when there are none. Those that don't say how long theirs
-    /// is are for one of `theirs`, when that's known.
+    /// Words are looked for, for a song as long as it's said to be now. Any already shown stay meanwhile.
+    pub fn look(&mut self) {
+        self.words.look();
+    }
+
+    /// The player says how long the song is, and the words follow a song this long. False when it says nothing new.
+    pub fn lasts(&mut self, length_ms: Option<f64>) -> bool {
+        self.words.lasts(length_ms.map(whole))
+    }
+
+    /// Shows what was found, unless what's there is better.
+    pub fn found(&mut self, look: &Look) {
+        self.words.found(look.lyrics.clone());
+        if self.words.lyrics() == Some(&look.lyrics) {
+            self.is_fallback = look.is_fallback;
+        }
+    }
+
+    /// The words as they're shown for the song, with no lines when there are none.
     #[must_use]
-    pub fn sheet(&self, length_ms: Option<f64>, theirs: Option<f64>) -> Sheet {
-        let Lyrics::Found(found) = &self.lyrics else { return Sheet(sheet::Sheet::default()) };
-        let found = Found { length_ms: found.length_ms.or(theirs.map(whole)), ..found.clone() };
-        Sheet(sheet::Sheet::of(&found, length_ms.map(whole)))
+    pub fn sheet(&self) -> Sheet {
+        Sheet(self.words.sheet().clone())
     }
 }
 

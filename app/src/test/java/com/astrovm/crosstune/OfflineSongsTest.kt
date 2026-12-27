@@ -107,6 +107,19 @@ class OfflineSongsTest {
     }
 
     @Test
+    fun songsNamedBySignsAreKeptApart() = runBlocking {
+        val songs = songs()
+        val note = MusicMetadata("♪", "Band")
+        songs.keep(note)
+        assertEquals(note, songs.has(note)?.item)
+        assertNull(songs.has(note.copy(title = "★")))
+        // One known by its recording is kept as it always was.
+        val recorded = note.copy(recordingId = "app:one", lengthMs = 200_000)
+        assertEquals(RecordingKey.of(recorded), OfflineSongs.keyOf(recorded))
+        assertEquals(RecordingKey.of(song), OfflineSongs.keyOf(song))
+    }
+
+    @Test
     fun whatALetGoSongNeededIsDroppedOnDiskToo() = runBlocking {
         val songs = songs()
         val kept = songs.keep(song)

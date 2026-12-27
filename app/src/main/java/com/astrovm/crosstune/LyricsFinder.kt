@@ -696,12 +696,15 @@ internal class LyricsFinder(
     private fun keptBeforeUpgrade(version: Int, words: Lyrics.Found, metadata: MusicMetadata): Boolean =
         if (version == LEAD_ARTIST_CACHE_VERSION) timing(words) >= WELL_TIMED && fits(words, metadata) else words.lines.isNotEmpty()
 
-    private suspend fun keptAt(metadata: MusicMetadata, version: Int) = cache?.get(cacheKey(metadata, version))?.let { fromCache(it, metadata) }
+    private suspend fun keptAt(metadata: MusicMetadata, version: Int) = cached(metadata, version)?.let { fromCache(it, metadata) }
+
+    private suspend fun cached(metadata: MusicMetadata, version: Int): String? =
+        cacheKeys(metadata, version).firstNotNullOfOrNull { cache?.get(it) }
 
     /** The sheet v2.29.2 showed for this recording, only if the same lines have just gained their accents. */
     suspend fun beforeAccents(song: MusicMetadata, lines: List<LyricLine>): String? {
         val version = beforeNetEaseLetters(song)
-        val kept = cache?.peek(cacheKey(song, version)) ?: return null
+        val kept = cacheKeys(song, version).firstNotNullOfOrNull { cache?.peek(it) } ?: return null
         return withContext(matching) {
             val old = fromCache(kept)?.first ?: return@withContext null
             if (old.source != NETEASE || !old.timesItsOwn || old.lines.size != lines.size) return@withContext null
@@ -715,13 +718,12 @@ internal class LyricsFinder(
 
     /** The words kept for [metadata]'s recording under the newest version before this one that has them, and whether they're still to be timed. */
     private suspend fun keptEarlier(metadata: MusicMetadata) =
-        keptBefore(metadata).firstNotNullOfOrNull { version -> cache?.get(cacheKey(metadata, version)) }?.let { fromCache(it, metadata) }
+        keptBefore(metadata).firstNotNullOfOrNull { version -> cached(metadata, version) }?.let { fromCache(it, metadata) }
 
     /** Drops NetEase's words kept for [metadata]'s recording under every version still read; another site's stay. */
     private suspend fun discardNetEase(metadata: MusicMetadata) {
         val cache = cache ?: return
-        for (version in keptVersions) {
-            val key = cacheKey(metadata, version)
+        for (key in keptVersions.flatMap { cacheKeys(metadata, it) }) {
             val kept = cache.get(key) ?: continue
             if (fromCache(kept)?.first?.source?.startsWith(NETEASE) == true) cache.discard(key, kept)
         }
@@ -772,11 +774,11 @@ internal class LyricsFinder(
         }.mapNotNull { (key, kept) -> fromCache(kept, metadata)?.let { (words) -> key to words } }
         // The very recording's own words come first, kept under an older cache version or not, and then those of the nearest to its
         // length of any as long, the newest of those as near, which another app may name otherwise.
-        val recording = RecordingKey.ofWords(metadata)
-        val (key, words) = candidates.lastOrNull { (key) -> key.substringAfter('\u0000') == recording }
+        val recording = RecordingKey.everyOfWords(metadata)
+        val (key, words) = candidates.lastOrNull { (key) -> key.substringAfter('\u0000') in recording }
             ?: candidates.asReversed().mapNotNull { entry -> gapToKept(metadata, entry.first, entry.second)?.let { it to entry } }.minByOrNull { it.first }?.second
             ?: candidates.lastOrNull() ?: return null
-        if (key.substringAfter('\u0000') == recording) return words
+        if (key.substringAfter('\u0000') in recording) return words
         // A different recording can lend its words. Its instrumental votes apply to that recording, unless both are
         // on the one instrumental album: then the mark is the album's, whatever each app says the length is.
         val marked = metadata.instrumentalAlbum != null || SongNames.saysInstrumental(metadata.title, metadata.artist)
@@ -821,8 +823,8 @@ internal class LyricsFinder(
         metadata: MusicMetadata,
         versions: Iterable<Int> = keptVersions
     ): List<String> {
-        val name = RecordingKey.nameOfWords(metadata)
-        return versions.map { version -> "$version\u0000$name" }
+        val names = listOf(RecordingKey.nameOfWords(metadata)) + RecordingKey.everyOfWords(metadata)
+        return versions.flatMap { version -> names.map { "$version\u0000$it" } }
     }
 
     private fun String.isCachedUnder(names: List<String>) = names.any { name -> this == name || startsWith("$name\u0000") }
@@ -891,7 +893,10 @@ internal class LyricsFinder(
      * The song, whatever the case or spacing of its name. Words kept by versions that didn't ask
      * YouTube Music or check timings may be worse than what's there now, so they're asked for again.
      */
-    private fun cacheKey(metadata: MusicMetadata, version: Int = cacheVersion(metadata)) = "$version\u0000${RecordingKey.ofWords(metadata)}"
+    private fun cacheKey(metadata: MusicMetadata) = cacheKeys(metadata, cacheVersion(metadata)).first()
+
+    /** Every key its words may be kept under, the one for now first. */
+    private fun cacheKeys(metadata: MusicMetadata, version: Int) = RecordingKey.everyOfWords(metadata).map { "$version\u0000$it" }
 
     /**
      * [found] timed as a well-timed copy of the song on LRCLIB times the same words, which may be
@@ -996,7 +1001,9 @@ internal class LyricsFinder(
 
     /** Whether [own] has the times of the very recording that plays, and doesn't go on past its end. */
     private fun isTimedForThisVideo(own: Lyrics.Found, metadata: MusicMetadata): Boolean =
-        RecordingKey.youTubeId(metadata) != null && timing(own) >= WELL_TIMED && fits(own, metadata)
+        RecordingKey.youTubeId(metadata) != null && isTimedForThisTake(own, metadata)
+
+    private fun isTimedForThisTake(own: Lyrics.Found, metadata: MusicMetadata): Boolean = timing(own) >= WELL_TIMED && fits(own, metadata)
 
     private suspend fun finishCaseEvidence(
         own: Lyrics.Found, timeoutMs: Long, awaitCopies: suspend () -> Unit, cancelCopies: () -> Unit
@@ -1012,8 +1019,12 @@ internal class LyricsFinder(
         // YouTube Music's words for another edit of the song, found by its name, give way to words
         // timed as well for this one.
         if (own == null || isBetterTake(own, rest, metadata)) return rest
-        return better(own, rest)
+        return if (isOnlyThisTakes(own, rest, metadata)) own else better(own, rest)
     }
+
+    /** Whether [own] is timed well for this take, so that [rest], however well it's timed, is no better when it's another's. */
+    private fun isOnlyThisTakes(own: Lyrics.Found, rest: Lyrics, metadata: MusicMetadata): Boolean =
+        rest is Lyrics.Found && !fits(rest, metadata) && isTimedForThisTake(own, metadata)
 
     private fun isBetterTake(own: Lyrics.Found, rest: Lyrics, metadata: MusicMetadata): Boolean {
         if (fits(own, metadata) || rest !is Lyrics.Found || rest.lengthMs == null) return false

@@ -154,6 +154,8 @@ internal class OfflineSongs(
         fun idOf(item: MusicMetadata): String =
             if (item.type == ItemType.TRACK) "song:${keyOf(item)}" else "${item.type.name.lowercase()}:${item.url ?: "${item.title}\u0000${item.artist}"}"
 
-        fun keyOf(song: MusicMetadata): String = RecordingKey.of(song)
+        /** By its recording, or else by its name, whose signs tell it apart when it's nothing else. */
+        fun keyOf(song: MusicMetadata): String =
+            if (RecordingKey.identifiesRecording(song)) RecordingKey.of(song) else RecordingKey.ofWords(song)
     }
 }

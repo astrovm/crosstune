@@ -25,8 +25,10 @@ const EDITION_WORDS: &str = r"original|(?:album|single|short|original|radio)\s+(
 /// The song a film or show opens, ends or plays it in, in Chinese, Japanese or English, or its soundtrack, as K-pop says.
 const TIE_IN: &str = r"主[題题][曲歌]|挿入歌|插曲|片[頭头尾]曲|\bOST\b|\btheme\s+song\b";
 /// Words in a tag that make it another recording, though it also says it's remastered or in mono.
-const OTHER_RECORDING: [&str; 10] =
-    ["live", "remix", "acoustic", "demo", "instrumental", "unplugged", "karaoke", "cover", "session", "sessions"];
+const OTHER_RECORDING: [&str; 20] = [
+    "live", "remix", "remixes", "acoustic", "demo", "demos", "instrumental", "instrumentals", "unplugged", "karaoke", "cover", "covers",
+    "session", "sessions", "acapella", "acapellas", "acappella", "acappellas", "cappella", "cappellas",
+];
 
 static FEATURING: LazyLock<Pattern> = LazyLock::new(|| caseless(r"(?:feat|ft|featuring)\b"));
 static FEATURING_SAID: LazyLock<Pattern> = LazyLock::new(|| caseless(r"(?:feat\.?|ft\.?|featuring)\s"));
@@ -58,11 +60,11 @@ fn without_guests_in(text: &str, context: GuestIn) -> String {
     // Read as written, it has no wide bracket to put back, and the cut text is the text kept.
     if narrow.is_as_written() {
         let mut cut = guest_cut(text, context);
-        cut_guests(&mut cut, &narrow, context, None);
+        cut_guests(&mut cut, &narrow, &narrow.places(), context, None);
         return cut.kept();
     }
     let mut cut = guest_cut(&guest_brackets_only(&narrow, context == GuestIn::Title), context);
-    cut_guests(&mut cut, &narrow, context, None);
+    cut_guests(&mut cut, &narrow, &narrow.places(), context, None);
     narrow.kept(cut.is_kept())
 }
 
@@ -71,9 +73,8 @@ fn guest_cut(text: &str, context: GuestIn) -> CutTitle {
     CutTitle::new(text, if context == GuestIn::Title { &GUEST } else { &TAG })
 }
 
-/// A guest is cut only between characters as a person sees them: never a mark from its letter.
-fn cut_guests(cut: &mut CutTitle, narrow: &Narrow, context: GuestIn, since: Option<usize>) {
-    let places = narrow.places();
+/// A guest is cut only between characters as a person sees them: never a mark from its letter. `places` are those of the reading.
+fn cut_guests(cut: &mut CutTitle, narrow: &Narrow, places: &[usize], context: GuestIn, since: Option<usize>) {
     let breaks = |at: Place| usize::try_from(at).ok().and_then(|at| places.get(at)).is_some_and(|&at| narrow.breaks_at(at));
     cut.cut_each(since, |title, at, word| guest_end(title, at, word, context).filter(|&end| breaks(at) && breaks(end)));
 }
@@ -315,10 +316,12 @@ fn without_tags(title: &str, context: GuestIn) -> String {
         return cut_tags(CutTitle::new(title, &VERSION), context);
     }
     let mut cut = CutTitle::new(&narrow.read, &VERSION);
+    // Read once, as each guest inside another takes a pass of its own.
+    let places = narrow.places();
     let mut since = None;
     loop {
         let pass = cut.cuts();
-        cut_guests(&mut cut, &narrow, context, since);
+        cut_guests(&mut cut, &narrow, &places, context, since);
         since = Some(pass);
         if cut.cuts() == pass {
             break;
@@ -512,6 +515,9 @@ mod tests {
             ("Song —— Remastered 2011", "Song"),
             ("Song (Live; 2013 Remaster)", "Song (Live; 2013 Remaster)"),
             ("Song - Stereo MC's Remix", "Song - Stereo MC's Remix"),
+            ("Hits (Instrumentals, Remastered)", "Hits (Instrumentals, Remastered)"),
+            ("Hits (Demos 2024 Remaster)", "Hits (Demos 2024 Remaster)"),
+            ("Song (Mono Acapella)", "Song (Mono Acapella)"),
             ("(電影《我的少女時代》主題曲)", "(電影《我的少女時代》主題曲)"),
             ("小幸運 (電影《我的少女時代》主題曲)", "小幸運"),
             ("Song (M/V)", "Song"),
@@ -525,6 +531,12 @@ mod tests {
             assert_eq!(without_edition_tag(title), name, "{title}");
         }
         assert_eq!(without_video_tags("Song feat. A - Remix"), "Song");
+    }
+
+    #[test]
+    fn a_long_title_of_guests_inside_guests_is_read_at_once() {
+        let title = format!("Song {}{}", "(ｆｔ. a".repeat(50_000), ")".repeat(50_000));
+        assert_eq!(without_edition_tag(&title), "Song");
     }
 
     #[test]

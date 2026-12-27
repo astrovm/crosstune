@@ -417,6 +417,34 @@ class LyricsFinderTest {
         }
     }
 
+    /** Before a name's signs were in the key, "♪" and "★" were kept under one. */
+    @Test
+    fun wordsKeptForASongNamedBySignsBeforeTheirSignsWereAreStillItsOwn() {
+        val file = File.createTempFile("lyrics", ".json")
+        try {
+            val cache = LookupCache(file, Dispatchers.Unconfined)
+            val finder = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = cache)
+            fake.handler = { throw IOException("offline") }
+            val note = MusicMetadata("♪", "Band", recordingId = "app:one", lengthMs = 200_000)
+            val unknown = note.copy(recordingId = null, lengthMs = null)
+            fun wordsOf(song: MusicMetadata) = (runBlocking { finder.lyricsOf(song) } as? Lyrics.Found)?.words
+            runBlocking {
+                for (version in listOf(18, LyricsFinder.CACHE_VERSION)) {
+                    cache.put("$version\u0000${RecordingKey.of(note)}", """{"words":"Of the note, $version","lines":[]}""")
+                    assertEquals("Of the note, $version", wordsOf(note))
+                }
+                assertEquals(listOf(listOf("Of the note, ${LyricsFinder.CACHE_VERSION}")), finder.cachedLineSets(note).takeLast(1))
+                // One that could be any song named by signs isn't said to be this one.
+                cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(unknown)}", """{"words":"Of any","lines":[]}""")
+                assertNull(wordsOf(unknown))
+                assertNull(wordsOf(unknown.copy(title = "★")))
+                assertNull(wordsOf(note.copy(title = "★", recordingId = "app:two")))
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
     /** LRCLIB's and NetEase's words are there at once, and YouTube Music never says which video the song is. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun foundInTime(lrclib: String, netEase: String, song: MusicMetadata, busyTimes: Int = 0): Lyrics {
@@ -5054,6 +5082,29 @@ class LyricsFinderTest {
         assertEquals(listOf(16_000L, 23_080L), (found(hatsukoi.copy(lengthMs = 200_000)) as Lyrics.Found).lines.map { it.timeMs })
         // Of a take no one knows the length of, they still win.
         assertEquals(listOf(16_100L, 23_200L), (found(hatsukoi) as Lyrics.Found).lines.map { it.timeMs })
+    }
+
+    /** NetEase times them word by word for a recording of 260 s; YouTube Music's, found by the name, line by line for this one. */
+    @Test
+    fun anotherTakesWordsTimedWordByWordDoNotBeatYouTubeMusicsOfThisOne() {
+        val byWord = "[16100,2000](16100,900,0)Falling (17000,800,0)rain\n[23200,2000](23200,900,0)Over (24100,800,0)me"
+        fun timesOf(lengthMs: Long, netEaseMs: Long, vararg own: Long?): List<Long> {
+            everywhere("[]", youTubeMusicPage("Falling rain" to own[0], "Over me" to own[1]))
+            val others = fake.handler
+            fake.handler = { request ->
+                when (request.url.encodedPath) {
+                    "/api/search/get" -> FakeSpotify.html(request, """{"result":{"songs":[{"id":2,"name":"Song","artists":[{"name":"Band"}],"duration":$netEaseMs}]}}""")
+                    "/api/song/lyric" -> FakeSpotify.html(request, """{"yrc":{"lyric":${quote(byWord)}}}""")
+                    else -> others(request)
+                }
+            }
+            return (runBlocking { withYouTubeMusic().lyricsOf(song.copy(lengthMs = lengthMs)) } as Lyrics.Found).lines.map { it.timeMs }
+        }
+        assertEquals(listOf(10_000L, 18_000L), timesOf(200_000, 260_000, 10_000, 18_000))
+        // Of the take that plays, they win, and so they do over words with no times or ones that go on past its end.
+        assertEquals(listOf(16_100L, 23_200L), timesOf(200_000, 200_000, 10_000, 18_000))
+        assertEquals(listOf(16_100L, 23_200L), timesOf(200_000, 260_000, null, null))
+        assertEquals(listOf(16_100L, 23_200L), timesOf(200_000, 260_000, 10_000, 240_000))
     }
 
     @Test

@@ -7,6 +7,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TakesTest {
+    @Test
+    fun aTitleNotesAConcertWhereverInItsTagItSaysSo() {
+        for (title in listOf("Song (MTV Unplugged)", "Song - MTV Unplugged", "Song (Acústico MTV)", "Song (BBC Sessions)", "Song (In Concert)",
+            "Song (In Concerto)", "Song (Grabado En Vivo)", "ソング (武道館ライブ)", "ソング (MTVアンプラグド)")) assertTrue(title, Takes.notesAConcert(title))
+        for (title in listOf("Song", "Live Forever", "Song (Violin Concerto)", "Song (feat. Live Crew)", "Song (Radio Edit)")) {
+            assertFalse(title, Takes.notesAConcert(title))
+        }
+    }
 
     @Test
     fun discoNotesUseCompatibilitySpellingWithoutTreatingSongNamesAsNotes() {
@@ -198,6 +206,9 @@ class TakesTest {
         assertNull(Takes.saysAnotherTake("Song (Live Crew)", includeUnclearLive = false))
         for (name in listOf("Song (Live)", "Song (Live from Budokan)", "Song (Live 2023)", "Song (ライブ)")) {
             assertEquals(name, Takes.Take.LIVE, Takes.saysAnotherTake(name, includeUnclearLive = false))
+        }
+        for ((name, take) in listOf("Song (Live Karaoke)" to Takes.Take.KARAOKE, "Song (Live Demo)" to Takes.Take.DEMO)) {
+            assertEquals(name, setOf(Takes.Take.LIVE, take), Takes.takesInTags(name, includeUnclearLive = false))
         }
     }
 

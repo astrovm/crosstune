@@ -83,7 +83,8 @@ internal class ServiceApis(
         repeat(MAX_TRACKS / PAGE) { index ->
             val offset = index * PAGE
             val page = tidal(path, mapOf("limit" to PAGE.toString(), "offset" to offset.toString()))
-            val items = page.optJSONArray("items").objects()
+            // No more than were asked for, whatever it sends.
+            val items = page.optJSONArray("items").objects().take(PAGE)
             tracks += items.mapNotNull(::tidalTrack)
             if (items.size < PAGE || offset + items.size >= page.optInt("totalNumberOfItems")) return tracks
         }
@@ -288,16 +289,19 @@ internal class ServiceApis(
         /** A version or a cover at [key], which some answers leave out by the word "null". */
         private fun JSONObject.unlessNull(key: String): String? = filled(key)?.takeIf { it != "null" }
 
-        /** A TIDAL song, with its version, e.g. "Remix", as TIDAL shows it, and its album's cover. */
+        /** A TIDAL song, with its version, e.g. "Remix", as TIDAL shows it, its album and that one's cover. */
         fun tidalTrack(json: JSONObject): MusicMetadata? {
             val title = json.filled("title") ?: return null
             val version = json.unlessNull("version")
             val artists = json.optJSONArray("artists").objects().mapNotNull { it.filled("name") }
+            val album = json.optJSONObject("album")
             return MusicMetadata(
                 version?.let { "$title ($it)" } ?: title,
                 artists.joinToString(", ").ifEmpty { json.optJSONObject("artist")?.filled("name").orEmpty() },
-                artworkUrl = json.optJSONObject("album")?.unlessNull("cover")?.let(::tidalCover),
-                url = "https://tidal.com/browse/track/${json.optLong("id")}"
+                artworkUrl = album?.unlessNull("cover")?.let(::tidalCover),
+                url = "https://tidal.com/browse/track/${json.optLong("id")}",
+                lengthMs = json.positiveLong("duration")?.times(1000), album = album?.filled("title"),
+                explicit = json.opt("explicit") as? Boolean, isrc = json.unlessNull("isrc")?.trim()
             )
         }
 

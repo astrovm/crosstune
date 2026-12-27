@@ -231,8 +231,10 @@ internal object MusicLinks {
         // A bare id, e.g. one copied from a Spotify url, is a link with its address left off.
         if (bareIdRegex.matches(value)) return true
         val host = value.substringBefore('/').substringBefore('?').substringBefore('#').substringBefore(':')
-        if (!host.contains('.') || host.substringAfterLast('.').length < 2) return false
-        return value.length > host.length || serviceForHost(host) != null
+        // A host can end in a dot, "example.com./news".
+        val name = host.removeSuffix(".")
+        if (!name.contains('.') || name.substringAfterLast('.').length < 2) return false
+        return value.length > host.length || serviceForHost(name) != null
     }
 
     private val exactServiceHosts = mapOf(
