@@ -40,7 +40,10 @@ final class Choices: ObservableObject {
   init(shelf: any Shelf, reader: String) {
     self.shelf = shelf
     self.reader = reader
-    now = shelf.read().flatMap { try? JSONDecoder().decode(Settings.self, from: $0) } ?? Settings()
+    var kept = shelf.read().flatMap { try? JSONDecoder().decode(Settings.self, from: $0) } ?? Settings()
+    // A language this version doesn't translate into is as if none was chosen.
+    if let into = kept.translateInto, !translatedInto().contains(into) { kept.translateInto = nil }
+    now = kept
   }
 
   func change(_ change: (inout Settings) -> Void) {

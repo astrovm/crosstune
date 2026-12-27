@@ -50,6 +50,14 @@ final class ChoicesTests: XCTestCase {
     XCTAssertEqual(choices.target, "ja")
   }
 
+  func testALanguageNothingIsTranslatedIntoIsNotChosen() throws {
+    for (kept, target) in [("es-ES", "es-ES"), ("es_ES", "en-US"), ("es", "en-US"), ("", "en-US")] {
+      let shelf = PretendShelf()
+      Choices(shelf: shelf, reader: "en-US").change { $0.translateInto = kept }
+      XCTAssertEqual(Choices(shelf: shelf, reader: "en-US").target, target, kept)
+    }
+  }
+
   func testAFileLongerThanSettingsEverAreIsNone() throws {
     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: file) }
