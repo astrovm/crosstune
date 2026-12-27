@@ -180,11 +180,13 @@ final class AppModel: ObservableObject {
     show(song)
   }
 
-  /// Shows the words of a card's song, those already there when it's the player's.
+  /// Shows the words of a card's song, those already there when it's the player's. A player that hasn't said how long its song is may
+  /// yet have another recording, and then the card's own stay.
   func showWords(of card: Card) {
     // To read them is to stay here.
     card.stay()
-    if isPlaying(card) { return showNothing() }
+    let isSure = card.item.song.lengthMs == nil || player.playing?.songNow.lengthMs != nil
+    if isPlaying(card), isSure { return showNothing() }
     let words = SongWords(song: card.item.song, tools: tools, following: following(card)) { [weak player] in player?.seek(toMs: $0, in: $1) }
     pages.append(.words(words))
   }

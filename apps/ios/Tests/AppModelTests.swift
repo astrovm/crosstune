@@ -568,6 +568,26 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.app.pages, [])
   }
 
+  func testTheWordsAreTheCardsUntilThePlayerSaysHowLongItsSongIs() async throws {
+    let world = World()
+    await world.find(PretendWeb.link)
+    let card = try XCTUnwrap(world.card)
+    world.player.track = Track(title: "Song", artist: "Band", album: "Album", duration: 0)
+    world.app.player.look()
+    world.app.showWords(of: card)
+    XCTAssertNotNil(world.words?.following)
+    world.player.track = Track(title: "Song", artist: "Band", album: "Album", duration: 300)
+    world.app.player.look()
+    XCTAssertEqual(world.words?.song.lengthMs, 200_000)
+    XCTAssertNil(world.words?.following)
+    // A card that says no length has nothing to tell it apart by.
+    world.player.track = Track(title: "Tune", artist: "Singer", album: "Record", duration: 0)
+    world.app.player.look()
+    world.app.show(songNamed(title: "Tune", artist: "Singer"))
+    world.app.showWords(of: try XCTUnwrap(world.card))
+    XCTAssertEqual(world.app.pages, [])
+  }
+
   /// Nothing says when a song that plays on something else ends, and its words keep the phone awake for as long as it goes on.
   func testASongHeardIsOverByItsEnd() async throws {
     let world = World(track: Track(title: "Other", artist: "Singer", album: "Record", duration: 200))

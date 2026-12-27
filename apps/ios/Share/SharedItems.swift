@@ -26,6 +26,8 @@ extension SharedLink {
           case let url as URL: url.absoluteString
           case let text as String: text
           case let text as NSAttributedString: text.string
+          // A file that's too long to read isn't copied into a text first.
+          case let data as Data where data.count > mostRead: nil
           // What an address turns into on its way here isn't its text.
           case let data as Data where type == .url:
             (try? NSURL.object(withItemProviderData: data, typeIdentifier: type.identifier))?.absoluteString

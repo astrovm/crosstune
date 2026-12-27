@@ -31,6 +31,9 @@ final class SharedItemsTests: XCTestCase {
       let shared = await SharedLink.inItems([item([provider(kind, .plainText)])])
       XCTAssertEqual(shared, link, "\(type(of: kind))")
     }
+    let book = Data((text + String(repeating: " ", count: SharedLink.mostRead)).utf8)
+    let long = await SharedLink.inItems([item([provider(book as NSData, .plainText)])])
+    XCTAssertNil(long)
   }
 
   func testAddressesComeFirstThenTextsThenWhatsAroundThem() async throws {
