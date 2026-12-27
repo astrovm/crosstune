@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Showing, Song, canMatch, coreInNode, fitsLength, linkOf, redirected, serviceOf, services, translatedInto, type Look, type Playing } from "../scripts/node-core.ts";
-import { Work, countryIn } from "../src/core.ts";
+import { Work, countryIn, theCore } from "../src/core.ts";
 import { DEFAULTS } from "../src/settings.ts";
-import { GOOGLE, LRCLIB, PLAYING, settled, sheetOf, web } from "./support.ts";
+import { CORE_URL, GOOGLE, LRCLIB, PLAYING, settled, sheetOf, web } from "./support.ts";
 
 const named = (host: string, title: string, artist: string, album = "") => {
   const song = Song.of({ host, title, artist, album });
@@ -36,6 +36,21 @@ test("the services offered are the ones kept in people's settings, by the same n
     ["deezer", "Deezer"], ["tidal", "TIDAL"], ["soundcloud", "SoundCloud"], ["amazonmusic", "Amazon Music"],
   ]);
   assert.ok(services().some(({ id }) => id === DEFAULTS.service));
+});
+
+test("a core that couldn't start is started again, and then stays", async (t) => {
+  web(t);
+  let isBroken = true;
+  const get = async () => {
+    if (isBroken) throw new Error("No storage");
+    return {};
+  };
+  const runtime = { getURL: () => CORE_URL, getManifest: () => ({ version: "0.0.0" }) };
+  Object.assign(globalThis, { chrome: { runtime, storage: { session: { get } } } });
+  await assert.rejects(theCore(), /No storage/);
+  isBroken = false;
+  const core = await theCore();
+  assert.equal(await theCore(), core);
 });
 
 test("a link says its service and what it's to", () => {

@@ -59,7 +59,7 @@ async function open(t: TestContext, web: Web, { access = true, layers = {}, lang
   };
   const session: Record<string, TabSong> = {};
   /** What each tab says of where its player is; one that isn't here is closed. */
-  const clocks: Record<number, PlayerPosition | null> = {};
+  const clocks: Record<number, PlayerPosition | null | Promise<PlayerPosition>> = {};
   const browser = { access, saved: [] as object[], onLine: true };
   let changed = (_changes: object, _area: string) => {};
   let accessChanged = () => {};
@@ -220,6 +220,34 @@ test("no line stays lit by a clock that isn't the song's", async (t) => {
   await stops(() => { delete panel.clocks[1]; t.mock.timers.tick(300); });
   // The same song, now from another tab, whose clock hasn't been read.
   await stops(() => panel.play({ lengthMs: 200_000 }, { tabId: 2, at: 2 }));
+});
+
+test("where a player was as the next song came lights no line of that one", async (t) => {
+  const known = web(t, { [LRCLIB]: ({ url }) => {
+    const title = new URL(url).searchParams.get("track_name") ?? "";
+    return Response.json([{ ...sheetOf({ duration: 200, syncedLyrics: title === "Next" ? "[00:10.00]Uno\n[00:15.00]Dos" : WORDS }), trackName: title }]);
+  } });
+  const panel = await open(t, known);
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+  const { promise: late, resolve: answer } = Promise.withResolvers<PlayerPosition>();
+  const position: PlayerPosition = { title: panel.title, artist: "Band", positionMs: 16_000, durationMs: 200_000, playing: true };
+  panel.clocks[1] = late;
+  t.mock.timers.tick(300);
+  // The next one has the same length, and its words come before the player's answer.
+  delete panel.clocks[1];
+  panel.play({ title: "Next", lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual(panel.lines(), ["Uno", "Dos"]));
+  answer(position);
+  await settled();
+  assert.equal(panel.lit(), undefined);
+  assert.equal(panel.words.classes.has("following"), false);
+});
+
+test("a line with no words is a gap between those that have some", async (t) => {
+  const panel = await open(t, web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: "[00:10.00]One\n[00:15.00]\n[00:30.00]Three" }) }));
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual(panel.words.children.map(({ textContent, className }) => [textContent, className]), [["One", ""], ["", "gap"], ["Three", ""]]));
 });
 
 test("only songs are shown and looked for, the one playing first", async (t) => {
@@ -731,6 +759,30 @@ test("the next song takes the place of a look still under way", async (t) => {
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.deepEqual(panel.lines(), LINES);
   assert.equal(panel.node("title").textContent, `Song ${opened}`);
+});
+
+test("the next song is looked for once, though better times were still looked for the last one's words", async (t) => {
+  /** What was asked for each name. */
+  const names: string[] = [];
+  const known = web(t, { [LRCLIB]: ({ url }) => {
+    const title = new URL(url).searchParams.get("track_name") ?? "";
+    names.push(title);
+    // Its words come; their times are asked for under the bare name, and never do.
+    if (title === "Kite") return new Promise<Response>(() => {});
+    return Response.json([{ ...sheetOf({ duration: 200, syncedLyrics: WORDS }), trackName: title }]);
+  } });
+  const panel = await open(t, known);
+  const asks = (title: string) => names.filter((name) => name === title).length;
+  panel.play({ title: "Kite (2018 Remix)", lengthMs: 200_000 });
+  await panel.shows(() => assert.ok(asks("Kite") > 0));
+  assert.deepEqual(panel.lines(), LINES);
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => assert.equal(panel.node("title").textContent, panel.title));
+  await panel.shows(() => assert.ok(asks(panel.title) > 0));
+  await settled();
+  await settled();
+  assert.deepEqual(panel.lines(), LINES);
+  assert.equal(asks(panel.title), 1);
 });
 
 test("lines are shown in Latin letters where they can be, once that's turned on", async (t) => {

@@ -18,24 +18,42 @@ const latest = new Map<number, number>();
 let counter = 0;
 
 /**
- * Where the link each tab was last sent away from is kept. Going Back lands on it again, and must stay there, also once the
- * browser has stopped this page and started it again.
+ * Where the addresses each tab was sent away from are kept, the latest first. Going Back lands on one again, and must stay there,
+ * also once the browser has stopped this page and started it again.
  */
 const sentKey = (tabId: number): string => `sent:${tabId}`;
+/** Two for a link at most. */
+const MAX_SENT = 20;
 
 /**
- * Each tab's last navigation, when, and the page it came to: a short link only says there what it's to. Firefox tells of a
- * navigation to another site twice, once more as it moves it to that site's own process; the second is the same one, and is let be.
+ * A tab's navigation, and when it began. A short link only says what it's to by the page it came to, and that page can write its
+ * address another way since. Whoever has to know that it came there is told.
  */
-const lastSeen = new Map<number, { url: string; at: number; page?: string }>();
+type Seen = { url: string; at: number; page?: string; now?: string; comes?: () => void };
+
+/**
+ * Each tab's last navigation. Firefox tells of a navigation to another site twice, once more as it moves it to that site's own
+ * process; the second is the same one, and is let be.
+ */
+const lastSeen = new Map<number, Seen>();
 const SAME_NAVIGATION_MS = 1_000;
+
+async function comesToItsPage(seen: Seen): Promise<void> {
+  if (seen.page === undefined) await new Promise<void>((resolve) => { seen.comes = resolve; });
+}
+
+async function sentFrom(key: string): Promise<string[]> {
+  const kept: { [key: string]: string[] | undefined } = await chrome.storage.session.get(key);
+  return kept[key] ?? [];
+}
 
 async function onNavigation(details: chrome.webNavigation.WebNavigationBaseCallbackDetails): Promise<void> {
   if (details.frameId !== 0) return;
   const { tabId, url } = details;
-  const seen = lastSeen.get(tabId);
-  lastSeen.set(tabId, { url, at: details.timeStamp });
-  if (seen !== undefined && seen.url === url && details.timeStamp - seen.at < SAME_NAVIGATION_MS) return;
+  const last = lastSeen.get(tabId);
+  if (last !== undefined && last.url === url && details.timeStamp - last.at < SAME_NAVIGATION_MS) return;
+  const seen: Seen = { url, at: details.timeStamp };
+  lastSeen.set(tabId, seen);
   // Wherever a tab goes next, nothing still looked for its last link is for it.
   const mine = ++counter;
   latest.set(tabId, mine);
@@ -43,13 +61,18 @@ async function onNavigation(details: chrome.webNavigation.WebNavigationBaseCallb
 
   try {
     const key = sentKey(tabId);
-    if ((await chrome.storage.session.get(key))[key] === url) return await chrome.storage.session.remove(key);
+    const sent = await sentFrom(key);
     const settings = await loadSettings();
     if (!settings.enabled) return;
     const core = await theCore();
     const destination = await core.redirect(url, offered(settings.service), DEADLINE_MS);
-    if (destination === undefined || !isStill()) return;
-    await keepTab({ [key]: url }, isStill);
+    if (destination === undefined) return;
+    // Only the page it comes to tells a link opened anew from one gone Back to, and a tab that went Back is let be.
+    if (sent.includes(url)) await comesToItsPage(seen);
+    if (!isStill()) return;
+    // Firefox names a page gone Back to by the address it came to, and Chrome by the one it has since.
+    const page = seen.page ?? url;
+    await keepTab({ [key]: [...new Set([page, seen.now ?? page, ...sent])].slice(0, MAX_SENT) }, isStill);
     if (isStill()) await chrome.tabs.update(tabId, { url: destination.url });
   } catch {
     // The tab is gone or the browser refused; the link stays as it was.
@@ -84,6 +107,7 @@ chrome.webNavigation.onBeforeNavigate.addListener(({ frameId, tabId, url }) => {
 async function onMoved(tabId: number, url: string): Promise<void> {
   const [seen, mine] = [lastSeen.get(tabId), latest.get(tabId)];
   if (seen === undefined || mine === undefined) return;
+  seen.now = url;
   try {
     await theCore();
     const page = linkOf(url);
@@ -159,10 +183,12 @@ async function keepSong(tabId: number, song: object, isAmazon: boolean): Promise
 chrome.webNavigation.onCommitted.addListener(({ frameId, tabId, url, transitionQualifiers }) => {
   if (frameId !== 0) return;
   forgetTab(tabId);
+  // Whoever goes Back to a link wants that page, and one the browser kept in memory may only be told of once it's back.
+  if (transitionQualifiers.includes("forward_back")) return letGo(tabId);
   const seen = lastSeen.get(tabId);
-  // A page a browser kept in memory may only be told of once it's back.
-  if (transitionQualifiers.includes("forward_back") && seen?.url !== url) letGo(tabId);
-  else if (seen !== undefined) seen.page = url;
+  if (seen === undefined) return;
+  seen.page = url;
+  seen.comes?.();
 });
 
 // A static match would require Amazon access on upgrade. The browser checks the optional

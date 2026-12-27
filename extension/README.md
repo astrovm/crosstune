@@ -43,7 +43,7 @@ What the extension knows of music is [the core every Crosstune app shares](../co
 It opens what the Android app opens, but for the parts that need the app, such as the ChatGPT pick or Shazam, and it has these limits:
 
 - Spotify shows a browser's own requests an empty player, so songs, albums and artists there are read from the page Spotify has for other sites to embed. That page lists an album's first 100 songs, so a longer one's edition, explicit or clean, is known only when one of those is explicit.
-- The core has no Japanese or Chinese dictionary, so those songs have no Latin letters.
+- The core has no Japanese or Chinese dictionary, so those songs have no Latin letters, and their words can't take the times of a copy written in Latin letters.
 
 `licenses.html` has the notices of everything compiled in. `npm run licenses` makes it again with [`cargo-about`](https://github.com/EmbarkStudios/cargo-about) 0.9.3 after the crates change, and a test fails when it's missing one.
 

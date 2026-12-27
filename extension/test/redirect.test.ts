@@ -72,32 +72,48 @@ test("a link goes where the settings say, once, and never against whoever browse
     assert.deepEqual(sent.splice(0), urls);
   };
 
-  // What couldn't start for one link is started again for the next.
+  // What failed for one link is tried again for the next.
   opens(VIDEO);
   await goes();
   isBroken = false;
   opens(VIDEO);
   await t.waitFor(() => assert.deepEqual(sent.splice(0), [THERE]), { timeout: 5_000 });
+  /** The tab comes to the page it was going to: by the Back button, by a link, or as `how` says. */
+  const comes = (url: string, tabId = 1, ...how: string[]) => arrives({ frameId: 0, tabId, url, timeStamp: 0, transitionQualifiers: how });
   // Going Back lands on it again and stays; opened once more, it goes again.
   opens(VIDEO);
   await goes();
+  comes(VIDEO, 1, "forward_back");
+  await goes();
   opens(VIDEO);
+  await goes();
+  comes(VIDEO);
+  await goes(THERE);
+  // It can come there before anything was found.
+  opens(VIDEO);
+  comes(VIDEO);
   await goes(THERE);
   // So it does once the browser has stopped the extension's own page and started it again.
   told.length = toldOfAny.length = 0;
   const again: string = "../src/background.ts?again";
   await import(again);
   opens(VIDEO);
+  comes(VIDEO, 1, "forward_back");
   await goes();
   opens(VIDEO, { tabId: 17 });
   await goes(THERE);
-  assert.deepEqual(Object.keys(kept).filter((key) => key.startsWith("sent:")), ["sent:17"]);
+  assert.deepEqual(Object.keys(kept).filter((key) => key.startsWith("sent:")), ["sent:1", "sent:17"]);
+  close(1);
   close(17);
   assert.deepEqual(Object.keys(kept).filter((key) => key.startsWith("sent:")), []);
   // A page inside another, and a link that's there already.
   opens(VIDEO, { tabId: 2, frameId: 3 });
   opens(THERE, { tabId: 2 });
   await goes();
+  // Another link opened at once is another navigation.
+  opens("https://www.deezer.com/track/2", { tabId: 38 });
+  opens(VIDEO, { tabId: 38, after: 10 });
+  await goes(THERE);
   // Firefox tells of one navigation twice.
   opens(VIDEO, { tabId: 3 });
   opens(VIDEO, { tabId: 3, after: 10 });
@@ -119,6 +135,16 @@ test("a link goes where the settings say, once, and never against whoever browse
   opens(THERE, { tabId: 10 });
   await goes(VIDEO);
   settings["service"] = "tidal";
+  // One told of twice is asked about once.
+  const asks = () => known.asked.filter((ask) => ask.url === "https://api.deezer.com/track/2").length;
+  const asked = asks();
+  opens("https://www.deezer.com/track/2", { tabId: 39 });
+  opens("https://www.deezer.com/track/2", { tabId: 39, after: 999 });
+  await t.waitFor(() => assert.equal(asks(), asked + 1));
+  await goes();
+  opens("https://www.deezer.com/track/2", { tabId: 39, after: 1 });
+  await t.waitFor(() => assert.equal(asks(), asked + 2));
+  close(39);
   // The tab goes elsewhere, or is closed, or opens another link, while the first is still looked for.
   opens("https://www.deezer.com/track/2", { tabId: 6 });
   opens("https://example.com/", { tabId: 6 });
@@ -144,9 +170,10 @@ test("a link goes where the settings say, once, and never against whoever browse
   opens("https://www.deezer.com/track/2", { tabId: 12 });
   opens("https://example.com/", { tabId: 12, frameId: 3 });
   arrives({ ...elsewhere, tabId: 12, transitionQualifiers: ["server_redirect"] });
-  // Going Back to the link itself is told of twice, and its lookup goes on.
+  // So does going Back to a link the tab was never sent away from; a page inside one that goes Back is no matter.
+  opens("https://www.deezer.com/track/2", { tabId: 14 });
+  comes("https://www.deezer.com/track/2", 14, "forward_back");
   opens("https://www.deezer.com/track/2", { tabId: 15 });
-  arrives({ ...elsewhere, url: "https://www.deezer.com/track/2", tabId: 15, transitionQualifiers: ["forward_back"] });
   arrives({ ...elsewhere, tabId: 15, frameId: 3, transitionQualifiers: ["forward_back"] });
   // One that leaves and comes back at once opens the link anew.
   opens("https://www.deezer.com/track/2", { tabId: 16 });
@@ -183,5 +210,34 @@ test("a link goes where the settings say, once, and never against whoever browse
   answer(Response.json({ ...track, id: 2 }));
   await goes(...Array<string>(10).fill(FOUND));
   assert.deepEqual([12, 15, 16, 22, 23, 24, 33, 34, 35, 37].map((tab) => tabs[tab]), Array(10).fill(FOUND));
+  // Only a tab that was sent away counts as such.
+  assert.deepEqual(kept["sent:8"], [SONG]);
+  // Going Back from there lands on the page a short link came to: Chrome names the address that wrote itself last, Firefox its first.
+  const LAST = `${ITS}?utm_source=x`;
+  assert.deepEqual(kept["sent:34"], [ITS, LAST]);
+  for (const page of [ITS, LAST]) {
+    opens(page, { tabId: 34 });
+    await goes();
+    comes(LAST, 34, "forward_back");
+    await goes();
+  }
+  // After another page the same link is a visit of its own, and going Back to one before the last stays too.
+  opens("https://example.com/", { tabId: 34 });
+  opens(LAST, { tabId: 34 });
+  comes(LAST, 34);
+  await goes(FOUND);
+  opens(SONG, { tabId: 34 });
+  await goes(FOUND);
+  opens(LAST, { tabId: 34 });
+  await goes();
+  comes(LAST, 34, "forward_back");
+  await goes();
+  // Only so many are kept.
+  const links = Array.from({ length: 20 }, (_, at) => `${SONG}?at=${at}`);
+  for (const link of links) {
+    opens(link, { tabId: 34 });
+    await t.waitFor(() => assert.deepEqual(sent.splice(0), [FOUND]));
+  }
+  assert.deepEqual(kept["sent:34"], links.reverse());
   assert.ok(known.asked.length > 0);
 });
