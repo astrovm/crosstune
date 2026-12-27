@@ -1499,10 +1499,11 @@ pub mod tests {
             (("Home", "Band"), ("Home - YouTube", ""), ("Home", "Band")),
             (("Home", ""), ("", "Band"), ("Home", "Band")),
             (("Home - YouTube", ""), ("Home", ""), ("Home - YouTube", "")),
+            // With who plays it, each is the song's own name, as a page gives both or neither.
             (
-                ("Home - YouTube", "Band"),
+                ("Home - Live", "Band"),
                 ("Home", "Band"),
-                ("Home - YouTube", "Band"),
+                ("Home - Live", "Band"),
             ),
         ] {
             // The browser's own is the one with more buttons that work, so it's the one left.
