@@ -184,8 +184,10 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
 fn same_playback(extension: &Playback, own: &Playback) -> bool {
     let (theirs, its) = (&extension.session, &own.session);
     let plays_alike = theirs.playing == its.playing;
-    // Two links are two tabs, and so are two lengths of which only one plays.
-    let is_another = theirs.url.is_some() && its.url.is_some() && theirs.url != its.url;
+    // Two links are two tabs, and so are two albums, or two lengths of which only one plays.
+    let is_another_link = theirs.url.is_some() && its.url.is_some() && theirs.url != its.url;
+    let says_album = !theirs.album.is_empty() && !its.album.is_empty();
+    let is_another = is_another_link || says_album && theirs.album != its.album;
     let lengths = theirs.duration_ms.zip(its.duration_ms);
     let is_as_long = lengths.is_none_or(|(one, other)| one.abs_diff(other) <= SAME_LENGTH_MS);
     if !its.browser || is_another || !plays_alike && !is_as_long {
@@ -1007,6 +1009,37 @@ pub mod tests {
             assert_eq!(left(own("Playing"), plasma(182, "Paused")), both[1..]);
             assert_eq!(left(own("Playing"), plasma(178, "Paused")), both[1..]);
             assert_eq!(left(own("Playing"), plasma(240, "Playing")), both[1..]);
+        }
+    }
+
+    #[test]
+    fn songs_of_two_albums_are_of_two_tabs() {
+        let both = ["firefox.instance_1", "plasma-browser-integration"];
+        let tab =
+            |album: &'static str, link: Option<&'static str>, pid: u32, speaks_for: Option<i32>| {
+                move || {
+                    let mut song = HashMap::from([
+                        ("xesam:title", Variant::from("Home")),
+                        ("xesam:artist", "Artist".into()),
+                        ("xesam:album", album.into()),
+                    ]);
+                    song.extend(link.map(|link| ("xesam:url", link.into())));
+                    song.extend(speaks_for.map(|pid| ("kde:pid", pid.into())));
+                    Answer {
+                        pid: Some(pid),
+                        ..answer("Firefox", with(spotify(), [("Metadata", song.into())]))
+                    }
+                }
+            };
+        // By its process, and in a sandbox, by its song.
+        for pid in [7, 9] {
+            let plasma = |album| tab(album, PAGE, 8, Some(pid));
+            let own = |album| tab(album, None, 7, None);
+            assert_eq!(left(own("Studio"), plasma("Live")), both);
+            assert_eq!(left(own("Studio"), plasma("Studio")), both[1..]);
+            // One of the two may not say it.
+            assert_eq!(left(own(""), plasma("Live")), both[1..]);
+            assert_eq!(left(own("Studio"), plasma("")), both[1..]);
         }
     }
 

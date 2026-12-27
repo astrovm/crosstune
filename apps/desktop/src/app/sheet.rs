@@ -103,7 +103,7 @@ pub(super) struct Shown {
 
 pub(super) struct Sheet {
     finder: Arc<Finder>,
-    song: Song,
+    pub(super) song: Song,
     /// How long the song was said to be when its words were looked for.
     asked_ms: Option<u64>,
     reading: Reading,

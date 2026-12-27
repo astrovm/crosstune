@@ -31,12 +31,16 @@ use std::sync::Arc;
 use web::Web;
 
 /// Where the app keeps its files, by the system's own rules.
-fn folder() -> PathBuf {
-    ProjectDirs::from("cc", "", "Crosstune").map_or_else(std::env::temp_dir, |dirs| dirs.data_dir().to_path_buf())
+fn folder() -> Option<PathBuf> {
+    ProjectDirs::from("cc", "", "Crosstune").map(|dirs| dirs.data_dir().to_path_buf())
 }
 
 fn main() {
-    let folder = folder();
+    // Anywhere else, other people who use the computer could read or change what it keeps.
+    let Some(folder) = folder() else {
+        eprintln!("there's no home folder to keep anything in");
+        std::process::exit(1)
+    };
     let link = std::env::args_os().nth(1).map(|asked| link_in(&asked.to_string_lossy())).unwrap_or_default();
     let Some(handed) = or_hand_over(&folder, &link) else { return };
     let web = Arc::new(Web::new());

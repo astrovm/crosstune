@@ -545,13 +545,15 @@ mod tests {
                 ..playing("vlc")
             },
         ];
-        for before in &before {
-            let press = |action| block_on(players.control(before, action));
+        for before in before {
+            let before = Session {
+                app: "VLC".into(),
+                ..before
+            };
+            let press = |action| block_on(players.control(&before, action));
             assert_eq!(
                 press(Action::Seek(60_000)),
-                Err(Error::Failed(
-                    "org.mpris.MediaPlayer2.vlc is at another song".into()
-                ))
+                Err(Error::Failed("VLC is at another song".into()))
             );
             // The next song is the next one of any.
             assert_eq!(press(Action::Next), Ok(()));

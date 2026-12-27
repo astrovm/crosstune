@@ -158,7 +158,14 @@ jobs:
         run: |
           $setup = Start-Process (Get-Item target\package\*-setup.exe) '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait -PassThru
           if ($setup.ExitCode) { throw "The installer failed: $($setup.ExitCode)" }
-          $app = Start-Process "$env:LOCALAPPDATA\Programs\Crosstune\crosstune.exe" -PassThru
+          $exe = "$env:LOCALAPPDATA\Programs\Crosstune\crosstune.exe"
+          # The runner has Microsoft's C++ library, which a person's Windows may not.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -Last 1
+          $needs = & $dumpbin /nologo /dependents $exe
+          if (-not ($needs -match 'KERNEL32\.dll')) { throw "What it needs can't be read: $needs" }
+          if ($needs -match 'VCRUNTIME|MSVCP') { throw "It needs what Windows doesn't have: $needs" }
+          $app = Start-Process $exe -PassThru
           Start-Sleep 10
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds

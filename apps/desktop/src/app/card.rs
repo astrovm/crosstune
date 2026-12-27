@@ -37,7 +37,7 @@ impl Crosstune {
                 .child(cover(song.artwork.as_deref(), 44., 6., cx))
                 .child(names(&song.title, &song.artist, cx))
                 .tab_index(0)
-                .on_click(cx.listener(move |this, _, _, cx| this.show_song(picked.clone(), None, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.show_song(picked.clone(), cx)))
                 .into_any_element()
         };
         songs.iter().enumerate().map(row).collect()

@@ -336,7 +336,7 @@ mod tests {
 
     #[test]
     fn reads_a_player_and_presses_its_buttons() {
-        let (_player, pressed) = play("Crosstune's own").unwrap();
+        let (player, pressed) = play("Crosstune's own").unwrap();
         let players = Players::default();
         let first = listed(&players, "Crosstune's own");
         assert_eq!(
@@ -367,6 +367,27 @@ mod tests {
             "SystemMediaTransportControlsButton(1)"
         );
         assert_eq!(press(Action::Next), "SystemMediaTransportControlsButton(6)");
+        // Paused, the same button plays it.
+        let controls = player.SystemMediaTransportControls().unwrap();
+        controls.SetIsPreviousEnabled(true).unwrap();
+        controls
+            .SetPlaybackStatus(MediaPlaybackStatus::Paused)
+            .unwrap();
+        let started = Instant::now();
+        while listed(&players, "Crosstune's own").playing
+            || !listed(&players, "Crosstune's own").can.previous
+        {
+            assert!(started.elapsed() < Duration::from_secs(20));
+            thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(
+            press(Action::Toggle),
+            "SystemMediaTransportControlsButton(0)"
+        );
+        assert_eq!(
+            press(Action::Previous),
+            "SystemMediaTransportControlsButton(7)"
+        );
         assert_eq!(press(Action::Seek(60_000)), format!("to {}", 60 * SECOND));
         // A place in a song is no other's.
         let before = Session {
@@ -374,7 +395,7 @@ mod tests {
             ..first.clone()
         };
         let moved = async_io::block_on(players.control(&before, Action::Seek(60_000)));
-        let why = format!("{} is at another song", first.id);
+        let why = format!("{} is at another song", first.app);
         assert_eq!(moved, Err(Error::Failed(why)));
         assert!(pressed.recv_timeout(Duration::from_secs(1)).is_err());
 

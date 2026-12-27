@@ -4,6 +4,7 @@ use crosstune_core::destination::Missing;
 use crosstune_core::kept::Shelf;
 use crosstune_core::services::Service;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// What a link opened with Crosstune does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,15 +93,18 @@ pub const LARGEST_WORDS: f32 = 2.0;
 impl Settings {
     /// Those kept, or as they come when there are none or they can't be read. One this version doesn't know is as it comes too.
     pub fn read(shelf: &dyn Shelf) -> Self {
-        let Some(serde_json::Value::Object(kept)) = shelf.read().and_then(|text| serde_json::from_str(&text).ok()) else {
+        let Some(Value::Object(kept)) = shelf.read().and_then(|text| serde_json::from_str(&text).ok()) else {
             return Self::default();
         };
-        let mut settings = Self::default();
-        for (name, value) in kept {
-            let mut one = serde_json::to_value(&settings).unwrap_or_default();
-            one[&name] = value;
-            settings = serde_json::from_value(one).unwrap_or(settings);
+        let mut read = serde_json::to_value(Self::default()).unwrap_or_default();
+        let known: Vec<String> = read.as_object().into_iter().flat_map(|all| all.keys().cloned()).collect();
+        for (name, value) in known.iter().filter_map(|name| Some((name, kept.get(name)?))) {
+            let own = std::mem::replace(&mut read[name], value.clone());
+            if Self::deserialize(&read).is_err() {
+                read[name] = own;
+            }
         }
+        let mut settings = Self::deserialize(&read).unwrap_or_default();
         settings.words_scale = settings.words_scale.clamp(SMALLEST_WORDS, LARGEST_WORDS);
         settings
     }
@@ -158,5 +162,15 @@ mod tests {
             paper.write(text);
             assert_eq!(Settings::read(&paper), Settings::default());
         }
+    }
+
+    #[test]
+    fn choices_nobody_knows_cost_nothing() {
+        let paper = Paper::default();
+        let unknown: String = (0..50_000).map(|one| format!(r#""{one}":{one},"#)).collect();
+        paper.write(&format!(r#"{{{unknown}"look":"Dark"}}"#));
+        let started = std::time::Instant::now();
+        assert_eq!(Settings::read(&paper), Settings { look: Look::Dark, ..Settings::default() });
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 }

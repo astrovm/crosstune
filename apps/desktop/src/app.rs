@@ -22,7 +22,6 @@ use crosstune_core::finder::{Finder, Found};
 use crosstune_core::kept::Shelf;
 use crosstune_core::languages::target_for;
 use crosstune_core::links::{link_for, parse};
-use crosstune_core::lyrics::is_same_recording;
 use crosstune_core::pages::Failure;
 use crosstune_core::resolver::Resolved;
 use crosstune_core::services::{ItemType, Service};
@@ -95,7 +94,9 @@ enum Retry {
 #[derive(Clone, Debug)]
 struct Card {
     item: Resolved,
-    /// Where the song was when it was named by its sound.
+    /// Whether it was named by its sound.
+    is_heard: bool,
+    /// Where the song was then, when that's known.
     heard: Option<Place>,
     /// The one it's opened in, none until one is chosen.
     service: Option<Service>,
@@ -337,19 +338,19 @@ impl Crosstune {
         let Some(card) = self.card() else { return };
         // To read them is to stay here.
         card.opens = false;
-        let (song, heard) = (card.item.song.clone(), card.heard);
-        if self.is_playing(&song, heard) {
+        let card = card.clone();
+        if self.is_playing(&card) {
             return self.show_nothing(cx);
         }
-        let sheet = self.words_of(song, window, cx);
+        let sheet = self.words_of(card.item.song, window, cx);
         self.shown.push(Finding::Words(sheet));
         self.follow(cx);
         cx.notify();
     }
 
     /// Whether it's a card's song that the player plays. One heard while the player has it paused plays somewhere else.
-    fn is_playing(&self, song: &Song, heard: Option<Place>) -> bool {
-        self.playing.as_ref().is_some_and(|playing| is_same_recording(&playing.song, song) && (heard.is_none() || playing.session.playing))
+    fn is_playing(&self, card: &Card) -> bool {
+        self.playing.as_ref().is_some_and(|playing| playing.plays(&card.item.song) && (!card.is_heard || playing.session.playing))
     }
 
     /// Says something for a moment.
@@ -398,7 +399,7 @@ impl Crosstune {
                     Err(address) => cx.open_url(&address),
                     Ok(Found::Item(item)) => {
                         let opens = from_outside && this.settings.link_opens == LinkOpens::InService;
-                        this.show_card(*item, None, opens, cx);
+                        this.show_card(*item, opens, cx);
                     }
                     Ok(Found::Songs(songs)) => this.shown.push(Finding::Songs { typed, songs }),
                     Ok(Found::Problem(failure)) => {
@@ -414,13 +415,13 @@ impl Crosstune {
     }
 
     /// Shows an item over what's shown, and looks for it in the service chosen.
-    fn show_card(&mut self, item: Resolved, heard: Option<Place>, opens: bool, cx: &mut Context<Self>) {
+    fn show_card(&mut self, item: Resolved, opens: bool, cx: &mut Context<Self>) {
         // One picked from an album takes the album's place, which no longer opens by itself.
         if let Some(under) = self.card() {
             under.opens = false;
         }
         let service = self.settings.service();
-        self.shown.push(Finding::Card(Box::new(Card { item, heard, service, opening: None, opens })));
+        self.shown.push(Finding::Card(Box::new(Card { item, is_heard: false, heard: None, service, opening: None, opens })));
         self.look_for_opening(cx);
         cx.notify();
     }
@@ -432,16 +433,16 @@ impl Crosstune {
         self.waits.finding = None;
         self.page = Page::Songs;
         self.shown.clear();
-        self.show_song(Song { artwork: self.cover.clone().or(song.artwork.clone()), ..song }, None, cx);
+        self.show_song(Song { artwork: self.cover.clone().or(song.artwork.clone()), ..song }, cx);
     }
 
-    fn show_song(&mut self, song: Song, heard: Option<Place>, cx: &mut Context<Self>) {
+    fn show_song(&mut self, song: Song, cx: &mut Context<Self>) {
         let link = song.url.as_deref().and_then(link_for);
         let item = match link {
             Some(link) => Resolved { url: link.url.clone(), link: Some(link), song },
             None => named(song),
         };
-        self.show_card(item, heard, false, cx);
+        self.show_card(item, false, cx);
     }
 
     /// Goes back to what was shown before, or to the words of what plays.
@@ -601,8 +602,14 @@ impl Crosstune {
         }
         // A card's words follow the player too once it plays their song, and until then where the song was heard.
         if let [.., Finding::Card(card), Finding::Words(sheet)] = self.shown.as_slice() {
-            let its = if self.is_playing(&card.item.song, card.heard) { place } else { card.heard };
-            sheet.update(cx, |sheet, cx| sheet.follow(its, cx));
+            let playing = self.playing.as_ref().filter(|_| self.is_playing(card));
+            let its = if playing.is_some() { place } else { card.heard };
+            // One that came without its length is as long as the player says.
+            let length_ms = playing.filter(|_| card.item.song.length_ms.is_none()).and_then(|playing| playing.session.duration_ms);
+            sheet.update(cx, |sheet, cx| {
+                sheet.lasts(length_ms, cx);
+                sheet.follow(its, cx);
+            });
         }
     }
 
@@ -661,7 +668,10 @@ impl Crosstune {
                             playing: true,
                             can_seek: false,
                         });
-                        this.show_song(heard.song, place, cx);
+                        this.show_song(heard.song, cx);
+                        if let Some(card) = this.card() {
+                            (card.is_heard, card.heard) = (true, place);
+                        }
                     }
                     Err(said) => this.shown.push(Finding::Problem { said, retry: Some(Retry::Listen) }),
                 }

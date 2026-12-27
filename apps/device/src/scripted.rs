@@ -9,7 +9,7 @@ pub const fn code(letters: &[u8; 4]) -> u32 {
 }
 
 const PLAYING: u32 = code(b"kPSP");
-const STOPPED: u32 = code(b"kPSS");
+pub const STOPPED: u32 = code(b"kPSS");
 /// The person said no, now or before.
 const NOT_PERMITTED: isize = -1743;
 

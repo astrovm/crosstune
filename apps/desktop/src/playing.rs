@@ -2,7 +2,7 @@
 
 use crosstune_core::Song;
 use crosstune_core::links::{Input, parse, service_for};
-use crosstune_core::lyrics::is_same_length;
+use crosstune_core::lyrics::{is_same_length, is_same_recording};
 use crosstune_core::players::{music_video, names_no_song, page_song, session_song};
 use crosstune_core::services::{ItemType, Service};
 use crosstune_device::Session;
@@ -39,6 +39,12 @@ impl Playing {
     /// Where it was in the song, and when.
     pub fn place(&self) -> Option<(u64, Instant)> {
         self.place
+    }
+
+    /// Whether it's this song, as long as the player now says it is.
+    pub fn plays(&self, song: &Song) -> bool {
+        let length_ms = self.session.duration_ms.or(self.song.length_ms);
+        is_same_recording(&Song { length_ms, ..self.song.clone() }, song)
     }
 
     /// The song playing among what players say at `now`, the one shown `before` for as long as it plays, and still once all are
@@ -212,6 +218,22 @@ mod tests {
             Playing::among(vec![ad, session("a", false)], None, Instant::now()).map(|playing| playing.session.id).as_deref(),
             Some("a")
         );
+    }
+
+    #[test]
+    fn it_plays_a_song_as_long_as_its_player_says_now() {
+        let song = |length_ms| Song { title: "Song a".to_string(), artist: "Band".to_string(), length_ms, ..Song::default() };
+        let first = Playing::among(vec![session("a", true)], None, Instant::now());
+        assert!(first.as_ref().is_some_and(|playing| playing.plays(&song(Some(198_000))) && playing.plays(&song(None))));
+        // The song shown is still the first said, and not what it's told by.
+        let corrected = Session { duration_ms: Some(202_000), ..session("a", true) };
+        let now = Playing::among(vec![corrected], first.as_ref(), Instant::now());
+        assert_eq!(now.as_ref().and_then(|playing| playing.song.length_ms), Some(200_000));
+        assert!(now.as_ref().is_some_and(|playing| playing.plays(&song(Some(204_000))) && !playing.plays(&song(Some(198_000)))));
+        // Once it says none, the one it said counts.
+        let unsaid = Playing::among(vec![Session { duration_ms: None, ..session("a", true) }], first.as_ref(), Instant::now());
+        assert!(unsaid.as_ref().is_some_and(|playing| playing.plays(&song(None))));
+        assert!(!now.is_some_and(|playing| playing.plays(&Song { title: "Song b".to_string(), ..song(None) })));
     }
 
     fn at(start: Instant, ms: u64) -> Instant {

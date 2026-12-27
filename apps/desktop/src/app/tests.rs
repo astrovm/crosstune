@@ -543,7 +543,7 @@ fn a_button_whose_song_is_gone_does_nothing(cx: &mut TestAppContext) {
     // Nor does one pressed before it's known where the song is.
     app.web.go_offline(true);
     app.app.update(cx, |this, cx| {
-        this.show_song(Song { title: "Song".to_string(), artist: "Band".to_string(), ..Song::default() }, None, cx);
+        this.show_song(Song { title: "Song".to_string(), artist: "Band".to_string(), ..Song::default() }, cx);
         this.open(cx);
         this.open_search(cx);
     });
@@ -555,7 +555,7 @@ fn words_read_before_its_known_where_the_song_is(cx: &mut TestAppContext) {
     let app = App::open("before", r#"{"service":"DEEZER"}"#, cx);
     app.on(cx, |window, cx| {
         app.app.update(cx, |this, cx| {
-            this.show_song(Song { title: "Song".to_string(), artist: "Band".to_string(), ..Song::default() }, None, cx);
+            this.show_song(Song { title: "Song".to_string(), artist: "Band".to_string(), ..Song::default() }, cx);
             this.show_words(window, cx);
         });
     });
@@ -1276,6 +1276,59 @@ fn a_song_heard_while_the_player_has_it_paused_is_followed_as_heard(cx: &mut Tes
         app.look(cx);
         assert_eq!(app.lit(cx), None, "{name}");
     }
+}
+
+#[gpui_kit::test]
+fn a_song_heard_with_no_place_is_not_the_one_the_player_has_paused(cx: &mut TestAppContext) {
+    for (name, playing) in [("unplaced-paused", false), ("unplaced-playing", true)] {
+        let app = App::open(name, "", cx);
+        app.web.answer("amp.shazam.com", 200, r#"{"matches":[{"id":"1"}],"track":{"title":"Heard","subtitle":"Singer"}}"#);
+        app.desk.plays(vec![Session { title: "Heard".to_string(), position_ms: Some(20_000), ..session(playing) }]);
+        app.look(cx);
+        app.desk.hears(Ok(tone()));
+        app.click("listen", cx);
+        assert_eq!(app.song(cx).as_deref(), Some("Heard"), "{name}");
+        app.click("words", cx);
+        app.app.read_with(cx, |this, _| assert_eq!(this.shown.is_empty(), playing, "{name}"));
+        // Nobody knows where what was heard is, so nothing is lit until the player goes on with it.
+        assert_eq!(app.lit(cx).is_some(), playing, "{name}");
+        app.desk.plays(vec![Session { title: "Heard".to_string(), position_ms: Some(20_000), ..session(true) }]);
+        app.look(cx);
+        assert_eq!(app.lit(cx), Some(0), "{name}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_card_with_no_length_is_as_long_as_the_player_says(cx: &mut TestAppContext) {
+    let app = App::open("as-long", "", cx);
+    let copy = |length: u32, says: &str| {
+        format!(r#"{{"trackName":"Tune","artistName":"Singer","duration":{length},"syncedLyrics":"[00:10.00] {says}\n[00:20.00] More"}}"#)
+    };
+    app.web.answer(
+        "lrclib.net/api/search?track_name=Tune",
+        200,
+        &format!("[{},{}]", copy(300, "The long one"), copy(200, "The short one")),
+    );
+    let song = Song { title: "Tune".to_string(), artist: "Singer".to_string(), ..Song::default() };
+    app.app.update(cx, |this, cx| this.show_song(song, cx));
+    app.settle(cx);
+    app.click("words", cx);
+    for (seconds, says) in [(200, "The short one"), (300, "The long one")] {
+        app.desk.plays(vec![Session { duration_ms: Some(seconds * 1000), position_ms: Some(12_000), ..session(false) }]);
+        app.look(cx);
+        assert_eq!(app.line(0, cx), Some((says.to_string(), true)));
+    }
+    // One that has its own length keeps its words, whatever the player rounds it to.
+    let known = Song { title: "Tune".to_string(), artist: "Singer".to_string(), length_ms: Some(200_000), ..Song::default() };
+    app.app.update(cx, |this, cx| this.show_song(known, cx));
+    app.settle(cx);
+    app.click("words", cx);
+    app.desk.plays(vec![Session { duration_ms: Some(202_000), ..session(false) }]);
+    app.look(cx);
+    app.app.read_with(cx, |this, cx| {
+        let Some(Finding::Words(sheet)) = this.shown.last() else { panic!("no words") };
+        assert_eq!(sheet.read(cx).song.length_ms, Some(200_000));
+    });
 }
 
 #[gpui_kit::test]

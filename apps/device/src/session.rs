@@ -79,7 +79,9 @@ impl Session {
         if self.is_still(before) {
             Ok(())
         } else {
-            Err(Error::Failed(format!("{} is at another song", before.id)))
+            // Its app's name alone, as an id can be the path to it, in someone's own folder.
+            let app = &before.app;
+            Err(Error::Failed(format!("{app} is at another song")))
         }
     }
 }
@@ -158,7 +160,8 @@ mod tests {
     #[test]
     fn a_player_can_be_at_another_song_by_now() {
         let song = Session {
-            id: "a".into(),
+            id: r"C:\Users\Someone\VLC.exe".into(),
+            app: "VLC".into(),
             title: "Song".into(),
             artist: "Artist".into(),
             album: "Album".into(),
@@ -207,7 +210,7 @@ mod tests {
             assert!(!now.is_still(&song) && !song.is_still(now), "{now:?}");
             assert_eq!(
                 now.or_moved_on(&song),
-                Err(Error::Failed("a is at another song".into()))
+                Err(Error::Failed("VLC is at another song".into()))
             );
         }
     }

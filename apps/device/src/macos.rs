@@ -131,8 +131,16 @@ fn running(player: &Scripted) -> Option<Retained<Descriptor>> {
 
 fn ask(app: &Descriptor, player: &Scripted) -> Result<Told, Error> {
     let state = get(app, property(None, b"pPlS")?)?.enumCodeValue();
+    if state == scripted::STOPPED {
+        // It has no track to ask about.
+        return Ok(Told {
+            state,
+            ..Told::default()
+        });
+    }
     let track = property(None, b"pTrk")?;
-    // Stopped, it has no track to ask about, and a station doesn't have all of it.
+    // A name that can't be had now can be had at the next look. The rest a station doesn't have all of.
+    let title = get(app, property(Some(&track), b"pnam")?)?.stringValue();
     let of_track = |name: &[u8; 4]| get(app, property(Some(&track), name)?);
     let text = |name: &[u8; 4]| {
         of_track(name)
@@ -144,7 +152,7 @@ fn ask(app: &Descriptor, player: &Scripted) -> Result<Told, Error> {
         |value: Result<Retained<Descriptor>, Error>| value.ok().map(|value| value.doubleValue());
     Ok(Told {
         state,
-        title: text(b"pnam").unwrap_or_default(),
+        title: title.map(|title| title.to_string()).unwrap_or_default(),
         artist: text(b"pArt").unwrap_or_default(),
         album: text(b"pAlb").unwrap_or_default(),
         url: player
@@ -484,18 +492,30 @@ mod tests {
 
     #[test]
     fn a_player_can_say_less() {
-        let turn = player(&[
-            ("get pPlS", Value::State(b"kPSS")),
+        // Stopped, it isn't asked of a song.
+        let station: &[_] = &[
+            ("get pPlS", Value::State(b"kPSP")),
+            ("get pnam of pTrk", Value::Text("Radio")),
             ("get spur of pTrk", Value::Text("")),
-        ]);
-        let told = ask(&turn.app(), SPOTIFY).unwrap();
-        assert_eq!(told.state, code(b"kPSS"));
-        assert!(
-            [&told.title, &told.artist, &told.album]
-                .iter()
-                .all(|text| text.is_empty())
+        ];
+        for (says, state, title) in [(&SONG[1..], b"kPSS", ""), (station, b"kPSP", "Radio")] {
+            let stopped = [("get pPlS", Value::State(state))];
+            let turn = player(&[&stopped, says].concat());
+            let told = ask(&turn.app(), SPOTIFY).unwrap();
+            assert_eq!((told.state, told.title.as_str()), (code(state), title));
+            assert!(told.artist.is_empty() && told.album.is_empty());
+            assert_eq!((told.url, told.length, told.position), (None, None, None));
+        }
+    }
+
+    /// It's taken to go on as it was, and not to have stopped.
+    #[test]
+    fn a_name_that_cant_be_had_now_is_no_stopped_player() {
+        let turn = player(&SONG[..1]);
+        assert_eq!(
+            ask(&turn.app(), MUSIC).unwrap_err(),
+            Error::Failed("the player said no (-1728)".into())
         );
-        assert_eq!((told.url, told.length, told.position), (None, None, None));
     }
 
     #[test]
@@ -601,7 +621,7 @@ mod tests {
             assert_eq!(seek(session), Ok(()));
             assert_eq!(turn.told(), ["set pPos to 60.5"]);
         }
-        let another = |id: &str| Err(Error::Failed(format!("{id} is at another song")));
+        let another = |app: &str| Err(Error::Failed(format!("{app} is at another song")));
         let before = [
             Session {
                 title: "Song before".into(),
@@ -614,7 +634,7 @@ mod tests {
             },
         ];
         for before in &before {
-            assert_eq!(seek(before), another(&before.id));
+            assert_eq!(seek(before), another(&before.app));
         }
         drop(turn);
         let turn = player(&[("get pPlS", Value::State(b"kPSS"))]);
