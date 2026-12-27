@@ -173,6 +173,9 @@ pub(super) fn names(title: &str, artist: &str, cx: &App) -> Div {
         .child(div().truncate().text_sm().text_color(cx.theme().muted_foreground).child(artist.to_string()))
 }
 
+/// A cover no further than this from the window is loaded, to be there when it's scrolled to. A long playlist's all at once are too many.
+const AHEAD: Pixels = px(300.);
+
 /// A cover of this size, its corners this round, or a note where there's none.
 pub(super) fn cover(address: Option<&str>, size: f32, radius: f32, covers: &Entity<Covers>, cx: &App) -> Div {
     let note = || Icon::new(IconName::Music).size_2_5();
@@ -189,14 +192,25 @@ pub(super) fn cover(address: Option<&str>, size: f32, radius: f32, covers: &Enti
         .bg(ground)
         .text_color(faint);
     match address {
-        Some(address) => square.child(
-            img(address.to_string())
-                .size(px(size))
-                .rounded(radius)
-                .object_fit(ObjectFit::Cover)
-                .image_cache(covers)
-                .with_fallback(move || note().into_any_element()),
-        ),
+        Some(address) => {
+            let (address, covers) = (address.to_string(), covers.clone());
+            let load = move |at: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+                let shown = Bounds::new(Point::default(), window.viewport_size());
+                shown.dilate(AHEAD).intersects(&at).then(|| {
+                    let picture = img(address).size(px(size)).rounded(radius).object_fit(ObjectFit::Cover);
+                    let picture = picture.image_cache(&covers).with_fallback(move || note().into_any_element());
+                    let mut picture = picture.into_any_element();
+                    picture.prepaint_as_root(at.origin, at.size.into(), window, cx);
+                    picture
+                })
+            };
+            let draw = |_, picture: Option<AnyElement>, window: &mut Window, cx: &mut App| {
+                if let Some(mut picture) = picture {
+                    picture.paint(window, cx);
+                }
+            };
+            square.child(canvas(load, draw).size_full())
+        }
         None => square.child(note()),
     }
 }

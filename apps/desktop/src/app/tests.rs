@@ -567,6 +567,37 @@ fn covers_are_kept_while_theyre_shown(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_long_playlists_covers_come_as_its_scrolled(cx: &mut TestAppContext) {
+    let app = App::open("many-covers", "", cx);
+    let gallery = Arc::new(Gallery::default());
+    cx.update(|cx| cx.set_http_client(gallery.clone()));
+    let track = |at: usize| Song { artwork: Some(format!("https://covers.example/{at}")), ..Song::new(&format!("Song {at}"), "Band") };
+    let list = Song { item: ItemType::Playlist, tracks: (0..500).map(track).collect(), ..Song::new("Mix", "Someone") };
+    app.app.update(cx, |this, cx| this.show_song(list, cx));
+    app.settle(cx);
+    let asked = || {
+        let asked = std::mem::take(&mut *gallery.asked.lock().unwrap_or_else(PoisonError::into_inner));
+        let mut asked: Vec<usize> = asked.iter().filter_map(|path| path.strip_prefix('/')?.parse().ok()).collect();
+        asked.sort_unstable();
+        asked
+    };
+    let first = asked();
+    assert!((8..30).contains(&first.len()) && first.iter().copied().eq(0..first.len()), "{first:?}");
+    // The next one down is there before it's seen, and those far above are let go.
+    app.on(cx, |window, cx| window.scroll(("song", 0_usize), ScrollDelta::Pixels(point(px(0.), px(-120.))), cx));
+    app.settle(cx);
+    let next = asked();
+    assert!((1..5).contains(&next.len()) && next.first() == Some(&first.len()), "{next:?}");
+    app.on(cx, |window, cx| window.scroll(("song", 2_usize), ScrollDelta::Pixels(point(px(0.), px(-1_000_000.))), cx));
+    app.settle(cx);
+    let last = asked();
+    assert!((8..30).contains(&last.len()) && last.last() == Some(&499), "{last:?}");
+    app.app.update(cx, |_, cx| cx.notify());
+    app.settle(cx);
+    assert_eq!(app.app.read_with(cx, |this, cx| this.covers.read(cx).count()), last.len());
+}
+
+#[gpui_kit::test]
 fn an_item_says_what_it_is(cx: &mut TestAppContext) {
     let app = App::open("kinds", "", cx);
     let picture = r#""picture_xl":"https://covers.example/1.jpg","cover_xl":"https://covers.example/1.jpg""#;
@@ -1581,9 +1612,11 @@ fn words_that_do_not_say_how_long_theirs_is_are_for_the_one_they_were_found_for(
 #[gpui_kit::test]
 fn the_words_of_another_recording_are_its_own(cx: &mut TestAppContext) {
     // The link's song lasts 200 seconds.
-    for (name, playing_ms, is_shown) in [("take-longer", 300_000, true), ("take-same", 201_000, false)] {
+    for (name, duration_ms, is_shown) in
+        [("take-longer", Some(300_000), true), ("take-same", Some(201_000), false), ("take-unsaid", None, true)]
+    {
         let app = App::open(name, "", cx);
-        let player = Session { title: "Song".to_string(), artist: "Band".to_string(), duration_ms: Some(playing_ms), ..session(false) };
+        let player = Session { title: "Song".to_string(), artist: "Band".to_string(), duration_ms, ..session(false) };
         app.desk.plays(vec![player]);
         app.look(cx);
         app.type_in(LINK, cx);

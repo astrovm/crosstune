@@ -345,13 +345,16 @@ impl Crosstune {
         sheet
     }
 
-    /// Shows the words of the card's song, those already there when it's the one that plays.
+    /// Shows the words of the card's song, those already there when it's the one that plays. A player that hasn't said how long its
+    /// song is may yet have another recording, and then the card's own stay.
     fn show_words(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.card() else { return };
         // To read them is to stay here.
         card.opens = false;
         let card = card.clone();
-        if self.is_playing(&card) {
+        let is_sure =
+            card.item.song.length_ms.is_none() || self.playing.as_ref().is_some_and(|playing| playing.song_now().length_ms.is_some());
+        if self.is_playing(&card) && is_sure {
             return self.show_nothing(cx);
         }
         let sheet = self.words_of(card.item.song, window, cx);
