@@ -432,7 +432,7 @@ impl Crosstune {
 
     /// Shows the song that plays, in place of what's shown.
     fn show_playing(&mut self, cx: &mut Context<Self>) {
-        let Some(song) = self.playing.as_ref().map(|playing| playing.song.clone()) else { return };
+        let Some(song) = self.playing.as_ref().map(Playing::song_now) else { return };
         self.stop_listening();
         self.waits.finding = None;
         self.page = Page::Songs;

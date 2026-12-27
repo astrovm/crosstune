@@ -168,8 +168,9 @@ impl Memory {
     }
 }
 
-/// [playing] with one of each two that Plasma's extension and the browser itself say of the same playback: the one that says who
-/// plays it, then the one with a link, and the extension's when they say as much. What it leaves out is as the other says.
+/// [playing] with one of each two that Plasma's extension and the browser itself say of the same playback: the one that plays, as
+/// they may be two tabs after all, then the one that says who plays it, then the one with a link, and the extension's when they
+/// say as much. What it leaves out is as the other says.
 fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
     let (extensions, others): (Vec<Playback>, Vec<Playback>) = playing
         .drain(..)
@@ -189,10 +190,9 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
             playing.push(extension);
             continue;
         };
-        // Told by the song alone, it may be of another browser: one that plays isn't lost to one that doesn't.
         let says = |Playback { session, .. }: &Playback| {
-            let is_heard = !is_there && session.playing;
-            (is_heard, !session.artist.is_empty(), session.url.is_some())
+            let is_named = !session.artist.is_empty();
+            (session.playing, is_named, session.url.is_some())
         };
         let other = if says(&extension) >= says(own) {
             std::mem::replace(own, extension).session
@@ -204,8 +204,13 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
         if is_there || left.playing == other.playing {
             left.url = left.url.take().or(other.url);
             left.duration_ms = left.duration_ms.or(other.duration_ms);
-            if left.album.is_empty() {
-                left.album = other.album;
+            for (left, other) in [
+                (&mut left.artist, other.artist),
+                (&mut left.album, other.album),
+            ] {
+                if left.is_empty() {
+                    *left = other;
+                }
             }
         }
     }
@@ -1059,7 +1064,7 @@ pub mod tests {
             );
             assert_eq!(
                 left(own("Home", None, "Playing"), plasma(link, "Paused")),
-                both[1..]
+                both[..1]
             );
         }
     }
@@ -1093,11 +1098,9 @@ pub mod tests {
             assert_eq!(left(own("Playing"), plasma(240, "Paused")), both);
             assert_eq!(left(own("Paused"), plasma(240, "Playing")), both);
             assert_eq!(left(own("Playing"), plasma(183, "Paused")), both);
-            // One of the two says a moment later that it's paused, or how long the page's next song is. Told by its song, it may be
-            // another browser that's paused.
-            let one = if pid == 7 { &both[1..] } else { &both[..1] };
-            assert_eq!(left(own("Playing"), plasma(182, "Paused")), one);
-            assert_eq!(left(own("Playing"), plasma(178, "Paused")), one);
+            // One of the two says a moment later that it's paused, or how long the page's next song is.
+            assert_eq!(left(own("Playing"), plasma(182, "Paused")), both[..1]);
+            assert_eq!(left(own("Playing"), plasma(178, "Paused")), both[..1]);
             assert_eq!(left(own("Paused"), plasma(182, "Playing")), both[1..]);
             assert_eq!(left(own("Playing"), plasma(240, "Playing")), both[1..]);
         }
@@ -1118,21 +1121,20 @@ pub mod tests {
             }
         };
         let both = ["firefox.instance_1", "plasma-browser-integration"];
-        for (own, theirs, plays, is_one) in [
-            (Some(120), Some(30), "Paused", false),
-            (Some(120), Some(126), "Paused", false),
-            // The same one, said a moment later.
-            (Some(120), Some(115), "Paused", true),
-            (Some(120), None, "Paused", true),
-            (None, Some(30), "Paused", true),
+        for (own, theirs, plays, expected) in [
+            (Some(120), Some(30), "Paused", &both[..]),
+            (Some(120), Some(126), "Paused", &both),
+            // The same one, said a moment later, or another that doesn't say where it is: either way, the one that plays.
+            (Some(120), Some(115), "Paused", &both[..1]),
+            (Some(120), None, "Paused", &both[..1]),
+            (None, Some(30), "Paused", &both[..1]),
             // One of two that play says where it was a while ago.
-            (Some(120), Some(30), "Playing", true),
+            (Some(120), Some(30), "Playing", &both[1..]),
         ] {
             let left = left(
                 at(own, "Playing", None, None),
                 at(theirs, plays, PAGE, Some(7)),
             );
-            let expected = if is_one { &both[1..] } else { &both[..] };
             assert_eq!(left, expected, "{own:?} {theirs:?} {plays}");
         }
     }
@@ -1209,17 +1211,21 @@ pub mod tests {
             (one.album.as_str(), one.duration_ms),
             ("Album", Some(200_000))
         );
-        // In a sandbox, the one that's paused may be another browser.
-        for (plays, has_link) in [("Paused", false), ("Playing", true)] {
+        // In a sandbox, the one that's paused may be another browser. Told by its process, it's that one said a moment later.
+        for (pid, artist, plays, has_link) in [
+            (42, "Someone", "Paused", false),
+            (42, "Someone", "Playing", true),
+            (7, "", "Paused", true),
+        ] {
             let own = said(7, "Playing", tab("Someone", "Album", &[]));
             let sessions = look(
                 own,
-                said(8, plays, tab("Someone", "Album", &[link(), speaks_for(42)])),
+                said(8, plays, tab(artist, "Album", &[link(), speaks_for(pid)])),
             );
             let [one] = &sessions[..] else {
                 panic!("{sessions:?}")
             };
-            assert_eq!(one.url.is_some(), has_link, "{plays}");
+            assert_eq!(one.url.is_some(), has_link, "{pid} {plays}");
         }
     }
 
@@ -1372,7 +1378,40 @@ pub mod tests {
                 (plasma, at(paused, 9, Some(7))),
             ])
         };
-        assert_eq!(own(plays), [plasma]);
+        assert_eq!(own(plays), [firefox]);
+        assert_eq!(own(paused), [plasma]);
+    }
+
+    #[test]
+    fn what_plays_goes_on_beside_a_paused_tab_that_does_not_say_where_it_is() {
+        let mut memory = Memory::default();
+        for (seconds, position) in [(0, 120_u64), (1, 121), (2, 122)] {
+            let own = browser("Home", "Artist", None, Some(7), None);
+            let place = ("Position", Variant::from(position as i64 * 1_000_000));
+            let own = Answer {
+                player: with(own.player, [("PlaybackStatus", "Playing".into()), place]),
+                ..own
+            };
+            let theirs = browser("Home", "Artist", PAGE, Some(8), Some(7));
+            let mut paused = with(theirs.player, [("PlaybackStatus", "Paused".into())]);
+            paused.remove("Position");
+            let answers = vec![
+                ("firefox.instance_1", Some(own)),
+                (
+                    "plasma-browser-integration",
+                    Some(Answer {
+                        player: paused,
+                        ..theirs
+                    }),
+                ),
+            ];
+            let sessions = look(&mut memory, answers, seconds);
+            let [one] = &sessions[..] else {
+                panic!("{sessions:?}")
+            };
+            assert!(one.id.ends_with("firefox.instance_1") && one.playing);
+            assert_eq!(one.position_ms, Some(position * 1000));
+        }
     }
 
     #[test]

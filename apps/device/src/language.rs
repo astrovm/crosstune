@@ -293,23 +293,29 @@ mod tests {
         );
     }
 
+    /// Each language's code in ISO 639-3, as the detector names it, and the one it has in ISO 639-1.
+    const TWO_LETTERS: &str = "\
+        afr af, aka ak, amh am, ara ar, aze az, bel be, ben bn, bul bg, cat ca, ces cs, cmn zh, cym cy,\
+        dan da, deu de, ell el, eng en, epo eo, est et, fin fi, fra fr, guj gu, heb he, hin hi, hrv hr,\
+        hun hu, hye hy, ind id, ita it, jav jv, jpn ja, kan kn, kat ka, khm km, kor ko, lat la, lav lv,\
+        lit lt, mal ml, mar mr, mkd mk, mya my, nep ne, nld nl, nob nb, ori or, pan pa, pes fa, pol pl,\
+        por pt, ron ro, rus ru, sin si, slk sk, slv sl, sna sn, spa es, srp sr, swe sv, tam ta, tel te,\
+        tgl tl, tha th, tuk tk, tur tr, ukr uk, urd ur, uzb uz, vie vi, yid yi, zul zu";
+
     #[test]
-    fn every_language_has_two_letters() {
-        let codes: std::collections::HashSet<&str> =
-            Lang::all().iter().map(|language| code(*language)).collect();
+    fn every_language_has_its_two_letters() {
+        let codes: Vec<(&str, &str)> = TWO_LETTERS
+            .split(',')
+            .filter_map(|both| both.trim().split_once(' '))
+            .collect();
         assert_eq!(codes.len(), Lang::all().len());
-        assert!(codes.iter().all(|code| code.len() == 2));
-        assert_eq!(
-            [
-                Lang::Spa,
-                Lang::Cmn,
-                Lang::Nob,
-                Lang::Ind,
-                Lang::Heb,
-                Lang::Pes
-            ]
-            .map(code),
-            ["es", "zh", "nb", "id", "he", "fa"]
-        );
+        for language in Lang::all() {
+            let its = codes.iter().find(|(three, _)| *three == language.code());
+            assert_eq!(
+                its.map(|(_, two)| *two),
+                Some(code(*language)),
+                "{language}"
+            );
+        }
     }
 }

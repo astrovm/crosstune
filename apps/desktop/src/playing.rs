@@ -18,6 +18,8 @@ const MOST_BYTES: usize = 3_000;
 pub struct Playing {
     pub session: Session,
     pub song: Song,
+    /// How long it is, as its player last said.
+    length_ms: Option<u64>,
     /// Where in the song it was, in milliseconds, and when; none when the player doesn't say.
     place: Option<(u64, Instant)>,
 }
@@ -41,10 +43,14 @@ impl Playing {
         self.place
     }
 
+    /// The song, as long as its player now says it is.
+    pub fn song_now(&self) -> Song {
+        Song { length_ms: self.length_ms, ..self.song.clone() }
+    }
+
     /// Whether it's this song, as long as the player now says it is.
     pub fn plays(&self, song: &Song) -> bool {
-        let length_ms = self.session.duration_ms.or(self.song.length_ms);
-        is_same_recording(&Song { length_ms, ..self.song.clone() }, song)
+        is_same_recording(&self.song_now(), song)
     }
 
     /// The song playing among what players say at `now`, the one shown `before` for as long as it plays, and still once all are
@@ -58,16 +64,17 @@ impl Playing {
         // A player can say a little more or less of its length later on, and the words shown are still its.
         let is_shown = |before: &&Self| is_before(&session) && is_still(&before.song, &song);
         let song = before.filter(is_shown).map(|before| before.song.clone()).unwrap_or(song);
+        let its = before.filter(|before| is_before(&session) && before.song == song);
+        let length_ms = session.duration_ms.or_else(|| its?.length_ms);
         let said = session.position_ms.map(|position| (position, now));
-        let going = before
-            .filter(|before| is_before(&session) && before.session.playing == session.playing && before.song == song)
-            .filter(|before| before.session.speed == session.speed)
+        let going = its
+            .filter(|before| before.session.playing == session.playing && before.session.speed == session.speed)
             .filter(|before| {
                 let (Some(going), Some((said, _))) = (before.position_ms(now), said) else { return false };
                 going.abs_diff(said) < SAME_PLACE.as_millis() as u64
             })
             .and_then(|before| before.place);
-        Some(Self { session, song, place: going.or(said) })
+        Some(Self { session, song, length_ms, place: going.or(said) })
     }
 
     /// The same song, moved to a place in it, until the player says so itself.
@@ -229,10 +236,15 @@ mod tests {
         let corrected = Session { duration_ms: Some(202_000), ..session("a", true) };
         let now = Playing::among(vec![corrected], first.as_ref(), Instant::now());
         assert_eq!(now.as_ref().and_then(|playing| playing.song.length_ms), Some(200_000));
+        assert_eq!(now.as_ref().and_then(|playing| playing.song_now().length_ms), Some(202_000));
         assert!(now.as_ref().is_some_and(|playing| playing.plays(&song(Some(204_000))) && !playing.plays(&song(Some(198_000)))));
-        // Once it says none, the one it said counts.
-        let unsaid = Playing::among(vec![Session { duration_ms: None, ..session("a", true) }], first.as_ref(), Instant::now());
-        assert!(unsaid.as_ref().is_some_and(|playing| playing.plays(&song(None))));
+        // Once it says none, the last it said counts, for that song alone.
+        let unsaid = Session { duration_ms: None, ..session("a", true) };
+        let still = Playing::among(vec![unsaid.clone()], now.as_ref(), Instant::now());
+        assert_eq!(still.as_ref().and_then(|playing| playing.song_now().length_ms), Some(202_000));
+        assert!(still.is_some_and(|playing| playing.plays(&song(None)) && playing.plays(&song(Some(204_000)))));
+        let another = Session { title: "Song b".to_string(), ..unsaid };
+        assert_eq!(Playing::among(vec![another], now.as_ref(), Instant::now()).and_then(|playing| playing.song_now().length_ms), None);
         assert!(!now.is_some_and(|playing| playing.plays(&Song { title: "Song b".to_string(), ..song(None) })));
     }
 

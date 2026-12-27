@@ -594,6 +594,20 @@ fn another_service_is_looked_in_at_once(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url().as_deref(), Some(LINK));
 }
 
+/// Another recording can be as long as the player said at first, and not as it says now.
+#[gpui_kit::test]
+fn the_song_playing_is_looked_for_as_long_as_its_player_says_now(cx: &mut TestAppContext) {
+    let app = App::open("corrected", "", cx);
+    for seconds in [200, 202] {
+        app.lasts(seconds, cx);
+        app.app.update(cx, |this, cx| {
+            this.show_playing(cx);
+            let [Finding::Card(card)] = this.shown.as_slice() else { panic!("no card") };
+            assert_eq!(card.item.song.length_ms, Some(seconds * 1000));
+        });
+    }
+}
+
 /// Something may end between the frame someone clicks in and the click.
 #[gpui_kit::test]
 fn a_button_whose_song_is_gone_does_nothing(cx: &mut TestAppContext) {
@@ -1013,9 +1027,24 @@ fn the_words_follow_what_plays(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_page_moved_by_a_rounding_is_no_one_reading_elsewhere(cx: &mut TestAppContext) {
+    for (name, moved, is_followed) in [("moved-little", 1., true), ("moved-more", 2., false)] {
+        let app = App::open(name, "", cx);
+        app.desk.plays(vec![Session { position_ms: Some(100_000), ..session(true) }]);
+        app.look(cx);
+        app.pass(Duration::from_millis(3_500), cx);
+        assert_eq!(app.lit(cx), Some(31), "{name}");
+        let sung_at = app.top_of(31, cx);
+        app.on(cx, |window, cx| window.scroll("lines", ScrollDelta::Pixels(point(px(0.), px(moved))), cx));
+        app.pass(Duration::from_secs(2), cx);
+        assert_eq!((app.lit(cx), app.top_of(32, cx) == sung_at), (Some(32), is_followed), "{name}");
+    }
+}
+
+#[gpui_kit::test]
 fn the_line_being_sung_stays_in_place_as_what_goes_with_it_comes_and_goes(cx: &mut TestAppContext) {
     // Halfway, by its top, and at the end, where a page that gets shorter moves by itself, by its foot.
-    for (name, seconds, line, is_last) in [("layers", 100, 30, false), ("layers-end", 190, 59, true)] {
+    for (name, seconds, line, is_last) in [("place-top", 100, 30, false), ("place-foot", 190, 59, true)] {
         let app = App::open(name, "", cx);
         app.desk.plays(vec![Session { position_ms: Some(seconds * 1000), ..session(false) }]);
         app.look(cx);
