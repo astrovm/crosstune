@@ -49,7 +49,8 @@ final class SongWords: ObservableObject {
   private let clock: any AppClock
   private let choices: Choices
   private let seek: (UInt64, Song) -> Void
-  private var sheet: Sheet?
+  private let showing: Showing
+  private var sheet: Sheet
   /// The language they're translated into.
   private var into: String
   /// Whether the lit line has yet to be brought to its place.
@@ -69,34 +70,43 @@ final class SongWords: ObservableObject {
     clock = tools.clock
     choices = tools.choices
     into = tools.choices.target
+    showing = Showing(lengthMs: song.lengthMs)
+    sheet = showing.sheet()
     look()
   }
 
   /// Whether the lit line is told apart from the rest.
   var isFollowing: Bool { following != nil && isTimed }
 
-  /// Looks for the words, showing the first found while better timed ones are looked for.
+  /// Looks for the words, showing the first found while better timed ones are looked for. Any already shown stay meanwhile.
   func look() {
-    lyrics = nil
-    looking = Task {
+    showing.look()
+    lyrics = showing.lyrics()
+    looking?.cancel()
+    looking = Task { [song] in
       let first = await core.firstLook(song: song)
       guard !Task.isCancelled else { return }
       take(first.lyrics)
-      guard !first.isFinal else { return }
-      let better = await core.retimed(song: song, lyrics: first.lyrics)
-      guard !Task.isCancelled else { return }
-      take(better)
+      if !first.isFinal {
+        let better = await core.retimed(song: song, lyrics: first.lyrics)
+        guard !Task.isCancelled else { return }
+        take(better)
+      }
+      lookIfOutdated()
     }
   }
 
-  /// The player says how long the song is, which nobody knew. There can be other words for one that long.
+  /// The player says how long the song is, to another second or once it knows better. The words follow a song this long.
   func lasts(_ lengthMs: UInt64?) {
-    var lasting = song
-    lasting.lengthMs = lengthMs
-    guard lengthMs != nil, song.lengthMs == nil || !isSameRecording(one: song, other: lasting) else { return }
-    song = lasting
-    looking?.cancel()
-    look()
+    guard showing.lasts(lengthMs: lengthMs) else { return }
+    song.lengthMs = lengthMs
+    show()
+    lookIfOutdated()
+  }
+
+  /// Looks again for words that may not be the nearest for a song as long as this one is now said to be.
+  private func lookIfOutdated() {
+    if showing.isOutdated() { look() }
   }
 
   /// Ends all it waits for, once nobody sees it any more.
@@ -105,22 +115,25 @@ final class SongWords: ObservableObject {
   }
 
   func take(_ found: Lyrics) {
-    guard lyrics != found else { return }
-    lyrics = found
-    let before = sheet
-    sheet = if case .found(let words) = found { Sheet(words: words, lengthMs: song.lengthMs) } else { nil }
-    lines = sheet?.lines() ?? []
-    isTimed = sheet?.isTimed() ?? false
-    let areSame = if let before, let sheet { before.hasSameWords(other: sheet) } else { false }
+    let changed = showing.found(lyrics: found)
+    guard changed != .nothing else { return }
+    lyrics = showing.lyrics()
     // What was added under each line still is, when only their times are new.
-    if !areSame {
-      latin = sheet?.latin()
+    if changed == .words {
+      latin = showing.sheet().latin()
       dropTranslation()
       readUntilMs = 0
     }
+    show()
+    translate()
+  }
+
+  private func show() {
+    sheet = showing.sheet()
+    lines = sheet.lines()
+    isTimed = sheet.isTimed()
     lit = nil
     light()
-    translate()
   }
 
   /// Follows the song from this place in it, or none to be only read.
@@ -135,13 +148,13 @@ final class SongWords: ObservableObject {
     lighting?.cancel()
     let now = clock.nowMs
     let place = following?.place
-    let lit = place.flatMap { sheet?.lit(place: $0, nowMs: now) }
+    let lit = place.flatMap { sheet.lit(place: $0, nowMs: now) }
     if self.lit != lit {
       if let lit, lit.line != self.lit?.line { isOff = true }
       self.lit = lit
       bring()
     }
-    guard let place, let wait = sheet?.untilNext(place: place, nowMs: now) else { return }
+    guard let place, let wait = sheet.untilNext(place: place, nowMs: now) else { return }
     lighting = Task {
       await clock.sleep(ms: wait)
       if !Task.isCancelled { light() }

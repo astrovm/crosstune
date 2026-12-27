@@ -10,6 +10,7 @@ use crosstune_core::pages::Failure;
 use crosstune_core::resolver::Resolved;
 use crosstune_core::services::{ItemType, Service};
 use crosstune_core::shazam::Heard;
+use crosstune_core::sheet::Changed;
 use crosstune_core::translation::Translation;
 
 #[uniffi::remote(Enum)]
@@ -167,6 +168,13 @@ pub enum Lyrics {
     Instrumental,
     LikelyInstrumental,
     Unavailable,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Changed {
+    Nothing,
+    Times,
+    Words,
 }
 
 #[uniffi::remote(Record)]

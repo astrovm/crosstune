@@ -1051,11 +1051,13 @@ fn words_shown_stay_until_nearer_ones_are_found(cx: &mut TestAppContext) {
     let plain = r#"[{"trackName":"Tune","artistName":"Singer","duration":199,"plainLyrics":"Plain\nNext\nLast"}]"#.to_string();
     // The length said later, what a second look finds, and what's shown after it: which words, and whether they follow the song.
     for (name, ms, second, shown) in [
-        ("length-none", 202_000, "[]".to_string(), ("Shorter", false)),
-        ("length-other", 202_000, copies(&[(None, "Another")]), ("Another", true)),
-        ("length-near", 199_000, copies(&[(Some(199), "Nearer")]), ("Nearer", true)),
+        ("length-none", 202_000, "[]".to_string(), (None, false)),
+        ("length-other", 202_000, copies(&[(None, "Another")]), (Some("Another"), true)),
+        ("length-near", 199_000, copies(&[(Some(199), "Nearer")]), (Some("Nearer"), true)),
         // Words that follow the song are worth more than nearer ones that can't.
-        ("length-plain", 199_000, plain, ("Shorter", true)),
+        ("length-plain", 199_000, plain, (Some("Shorter"), true)),
+        // They're of a recording 5 seconds shorter, though the length they were looked for by is only 2 from this one's.
+        ("length-marked", 202_000, instrumental(202), (None, false)),
     ] {
         let app = App::open(name, "", cx);
         app.web.answer(LRCLIB, 200, &copies(&[(Some(197), "Shorter")]));
@@ -1065,7 +1067,7 @@ fn words_shown_stay_until_nearer_ones_are_found(cx: &mut TestAppContext) {
         app.web.answer(LRCLIB, 200, &second);
         app.desk.plays(vec![Session { duration_ms: Some(ms), ..session(false) }]);
         app.look(cx);
-        assert_eq!(app.line(0, cx).map(|(line, _)| line).as_deref(), Some(shown.0), "{name}");
+        assert_eq!(app.line(0, cx).map(|(line, _)| line).as_deref(), shown.0, "{name}");
         // Those of a shorter recording can't follow this one, so they're only read.
         assert_eq!(app.lit(cx).is_some(), shown.1, "{name}");
         // Nor can they once the player stops saying how long it is.

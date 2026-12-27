@@ -5,8 +5,8 @@ use super::state::{state, waiting};
 use crate::texts::{Language, Phrase};
 use crosstune_core::Song;
 use crosstune_core::finder::Finder;
-use crosstune_core::lyrics::{Clock, Found, Lyrics, is_same_length};
-use crosstune_core::sheet::{Lit, Sheet as Lines};
+use crosstune_core::lyrics::{Clock, Lyrics};
+use crosstune_core::sheet::{Changed, Lit, Showing};
 use crosstune_core::translation::Translation;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -104,14 +104,8 @@ pub(super) struct Shown {
 pub(super) struct Sheet {
     finder: Arc<Finder>,
     pub(super) song: Song,
-    /// How long the song was said to be when its words were looked for.
-    asked_ms: Option<u64>,
     reading: Reading,
-    /// None while they're looked for.
-    lyrics: Option<Lyrics>,
-    /// How long the recording they were found for was said to be, or the first they could follow.
-    found_ms: Option<u64>,
-    sheet: Lines,
+    words: Showing,
     /// Each line in Latin letters, if the song isn't in them.
     latin: Option<Vec<Option<String>>>,
     layer: Layer,
@@ -137,12 +131,9 @@ impl Sheet {
     pub(super) fn new(finder: Arc<Finder>, song: Song, reading: Reading, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             finder,
-            asked_ms: song.length_ms,
+            words: Showing::new(song.length_ms),
             song,
             reading,
-            lyrics: None,
-            found_ms: None,
-            sheet: Lines::default(),
             latin: None,
             layer: Layer::None,
             place: None,
@@ -163,10 +154,7 @@ impl Sheet {
 
     /// Looks for the words, showing the first found while better timed ones are looked for. Any already shown stay meanwhile.
     fn look(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.lyrics, Some(Lyrics::Found(_))) {
-            self.lyrics = None;
-        }
-        self.asked_ms = self.song.length_ms;
+        self.words.look();
         let (finder, song) = (self.finder.clone(), self.song.clone());
         self.looking = Some(cx.spawn(async move |this, cx| {
             let first = cx.background_spawn({
@@ -186,15 +174,8 @@ impl Sheet {
 
     /// The player says how long the song is, to another second or once it knows better. The words follow a song this long.
     pub(super) fn lasts(&mut self, length_ms: Option<u64>, cx: &mut Context<Self>) {
-        if length_ms.is_none() || length_ms == self.song.length_ms {
-            return;
-        }
-        self.song.length_ms = length_ms;
-        if let Some(lyrics) = &self.lyrics {
-            self.sheet = self.sheet_of(lyrics, self.found_ms);
-            if self.sheet.is_timed() {
-                self.found_ms = self.found_ms.or(length_ms);
-            }
+        if self.words.lasts(length_ms) {
+            self.song.length_ms = length_ms;
             self.lit = None;
             self.light(cx);
             self.look_if_outdated(cx);
@@ -203,42 +184,18 @@ impl Sheet {
 
     /// Looks again for words that may not be the nearest for a song as long as this one is now said to be.
     fn look_if_outdated(&mut self, cx: &mut Context<Self>) {
-        if self.lyrics.as_ref().is_some_and(|lyrics| lyrics.is_outdated(self.asked_ms, self.song.length_ms)) {
+        if self.words.is_outdated() {
             self.look(cx);
         }
     }
 
-    /// The words as they're shown for the song. Those that don't say how long their recording is are for one of `found_ms`.
-    fn sheet_of(&self, lyrics: &Lyrics, found_ms: Option<u64>) -> Lines {
-        match lyrics {
-            Lyrics::Found(found) => Lines::of(&Found { length_ms: found.length_ms.or(found_ms), ..found.clone() }, self.song.length_ms),
-            _ => Lines::default(),
-        }
-    }
-
-    /// Whether the words shown stay when `lyrics` are what's found now, with this `sheet`: looked for again, they give way only to others,
-    /// and to untimed ones only when they can't follow the song. Another recording's only stay while no one says anything of this one's.
-    fn stay(&self, lyrics: &Lyrics, sheet: &Lines) -> bool {
-        let Some(Lyrics::Found(shown)) = &self.lyrics else { return false };
-        if !is_same_length(self.found_ms.or(shown.length_ms), self.asked_ms) {
-            return *lyrics == Lyrics::Unavailable;
-        }
-        !matches!(lyrics, Lyrics::Found(_)) || self.sheet.is_timed() && !sheet.is_timed()
-    }
-
     pub(super) fn found(&mut self, lyrics: Lyrics, cx: &mut Context<Self>) {
-        let sheet = self.sheet_of(&lyrics, self.asked_ms);
-        if self.stay(&lyrics, &sheet) {
+        let changed = self.words.found(lyrics);
+        if changed == Changed::Nothing {
             return;
         }
-        self.found_ms = self.asked_ms.or(self.song.length_ms.filter(|_| sheet.is_timed()));
-        if self.lyrics.as_ref() == Some(&lyrics) && self.sheet == sheet {
-            return;
-        }
-        let has_same_words = self.sheet.has_same_words(&sheet);
-        (self.sheet, self.lyrics) = (sheet, Some(lyrics));
-        if !has_same_words {
-            self.latin = self.sheet.latin();
+        if changed == Changed::Words {
+            self.latin = self.words.sheet().latin();
             self.layer = Layer::None;
             self.translating = None;
             self.scroll.set_offset(point(px(0.), px(0.)));
@@ -282,19 +239,19 @@ impl Sheet {
     fn light(&mut self, cx: &mut Context<Self>) {
         self.lighting = None;
         let now = self.ms_at(cx.background_executor().now());
-        let clock = self.place.filter(|_| self.sheet.is_timed()).map(|place| Clock {
+        let clock = self.place.filter(|_| self.words.sheet().is_timed()).map(|place| Clock {
             position_ms: i64::try_from(place.position_ms).unwrap_or(i64::MAX),
             at_ms: self.ms_at(place.at),
             speed: place.speed,
             playing: place.playing,
         });
-        let lit = clock.and_then(|clock| self.sheet.lit(&clock, now));
+        let lit = clock.and_then(|clock| self.words.sheet().lit(&clock, now));
         if lit != self.lit {
             self.is_off |= lit.is_some_and(|lit| self.lit.is_none_or(|before| before.line != lit.line));
             self.lit = lit;
             cx.notify();
         }
-        self.lighting = clock.and_then(|clock| self.sheet.until_next(&clock, now)).map(|ms| {
+        self.lighting = clock.and_then(|clock| self.words.sheet().until_next(&clock, now)).map(|ms| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(Duration::from_millis(ms)).await;
                 let _ = this.update(cx, |this, cx| this.light(cx));
@@ -305,13 +262,13 @@ impl Sheet {
     /// Asks for the translation once it's wanted.
     fn translate(&mut self, cx: &mut Context<Self>) {
         if !self.reading.shows_translation
-            || self.sheet.lines.is_empty()
+            || self.words.sheet().lines.is_empty()
             || matches!(self.layer, Layer::Asking | Layer::NotNeeded | Layer::Lines(_))
         {
             return;
         }
         self.layer = Layer::Asking;
-        let (finder, lines, into) = (self.finder.clone(), self.sheet.texts(), self.reading.into.clone());
+        let (finder, lines, into) = (self.finder.clone(), self.words.sheet().texts(), self.reading.into.clone());
         let asked = cx.background_spawn(async move { finder.translate(&lines, &into).await });
         self.translating = Some(cx.spawn(async move |this, cx| {
             let layer = match asked.await {
@@ -406,13 +363,13 @@ impl Sheet {
 
     /// Each line, by where the song is and what's chosen.
     pub(super) fn shown(&self) -> Vec<Shown> {
-        let place = self.place.filter(|_| self.sheet.is_timed());
+        let place = self.place.filter(|_| self.words.sheet().is_timed());
         let latin = self.latin.as_deref().filter(|_| self.reading.shows_latin).unwrap_or_default();
         let translated = match &self.layer {
             Layer::Lines(lines) if self.reading.shows_translation => lines.as_slice(),
             _ => &[],
         };
-        let shown = self.sheet.lines.iter().enumerate().map(|(at, line)| {
+        let shown = self.words.sheet().lines.iter().enumerate().map(|(at, line)| {
             let lit = self.lit.filter(|lit| lit.line == at);
             let layers = [latin.get(at).cloned().flatten(), translated.get(at).cloned().flatten()];
             let can_seek = line.is_timed() && place.is_some_and(|place| place.can_seek);
@@ -422,7 +379,7 @@ impl Sheet {
                 is_lit: lit.is_some(),
                 is_dim: place.is_some() && lit.is_none(),
                 left: lit
-                    .and_then(|lit| self.sheet.parts(lit))
+                    .and_then(|lit| self.words.sheet().parts(lit))
                     .map(|(sung, _)| sung.len()..line.text.len())
                     .filter(|left| !left.is_empty()),
                 seek: u64::try_from(line.ms).ok().filter(|_| can_seek),
@@ -474,7 +431,7 @@ impl Render for Sheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let say = |phrase| self.reading.language.say(phrase);
         let sheet = div().flex().flex_col().flex_1().min_h_0();
-        let says = match &self.lyrics {
+        let says = match self.words.lyrics() {
             None => waiting(say(Phrase::LyricsLoading), false),
             Some(Lyrics::None) => state(IconName::SearchX, say(Phrase::LyricsNone), None),
             Some(Lyrics::Instrumental | Lyrics::LikelyInstrumental) => state(IconName::Music, say(Phrase::LyricsInstrumental), None),

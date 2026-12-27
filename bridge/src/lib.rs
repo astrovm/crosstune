@@ -7,7 +7,7 @@ mod types;
 mod words;
 
 pub use phone::{Header, Phone, WebAnswer, WebError, WebRequest};
-pub use words::{Lit, Parts, Place, Sheet, is_line_timed};
+pub use words::{Lit, Parts, Place, Sheet, Showing, is_line_timed};
 
 use crosstune_core::Song;
 use crosstune_core::destination::{Missing, Opening, named};

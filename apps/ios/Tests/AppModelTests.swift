@@ -152,7 +152,7 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.hands.opened, [])
   }
 
-  func testATextFromOutsideWithNoMusicIsNoSongsName() throws {
+  func testATextWithNoMusicsLinkIsNoSongsName() async throws {
     let world = World(settings: deezer)
     let text = "Song by Band, more at https://example.com/news"
     world.app.open(try XCTUnwrap(OpenLink.address(for: text)))
@@ -161,6 +161,10 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.app.typed, text)
     world.app.typed = ""
     XCTAssertEqual(world.app.finding, .nothing)
+    // Nor is it when it was copied and is pasted here, so nobody is sent what's around the address.
+    world.app.paste(text)
+    await until("it's told") { world.app.finding == .problem(.errorInvalidUrl, nil) }
+    XCTAssertEqual(world.phone.asked, 0)
   }
 
   func testWhatIsTypedWhileALinkIsLookedForStays() async throws {
@@ -478,17 +482,24 @@ final class AppModelTests: XCTestCase {
     world.app.showWords(of: try XCTUnwrap(world.card))
     let words = try XCTUnwrap(world.words)
     for (seconds, says) in [(200, "The short one"), (300, "The long one")] {
+      let before = words.lines
       world.player.track = tune(TimeInterval(seconds))
       world.app.player.look()
       XCTAssertEqual(words.song.lengthMs, UInt64(seconds) * 1000)
+      // Those of another recording are only read, until its own are found.
+      XCTAssertEqual(words.lines, before)
+      XCTAssertEqual(words.lyrics == nil, before.isEmpty)
+      XCTAssertFalse(words.isFollowing)
       await until("those of \(seconds) seconds") { words.lines.first?.text == says && words.isFollowing }
     }
     // The player says it a little otherwise, and then nothing of it: the words are still its.
     for track in [tune(302), Track(title: "Tune", artist: "Singer", album: "Record", duration: 0), .init(title: "Else", artist: "Singer", album: "", duration: 90)] {
       world.player.track = track
       world.app.player.look()
-      XCTAssertEqual(words.song.lengthMs, 300_000)
-      XCTAssertNotNil(words.lyrics)
+      XCTAssertEqual(words.song.lengthMs, 302_000)
+      XCTAssertEqual(words.lines.first?.text, "The long one")
+      await settle()
+      XCTAssertEqual(words.lines.first?.text, "The long one")
     }
     // One that has its own keeps it.
     var known = songNamed(title: "Tune", artist: "Singer")

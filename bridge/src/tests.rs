@@ -5,6 +5,7 @@ use crosstune_core::destination::How;
 use crosstune_core::languages::Told;
 use crosstune_core::lyrics::Line;
 use crosstune_core::services::ItemType;
+use crosstune_core::sheet::Changed;
 use futures_util::FutureExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -133,11 +134,11 @@ fn of_several_links_the_first_that_is_music_is_taken() {
         assert_eq!(now(app.other_video(text)), None);
     }
     // None is a song's name either.
-    for text in [format!("{news} https://example.org"), format!(" {news}\n")] {
+    for text in [format!("{news} https://example.org"), format!(" {news}\n"), format!("Meet me at 8, details {news}")] {
         assert_eq!(now(app.find(text.clone())), Found::Problem { failure: Failure::InvalidUrl }, "{text}");
         assert!(!is_link(&text));
     }
-    for text in ["Mr.Big S.O.S", "song https://example.com/news", ""] {
+    for text in ["Mr.Big S.O.S", "song example.com/news", ""] {
         assert_eq!(now(app.find(text.to_string())), Found::Songs { songs: Vec::new() }, "{text}");
     }
 }
@@ -193,10 +194,14 @@ fn a_songs_words_are_found_followed_and_translated() {
     let song = Song { length_ms: Some(200_000), ..song_named("Song", "Band") };
     let first = now(app.first_look(song.clone()));
     let Lyrics::Found(words) = now(app.retimed(song, first.lyrics)) else { panic!("no words") };
-    let sheet = Sheet::new(words.clone(), Some(200_000));
-    let other = Sheet::new(crosstune_core::lyrics::Found { lines: vec![Line::new(Line::UNMATCHED, "Else")], ..words.clone() }, None);
-    assert!(sheet.is_timed() && sheet.has_same_words(&Sheet::new(words, None)));
-    assert!(!other.is_timed() && !sheet.has_same_words(&other));
+    let showing = Showing::new(Some(200_000));
+    showing.look();
+    assert_eq!(showing.lyrics(), None);
+    assert_eq!(showing.found(Lyrics::Found(words.clone())), Changed::Words);
+    assert_eq!(showing.lyrics(), Some(Lyrics::Found(words)));
+    assert!(!showing.lasts(Some(200_000)) && !showing.is_outdated());
+    let sheet = showing.sheet();
+    assert!(sheet.is_timed());
     let lines: Vec<String> = sheet.lines().iter().map(|line| line.text.clone()).collect();
     assert_eq!(lines, ["Привет", "Мир"]);
     assert!(is_line_timed(&sheet.lines()[0]) && !is_line_timed(&Line::new(Line::UNMATCHED, "")));
@@ -218,7 +223,10 @@ fn a_songs_words_are_found_followed_and_translated() {
 fn a_word_lights_as_its_sung() {
     let word = |ms, text: &str| crosstune_core::lyrics::Word { ms, text: text.to_string() };
     let line = Line { words: vec![word(1_000, "One "), word(2_000, "two")], ..Line::new(1_000, "One two") };
-    let sheet = Sheet::new(crosstune_core::lyrics::Found { lines: vec![line], ..Default::default() }, None);
+    let showing = Showing::new(None);
+    showing.found(Lyrics::Found(crosstune_core::lyrics::Found { lines: vec![line], ..Default::default() }));
+    assert!(showing.lasts(Some(300_000)) && showing.is_outdated());
+    let sheet = showing.sheet();
     let place = Place { position_ms: 1_000, at_ms: 0, speed: 1., playing: false };
     let parts = Parts { sung: "One ".to_string(), left: "two".to_string() };
     assert_eq!(sheet.lit(place, 5_000), Some(Lit { line: 0, parts: Some(parts) }));

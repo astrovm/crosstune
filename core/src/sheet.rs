@@ -1,5 +1,9 @@
 //! A song's words as an app shows them: their lines, and which of them is being sung.
 
+mod showing;
+
+pub use showing::{Changed, Showing};
+
 use crate::latin::{latin_line, script_of};
 use crate::lyrics::{Clock, Found, Line, changes, line_at, words_sung_by};
 
@@ -74,12 +78,13 @@ impl Sheet {
         line.text.split_at_checked(sung.min(line.text.len()))
     }
 
-    /// Each line in Latin letters, those that aren't in them already. None at all when the song is in no script that can be
-    /// written so here.
+    /// Each line in Latin letters, those that aren't in them already. None at all when that's all of them, or the song is in no
+    /// script that can be written so here.
     #[must_use]
     pub fn latin(&self) -> Option<Vec<Option<String>>> {
         let script = script_of(&self.texts())?;
-        Some(self.lines.iter().map(|line| latin_line(&line.text, script)).collect())
+        let latin: Vec<Option<String>> = self.lines.iter().map(|line| latin_line(&line.text, script)).collect();
+        latin.iter().any(Option::is_some).then_some(latin)
     }
 }
 
@@ -149,5 +154,7 @@ mod tests {
         let latin = sheet("Привет, мир\nHello").latin();
         assert_eq!(latin, Some(vec![Some("Privet, mir".to_string()), None]));
         assert_eq!(sheet("Hello").latin(), None);
+        // A laugh's loose letters have none.
+        assert_eq!(sheet("So funny ㅋㅋ").latin(), None);
     }
 }

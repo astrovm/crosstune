@@ -1,7 +1,8 @@
 //! A song's words for a screen that follows it.
 
-use crosstune_core::lyrics::{Clock, Found as Words, Line};
-use crosstune_core::sheet::Sheet as Lines;
+use crosstune_core::lyrics::{Clock, Line, Lyrics};
+use crosstune_core::sheet::{Changed, Sheet as Lines, Showing as Words};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Where in a song it is: `position_ms` at `at_ms` on the app's own clock, moving on at `speed` while `playing`.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
@@ -33,18 +34,60 @@ pub struct Parts {
     pub left: String,
 }
 
+/// The words a screen shows of one song, which stay there while nearer ones are looked for.
+#[derive(uniffi::Object)]
+pub struct Showing(Mutex<Words>);
+
+impl Showing {
+    fn words(&self) -> MutexGuard<'_, Words> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[uniffi::export]
+impl Showing {
+    /// Nothing yet, of a song that lasts `length_ms`.
+    #[uniffi::constructor]
+    pub fn new(length_ms: Option<u64>) -> Self {
+        Self(Mutex::new(Words::new(length_ms)))
+    }
+
+    /// None while they're looked for.
+    pub fn lyrics(&self) -> Option<Lyrics> {
+        self.words().lyrics().cloned()
+    }
+
+    pub fn sheet(&self) -> Arc<Sheet> {
+        Arc::new(Sheet(self.words().sheet().clone()))
+    }
+
+    /// Words are looked for, for a song as long as it's said to be now. Any already shown stay meanwhile.
+    pub fn look(&self) {
+        self.words().look();
+    }
+
+    /// The player says how long the song is, and the words follow a song this long. False when it says nothing new.
+    pub fn lasts(&self, length_ms: Option<u64>) -> bool {
+        self.words().lasts(length_ms)
+    }
+
+    /// Whether other words may be nearer for a song as long as this one is now said to be, once some look came to an end.
+    pub fn is_outdated(&self) -> bool {
+        self.words().is_outdated()
+    }
+
+    /// Shows what was found, unless what's there is better.
+    pub fn found(&self, lyrics: Lyrics) -> Changed {
+        self.words().found(lyrics)
+    }
+}
+
 /// A song's words as they're shown: their lines, and which of them is being sung.
 #[derive(uniffi::Object)]
 pub struct Sheet(Lines);
 
 #[uniffi::export]
 impl Sheet {
-    /// The words found for a song that lasts `length_ms`.
-    #[uniffi::constructor]
-    pub fn new(words: Words, length_ms: Option<u64>) -> Self {
-        Self(Lines::of(&words, length_ms))
-    }
-
     pub fn lines(&self) -> Vec<Line> {
         self.0.lines.clone()
     }
@@ -52,10 +95,6 @@ impl Sheet {
     /// Whether they can follow the song.
     pub fn is_timed(&self) -> bool {
         self.0.is_timed()
-    }
-
-    pub fn has_same_words(&self, other: &Self) -> bool {
-        self.0.has_same_words(&other.0)
     }
 
     /// What's lit at `now_ms` on the place's clock, or none before the first line.
