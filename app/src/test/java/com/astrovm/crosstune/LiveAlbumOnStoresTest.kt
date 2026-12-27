@@ -98,6 +98,43 @@ class LiveAlbumOnStoresTest {
         assertEquals(everywhere(null), opened(studio, Kept(2, "Song (Live)", "Best")))
     }
 
+    /** With the studio song gone from a store, its live album's of the same name isn't the link's. */
+    @Test
+    fun theLiveAlbumsSongAloneIsNotFoundForAStudioLink() {
+        for (album in listOf("Hits (Live)", "Hits (アンプラグド)", "Hits (Unplugged)", "Live at the Hall", "Hits (Instrumental)")) {
+            assertEquals(album, everywhere(null), opened(studio, Kept(1, album = album)))
+            // Not knowing the link's album, it may be the very one.
+            assertEquals(album, everywhere(1), opened(studio.copy(album = null), Kept(1, album = album)))
+            assertEquals(album, everywhere(1), opened(studio.copy(album = " "), Kept(1, album = album)))
+        }
+        // Remixes come with their original, and covers are the artist's own.
+        for (album in listOf("Song (Remixes)", "Hits (Covers)", "Hits - Covers")) assertEquals(album, everywhere(1), opened(studio, Kept(1, album = album)))
+        // "Live" in the song's own name says no take, and "piano" there may be all the album's tag is about.
+        assertEquals(everywhere(null), opened(studio.copy(title = "Live Forever"), Kept(1, "Live Forever", "Hits (Live)")))
+        assertEquals(everywhere(1), opened(studio.copy(title = "Piano Man"), Kept(1, "Piano Man", "Hits (Piano)")))
+    }
+
+    /** A link that says it's live finds the song of an album that says it another way. */
+    @Test
+    fun aLiveLinkOpensTheSongOfAnUnpluggedAlbum() {
+        val link = MusicMetadata("Song (Live)", "Band", album = "Best")
+        for (album in listOf("Hits (Live)", "Hits (Unplugged)", "Hits (アンプラグド)")) {
+            // TIDAL is asked by the recording's code, and its album isn't read.
+            assertEquals(album, everywhere(1) + (MusicService.TIDAL to null), opened(link, Kept(1, album = album)))
+            assertEquals(album, everywhere(null), opened(link, Kept(1, "Other", album)))
+        }
+        assertEquals(everywhere(null), opened(link, Kept(1, album = "Hits (Unplugged Remix)")))
+    }
+
+    /** "Studio" in the name of a concert's hall says nothing of a studio album. */
+    @Test
+    fun anAlbumsTagsAreComparedOneByOne() {
+        val link = studio.copy(album = "Hits (Live at Studio 54)")
+        fun onDeezer(vararg songs: Kept) = opened(link, *songs)[MusicService.DEEZER]
+        assertNull(onDeezer(Kept(1, album = "Hits (Studio)", seconds = 200)))
+        assertEquals(1, onDeezer(Kept(1, album = "Hits (Live at Studio 54)", seconds = 200)))
+    }
+
     @Test
     fun theStudioSongAloneIsNotFoundForALiveAlbumsLink() {
         assertEquals(everywhere(null), opened(live, Kept(1, album = "Hits")))

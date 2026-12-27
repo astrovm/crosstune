@@ -40,17 +40,19 @@ pub(super) fn has_latin(text: &str) -> bool {
     text.contains(|letter: char| letter.is_ascii_alphabetic())
 }
 
-/// A word that could be Japanese in Latin letters: syllables like "ka", "shi", "tsu", "n", and doubled consonants.
+/// A word that could be Japanese in Latin letters: syllables like "ka", "shi", "tsu", "n", and doubled consonants. Each letter
+/// is read in one way only, here and below: with two, a made-up word of 40 letters would be read in a million.
 static ROMAJI_WORD: LazyLock<Pattern> =
-    LazyLock::new(|| pattern(r"(?:(?:ch|sh|ts|[kgsztdnhbpmyrwfj])?y?[aiueo]|n(?![aiueoy])|([kstpgdbc])(?=\1))+"));
+    LazyLock::new(|| pattern(r"(?:(?:ch|sh|ts|y(?=y)|[kgsztdnhbpmrwfj])?y?[aiueo]|n(?![aiueoy])|([kstpgdbc])(?=\1))+"));
 /// Little words Japanese can't do without, which English rarely uses.
 const ROMAJI_PARTICLES: [&str; 15] =
     ["ni", "wa", "ga", "wo", "de", "mo", "kara", "made", "yo", "ne", "dake", "kimi", "boku", "watashi", "anata"];
 
-/// A word that could be Korean in Latin letters: syllables like "geu", "saek", "ttae", "jeong".
+/// A word that could be Korean in Latin letters: syllables like "geu", "saek", "ttae", "jeong". A second vowel is a syllable of
+/// its own, and a consonant before a vowel starts one.
 static KOREAN_WORD: LazyLock<Pattern> = LazyLock::new(|| {
     pattern(
-        r"(?:(?:kk|tt|pp|ss|jj|ch|[gkndtrlmbpsjh])?(?:yae|yeo|wae|ae|ya|eo|ye|wa|oe|yo|wo|we|wi|yu|eu|ui|[aeoui])(?:ng|[knltmpgbds])?)+",
+        r"(?:(?:kk|tt|pp|ss|jj|ch|[gkndtrlmbpsjh])?(?:y[aeou]|w[aeio]|[aeiou])(?:(?:ng|[nlmgbd]|([ktps])(?!\1[aeiouwy]))(?![aeiouwy]))?)+",
     )
 });
 /// Little words Korean songs can't do without, which other languages rarely use.
@@ -59,7 +61,7 @@ const KOREAN_LITTLE_WORDS: [&str; 24] = [
     "uri", "wae", "mwo", "dasi", "jigeum", "ige", "jeongmal", "neomu", "hamkke",
 ];
 
-/// More letters than any word has. Reading a longer one, syllable by syllable, would take a while.
+/// More letters than any word has.
 const LONGEST_WORD: usize = 100;
 
 /// What `words` are in, when they're Japanese or Korean written in Latin letters, and Japanese first, when they'd read as either:
@@ -122,5 +124,37 @@ mod tests {
         assert_eq!(romanized_script(&long(100)), Some(Script::Japanese));
         assert_eq!(romanized_script(&long(101)), None);
         assert_eq!(romanized_script(&long(1_000_000)), None);
+    }
+
+    #[test]
+    fn a_word_reads_by_its_syllables() {
+        let reads = |word: &str| (ROMAJI_WORD.is_all(word), KOREAN_WORD.is_all(word));
+        for (word, japanese, korean) in [
+            ("yoru", true, true),
+            ("kitte", true, true),
+            ("tsuki", true, false),
+            ("shinpai", true, false),
+            ("yya", true, false),
+            ("kk", false, false),
+            ("saranghae", false, true),
+            ("ttae", true, true),
+            ("jjaeng", false, true),
+            ("neoreul", false, true),
+            ("wae", true, true),
+            ("annyeong", false, true),
+            ("kkakka", true, true),
+            ("strength", false, false),
+        ] {
+            assert_eq!(reads(word), (japanese, korean), "{word}");
+        }
+    }
+
+    /// Read in two ways at each syllable, a word that doesn't fit at its end would take until the pattern gives up.
+    #[test]
+    fn a_made_up_word_is_read_at_once() {
+        for syllable in ["ya", "ka", "na", "aka", "kka", "akk", "nga", "ang", "ae", "yae", "tsu", "nn"] {
+            let word = format!("{}x", syllable.repeat(33));
+            assert!(!ROMAJI_WORD.gives_up(&word) && !KOREAN_WORD.gives_up(&word), "{syllable}");
+        }
     }
 }

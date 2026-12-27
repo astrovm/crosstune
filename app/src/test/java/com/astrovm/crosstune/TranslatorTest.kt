@@ -89,6 +89,17 @@ class TranslatorTest {
     }
 
     @Test
+    fun aTranslationLongerThanAnySongsIsNone() {
+        // A line sung over and over is told each time, so a short answer can be a long translation. Each "é" is two bytes.
+        val row = "é".repeat(512)
+        googleTranslates { row }
+        assertEquals(List(4_096) { row }, translate(List(4_096) { "Stars" }))
+        assertNull(translate(List(4_097) { "Stars" }))
+        // A line with none takes nothing.
+        assertEquals(List(4_096) { row } + listOf(null), translate(List(4_096) { "Stars" } + ""))
+    }
+
+    @Test
     fun spokenKoreanTheServicesMisreadIsAskedAsItsWritten() {
         googleTranslates()
         val lines = listOf("암만 봐도 넌 내 거야", "암만해도 난 네가 좋아", "글구 넌 갔어", "멀 원해", "멀리 가지 마", "암만이")

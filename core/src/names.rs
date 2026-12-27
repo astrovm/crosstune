@@ -52,11 +52,15 @@ pub fn same(one: &str, other: &str) -> bool {
     same_name(&without_edition_tag(one), &without_edition_tag(other))
 }
 
-/// Two names read as one. A name of marks only, as "♪♪♪", has no letters to keep, so it's the same only as those marks.
+/// Two names read as one. A name of marks only, as "♪♪♪", has no letters to keep, so it's the same only as those marks, with
+/// a note after them too: "÷ (Deluxe)" isn't "+ (Deluxe)".
 fn same_name(one: &str, other: &str) -> bool {
     let marks = |name: &str| narrow(name).replace(is_blank, "");
-    let name = normalize(one);
-    name == normalize(other) && (!name.is_empty() || marks(one) == marks(other))
+    if normalize(one) != normalize(other) {
+        return false;
+    }
+    let (one, other) = (bare_title(one), bare_title(other));
+    !normalize(&one).is_empty() || !normalize(&other).is_empty() || marks(&one) == marks(&other)
 }
 
 /// Whether what a player names by `title` and `artist` is `song`. A video's title names more, "Artist - Song (Official
@@ -230,10 +234,39 @@ mod tests {
     fn a_name_is_the_same_however_it_is_written() {
         assert!(same("Édition", "edition (Remastered 2011)") && same("♪♪", "♪ ♪") && !same("♪", "★"));
         assert!(same("Song—Remastered 2011", "Song") && !same("Song (Live)", "Song"));
+        // A name of marks alone is told by them, whatever note follows.
+        assert!(same("÷ (Live)", "÷ - Live") && !same("÷ (Live)", "+ (Live)") && !same("÷ (Live)", "÷ (Remix)"));
         assert!(
             words_match("Love Me Do", "Love Me Do Now") && !words_match("Love Me Do", "Love Me Tender") && !words_match("Rings", "7 Rings")
         );
         assert!(words_match("小幸运 (电影《我的少女时代》主题曲)", "小幸运"));
+    }
+
+    #[test]
+    fn a_version_is_said_in_a_note_or_by_the_album() {
+        for (title, candidate, album, is_it) in [
+            ("Live Forever (Live)", "Live Forever", "", false),
+            ("Live Forever (Live)", "Live Forever", "Best", false),
+            ("Live Forever (Live)", "Live Forever", "Hits (Live)", true),
+            ("Live Forever (Live)", "Live Forever - Live in Rio", "", true),
+            ("Remix (Remix)", "Remix", "", false),
+            // Its edition's cut away first, so what it says after its name is all there.
+            ("終わらない歌 (Live)", "終わらない歌 (Live) feat. Guest (Live) feat. Guest", "", true),
+            // A label in another script says what its English one does.
+            ("Song (ライブ)", "Song (Live)", "", true),
+            ("Song (Live)", "Song (ライブ)", "", true),
+            ("Song (Live)", "Song", "Hits (ライブ)", true),
+            ("Song (ライブ)", "Song", "Hits (Live)", true),
+            ("Song (アンプラグド)", "Song (Unplugged)", "", true),
+            ("Song (アンプラグド)", "Song (Live)", "", false),
+            ("Song (Remix)", "Song (ライブ)", "", false),
+            // Not one that says more, or something else.
+            ("Song (映画版)", "Song", "Hits (Live)", false),
+            ("Song (ライブ) (映画版)", "Song (Live)", "", false),
+            ("Song (ライブ Remix)", "Song (ライブ)", "", false),
+        ] {
+            assert_eq!(same_version(title, candidate, album), is_it, "{title} is {candidate} on {album}");
+        }
     }
 
     #[test]

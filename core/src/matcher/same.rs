@@ -3,7 +3,7 @@
 use crate::Song;
 use crate::names::{artists, artists_of, band_name, bare_title, lead_inside, same_version, whole_artist, without_guests, words_match};
 use crate::services::ItemType;
-use crate::takes::without_disco_note;
+use crate::takes::{says_live, without_disco_note};
 use crate::text::delimiters::Pairs;
 use crate::text::{bracket_tags, is_blank, is_letter, narrow, normalize};
 use std::collections::{BTreeSet, HashSet};
@@ -158,10 +158,12 @@ pub(super) fn matches(song: &Song, name: &str, artist: &str, length: Option<u64>
 }
 
 /// The same words, and an artist of the song's, or a lead's name written inside a lead's: "Randy" for "Randy Nota Loca". A
-/// guest that is not a solo credit still leads neither, unless the leads are in different scripts and the length fits.
+/// guest that is not a solo credit still leads neither, unless the leads are in different scripts and the length fits. A live
+/// link's is live too: "Live Forever" has the words of "Live Forever (Live)", and is another recording.
 pub(super) fn matches_loosely(song: &Song, name: &str, artist: &str, length: Option<u64>) -> bool {
     let (theirs, ours) = (artists(artist), artists(&song.artist));
-    if ours.is_empty() || !words_match(name, &song.title) || !lead_inside(artist, &song.artist) {
+    let is_named = words_match(name, &song.title) && (says_live(name) || !says_live(&song.title));
+    if ours.is_empty() || !is_named || !lead_inside(artist, &song.artist) {
         return false;
     }
     if theirs.len() == 1 || ours.len() == 1 || lead_inside(&without_guests(artist), &without_guests(&song.artist)) {
@@ -298,5 +300,15 @@ mod tests {
         assert!(is_it("Ann feat. Randy", "愛 feat. Randy"));
         assert!(!is_it("Ann", "Bea"));
         assert!(!is_it("", "Bea"));
+    }
+
+    #[test]
+    fn a_loose_match_for_a_live_link_is_live() {
+        let is_it = |title: &str, found: &str| matches_loosely(&Song::new(title, "Ann"), found, "Ann", None);
+        assert!(is_it("Live Forever (Live)", "Live Forever [Live]"));
+        assert!(!is_it("Live Forever (Live)", "Live Forever"));
+        assert!(!is_it("Live Forever (Live)", "Another (Live)"));
+        // A studio link may open what there is.
+        assert!(is_it("Live Forever", "Live Forever (Live)"));
     }
 }

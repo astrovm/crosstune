@@ -140,6 +140,16 @@ class LetrasLyricsTest {
     }
 
     @Test
+    fun aPageForAComputersBrowserHasItsWordsInAnotherBox() {
+        val ad = """<div id="pub_3" class="--lyric"><div id="pub_3_ad"></div></div>"""
+        respond(page = """<div class="lyric"><div class="lyric-original"><p>Walking down the river road<br/>Singing</p>$ad<p>To the morning light</p></div></div><div class="lyric-info">Written by someone</div>""")
+        assertEquals(Lyrics.Found("Walking down the river road\nSinging\n\nTo the morning light", source = LyricsFinder.LETRAS), lookup())
+        // With both boxes in it, a page's first are the computer's, wherever each is.
+        respond(page = """<div class="lyric-content"><p>Of the phone</p></div><div class="lyric-original g-1"><p>Of the computer</p></div>""")
+        assertEquals(Lyrics.Found("Of the computer", source = LyricsFinder.LETRAS), lookup())
+    }
+
+    @Test
     fun anArtistCreditWithAGuestMatchesButOtherSongsNeverDo() {
         respond(search(doc(artist = "The Walkers feat. A Singer")))
         assertTrue(lookup() is Lyrics.Found)

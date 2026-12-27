@@ -7289,6 +7289,29 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongSearchNoServiceAnswersIsntOneThatFoundNothing() {
+        fake.handler = { throw java.io.IOException("offline") }
+        val model = model(songSearcher = SongSearcher(fake.client(), country = "AR", ioDispatcher = Dispatchers.Unconfined))
+        model.searchSongs("Hush")
+        until("failed") { model.uiState.songSearchFailed && !model.uiState.isAskingForSongs }
+        assertTrue(model.uiState.songSearch.isEmpty())
+        // Closed, there's nothing to say of it.
+        model.dismissSongSearch()
+        assertFalse(model.uiState.songSearchFailed)
+        // Searched again, the last one's failure isn't this one's.
+        model.searchSongs("Hush")
+        until("failed again") { model.uiState.songSearchFailed && !model.uiState.isAskingForSongs }
+        fake.handler = { request ->
+            assertFalse(model.uiState.songSearchFailed)
+            FakeSpotify.html(request, """{"data":[],"results":[]}""")
+        }
+        model.searchSongs("Moon")
+        until("answered") { model.uiState.songSearchQuery == "Moon" && !model.uiState.isSearchingSongs }
+        assertFalse(model.uiState.songSearchFailed)
+        assertTrue(model.uiState.songSearch.isEmpty())
+    }
+
+    @Test
     fun aSongSearchShowsWhatTheCatalogueHoldsAndChoosingOneResolvesItsOwnLink() {
         searchableCatalogue(FakeOpenAi(System::currentTimeMillis))
         val model = model(songSearcher = SongSearcher(fake.client(), country = "AR", ioDispatcher = Dispatchers.Unconfined))

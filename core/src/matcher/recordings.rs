@@ -5,15 +5,16 @@ use super::same::{
     SHOWN_MS, album_key, disco_album_key, is_by_the_artist, is_same_album, is_same_recording_length, is_titled, link_length, within,
 };
 use crate::Song;
-use crate::names::{bare_title, narrow_name, same, same_version, with_guests, without_edition_tag};
+use crate::names::{bare_title, narrow_name, same, same_version, with_guests, without_edition_tag, without_featuring};
 use crate::notes::word_list;
 use crate::services::ItemType;
 use crate::takes::{
-    Take, album_versions, in_tags, in_tags_by, is_live_tag, live_at_end, loose, names_disco, names_only_live, names_unplugged_show,
-    requests_disco, says_another, says_another_besides_live, says_another_than_live, says_live, says_live_on_album,
+    Take, album_versions, has_unplugged_tag, in_tags, in_tags_by, is_live_tag, live_at_end, loose, names_disco, names_only_live,
+    names_unplugged_show, notes_apart, requests_disco, says_another, says_another_besides_live, says_another_than_live, says_live,
+    says_live_on_album,
 };
 use crate::text::delimiters::{CLOSES, DASHES, OPENS};
-use crate::text::{is_blank, is_digit, is_letter, letter_at, letter_before, normalize, trim};
+use crate::text::{is_blank, is_digit, is_letter, letter_at, letter_before, narrow, normalize, trim};
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
@@ -27,6 +28,9 @@ const REMASTERS: [&str; 4] = ["remaster", "remastered", "remasterizado", "remast
 
 /// The takes an unplugged concert is, whichever of them it says.
 const OF_A_CONCERT: [Take; 2] = [Take::Live, Take::Acoustic];
+
+/// The takes whose albums also have songs as they first came out: the original beside its remixes, or an artist's own cover.
+const WITH_ORIGINALS: [Take; 2] = [Take::Remix, Take::Cover];
 
 /// How a song's name says a take that its album can say in other words: an unplugged concert is a live one, whichever it says,
 /// and "(Instrumentals)" are each an "(Instrumental)".
@@ -48,7 +52,10 @@ pub(super) fn is_live_album(album: &str, title: &str, artist: &str) -> bool {
     let named = RELEASE_KINDS.iter().find_map(|kind| album.strip_suffix(kind)).unwrap_or(&album);
     let is_the_title = || normalize(&narrow_name(&bare_title(named))) == normalize(&narrow_name(&bare_title(title)));
     let starts_live = || LIVE_ALBUM_STARTS.iter().any(|start| album.starts_with(start));
-    says_live(&album) || names_unplugged_show(&album, artist) || (names_only_live(&album) || starts_live()) && !is_the_title()
+    says_live(&album)
+        || has_unplugged_tag(&album)
+        || names_unplugged_show(&album, artist)
+        || (names_only_live(&album) || starts_live()) && !is_the_title()
 }
 
 /// A live album as a link names it, with its edition: "Hits (Live) (2019 Remaster)".
@@ -76,6 +83,16 @@ fn all_takes_of_album(album: &str, title: &str, artist: &str) -> BTreeSet<Take> 
     let mut takes = takes_of_album(album, title, artist);
     takes.extend(in_tags(album, false).into_iter().filter(|take| *take == Take::Live));
     takes
+}
+
+/// The takes an album says, as a song's own name would say them.
+fn in_a_songs_words(takes: &BTreeSet<Take>) -> String {
+    SAID_OF_A_SONG.iter().filter(|(take, _)| takes.contains(take)).map(|(_, words)| *words).collect()
+}
+
+/// An album's name with how its song's own would say its takes, so "Song" on "Hits (アンプラグド)" is "Song (Live)".
+pub(super) fn album_in_a_songs_words(name: &str, album: &str, artist: &str) -> String {
+    format!("{album}{}", in_a_songs_words(&takes_of_album(album, name, artist)))
 }
 
 pub(super) fn is_karaoke_album(album: &str) -> bool {
@@ -120,9 +137,11 @@ pub(super) fn names_take(title: &str, take: Take) -> bool {
     in_tags(title, true).contains(&take) || take == Take::Live && says_live(title)
 }
 
-/// A live link's rows are live: only a version the link doesn't say itself, "Song (Live Remix)", is another.
+/// A live link's rows are live: only a version the link doesn't say itself, "Song (Live Remix)", is another. A guest's name
+/// says none, as "(feat. Little Mix)", but a note right after it does, "feat. Guest（Club Mix）", which wide brackets hide.
 pub(super) fn is_another_than_the_live_link(name: &str, song: &Song) -> bool {
-    !says_another_than_live(&song.title) && says_another_than_live(name)
+    let is_another = |title: &str| says_another_than_live(&without_featuring(&narrow(title)));
+    !is_another(&song.title) && is_another(name)
 }
 
 /// Whether a name is another version than the live take a live link names.
@@ -275,6 +294,8 @@ pub(super) struct Recording {
     on_album: BTreeSet<Take>,
     /// That album's name, with how a song's own name says those takes.
     album: String,
+    /// Whether the link's album is known, and neither it nor the title says a take.
+    is_the_studios: bool,
 }
 
 /// Whether a row says it's this part of the song, by its name or its album, or a video by any of its names.
@@ -294,7 +315,8 @@ pub(super) fn is_titled_on(song: &Song, name: &str, album: &str, artist: &str) -
         return is_titled(song, name, "");
     }
     let recording = Recording::of_link(song);
-    (is_titled(song, name, "") || recording.is_titled_as_the_album(song, name))
+    let by_album = || in_a_songs_words(&takes_of_album(album, name, artist));
+    (is_titled(song, name, "") || is_titled(song, name, &by_album()) || recording.is_titled_as_the_album(song, name))
         && (album.chars().all(is_blank) || recording.is_the_albums_take(name, album, artist))
 }
 
@@ -319,13 +341,14 @@ pub(super) fn is_on_its_unmarked_album(song: &Song, name: &str, album: &str, art
         && takes_of_album(album, name, artist).is_empty()
 }
 
-/// Whether an album's tags, but for its edition, are all the `other`'s too: not "Hits (Studio Version)" for "Hits (Live)".
+/// Whether an album's tags, but for its edition, are all the `other`'s too: not "Hits (Studio Version)" for "Hits (Live)", nor
+/// "Hits (Studio)" for "Hits (Live at Studio 54)".
 fn says_no_more(album: &str, other: &str) -> bool {
     let tags = |name: &str| {
         let (name, bare) = (trim(name), bare_title(name));
-        normalize(name.strip_prefix(bare.as_str()).unwrap_or(name))
+        notes_apart(name.strip_prefix(bare.as_str()).unwrap_or(name))
     };
-    tags(other).contains(&tags(&without_edition_tag(album)))
+    tags(&without_edition_tag(album)).is_subset(&tags(other))
 }
 
 /// Whether a title says it's a take, and not only its album.
@@ -342,7 +365,7 @@ impl Recording {
     pub(super) fn of(title: &str) -> Self {
         let title = trim(title);
         let (live, part, arrangement) = (live_at_end(title), numbered_part(title), live_arrangement(title));
-        Self { live, part, title: normalize(title), arrangement, on_album: BTreeSet::new(), album: String::new() }
+        Self { live, part, title: normalize(title), arrangement, on_album: BTreeSet::new(), album: String::new(), is_the_studios: false }
     }
 
     /// The same, with what the link's album says when its title says nothing. A word of the title that can be in a song's own
@@ -352,9 +375,9 @@ impl Recording {
         let Some(album) = song.album.as_ref().filter(|_| !says_a_take(&song.title)) else { return named };
         let said = loose(&song.title);
         let on_album: BTreeSet<Take> = all_takes_of_album(album, &song.title, &song.artist).difference(&said).copied().collect();
-        let words = on_album.iter().filter_map(|take| Some(SAID_OF_A_SONG.iter().find(|(said, _)| said == take)?.1));
-        let album = std::iter::once(album.as_str()).chain(words).collect();
-        Self { on_album, album, ..named }
+        let is_the_studios = on_album.is_empty() && !album.chars().all(is_blank);
+        let album = format!("{album}{}", in_a_songs_words(&on_album));
+        Self { on_album, album, is_the_studios, ..named }
     }
 
     /// Whether the link's album says it's another take than a live one, which a live row isn't.
@@ -369,12 +392,14 @@ impl Recording {
 
     /// Whether a name or its album says the takes the link's album does, when only that says some, and its album no more: not
     /// "Hits (Acoustic) (Instrumental)" for "Hits (Acoustic)", nor the other way, though a concert is live and acoustic alike. A name
-    /// that says one itself may be on an album of others, as "Song (Live)" on "Song (Remix)" is.
+    /// that says one itself may be on an album of others, as "Song (Live)" on "Song (Remix)" is. When the link's says none, "Hits",
+    /// theirs says no other recording, as "Hits (Live)" does: remixes come with their original, and covers are the artist's own.
     fn is_the_albums_take(&self, name: &str, album: &str, artist: &str) -> bool {
-        if self.on_album.is_empty() {
-            return true;
-        }
         let theirs = all_takes_of_album(album, name, artist);
+        if self.on_album.is_empty() {
+            let is_the_same = |take: &Take| WITH_ORIGINALS.contains(take) || loose(name).contains(take);
+            return !self.is_the_studios || theirs.iter().all(is_the_same);
+        }
         let is_said = |take: &&Take| names_take(name, **take) || theirs.contains(take);
         let (concert, others): (Vec<&Take>, Vec<&Take>) = self.on_album.iter().partition(|take| OF_A_CONCERT.contains(take));
         let mut more = theirs.difference(&self.on_album).filter(|take| concert.is_empty() || !OF_A_CONCERT.contains(take));
@@ -508,6 +533,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_guests_name_is_no_version_of_a_live_link() {
+        let adds = |link: &str, name: &str| adds_a_version_to_a_live_link(name, &Song::new(link, "Band"));
+        assert!(!adds("Song (Live)", "Song (Live) (feat. Little Mix)"));
+        assert!(adds("Song (Live)", "Song (Live) (feat. Little Mix) (Club Mix)"));
+        assert!(!adds("Song (Live)", "Song (Live)（feat. Little Mix）"));
+        assert!(adds("Song (Live)", "Song (Live) feat. Guest（Club Mix）"));
+        assert!(adds("Song (Live) (feat. Little Mix)", "Song (Live) (Club Mix)"));
+        assert!(!adds("Song (Live) (Club Mix)", "Song (Live) (Club Mix)"));
+        assert!(!adds("Song", "Song (Club Mix)"));
+    }
+
+    #[test]
     fn a_title_says_its_live_by_its_notes_one_by_one() {
         for (title, live) in [
             (" Song (Live)\u{85}", Some(true)),
@@ -595,8 +632,14 @@ mod tests {
         let on = |album: &str, item| Song { album: Some(album.to_string()), ..Song::of(item, "Song", "Band") };
         let (live, studio) = (on("Hits (Live)", ItemType::Track), on("Hits", ItemType::Track));
         for (name, album, is_live, is_studio) in [
-            ("Song", "Hits (Live)", true, true),
-            ("Song", "Live at the Hall", true, true),
+            ("Song", "Hits (Live)", true, false),
+            ("Song", "Hits (アンプラグド)", true, false),
+            ("Song", "Live at the Hall", true, false),
+            ("Song", "Hits (Karaoke)", false, false),
+            ("Song", "Hits (Instrumental)", false, false),
+            // Remixes come with their original, and covers are the artist's own.
+            ("Song", "Song (Remixes)", false, true),
+            ("Song", "Hits (Covers)", false, true),
             ("Song", "Hits", false, true),
             ("Song", " ", true, true),
             ("Song (Live)", "Best", true, false),
@@ -607,6 +650,16 @@ mod tests {
             assert_eq!(is_titled_on(&live, name, album, "Band"), is_live, "{name} on {album}");
             assert_eq!(is_titled_on(&studio, name, album, "Band"), is_studio, "{name} on {album}");
         }
+        // A link whose album no one knows, or whose own title says the take, takes the live album's song.
+        assert!(is_titled_on(&Song::new("Song", "Band"), "Song", "Hits (Live)", "Band"));
+        assert!(is_titled_on(&on(" ", ItemType::Track), "Song", "Hits (Live)", "Band"));
+        for album in ["Hits (Live)", "Hits (Unplugged)", "Hits (アンプラグド)", "Live at the Hall"] {
+            let link = Song { album: Some("Best".to_string()), ..Song::new("Song (Live)", "Band") };
+            assert!(is_titled_on(&link, "Song", album, "Band"), "{album}");
+            assert!(!is_titled_on(&link, "Other", album, "Band"), "{album}");
+        }
+        // A name that says the take itself may be on an album of others.
+        assert!(is_titled_on(&on("Hits", ItemType::Track), "Song", "Song (Remix)", "Band"));
         assert!(matches_on(&live, "Song", "Hits (Live)", "Band", None));
         assert!(!matches_on(&live, "Song", "Hits (Live)", "Another", None));
         assert!(!matches_on(&live, "Song", "Hits", "Band", None));
@@ -626,6 +679,36 @@ mod tests {
         }
         // An album is only its name.
         assert!(is_titled_on(&on("Hits (Live)", ItemType::Album), "Song", "Hits", "Band"));
+    }
+
+    #[test]
+    fn an_album_says_no_more_than_another_tag_by_tag() {
+        for (album, other, is_it) in [
+            ("Hits", "Hits (Live)", true),
+            ("Hits (Live)", "Hits (Live)", true),
+            ("Hits [Live] (2019 Remaster)", "Hits (Live)", true),
+            ("Hits (Studio)", "Hits (Live at Studio 54)", false),
+            ("Hits (Studio Version)", "Hits (Live)", false),
+            ("Hits (Live)", "Hits (Live) (Volume 2)", true),
+            ("Hits (Live) (Volume 2)", "Hits (Live)", false),
+            ("Hits—Live", "Hits - Live", true),
+            ("Hits - Studio", "Hits - Live", false),
+        ] {
+            assert_eq!(says_no_more(album, other), is_it, "{album} by {other}");
+        }
+    }
+
+    #[test]
+    fn a_live_album_says_so_in_its_name_or_a_tag() {
+        for (album, is_live) in [
+            ("Hits (Live)", true),
+            ("Hits (Unplugged)", true),
+            ("Hits (アンプラグド)", true),
+            ("Hits (Unplugged Remix)", false),
+            ("Hits", false),
+        ] {
+            assert_eq!(is_live_album(album, "Song", "Band"), is_live, "{album}");
+        }
     }
 
     #[test]

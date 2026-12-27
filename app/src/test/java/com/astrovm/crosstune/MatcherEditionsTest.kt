@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -325,6 +326,67 @@ class MatcherEditionsTest {
         // The remix's own link still opens it.
         assertEquals("remix000000", opens(link.copy(title = "Song (Live Remix)"), listOf(live, remix), emptyList(), ""))
     }
+
+    /** "Mix" in a guest's name is no mix. */
+    @Test
+    fun aGuestsNameIsNoVersionOfALiveLink() {
+        fun opened(link: String, name: String) =
+            opens(MusicMetadata(link, "Artist", lengthMs = 240_000), listOf(row(name, "Artist • Live at X • 4:00", "take0000000")), emptyList(), "")
+        assertEquals("take0000000", opened("Song (Live)", "Song (Live) (feat. Little Mix)"))
+        assertNull(opened("Song (Live)", "Song (Live) (feat. Little Mix) (Club Mix)"))
+        assertEquals("take0000000", opened("Song (Live)", "Song (Live)（feat. Little Mix）"))
+        assertNull(opened("Song (Live)", "Song (Live) feat. Guest（Club Mix）"))
+        assertNull(opened("Song (Live) (feat. Little Mix)", "Song (Live) (Club Mix)"))
+    }
+
+    /** "Live" in a song's own name says nothing of a concert. */
+    @Test
+    fun aLiveLinkOpensNoStudioSongWithLiveInItsName() {
+        val studio = row("Live Forever", "Artist • Album • 4:00", "studio00000")
+        val live = row("Live Forever (Live)", "Artist • Live at X • 4:00", "live0000000")
+        val onLive = row("Live Forever", "Artist • Album (Live) • 4:00", "album000000")
+        fun opened(link: String, vararg rows: String) = opens(MusicMetadata(link, "Artist", lengthMs = 240_000), rows.toList(), emptyList(), "")
+        assertNull(opened("Live Forever (Live)", studio))
+        assertEquals("live0000000", opened("Live Forever (Live)", studio, live))
+        assertEquals("album000000", opened("Live Forever (Live)", studio, onLive))
+        // Nor does a studio link open its live take.
+        assertNull(opened("Live Forever", live))
+        assertEquals("studio00000", opened("Live Forever", live, studio))
+    }
+
+    /** The same of a video, whose title can have its band's name too. */
+    @Test
+    fun aLiveLinkOpensNoStudioVideoWithLiveInItsName() {
+        for ((link, video, expected) in listOf(
+            Triple("Live Forever (Live)" to "Band", "Live Forever", false),
+            Triple("Live Forever (Live)" to "Band", "Band - Live Forever (Official Video)", false),
+            Triple("Live Forever (Live)" to "Band", "Band - Live Forever (Live at X)", true),
+            Triple("Live Forever (Live)" to "Band", "Band - Live Forever Live", true),
+            Triple("Live Forever" to "Band", "Band - Live Forever", true),
+            Triple("Song (Live)" to "Band", "Band - Song Live", true),
+            Triple("Song (Live)" to "Live", "Live - Song (Official Video)", false),
+            Triple("Song (Live)" to "Live", "Live - Song (Live)", true),
+            Triple("Song (Live)" to "Live", "Live - Song Live", true),
+            Triple("Song" to "Live", "Live - Song", true),
+        )) assertEquals("$link: $video", expected, opensVideo(link.first, link.second, video))
+    }
+
+    /** A guest whose name has "Mix" in it makes no mix the song's. */
+    @Test
+    fun aGuestsNameMakesNoMixTheSongsVideo() {
+        for ((link, video, expected) in listOf(
+            Triple("Song (feat. Little Mix)", "Band - Song (Club Mix)", false),
+            Triple("Song (feat. Little Mix)", "Band - Song (feat. Little Mix) [Club Mix]", false),
+            Triple("Song (feat. Little Mix)", "Band - Song (feat. Little Mix)", true),
+            Triple("Song (feat. Little Mix)", "Band - Song (with Little Mix)", true),
+            Triple("Song (feat. Little Mix)", "Band - Song", true),
+            Triple("Song (Club Mix) (feat. Little Mix)", "Band - Song (Club Mix)", true),
+        )) assertEquals("$link: $video", expected, opensVideo(link, "Band", video))
+    }
+
+    /** Whether a song listed only as a [video], its artist's own, opens it. */
+    private fun opensVideo(title: String, artist: String, video: String): Boolean =
+        opens(MusicMetadata(title, artist, lengthMs = 240_000), emptyList(), listOf(row(video, "$artist • 1M views • 4:00", "video000000")), "") != null
 
     /**
      * PR #1335's review: a live link's take that says how or where it was played is the link's, alone or after a live

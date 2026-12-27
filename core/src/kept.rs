@@ -63,7 +63,7 @@ impl Answers {
         self.changed = true;
         *entry = Entry {
             value: std::mem::take(&mut entry.value),
-            days: entry.days + u64::from(entry.last_day != today),
+            days: entry.days.saturating_add(u64::from(entry.last_day != today)),
             last_day: today,
             used: self.uses,
         };
@@ -245,6 +245,9 @@ pub(crate) mod tests {
         assert_eq!(old.entries["song"].days, 1);
         assert_eq!((old.entries["days"].days, old.entries["days"].last_day), (3, 5));
         assert_eq!(keys(&old), ["days", "song"]);
+        let mut most = Answers::on(Paper::saying(r#"[["song","found",18446744073709551615,5]]"#), 2, 9);
+        assert_eq!(most.get("song", 9), Some("found"));
+        assert_eq!(most.entries["song"].days, u64::MAX);
         for broken in ["not json", r#"{"song":"found"}"#] {
             assert_eq!(Answers::on(Paper::saying(broken), 2, 9).get("song", 9), None);
         }

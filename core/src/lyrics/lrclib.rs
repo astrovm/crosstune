@@ -2,7 +2,7 @@
 
 use super::copies::{Copy, names_take};
 use super::look::{Look, Marks};
-use super::{Finder, Found, LRCLIB, Lyrics, SAME_LENGTH_MS, Timing};
+use super::{Finder, Found, LRCLIB, Lyrics, SAME_LENGTH_MS, Timing, is_same_length};
 use crate::Song;
 use crate::names::{artists, lead_artist};
 use crate::text::trim;
@@ -41,15 +41,30 @@ fn are_takes(copies: &[&Copy]) -> bool {
     lengths().max().zip(lengths().min()).is_some_and(|(longest, shortest)| longest - shortest > SAME_LENGTH_MS)
 }
 
-/// The words of the first timed of a song's copies, or of the first with any, or that it's an instrumental; the ones as long as the
-/// song come first.
+/// Whether a copy is timed for a recording as long as this: words timed past its end are another's, whether LRCLIB says how long that
+/// one is or not.
+fn can_follow(copy: &Copy, length_ms: Option<u64>) -> bool {
+    // The last line is sung: a pause no line follows isn't kept.
+    let last = copy.lines().last().and_then(|line| u64::try_from(line.ms).ok());
+    let ends_in_time = last.zip(length_ms).is_none_or(|(last, length)| last <= length.saturating_add(SAME_LENGTH_MS));
+    ends_in_time && is_same_length(copy.length_ms(), length_ms)
+}
+
+/// The words of the first timed of a song's copies that can follow it, or of the first with any, or that it's an instrumental; the
+/// ones as long as the song come first.
 fn words_in(mut copies: Vec<&Copy>, length_ms: Option<u64>) -> Option<Lyrics> {
     if let Some(length) = length_ms {
         let gap = |copy: &&Copy| copy.length_ms().map(|ms| ms.abs_diff(length)).filter(|gap| *gap <= SAME_LENGTH_MS).unwrap_or(u64::MAX);
         copies.sort_by_key(gap);
     }
     let is_timed = |copy: &&&Copy| !copy.lines().is_empty();
-    let copy = copies.iter().find(is_timed).or_else(|| copies.iter().find(|copy| copy.words().is_some())).or(copies.first())?;
+    let copy = copies
+        .iter()
+        .filter(is_timed)
+        .find(|copy| can_follow(copy, length_ms))
+        .or_else(|| copies.iter().find(is_timed))
+        .or_else(|| copies.iter().find(|copy| copy.words().is_some()))
+        .or(copies.first())?;
     // Timed words are the words too, once their timings are taken off.
     let lines = copy.lines();
     let sung = lines.iter().map(|line| line.text.as_str()).collect::<Vec<&str>>().join("\n");
@@ -206,5 +221,34 @@ mod tests {
         assert!(!are_takes(&[copy(json!(200), TIMED), copy(json!(260), "")]));
         assert!(!are_takes(&[copy(json!(200), TIMED), copy(Value::Null, TIMED)]));
         assert!(!are_takes(&[]));
+    }
+
+    #[test]
+    fn words_are_timed_for_a_recording_as_long_as_the_song() {
+        const LONG: Option<u64> = Some(200_000);
+        let shown = |copies: &[(Value, &str)], length| {
+            let copies: Vec<Copy> = copies.iter().filter_map(|(length, timed)| copy(length.clone(), timed)).collect();
+            match words_in(copies.iter().collect(), length) {
+                Some(Lyrics::Found(found)) => found.lines.last().map(|line| line.text.clone()).or(Some(found.words)),
+                _ => None,
+            }
+        };
+        let (late, blank, in_time) = ("[03:23.01]Late", "[00:01.00]Early\n[05:00.00] ", "[03:23.00]In time");
+        for (copies, wanted) in [
+            // One timed past the song's end is another recording's, whether it says how long that one is or not.
+            (vec![(Value::Null, late), (Value::Null, in_time)], "In time"),
+            (vec![(json!(260), "[00:01.00]Longer"), (Value::Null, in_time)], "In time"),
+            (vec![(json!(200), late), (json!(201), "[03:20.00]In time")], "In time"),
+            // What's timed with nothing sung ends no song.
+            (vec![(Value::Null, blank), (Value::Null, in_time)], "Early"),
+            // With none that can, the first timed stays: its words are the song's.
+            (vec![(Value::Null, late), (json!(260), in_time)], "Late"),
+            (vec![(json!(200), ""), (Value::Null, late)], "Late"),
+            (vec![(json!(200), "")], "Sung"),
+        ] {
+            assert_eq!(shown(&copies, LONG).as_deref(), Some(wanted), "{copies:?}");
+        }
+        // Not knowing how long the song is, the first timed is it.
+        assert_eq!(shown(&[(Value::Null, late), (Value::Null, in_time)], None).as_deref(), Some("Late"));
     }
 }

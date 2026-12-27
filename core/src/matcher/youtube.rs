@@ -3,7 +3,7 @@
 use super::Answer;
 use super::apple::{AppleSearch, Failed, explicitness};
 use super::judge::{Asked, Judge, Names};
-use super::recordings::{Disco, adds_a_version_to_a_live_link, part_said};
+use super::recordings::{Disco, adds_a_version_to_a_live_link, album_in_a_songs_words, part_said};
 use super::rows::{BETWEEN, Row, all_show_the_same, grouped, of_edition};
 use super::same::{
     SAME_LENGTH_MS, as_long_first, is_by_the_artist, is_same_recording_length, is_titled, matches, matches_loosely, of_whole_credit,
@@ -128,7 +128,8 @@ impl Search {
                 return matches_loosely(song, title, row.artist(), row.length);
             }
             let artist = if row.artist().is_empty() { &named } else { row.artist() };
-            (is_titled(song, title, row.album()) || asked.recording.is_titled_as_the_album(song, title))
+            let album = album_in_a_songs_words(title, row.album(), row.artist());
+            (is_titled(song, title, &album) || asked.recording.is_titled_as_the_album(song, title))
                 && is_by_the_artist(song, artist, row.length)
         };
         let matching = |loose, other_label| rows.iter().filter(|row| is_it(row, loose, other_label)).collect::<Vec<&Row>>();

@@ -19,8 +19,11 @@ const JOIN_REACH: usize = 12;
 
 static BOX_TAG: LazyLock<Pattern> = LazyLock::new(|| pattern(r"<div\b|</div>"));
 static LETRAS_AD: LazyLock<Pattern> = LazyLock::new(|| pattern(r#"<div id="pub_"#));
-static LETRAS_WORDS: LazyLock<PageParts> =
-    LazyLock::new(|| PageParts::of_tag(pattern(r#"<div class="lyric-content"#), pattern(BOX_END)).whose_tag_ends("\">"));
+/// The box of a song's words: what Letras sends a computer's browser, and what it sends a phone's.
+static LETRAS_WORDS: LazyLock<[PageParts; 2]> = LazyLock::new(|| {
+    [r#"<div class="lyric-original"#, r#"<div class="lyric-content"#]
+        .map(|open| PageParts::of_tag(pattern(open), pattern(BOX_END)).whose_tag_ends("\">"))
+});
 static STANZA: LazyLock<Pattern> = LazyLock::new(|| pattern(r"(?:<br\s*/?>\s*)?</p>\s*<p>"));
 static BREAK: LazyLock<Pattern> = LazyLock::new(|| pattern(r"<br\s*/?>"));
 static BLANK_LINES: LazyLock<Pattern> = LazyLock::new(|| pattern(r"\n{3,}"));
@@ -101,7 +104,9 @@ pub(super) fn without_ads(page: &str) -> String {
 pub(super) fn letras(page: &str) -> Lyrics {
     let page = without_ads(page);
     // A song in another language has Letras's own translation beside it: its words are the ones on the left.
-    let Some(words) = letras_original(&page).or_else(|| LETRAS_WORDS.first_in(&page)) else { return Lyrics::None };
+    let Some(words) = letras_original(&page).or_else(|| LETRAS_WORDS.iter().find_map(|words| words.first_in(&page))) else {
+        return Lyrics::None;
+    };
     // An instrumental's page says so where the words would be, in the page's language.
     if words.contains(LETRAS_INSTRUMENTAL) {
         return Lyrics::Instrumental;

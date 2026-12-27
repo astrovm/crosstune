@@ -194,6 +194,36 @@ fn a_recording_is_told_by_its_names_and_its_length() {
 }
 
 #[test]
+fn words_are_looked_for_again_when_others_can_be_nearer() {
+    let words = |length_ms: Option<u64>| Lyrics::Found(Found { words: "Sung".to_string(), length_ms, ..Found::from(LRCLIB) });
+    for (found, asked_ms, length_ms, is_outdated) in [
+        // Nothing new is said.
+        (words(Some(197_000)), Some(200_000), Some(200_000), false),
+        (words(Some(197_000)), Some(200_000), None, false),
+        (words(Some(197_000)), None, None, false),
+        // They say they're for one this long.
+        (words(Some(197_000)), Some(200_000), Some(198_000), false),
+        (words(Some(197_000)), Some(200_000), Some(198_001), true),
+        (words(Some(197_000)), Some(200_000), Some(201_000), true),
+        // They don't say, or there are none: only a length that isn't the same said to another second tells more.
+        (words(None), Some(200_000), Some(201_000), false),
+        (words(None), Some(200_000), Some(201_001), true),
+        (words(None), None, Some(200_000), true),
+        (Lyrics::None, Some(200_000), Some(199_000), false),
+        (Lyrics::None, Some(200_000), Some(198_999), true),
+        (Lyrics::Unavailable, None, Some(200_000), true),
+    ] {
+        assert_eq!(found.is_outdated(asked_ms, length_ms), is_outdated, "{found:?} {asked_ms:?} {length_ms:?}");
+    }
+    assert!(
+        is_rounded(Some(1_000), Some(2_000))
+            && !is_rounded(Some(1_000), Some(2_001))
+            && !is_rounded(None, Some(1))
+            && !is_rounded(None, None)
+    );
+}
+
+#[test]
 fn a_lookup_can_move_between_threads() {
     fn moves<T: Send>(one: T) -> T {
         one
@@ -531,7 +561,10 @@ fn offline_a_recording_as_long_lends_its_words_first() {
     assert_eq!(shown(None).as_deref(), Some("Edit"));
     kept("Unknown", None, None);
     for (length_ms, expected) in [
+        // As near both, the newest is it.
         (Some(201_000), "Studio"),
+        (Some(201_001), "Studio, before"),
+        (Some(205_000), "Studio, before"),
         (Some(303_000), "Live"),
         (Some(151_000), "Edit"),
         // None is as long, or the song doesn't say: the newest.

@@ -2,8 +2,8 @@
 
 use super::Guide;
 use super::recordings::{
-    Disco, Recording, excuses, is_karaoke_album, is_live_album, is_same_part, live_arrangement, names_take, numbered_part_before_notes,
-    row_takes,
+    Disco, Recording, album_in_a_songs_words, excuses, is_karaoke_album, is_live_album, is_same_part, live_arrangement, names_take,
+    numbered_part_before_notes, row_takes,
 };
 use super::rows::{Row, all_show_the_same, grouped, ids};
 use super::same::{
@@ -186,10 +186,11 @@ impl Judge<'_> {
 
     /// Whether a row is the song under any of its names, by any of its artist's.
     pub(super) fn is_the_song(&self, row: &Row) -> bool {
-        row.id.is_some()
-            && row.titles().iter().any(|name| self.names.titles.iter().any(|title| same_version(title, name, row.album())))
-            && self.is_by_the_artist(row)
-            && self.is_as_long(row)
+        let is_titled = |name: &str| {
+            let album = album_in_a_songs_words(name, row.album(), row.artist());
+            self.names.titles.iter().any(|title| same_version(title, name, &album))
+        };
+        row.id.is_some() && row.titles().iter().any(|name| is_titled(name)) && self.is_by_the_artist(row) && self.is_as_long(row)
     }
 
     /// Deezer's searched name proves only a song row of the same title, artist and recording length.

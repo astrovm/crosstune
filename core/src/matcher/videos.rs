@@ -6,11 +6,12 @@ use super::rows::Row;
 use super::same::{SAME_LENGTH_MS, is_in_another_script, is_same_recording_length, outside_brackets};
 use super::scripts::{alias_text, has_latin, parenthesized_alias};
 use crate::names::{
-    artist_names, bare_title, lookup_artists, same, same_version, says_another_version, title_names, without_article, without_edition_tag,
+    artist_names, bare_title, lookup_artists, same, same_version, says_another_version, title_names, with_guests, without_article,
+    without_edition_tag, without_featuring,
 };
-use crate::notes::word_list;
+use crate::notes::{LIVE_WORDS, word_list};
 use crate::pattern::{Pattern, caseless};
-use crate::takes::{says_another, video_recording_notes};
+use crate::takes::{says_another, says_live, video_recording_notes};
 use crate::text::{is_space, normalize, trim};
 use std::collections::{BTreeSet, HashSet};
 use std::sync::LazyLock;
@@ -72,6 +73,13 @@ fn is_artist_in(artist: &str, name: &str) -> bool {
     lookup_artists(artist).iter().any(|artist| is_title_in(&without_article(artist), name))
 }
 
+/// A song's title without the guests a video doesn't name: "(feat. Little Mix)" makes no "(Club Mix)" the song's.
+fn without_guests_unsaid(title: &str, video: &str) -> String {
+    let said = word_list(video);
+    let is_said = word_list(&with_guests("", title)).iter().all(|word| word == "feat" || said.contains(word));
+    if is_said { title.to_string() } else { without_featuring(title) }
+}
+
 /// The title a part of a video's gives after one of these artists.
 fn credited_title<'t>(part: &'t str, artists: &HashSet<String>) -> Option<&'t str> {
     let (credit, title) = part.split_once(" - ")?;
@@ -127,7 +135,8 @@ impl Judge<'_> {
     /// "Perfect"; what's in them, "(終わらない歌 An Endless Song)", is what it's called elsewhere or said of it.
     pub(super) fn is_titled_as_a_video(&self, title: &str, by_alias: bool) -> bool {
         let (titles, artists) = (&self.names.titles, &self.names.artists);
-        if !titles.iter().any(|name| is_title_in(name, title)) || self.is_another_version_of_a_video(title) {
+        if !titles.iter().any(|name| is_title_in(name, title) && self.is_as_live(name, title)) || self.is_another_version_of_a_video(title)
+        {
             return false;
         }
         let untagged: Vec<String> = titles.iter().map(|name| without_edition_tag(name)).collect();
@@ -148,6 +157,17 @@ impl Judge<'_> {
         !without_names(&outside, written).contains(is_past_ascii)
             || self.repeats_a_bilingual_title(title)
             || by_alias && self.repeats_an_alias(title)
+    }
+
+    /// Whether a video is live when a name of the song is. A live word in the song's own name or its band's says nothing of a
+    /// concert: "Live Forever" isn't "Live Forever (Live)", nor is Live's "Live - Song" their "Song (Live)".
+    fn is_as_live(&self, name: &str, title: &str) -> bool {
+        let live_words = |text: &str| word_list(text).iter().filter(|word| LIVE_WORDS.contains(&word.as_str())).count();
+        let credits: HashSet<String> = self.names.artists.iter().map(|artist| normalize(artist)).collect();
+        let is_credit = |field: &&str| credits.contains(&normalize(field));
+        let of_the_song = live_words(&bare_title(name));
+        let credited: usize = title.split(" - ").filter(is_credit).map(live_words).sum();
+        of_the_song + credited == 0 || !says_live(name) || says_live(title) || live_words(title) > of_the_song + credited
     }
 
     /// Whether a store's bracketed alias proves a video, when both whole names and both credits agree.
@@ -198,7 +218,12 @@ impl Judge<'_> {
 
     pub(super) fn is_another_version_of_a_video(&self, name: &str) -> bool {
         let artists = self.names.artists.join(" ");
-        self.is_another_edition_of_a_video(name) || self.names.titles.iter().all(|title| says_another_version(name, title, &artists, true))
+        let unfeatured = without_featuring(name);
+        let is_another = |title: &String| {
+            says_another_version(name, title, &artists, true)
+                || says_another_version(&unfeatured, &without_guests_unsaid(title, &unfeatured), &artists, true)
+        };
+        self.is_another_edition_of_a_video(name) || self.names.titles.iter().all(is_another)
     }
 
     pub(super) fn is_another_edition_of_a_video(&self, name: &str) -> bool {

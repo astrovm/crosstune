@@ -26,15 +26,18 @@ internal class SongSearcher(
     private val country: String = Locale.getDefault().country,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
-    /** Songs named like [query], best first, or an empty list when neither service has any. */
-    suspend fun search(query: String, timeoutMs: Long = TIMEOUT_MS): List<MusicMetadata> {
+    /**
+     * Songs named like [query], best first, or an empty list when neither service has any. Null when neither answered, as then no
+     * one knows whether there are any.
+     */
+    suspend fun search(query: String, timeoutMs: Long = TIMEOUT_MS): List<MusicMetadata>? {
         val words = query.trim()
         if (words.isEmpty()) return emptyList()
         return coroutineScope {
             // Deezer first, so its answers lead; a service that won't answer costs only its own
             // part, and the other is still asked.
-            val deezer = async { withTimeoutOrNull(timeoutMs) { answering { deezer(words) } } ?: emptyList() }
-            val itunes = async { withTimeoutOrNull(timeoutMs) { answering { itunes(words) } } ?: emptyList() }
+            val deezer = async { withTimeoutOrNull(timeoutMs) { answering { deezer(words) } } }
+            val itunes = async { withTimeoutOrNull(timeoutMs) { answering { itunes(words) } } }
             // A Chinese song typed as it's said, "qing tian jay chou", which only Hong Kong's store
             // looks up by; its songs whose name says that come first.
             val pinyin = async {
@@ -44,7 +47,9 @@ internal class SongSearcher(
                 found.filter { song -> Readings.pinyinLetters(SongNames.bareTitle(song.title))?.let { it in typed } == true }
             }
             val spoken = pinyin.await()
-            val songs = spoken + deezer.await() + itunes.await()
+            val stores = listOfNotNull(deezer.await(), itunes.await())
+            if (stores.isEmpty() && spoken.isEmpty()) return@coroutineScope null
+            val songs = spoken + stores.flatten()
             // Each service's own repeated name is one song. A karaoke, a cover, a music box
             // or a piano version goes after the artist's own song. Deezer lists those first
             // when the artist is written in their own script, and Apple already has the song.
@@ -115,19 +120,19 @@ internal class SongSearcher(
         return SongNames.normalize(SongNames.bareTitle(title)) != "remake"
     }
 
-    /** What [find] found, or nothing when the service is unreachable or sends back rubbish. */
-    private suspend fun answering(find: suspend () -> List<MusicMetadata>): List<MusicMetadata> =
-        answeredOr(emptyList()) {
+    /** What [find] found, or null when the service is unreachable or sends back rubbish. */
+    private suspend fun answering(find: suspend () -> List<MusicMetadata>?): List<MusicMetadata>? =
+        answeredOr(null) {
             find()
         }
 
-    /** What Deezer holds for [query]; empty when it won't answer or has nothing. */
-    private suspend fun deezer(query: String): List<MusicMetadata> {
+    /** What Deezer holds for [query], or null when it sends no list, as when it was asked too much. */
+    private suspend fun deezer(query: String): List<MusicMetadata>? {
         val url = "https://api.deezer.com/search/track".toHttpUrl().newBuilder()
             .addQueryParameter("q", query)
             .addQueryParameter("limit", "$LIMIT")
             .build()
-        val results = fetchJson(url.toString()).optJSONArray("data") ?: return emptyList()
+        val results = fetchJson(url.toString()).optJSONArray("data") ?: return null
         // A blank word is in every name alike, so it changes no order.
         val typed = query.split(phoneRegex("\\s+")).map(SongNames::normalize)
         return results.objects().mapNotNull { song ->
@@ -152,15 +157,15 @@ internal class SongSearcher(
             .map { it.first }
     }
 
-    /** What Apple's search holds for [query]; empty when it won't answer or has nothing. */
-    private suspend fun itunes(query: String, store: String = country): List<MusicMetadata> {
+    /** What Apple's search holds for [query], or null when it sends no list. */
+    private suspend fun itunes(query: String, store: String = country): List<MusicMetadata>? {
         val url = "https://itunes.apple.com/search".toHttpUrl().newBuilder()
             .addQueryParameter("term", query)
             .addQueryParameter("entity", "song")
             .addQueryParameter("limit", "$LIMIT")
             .apply { if (store.length == 2) addQueryParameter("country", store) }
             .build()
-        val results = fetchJson(url.toString()).optJSONArray("results") ?: return emptyList()
+        val results = fetchJson(url.toString()).optJSONArray("results") ?: return null
         return results.objects().mapNotNull { song ->
             val title = song.text("trackName")
             val artist = song.text("artistName")

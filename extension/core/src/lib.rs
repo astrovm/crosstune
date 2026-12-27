@@ -7,7 +7,7 @@ use crosstune_core::finder::{Device, Finder};
 use crosstune_core::languages::target_for;
 use crosstune_core::latin::is_korean;
 use crosstune_core::links::{link_for, service_for};
-use crosstune_core::lyrics::{Clock, Found, Lyrics, is_same_length, is_same_recording};
+use crosstune_core::lyrics::{self, Clock, Found, Lyrics, is_same_length, is_same_recording};
 use crosstune_core::matcher;
 use crosstune_core::players::page_song;
 use crosstune_core::services::{ItemType, Service};
@@ -64,8 +64,6 @@ pub struct ServiceOption {
     pub name: String,
 }
 
-/// How much a page can take off or add to a length by saying it in whole seconds.
-const ROUNDED_MS: u64 = 1_000;
 /// The services the extension may ask, so links can open in them. The other four would need the browser to allow more sites.
 const OFFERED: [Service; 8] = [
     Service::Spotify,
@@ -145,7 +143,7 @@ pub fn fits_length(one: Option<f64>, other: Option<f64>) -> bool {
 #[wasm_bindgen(js_name = isRounded)]
 #[must_use]
 pub fn is_rounded(one: Option<f64>, other: Option<f64>) -> bool {
-    one.map(whole).zip(other.map(whole)).is_some_and(|(one, other)| one.abs_diff(other) <= ROUNDED_MS)
+    lyrics::is_rounded(one.map(whole), other.map(whole))
 }
 
 /// A song a page plays.
@@ -345,6 +343,10 @@ pub struct Destination {
     pub how: How,
 }
 
+/// How long MusicBrainz has to help with a link. A tab waits eight seconds in all, and opens the service's search when nobody
+/// knows more.
+const HELP_MS: u64 = 5_000;
+
 /// Everything the extension asks about songs and links.
 #[wasm_bindgen]
 pub struct Core(Finder);
@@ -355,8 +357,13 @@ impl Core {
     #[wasm_bindgen(constructor)]
     pub fn new(browser: Browser, country: &str, version: &str) -> Core {
         let browser = Arc::new(Asker::new(browser));
-        let device =
-            Device { outside: browser.clone(), linguist: browser.clone(), country: country.to_string(), version: version.to_string() };
+        let device = Device {
+            outside: browser.clone(),
+            linguist: browser.clone(),
+            country: country.to_string(),
+            version: version.to_string(),
+            waits: matcher::Waits { help_ms: Some(HELP_MS), ..matcher::Waits::default() },
+        };
         Self(Finder::new(device, |name| Arc::new(Drawer::new(browser.clone(), name))))
     }
 

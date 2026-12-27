@@ -95,6 +95,8 @@ pub enum Trouble {
     Said(i64),
     /// What came back isn't what it should be.
     Unreadable,
+    /// Only MusicBrainz, which a lookup asks for help, didn't say, see `matcher::Waits::help_ms`.
+    Unhelped,
 }
 
 #[cfg(not(target_arch = "wasm32"))]

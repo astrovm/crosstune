@@ -2,6 +2,7 @@
 
 use crosstune_core::finder::{Device, Finder};
 use crosstune_core::languages::{Linguist, Told};
+use crosstune_core::matcher::Waits;
 use crosstune_core::shelf::FileShelf;
 use crosstune_core::web_access::{Outside, Waiting};
 use crosstune_device::detect_language;
@@ -22,7 +23,7 @@ impl Linguist for ThisLinguist {
 /// What it finds is kept in `folder`. `country` is the person's, two letters, or blank when unknown.
 pub fn finder(outside: Arc<dyn Outside>, folder: &Path, country: &str) -> Finder {
     let (country, version) = (country.to_string(), env!("CARGO_PKG_VERSION").to_string());
-    let device = Device { outside, linguist: Arc::new(ThisLinguist), country, version };
+    let device = Device { outside, linguist: Arc::new(ThisLinguist), country, version, waits: Waits::default() };
     Finder::new(device, |name| Arc::new(FileShelf::new(folder, name)))
 }
 

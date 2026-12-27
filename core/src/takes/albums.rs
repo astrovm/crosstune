@@ -106,9 +106,34 @@ pub fn names_only_live(name: &str) -> bool {
 /// album of either is the live take's. Not when the tag ends in another take, as "(Unplugged Remix)" does.
 #[must_use]
 pub fn says_live_on_album(album: &str) -> bool {
-    let narrow = narrow(album);
     // A live remix belongs to the remix, whether the notes share brackets or have their own.
-    tags_of(&narrow).into_iter().any(|tag| is_unplugged(tag) || is_live(tag, true)) && album_versions(album).is_empty()
+    (has_unplugged_tag(album) || tags_of(&narrow(album)).into_iter().any(|tag| is_live(tag, true))) && album_versions(album).is_empty()
+}
+
+/// What each tag of a name's notes says, or all of them when they're no tags, as "—Studio".
+pub(crate) fn notes_apart(notes: &str) -> BTreeSet<String> {
+    let tags: BTreeSet<String> = tags_of(notes).into_iter().map(normalize).collect();
+    let whole = || Some(normalize(notes)).filter(|note| !note.is_empty()).into_iter().collect();
+    if tags.is_empty() { whole() } else { tags }
+}
+
+/// Whether a tag says how a live take was played, as "(Unplugged)" and "(アンプラグド)" do.
+#[must_use]
+pub fn has_unplugged_tag(name: &str) -> bool {
+    tags_of(&narrow(name)).into_iter().any(is_unplugged)
+}
+
+/// The words a title's tags say in another script, "live" for "(ライブ)" and "unplugged" for "(アンプラグド)", when they say no
+/// more than that. None for any other tag, as "(映画版)".
+pub(crate) fn labels_in_english(notes: &str) -> Vec<Option<&'static str>> {
+    let read = |tag: &str| {
+        let label = normalize(tag);
+        if !word_list(tag).is_empty() {
+            return None;
+        }
+        UNPLUGGED_MARKS.contains(&label).then_some(UNPLUGGED).or_else(|| is_bare_live(tag).then_some("live"))
+    };
+    tags_of(&narrow(notes)).into_iter().map(read).collect()
 }
 
 /// Non-live notes on the release. An unplugged concert is a live recording, not a competing arrangement.

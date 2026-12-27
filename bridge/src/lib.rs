@@ -15,6 +15,7 @@ use crosstune_core::finder::{Device, Finder, Found as Item};
 use crosstune_core::languages::{TRANSLATED_INTO, target_for};
 use crosstune_core::links::parse;
 use crosstune_core::lyrics::{self, FirstLook, Lyrics};
+use crosstune_core::matcher::Waits;
 use crosstune_core::pages::Failure;
 use crosstune_core::players::{names_no_song, session_song};
 use crosstune_core::resolver::Resolved;
@@ -61,7 +62,7 @@ impl Crosstune {
     pub fn new(phone: Arc<dyn Phone>, folder: String, country: String, version: String) -> Self {
         let phone = Arc::new(ThisPhone::new(phone));
         let folder = PathBuf::from(folder);
-        let device = Device { outside: phone.clone(), linguist: phone, country, version };
+        let device = Device { outside: phone.clone(), linguist: phone, country, version, waits: Waits::default() };
         Self { finder: Arc::new(Finder::new(device, |name| Arc::new(FileShelf::new(&folder, name)))) }
     }
 

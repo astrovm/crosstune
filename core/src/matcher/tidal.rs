@@ -515,10 +515,11 @@ impl Search {
     /// slow Deezer leaves the songs the rest of the lookup's time to say.
     async fn artist_on_tidal(&self, song: &Song) -> Result<Option<u64>, Trouble> {
         let link_first_until = self.now() + self.waits.search_ms * LINK_FIRST_FIFTHS / 5;
+        let helped_until = self.now() + self.waits.help_ms.unwrap_or_default();
         let link = song.url.as_deref().and_then(link_for);
         let deezer = or_gone(self.deezer_artist_codes(song, link.as_ref()).await);
         let is_unbacked = matches!(&deezer, Ok(Some(codes)) if !codes.is_backed);
-        let linked = (Box::pin(self.linked_artist_on_tidal(song, link.as_ref())) as Waiting<'_, _>).shared();
+        let linked = (Box::pin(self.linked_artist_on_tidal(song, link.as_ref(), helped_until)) as Waiting<'_, _>).shared();
         // One artist's songs: all of one shape and ranked alike, so the likeliest named on TIDAL wins.
         let sung = async {
             let mut isrcs = deezer?.map(|codes| codes.isrcs).unwrap_or_default();
@@ -538,9 +539,11 @@ impl Search {
         if let Ok(Some(id)) = by_songs {
             return Ok(Some(id));
         }
-        match linked.await? {
-            None => by_songs,
-            found => Ok(found),
+        match linked.await {
+            Ok(None) => by_songs,
+            // The songs failing too is a service's trouble, not only MusicBrainz's.
+            Err(Trouble::Unhelped) => by_songs.and(Err(Trouble::Unhelped)),
+            linked => linked,
         }
     }
 
@@ -607,9 +610,10 @@ impl Search {
     /// The TIDAL artist whose page elsewhere a link is, as MusicBrainz knows them, for one Deezer doesn't settle, as Love, Arthur
     /// Lee's band, whom Deezer's search never lists: the one artist of the name TIDAL credits on each of the first recordings
     /// MusicBrainz credits to them alone that TIDAL has. Two of the name on them all, as on a song by two Loves, is none.
-    async fn linked_artist_on_tidal(&self, song: &Song, link: Option<&Link>) -> Result<Option<u64>, Trouble> {
+    async fn linked_artist_on_tidal(&self, song: &Song, link: Option<&Link>, helped_until: u64) -> Result<Option<u64>, Trouble> {
         let Some(link) = link else { return Ok(None) };
-        let artist = self.directory.linked_artist(link).await?.filter(|artist| matches(song, &artist.name, "", None));
+        let artist =
+            self.helped(helped_until, self.directory.linked_artist(link)).await?.filter(|artist| matches(song, &artist.name, "", None));
         let isrcs = artist.map(|artist| artist.isrcs).unwrap_or_default();
         let answers = join_all(isrcs.into_iter().take(CODES).map(|isrc| self.named_on_tidal(song, isrc))).await;
         let named = answers.iter().flatten().filter(|ids| !ids.is_empty());

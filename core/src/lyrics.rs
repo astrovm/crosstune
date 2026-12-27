@@ -69,12 +69,20 @@ const TIMED_BY: &str = ", timed by ";
 
 /// How far apart two copies of the same take of a song may be in length.
 const SAME_LENGTH_MS: u64 = 3_000;
+/// How much a page or a player can take off or add to a length by saying it in whole seconds.
+const ROUNDED_MS: u64 = 1_000;
 
 /// Whether two lengths can be one recording's, as a site and its player may say it a little differently. One that isn't known can
 /// be any's.
 #[must_use]
 pub fn is_same_length(one: Option<u64>, other: Option<u64>) -> bool {
     one.zip(other).is_none_or(|(one, other)| one.abs_diff(other) <= SAME_LENGTH_MS)
+}
+
+/// Whether two lengths are one, said to another second.
+#[must_use]
+pub fn is_rounded(one: Option<u64>, other: Option<u64>) -> bool {
+    one.zip(other).is_some_and(|(one, other)| one.abs_diff(other) <= ROUNDED_MS)
 }
 
 /// Whether two songs can be one recording, whose words are sung at the same times: of one name, by the same artist, both on an album
@@ -247,6 +255,18 @@ pub enum Lyrics {
 }
 
 impl Lyrics {
+    /// Whether what was found for a recording said to be `asked_ms` long is to be looked for again, now that it's said to be
+    /// `length_ms`. Unless they're words that say they're for one this long, another copy can be nearer, or have words where the one
+    /// found had none. A length that's the same said to another second only tells which is nearer of copies that say theirs.
+    #[must_use]
+    pub fn is_outdated(&self, asked_ms: Option<u64>, length_ms: Option<u64>) -> bool {
+        if length_ms.is_none() || length_ms == asked_ms {
+            return false;
+        }
+        let own = if let Self::Found(found) = self { found.length_ms } else { None };
+        !is_rounded(own, length_ms) && (own.is_some() || !is_rounded(asked_ms, length_ms))
+    }
+
     fn found(self) -> Option<Found> {
         match self {
             Self::Found(found) => Some(found),

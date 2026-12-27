@@ -966,7 +966,7 @@ internal object MetadataParsers {
         spotifyData.firstBetween(html)?.let { JSONObject(it) }?.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
             ?.optJSONObject("data")?.optJSONObject("entity")?.optJSONArray("trackList")
 
-    internal val spotifyData = PageParts(phoneRegex("""<script id="__NEXT_DATA__" type="application/json">"""), phoneRegex("</script>"), tagEnd = null)
+    internal val spotifyData = PageParts(phoneRegex("""<script id="__NEXT_DATA__" type="application/json${'"'}"""), phoneRegex("</script>"))
 
     /** Deezer API object; errors come back as {"error": {...}} with HTTP 200, see [deezerError]. */
     fun deezer(json: JSONObject, type: ItemType): MusicMetadata? {

@@ -43,7 +43,7 @@ static SPOTIFY_SONG_COUNT: LazyLock<Pattern> = LazyLock::new(|| pattern(r#"<meta
 static SPOTIFY_SONG_LENGTH: LazyLock<Pattern> = LazyLock::new(|| pattern(r#"<meta name="music:duration" content="(\d+)""#));
 static SPOTIFY_STATE: LazyLock<Pattern> = LazyLock::new(|| pattern(r#"<script id="initialState" type="text/plain">([^<]*)</script>"#));
 static SPOTIFY_DATA: LazyLock<PageParts> =
-    LazyLock::new(|| PageParts::between(pattern(r#"<script id="__NEXT_DATA__" type="application/json">"#), pattern("</script>")));
+    LazyLock::new(|| PageParts::of_tag(pattern(r#"<script id="__NEXT_DATA__" type="application/json""#), pattern("</script>")));
 static YOUTUBE_DATA: LazyLock<PageParts> =
     LazyLock::new(|| PageParts::between(pattern("var ytInitialData = (?=\\{)"), pattern(r"\};</script>")));
 static APPLE_DATA: LazyLock<PageParts> =

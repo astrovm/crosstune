@@ -294,6 +294,8 @@ impl Matcher {
         let start = search.now();
         let answer = match search.within(ms, search.find_on(target, song, how, last_call)).await? {
             Ok(answer) => answer,
+            // The service has nothing under what's known, but MusicBrainz may know more in a while.
+            Err(Trouble::Unhelped) => return Some(Looked { is_unsure: true, ..Match::Missing.into() }),
             // A queue must leave a rate-limited service alone, even when there's time to try again.
             Err(trouble) => return is_rate_limited(trouble).then(|| Match::Failed.into()),
         };

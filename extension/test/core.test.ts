@@ -155,3 +155,17 @@ test("a link goes to the item itself, the same video, a search, or nowhere", asy
   assert.equal(await goes(song, "qobuz"), undefined);
   assert.deepEqual(known.asked, []);
 });
+
+test("a link is searched for when only MusicBrainz can't be asked, and left alone when the service can't", async (t) => {
+  const down = () => Promise.reject(new TypeError("Failed to fetch"));
+  const known = web(t, {
+    "https://api.deezer.com/track/1": { id: 1, title: "Song", artist: { name: "Band" }, album: { title: "Album" }, duration: 200 },
+    "https://labs.api.listenbrainz.org/": [{ spotify_track_ids: [] }],
+    "https://musicbrainz.org/": down,
+  });
+  const destination = await redirected("https://www.deezer.com/track/1", "spotify");
+  assert.deepEqual([destination?.how, destination?.url], ["search", "https://open.spotify.com/search/Song%20Band"]);
+  assert.ok(known.asked.some(({ url }) => url.startsWith("https://musicbrainz.org/")));
+  known.answers["https://labs.api.listenbrainz.org/"] = down;
+  assert.equal(await redirected("https://www.deezer.com/track/1", "spotify"), undefined);
+});

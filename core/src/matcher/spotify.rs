@@ -66,7 +66,7 @@ impl Search {
         let pages = pin!(self.spotify_pages(song, last_call, |found| is_named(song, found)));
         // On a slow list the album lookup can run out of time, so MusicBrainz is asked for the artist while ListenBrainz is still
         // busy. Spotify is asked for the artist's songs only if they're needed.
-        let artist = async { or_gone(self.spotify_artist_id(&song.artist).await) };
+        let artist = async { or_gone(self.spotify_artist_id(&song.artist, last_call).await) };
         let artist: Artist<'_> = (Box::pin(artist) as Waiting<'_, _>).shared();
         let asked = artist.clone();
         let head_start = async {
@@ -106,12 +106,12 @@ impl Search {
         if let Some(collaboration) = self.spotify_collaboration(song, last_call).await?.filter(|answer| answer.url.is_some()) {
             return Ok(collaboration);
         }
-        Ok(Answer::of(self.spotify_album_track(song).await?))
+        Ok(Answer::of(self.spotify_album_track(song, last_call).await?))
     }
 
     /// An album can have the same song twice, as a live take, a clean edit or a bonus track, so there must be one playable copy.
-    async fn spotify_album_track(&self, song: &Song) -> Result<Option<String>, Trouble> {
-        let Some(id) = self.directory.spotify_album(song).await? else { return Ok(None) };
+    async fn spotify_album_track(&self, song: &Song, last_call: u64) -> Result<Option<String>, Trouble> {
+        let Some(id) = self.helped(last_call, self.directory.spotify_album(song)).await? else { return Ok(None) };
         let tracks = self.apis.spotify_songs(ItemType::Album, &id).await?;
         let is_it = |track: &&Song| {
             track.explicit == song.explicit
@@ -154,7 +154,7 @@ impl Search {
         } else if is_lead {
             // Only a second lead has the song on their artist page: not every contributor's catalogue is searched.
             pages.rate_limit()?;
-            let songs = self.artists_songs(self.spotify_artist_id(&other).await?).await?;
+            let songs = self.artists_songs(self.spotify_artist_id(&other, last_call).await?).await?;
             songs.into_iter().find(is_it).and_then(|song| song.url)
         } else {
             None
@@ -192,9 +192,9 @@ impl Search {
         })
     }
 
-    async fn spotify_artist_id(&self, credit: &str) -> Result<Option<String>, Trouble> {
+    async fn spotify_artist_id(&self, credit: &str, last_call: u64) -> Result<Option<String>, Trouble> {
         match first_artist(credit) {
-            Some(artist) => self.directory.spotify_artist(&artist).await,
+            Some(artist) => self.helped(last_call, self.directory.spotify_artist(&artist)).await,
             None => Ok(None),
         }
     }

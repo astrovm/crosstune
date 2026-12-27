@@ -101,6 +101,11 @@ impl Searcher {
         json::read(&answer.body).filter(|said| answer.is_success() && said.is_object()).ok_or(Failure::ServiceUnavailable)
     }
 
+    /// The rows of an answer's list. One without its list is a service that isn't well, too.
+    fn rows<'a>(answer: &'a Value, key: &'a str) -> Result<impl Iterator<Item = &'a Value>, Failure> {
+        if answer[key].is_array() { Ok(answer.objects(key)) } else { Err(Failure::ServiceUnavailable) }
+    }
+
     async fn deezer(&self, typed: &str) -> Result<Vec<Song>, Failure> {
         let url = asking("https://api.deezer.com/search/track", &[("q", typed), ("limit", LIMIT)]);
         let answer = self.answer(url).await?;
@@ -110,8 +115,7 @@ impl Searcher {
         }
         // A blank word is in every name alike, so it changes no order.
         let words: Vec<String> = typed.split(is_space).map(normalize).collect();
-        let mut found: Vec<_> = answer
-            .objects("data")
+        let mut found: Vec<_> = Self::rows(&answer, "data")?
             .filter_map(|row| {
                 let title = trim(&deezer_title(row)).to_string();
                 // Without both a name and an artist there's no song to look up anywhere else.
@@ -139,7 +143,7 @@ impl Searcher {
             let song = Song::new(&said(row, "trackName")?, &said(row, "artistName")?);
             Some(Song { url: said(row, "trackViewUrl"), artwork: said(row, "artworkUrl100"), ..song })
         };
-        Ok(answer.objects("results").filter_map(song).collect())
+        Ok(Self::rows(&answer, "results")?.filter_map(song).collect())
     }
 }
 

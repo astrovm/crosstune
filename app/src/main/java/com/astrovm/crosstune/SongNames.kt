@@ -644,11 +644,12 @@ internal object SongNames {
 
     /**
      * [one] and [other] read as one name. A name of marks only, as "♪♪♪", has no letters for [normalize] to keep, so it's
-     * the same only as those marks: "♪" and "★" are other songs.
+     * the same only as those marks: "♪" and "★" are other songs, and so are "÷ (Deluxe)" and "+ (Deluxe)", with a note after.
      */
     private fun sameName(one: String, other: String): Boolean {
-        val name = normalize(one)
-        return name == normalize(other) && (name.isNotEmpty() || marks(one) == marks(other))
+        if (normalize(one) != normalize(other)) return false
+        val names = listOf(bareTitle(one), bareTitle(other))
+        return names.any { normalize(it).isNotEmpty() } || marks(names[0]) == marks(names[1])
     }
 
     private fun marks(name: String) = narrow(name).filterNot(Char::isWhitespace)
@@ -697,13 +698,20 @@ internal object SongNames {
         val named = withoutEditionTag(title).trim()
         val bare = bareTitle(named)
         val song = withoutEditionTag(candidate)
-        if (bare == named || !sameName(bare, bareTitle(song))) return false
-        // What the tags say, "(Remix)", has to be said there too.
-        val version = wordList(named.removePrefix(bare))
-        val track = wordList(candidate)
-        if (version.isEmpty() || !(track.toSet() + words(album)).containsAll(version)) return false
+        val bareSong = bareTitle(song)
+        if (bare == named || !sameName(bare, bareSong)) return false
+        // What the tags say, "(Remix)", has to be said there too, in the notes: "Live Forever" isn't "Live Forever (Live)".
+        val version = versionWords(named.removePrefix(bare))
+        val said = listOf(candidate.trim().removePrefix(bareSong), album).flatMap { wordList(it) + Takes.labelsInEnglish(it).filterNotNull() }
+        if (version.isEmpty() || !said.containsAll(version)) return false
         // "Song" on "Song (Part 2)" can leave the part to the album. "Hits 1" cannot change a track's part.
-        return parts(track).containsAll(parts(version)) || sameName(bare, song) && same(named, album)
+        return parts(wordList(candidate)).containsAll(parts(version)) || sameName(bare, song) && same(named, album)
+    }
+
+    /** The words of a title's [notes], or what they say in another script when that's all they say, as "(ライブ)" does. */
+    private fun versionWords(notes: String): List<String> = wordList(notes).ifEmpty {
+        val labels = Takes.labelsInEnglish(notes)
+        labels.filterNotNull().takeIf { it.size == labels.size }.orEmpty()
     }
 
     private fun parts(words: List<String>) = words.zipWithNext().filter { (label) -> label == "pt" || label == "part" }.toSet()

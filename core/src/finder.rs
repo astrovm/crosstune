@@ -6,7 +6,7 @@ use crate::kept::Shelf;
 use crate::languages::{Linguist, as_sung, song_language};
 use crate::links::{Input, looks_like_a_link, parse};
 use crate::lyrics;
-use crate::matcher::{Guide, Matcher};
+use crate::matcher::{Guide, Matcher, Waits};
 use crate::musicbrainz::MusicBrainz;
 use crate::pages::Failure;
 use crate::resolver::{Resolved, Resolver};
@@ -47,6 +47,8 @@ pub struct Device {
     pub country: String,
     /// The app's version, which some services are told.
     pub version: String,
+    /// How long a lookup waits for each thing.
+    pub waits: Waits,
 }
 
 pub struct Finder {
@@ -63,10 +65,10 @@ pub struct Finder {
 impl Finder {
     /// What it finds is kept on the shelf `kept` gives for each name.
     pub fn new(device: Device, kept: impl Fn(&str) -> Arc<dyn Shelf>) -> Self {
-        let Device { outside, linguist, country, version } = device;
+        let Device { outside, linguist, country, version, waits } = device;
         let guide = Arc::new(NoGuide);
         let directory = MusicBrainz::new(outside.clone(), &version, Some(kept("artists.json")));
-        let matcher = Matcher::new(outside.clone(), guide.clone(), Arc::new(directory), &country);
+        let matcher = Matcher::new(outside.clone(), guide.clone(), Arc::new(directory), &country).waiting(waits);
         let matcher = Arc::new(matcher.remembering(Some(kept("songs.json")), MISSING_FOR_MS));
         Self {
             resolver: Resolver::new(outside.clone(), &country),
@@ -162,7 +164,13 @@ mod tests {
     }
 
     fn finder(web: &Arc<Replay>) -> Finder {
-        let device = Device { outside: web.clone(), linguist: Arc::new(Unsure), country: "AR".to_string(), version: "1.0".to_string() };
+        let device = Device {
+            outside: web.clone(),
+            linguist: Arc::new(Unsure),
+            country: "AR".to_string(),
+            version: "1.0".to_string(),
+            waits: Waits::default(),
+        };
         Finder::new(device, |_| Arc::new(Paper::default()))
     }
 
@@ -271,7 +279,13 @@ mod tests {
     #[test]
     fn a_song_in_the_readers_language_needs_no_translation() {
         let web = web(&[]);
-        let device = Device { outside: web.clone(), linguist: Arc::new(Spanish), country: String::new(), version: "1.0".to_string() };
+        let device = Device {
+            outside: web.clone(),
+            linguist: Arc::new(Spanish),
+            country: String::new(),
+            version: "1.0".to_string(),
+            waits: Waits::default(),
+        };
         let spanish = Finder::new(device, |_| Arc::new(Paper::default()));
         let lines = ["Hola".to_string()];
         assert!(!web.run(spanish.is_translatable(&lines, "es-AR")) && web.run(spanish.is_translatable(&lines, "en-US")));

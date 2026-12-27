@@ -6807,6 +6807,23 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aNullInAnAnswerIsNothing() {
+        fun youTube(row: String, id: String) = respond(youTubeMusicPage(row.replace("\"$id\"", "null"), row.replace(id, "another0000")))
+        youTube(youTubeMusicRow("Song", "Band • Hits • 3:00", videoId = "song0000000"), "song0000000")
+        assertEquals("https://music.youtube.com/watch?v=another0000", find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "Band")))
+        youTube(youTubeMusicRow("Hits", "Album • Band • 2020", browseId = "MPREb_abc"), "MPREb_abc")
+        assertEquals("https://music.youtube.com/browse/another0000", find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Hits", "Band", ItemType.ALBUM)))
+        for (slugs in listOf(""""url_slug":null,"uploader":{"name":"Band","url_slug":"band"}""", """"url_slug":"song","uploader":{"name":"Band","url_slug":null}""")) {
+            respond("""{"results":[{"title":"Song","artist":"Band",$slugs}]}""")
+            assertNull(slugs, find(MusicService.AUDIOMACK, MusicMetadata("Song", "Band")))
+        }
+        respond("""{"auto":{"results":[{"name":"Ann","band_name":null,"item_url_root":"https://ann.bandcamp.com","item_url_path":"https://ann.bandcamp.com/track/song"}]}}""")
+        assertEquals("https://ann.bandcamp.com/track/song", find(MusicService.BANDCAMP, MusicMetadata("Ann", "Ann")))
+        respond("""{"data":[{"title":null,"name":"Band","link":"https://www.deezer.com/artist/1"}]}""")
+        assertEquals("https://www.deezer.com/artist/1", find(MusicService.DEEZER, MusicMetadata("Band", "", ItemType.ARTIST)))
+    }
+
+    @Test
     fun aBandcampSongCanBeNamedForItsArtistWhenTheBandNameIsMissing() {
         respond("""{"auto":{"results":[{"name":"Ann","item_url_root":"https://ann.bandcamp.com","item_url_path":"https://ann.bandcamp.com/track/song"}]}}""")
         assertEquals("https://ann.bandcamp.com/track/song", find(MusicService.BANDCAMP, MusicMetadata("Ann", "Ann")))

@@ -201,7 +201,7 @@ private fun afterCredits(lines: List<String>, from: Int): Int {
 private fun isOpeningCredit(line: String): Boolean {
     if (line.isEmpty()) return true
     val label = netEaseOpeningCredit.find(line)?.groupValues?.get(1)?.trim() ?: return false
-    return label.any(Char::isLetter) && !sungPart.matches(label) && label.split(' ').size <= 3
+    return label.codePoints().anyMatch(Character::isLetter) && !sungPart.matches(label) && label.split(' ').size <= 3
 }
 
 /**
@@ -584,7 +584,7 @@ private fun <T> List<T>.withoutClosingCredits(text: (T) -> String): List<T> {
  * digit, as "7" in "7:30" and "When it's 11" in "When it's 11:30".
  */
 private fun isClosingCreditLabel(label: String): Boolean =
-    label.any(Char::isLetter) && !label.last().isDigit() && !sungPart.matches(label)
+    label.codePoints().anyMatch(Character::isLetter) && !Character.isDigit(label.codePointBefore(label.length)) && !sungPart.matches(label)
 
 /**
  * A song's words, from LRCLIB, which asks for no account and no key. Its answers are
@@ -837,11 +837,12 @@ internal class LyricsFinder(
         val candidates = cache?.entries().orEmpty().filter { (key) ->
             key.isCachedUnder(names) && RecordingKey.sameInstrumentalAlbum(key, metadata)
         }
-        // The very recording's own words come first, kept under an older cache version or not, and then those of one as
-        // long, which another app may name otherwise.
+        // The very recording's own words come first, kept under an older cache version or not, and then those of the nearest to its
+        // length of any as long, the newest of those as near, which another app may name otherwise.
         val recording = RecordingKey.of(metadata)
         val (key, kept) = candidates.lastOrNull { (key) -> key.substringAfter('\u0000') == recording }
-            ?: candidates.lastOrNull { (key, kept) -> asLongAsKept(metadata, key, kept) } ?: candidates.lastOrNull() ?: return null
+            ?: candidates.asReversed().mapNotNull { entry -> gapToKept(metadata, entry.first, entry.second)?.let { it to entry } }.minByOrNull { it.first }?.second
+            ?: candidates.lastOrNull() ?: return null
         val words = fromCache(kept)?.first ?: return null
         if (key.substringAfter('\u0000') == recording) return words
         // A different recording can lend its words. Its instrumental votes apply to that recording, unless both are
@@ -856,10 +857,10 @@ internal class LyricsFinder(
         )
     }
 
-    /** Whether words [kept] under [key] say they're for a recording as long as [song]'s. */
-    private fun asLongAsKept(song: MusicMetadata, key: String, kept: String): Boolean {
-        val length = fromCache(kept)?.first?.lengthMs ?: RecordingKey.lengthIn(key) ?: return false
-        return song.lengthMs != null && abs(length - song.lengthMs) <= SAME_LENGTH_MS
+    /** How far words [kept] under [key] say their recording is from being as long as [song]'s, or null when they're another's or don't say. */
+    private fun gapToKept(song: MusicMetadata, key: String, kept: String): Long? {
+        val length = fromCache(kept)?.first?.lengthMs ?: RecordingKey.lengthIn(key) ?: return null
+        return song.lengthMs?.let { abs(length - it) }?.takeIf { it <= SAME_LENGTH_MS }
     }
 
     /** The sheets on the phone for [song]. The reading cache keys use the whole sheet as shown, timed or plain. */
@@ -1146,7 +1147,7 @@ internal class LyricsFinder(
     private suspend fun lyricInTitle(metadata: MusicMetadata, timeoutMs: Long): Lyrics.Found? {
         val credit = MetadataParsers.creditedSong(metadata.artist) ?: return null
         val line = metadata.title.trim()
-        if (line.count(Char::isLetter) < MIN_LINE_LETTERS || line.split(whitespace).size < MIN_LINE_WORDS) return null
+        if (line.codePoints().filter(Character::isLetter).count() < MIN_LINE_LETTERS || line.split(whitespace).size < MIN_LINE_WORDS) return null
         if (SongNames.same(line, credit.title) || SongNames.same(line, credit.artist)) return null
         if (!namesSinger(credit.artist)) return null
         return verifiedWords(credit.copy(lengthMs = metadata.lengthMs), timeoutMs) { words ->
@@ -1795,10 +1796,11 @@ internal class LyricsFinder(
         return wordsAmongCopies(named, lengthMs)
     }
 
-    /** The words of the first of a song's copies, [named], or of the one as long as [lengthMs]; that it's an instrumental, or null for neither. */
+    /** The words of the first of a song's copies, [named], that can follow a recording as long as [lengthMs]; that it's an instrumental, or null for neither. */
     private fun wordsAmongCopies(named: List<Answer>, lengthMs: Long?): Lyrics? {
         val songs = lengthMs?.let { length -> named.sortedBy { copy -> copy.lengthMs()?.let { abs(it - length).takeIf { gap -> gap <= SAME_LENGTH_MS } } ?: Long.MAX_VALUE } } ?: named
-        val song = songs.firstOrNull { it.synced().isNotEmpty() } ?: songs.firstOrNull { it.plain() != null } ?: songs.firstOrNull() ?: return null
+        val timed = songs.filter { it.synced().isNotEmpty() }
+        val song = timed.firstOrNull { it.canFollow(lengthMs) } ?: timed.firstOrNull() ?: songs.firstOrNull { it.plain() != null } ?: songs.firstOrNull() ?: return null
         val lines = song.synced()
         // Timed words are the words too, once their timings are taken off.
         val words = song.plain() ?: lines.joinToString("\n") { it.text }.trim().ifEmpty { return Lyrics.Instrumental.takeIf { named.any(Answer::instrumental) } }
@@ -2031,7 +2033,7 @@ internal class LyricsFinder(
 
     private fun parseLetrasPage(shown: String): Lyrics {
         // A song in another language has Letras's own translation beside it: its words are the ones on the left.
-        val content = letrasOriginal(shown) ?: letrasWords.firstBetween(shown)
+        val content = letrasOriginal(shown) ?: letrasDesktopWords.firstBetween(shown) ?: letrasWords.firstBetween(shown)
         // An instrumental's page says so where the words would be, in the page's language.
         if (content?.contains(LETRAS_INSTRUMENTAL) == true) return Lyrics.Instrumental
         val words = content
@@ -2360,6 +2362,16 @@ internal class LyricsFinder(
         fun synced(): List<LyricLine> = syncedLines
 
         /**
+         * Its lines are timed for a recording as long as [playingMs]: words timed past its end are another's, whether LRCLIB says how
+         * long that one is or not.
+         */
+        fun canFollow(playingMs: Long?): Boolean {
+            playingMs ?: return true
+            // The last line is sung: a pause no line follows isn't kept.
+            return synced().last().timeMs <= playingMs + SAME_LENGTH_MS && lengthMs().let { it == null || abs(it - playingMs) <= SAME_LENGTH_MS }
+        }
+
+        /**
          * The very song asked about, name for name. A title compared without its edition tag would
          * make a remaster the same song as the plain recording, so [SongNames.normalize] is used on
          * its own here and no tag is taken off: when both this and a plain-titled answer are there,
@@ -2591,6 +2603,9 @@ internal class LyricsFinder(
         const val GENIUS = "genius"
         const val LETRAS_BROWSER = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         val letrasWords = PageParts(phoneRegex("""<div class="lyric-content"""), phoneRegex("</div>"), tagEnd = "\">")
+
+        /** The same box as Letras sends it to a computer's browser. */
+        val letrasDesktopWords = PageParts(phoneRegex("""<div class="lyric-original"""), phoneRegex("</div>"), tagEnd = "\">")
 
         /**
          * On a page with Letras's own translation beside the song, the song's words, after its name, as main's
@@ -2850,8 +2865,11 @@ private fun String.hasHangul() = any { it in '\uAC00'..'\uD7A3' }
 /** Whether any of it is written in [script], Japanese or Korean. */
 private fun String.isIn(script: Script) = if (script == Script.KOREAN) hasHangul() else hasJapanese()
 
-/** A word that could be Japanese in Latin letters: syllables like "ka", "shi", "tsu", "n", and doubled consonants. */
-private val romajiWord = phoneRegex("""^(?:(?:ch|sh|ts|[kgsztdnhbpmyrwfj])?y?[aiueo]|n(?![aiueoy])|([kstpgdbc])(?=\1))+$""")
+/**
+ * A word that could be Japanese in Latin letters: syllables like "ka", "shi", "tsu", "n", and doubled consonants. Each letter
+ * is read in one way only, here and below: with two, a made-up word of 40 letters would be read in a million.
+ */
+private val romajiWord = phoneRegex("""^(?:(?:ch|sh|ts|y(?=y)|[kgsztdnhbpmrwfj])?y?[aiueo]|n(?![aiueoy])|([kstpgdbc])(?=\1))+$""")
 
 /** Little words Japanese can't do without, which English rarely uses. */
 private val romajiParticles = setOf("ni", "wa", "ga", "wo", "de", "mo", "kara", "made", "yo", "ne", "dake", "kimi", "boku", "watashi", "anata")
@@ -2877,9 +2895,12 @@ private const val LONGEST_WORD = 100
 private fun List<String>.isRomanized(syllable: Regex, littleWords: Set<String>): Boolean =
     count { it in littleWords } >= 3 && count { it.length <= LONGEST_WORD && syllable.matches(it) } * 20 >= size * 9
 
-/** A word that could be Korean in Latin letters: syllables like "geu", "saek", "ttae", "jeong". */
+/**
+ * A word that could be Korean in Latin letters: syllables like "geu", "saek", "ttae", "jeong". A second vowel is a syllable of
+ * its own, and a consonant before a vowel starts one.
+ */
 private val romanizedKoreanWord =
-    phoneRegex("""^(?:(?:kk|tt|pp|ss|jj|ch|[gkndtrlmbpsjh])?(?:yae|yeo|wae|ae|ya|eo|ye|wa|oe|yo|wo|we|wi|yu|eu|ui|[aeoui])(?:ng|[knltmpgbds])?)+$""")
+    phoneRegex("""^(?:(?:kk|tt|pp|ss|jj|ch|[gkndtrlmbpsjh])?(?:y[aeou]|w[aeio]|[aeiou])(?:(?:ng|[nlmgbd]|([ktps])(?!\1[aeiouwy]))(?![aeiouwy]))?)+$""")
 
 /** Little words Korean songs can't do without, which other languages rarely use. */
 private val koreanLittleWords = setOf(

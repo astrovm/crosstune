@@ -5,7 +5,9 @@ use crate::Song;
 use crate::notes::{LIVE_WORDS, VERSION_MARKS, VERSION_WORDS, live_marks_anywhere, word_list};
 use crate::pattern::{Pattern, caseless};
 use crate::phone;
+use crate::takes::labels_in_english;
 use crate::text::{is_blank, normalize, trim};
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 const MANY_SONGS_WORDS: [&str; 15] = [
@@ -87,19 +89,41 @@ pub fn same_version(title: &str, candidate: &str, album: &str) -> bool {
     let named = trim(&untagged);
     let bare = bare_title(named);
     let song = without_edition_tag(candidate);
-    if bare == named || !same_name(&bare, &bare_title(&song)) {
+    let bare_song = bare_title(&song);
+    if bare == named || !same_name(&bare, &bare_song) {
         return false;
     }
-    // What the tags say, "(Remix)", has to be said there too.
-    let version = word_list(named.strip_prefix(bare.as_str()).unwrap_or(named));
-    let track = word_list(candidate);
-    let on_album = word_set(album);
-    if version.is_empty() || !version.iter().all(|word| track.contains(word) || on_album.contains(word)) {
+    // What the tags say, "(Remix)", has to be said there too, in the notes: "Live Forever" isn't "Live Forever (Live)".
+    let version = version_words(after(named, &bare));
+    let theirs = after(trim(candidate), &bare_song);
+    let said: BTreeSet<String> = [theirs, album].into_iter().flat_map(|text| word_list(text).into_iter().chain(labels(text))).collect();
+    if version.is_empty() || !version.iter().all(|word| said.contains(word)) {
         return false;
     }
     // "Song" on "Song (Part 2)" can leave the part to the album. "Hits 1" cannot change a track's part.
+    let track = word_list(candidate);
     let theirs = parts(&track);
     parts(&version).iter().all(|part| theirs.contains(part)) || same_name(&bare, &song) && same(named, album)
+}
+
+/// What a title says after its `bare` name, or all of it.
+fn after<'t>(title: &'t str, bare: &str) -> &'t str {
+    title.strip_prefix(bare).unwrap_or(title)
+}
+
+/// The words of a title's notes, or what they say in another script when that's all they say, as "(ライブ)" does.
+fn version_words(notes: &str) -> Vec<String> {
+    let words = word_list(notes);
+    if !words.is_empty() {
+        return words;
+    }
+    let labels: Option<Vec<_>> = labels_in_english(notes).into_iter().collect();
+    labels.unwrap_or_default().into_iter().map(str::to_string).collect()
+}
+
+/// The labels of `text` in another script, in English.
+fn labels(text: &str) -> impl Iterator<Item = String> {
+    labels_in_english(text).into_iter().flatten().map(str::to_string)
 }
 
 /// Each "part" in `words` with the word after it, its number.

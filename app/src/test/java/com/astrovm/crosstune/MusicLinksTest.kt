@@ -300,6 +300,20 @@ class MusicLinksTest {
     }
 
     @Test
+    fun anApostropheInsideAWordIsPartOfTheLink() {
+        val link = "https://music.apple.com/us/album/don't-stop-me-now/1440806041?i=1440806768"
+        for (text in listOf(link, "Listen: '$link' now", "'$link'", "\"$link\"")) {
+            assertEquals(text, link, MusicLinks.extractFirstUrl(text))
+        }
+        // One that ends a word closes a quote.
+        val short = "https://www.deezer.com/track/3135556"
+        for (text in listOf("'$short'", "'$short', 'https://other.example/a'", "$short' and", "$short'")) assertEquals(text, short, MusicLinks.extractFirstUrl(text))
+        // However many there are, reading them takes no more of the phone's memory.
+        val long = "https://a.example/" + "a'".repeat(50_000) + "b"
+        assertEquals(long, MusicLinks.extractFirstUrl(long))
+    }
+
+    @Test
     fun linksWrappedInQuotesOrBracketsAreFound() {
         val spotify = "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl"
         listOf("\"$spotify\"", "'$spotify'", "<$spotify>", "「$spotify」", "Listen: $spotify。")

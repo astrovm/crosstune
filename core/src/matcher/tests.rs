@@ -282,6 +282,83 @@ fn a_service_that_fails_or_never_answers_is_no_miss() {
     assert_eq!(silent.now_ms(), 5_700);
 }
 
+/// One who says this much of who is who, and nothing at all of what's left out, however long it's waited for.
+#[derive(Clone)]
+struct Knows {
+    artist: Option<Result<Option<String>, Trouble>>,
+    album: Option<Result<Option<String>, Trouble>>,
+    linked: Option<Result<Option<LinkedArtist>, Trouble>>,
+}
+
+fn if_said<'a, T: Clone + Send + 'a>(answer: Option<&T>) -> Waiting<'a, T> {
+    answer.cloned().map_or_else(|| Box::pin(std::future::pending()) as Waiting<'a, T>, soon)
+}
+
+impl Directory for Knows {
+    fn spotify_artist<'a>(&'a self, _: &'a str) -> Waiting<'a, Result<Option<String>, Trouble>> {
+        if_said(self.artist.as_ref())
+    }
+    fn artist_aliases<'a>(&'a self, _: &'a str) -> Waiting<'a, Option<Vec<String>>> {
+        soon(None)
+    }
+    fn linked_artist<'a>(&'a self, _: &'a Link) -> Waiting<'a, Result<Option<LinkedArtist>, Trouble>> {
+        if_said(self.linked.as_ref())
+    }
+    fn spotify_album<'a>(&'a self, _: &'a Song) -> Waiting<'a, Result<Option<String>, Trouble>> {
+        if_said(self.album.as_ref())
+    }
+}
+
+/// MusicBrainz is often busy. An app can say so and be asked again, but a browser's tab only waits once.
+#[test]
+fn a_lookup_can_do_without_musicbrainz() {
+    let knows_nothing = Knows { artist: Some(Ok(None)), album: Some(Ok(None)), linked: Some(Ok(None)) };
+    let nothing = |request: &Request| {
+        let is_listed = request.url.contains("listenbrainz.org");
+        json(&if is_listed { json!([{"spotify_track_ids": []}]) } else { json!({"data": []}) })
+    };
+    let page = "https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk";
+    let artist = Song { url: Some(page.to_string()), ..Song::of(ItemType::Artist, "Love", "") };
+    let track = song("Song");
+    let helped = Waits { help_ms: Some(3_000), ..Waits::default() };
+    let look = |web: &Arc<Replay>, directory: &Knows, waits: Waits, target: Service| {
+        let song = if target == Service::Tidal { &artist } else { &track };
+        let matcher = Matcher::new(web.clone(), Arc::new(NoOne), Arc::new(directory.clone()), "US").waiting(waits);
+        let start = web.now_ms();
+        (web.run(matcher.lookup(target, song, None, link_for(page).as_ref())).found, web.now_ms() - start)
+    };
+    let busy = Err(Trouble::Refused(503));
+    let artist_untold = |artist| (Service::Spotify, Knows { artist, ..knows_nothing.clone() });
+    let album_untold = |album| (Service::Spotify, Knows { album, ..knows_nothing.clone() });
+    let link_untold = |linked| (Service::Tidal, Knows { linked, ..knows_nothing.clone() });
+    for ((target, directory), (gives_up, goes_on)) in [
+        (artist_untold(Some(busy.clone())), (0, 0)),
+        (album_untold(Some(busy)), (0, 0)),
+        (link_untold(Some(Err(Trouble::Network))), (0, 0)),
+        // Until the last call of five seconds, or for the time it has of twelve.
+        (artist_untold(None), (5_000, 4_500)),
+        (album_untold(None), (5_000, 4_500)),
+        (link_untold(None), (12_000, 3_000)),
+    ] {
+        let web = Replay::answering(0, nothing);
+        assert_eq!(look(&web, &directory, Waits::default(), target), (Match::Failed, gives_up));
+        assert_eq!(look(&web, &directory, helped, target), (Match::Missing, goes_on));
+        // A service that's down still can't be told from one that hasn't got it.
+        let down = Replay::answering(0, |_| answer(503, "", &[]));
+        assert_eq!(look(&down, &directory, helped, target).0, Match::Failed);
+    }
+    // It isn't taken for a miss for as long as one.
+    let web = Replay::answering(0, nothing);
+    let (_, directory) = artist_untold(Some(Err(Trouble::Network)));
+    let matcher = Matcher::new(web.clone(), Arc::new(NoOne), Arc::new(directory), "US").waiting(helped).remembering(None, 1_800_000);
+    let looks = |after: u64| {
+        web.run(web.sleep(after));
+        assert_eq!(web.run(matcher.lookup(Service::Spotify, &track, None, None)).found, Match::Missing);
+        asked(&web) > 0
+    };
+    assert_eq!([0, 29_000, 2_000].map(looks), [true, false, true]);
+}
+
 #[test]
 fn a_queue_plays_what_it_finds_in_order_and_says_how_far_it_is() {
     let web = Replay::answering(0, |request| {
@@ -342,6 +419,82 @@ fn a_queue_plays_what_the_song_was_opened_with() {
 #[test]
 fn a_guide_reads_kana_with_no_dictionary() {
     assert_eq!(NoOne.japanese("さくら"), "sakura");
+}
+
+/// Which of these songs, each a name on an album, or else which video a link opens on YouTube Music, by its place in its list.
+fn opened_on_youtube(link: &Song, songs: &[(&str, &str)], videos: &[(&str, &str)]) -> Option<String> {
+    let list = |kind: &str, rows: &[(&str, &str)], line: &dyn Fn(&str) -> String| {
+        let column = |text: &str| json!({"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": text}]}}});
+        let row = |(at, (name, about)): (usize, &(&str, &str))| {
+            let id = format!("{kind} {at}");
+            json!({"musicResponsiveListItemRenderer": {"flexColumns": [column(name), column(&line(about))], "playlistItemData": {"videoId": id}}})
+        };
+        let rows: Vec<Value> = rows.iter().enumerate().map(row).collect();
+        json!({"contents": {"sectionListRenderer": {"contents": [{"musicShelfRenderer": {"contents": rows}}]}}})
+    };
+    let songs = list("song", songs, &|album| format!("Band • {album} • 4:00"));
+    let videos = list("video", videos, &|channel| format!("{channel} • 1M views • 4:00"));
+    let web = Replay::answering(0, move |request| match &request.url {
+        url if url.contains("music.youtube.com") => {
+            json(if request.json.as_deref().unwrap_or_default().contains(youtube_music::VIDEOS) { &videos } else { &songs })
+        }
+        url if url.contains("itunes.apple.com") => json(&json!({"results": []})),
+        _ => json(&json!({"data": []})),
+    });
+    match web.run(matcher(&web).lookup(Service::YoutubeMusic, link, None, None)).found {
+        Match::Found { url, .. } => Some(url.trim_start_matches("https://music.youtube.com/watch?v=").to_string()),
+        _ => None,
+    }
+}
+
+/// "Live" in a song's own name, or its band's, says nothing of a concert.
+#[test]
+fn a_live_link_opens_no_studio_song_with_live_in_its_name() {
+    let link = |title: &str| Song { length_ms: Some(240_000), ..song(title) };
+    let songs = |title: &str, rows: &[(&str, &str)]| opened_on_youtube(&link(title), rows, &[]);
+    let (studio, live) = (("Live Forever", "Album"), ("Live Forever (Live)", "Live at X"));
+    assert_eq!(songs("Live Forever (Live)", &[studio]), None);
+    assert_eq!(songs("Live Forever (Live)", &[studio, live]).as_deref(), Some("song 1"));
+    assert_eq!(songs("Live Forever (Live)", &[studio, ("Live Forever", "Album (Live)")]).as_deref(), Some("song 1"));
+    // Nor does a studio link open its live take.
+    assert_eq!(songs("Live Forever", &[live]), None);
+    assert_eq!(songs("Live Forever", &[live, studio]).as_deref(), Some("song 1"));
+
+    let is_opened = |title: &str, artist: &str, video: &str| {
+        let link = Song { artist: artist.to_string(), ..link(title) };
+        opened_on_youtube(&link, &[], &[(video, artist)]).is_some()
+    };
+    for (title, artist, video, expected) in [
+        ("Live Forever (Live)", "Band", "Live Forever", false),
+        ("Live Forever (Live)", "Band", "Band - Live Forever (Official Video)", false),
+        ("Live Forever (Live)", "Band", "Band - Live Forever (Live at X)", true),
+        ("Live Forever (Live)", "Band", "Band - Live Forever Live", true),
+        ("Live Forever", "Band", "Band - Live Forever", true),
+        ("Song (Live)", "Band", "Band - Song Live", true),
+        ("Song (Live)", "Live", "Live - Song (Official Video)", false),
+        ("Song (Live)", "Live", "Live - Song (Live)", true),
+        ("Song (Live)", "Live", "Live - Song Live", true),
+        ("Song", "Live", "Live - Song", true),
+    ] {
+        assert_eq!(is_opened(title, artist, video), expected, "{title} by {artist}: {video}");
+    }
+}
+
+/// A guest whose name has "Mix" in it makes no mix the song's.
+#[test]
+fn a_guests_name_makes_no_mix_the_songs_video() {
+    let is_opened =
+        |title: &str, video: &str| opened_on_youtube(&Song { length_ms: Some(240_000), ..song(title) }, &[], &[(video, "Band")]).is_some();
+    for (title, video, expected) in [
+        ("Song (feat. Little Mix)", "Band - Song (Club Mix)", false),
+        ("Song (feat. Little Mix)", "Band - Song (feat. Little Mix) [Club Mix]", false),
+        ("Song (feat. Little Mix)", "Band - Song (feat. Little Mix)", true),
+        ("Song (feat. Little Mix)", "Band - Song (with Little Mix)", true),
+        ("Song (feat. Little Mix)", "Band - Song", true),
+        ("Song (Club Mix) (feat. Little Mix)", "Band - Song (Club Mix)", true),
+    ] {
+        assert_eq!(is_opened(title, video), expected, "{title}: {video}");
+    }
 }
 
 /// Whoever asks may be on any thread, so what they're given to wait for must go between them.

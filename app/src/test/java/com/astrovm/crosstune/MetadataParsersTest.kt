@@ -889,6 +889,8 @@ class MetadataParsersTest {
             listOf(MusicMetadata("First", "Artist A, Artist B"), MusicMetadata("Second", "Artist C")),
             MetadataParsers.spotifyEmbedTracks("""<script id="__NEXT_DATA__" type="application/json">$nextData</script>""")
         )
+        // The page's own security policy can add to the tag.
+        assertEquals(2, MetadataParsers.spotifyEmbedTracks("""<script id="__NEXT_DATA__" type="application/json" nonce="a1" crossorigin="anonymous">$nextData</script>""").size)
         assertEquals(emptyList<MusicMetadata>(), MetadataParsers.spotifyEmbedTracks("<html></html>"))
         assertEquals(
             emptyList<MusicMetadata>(),

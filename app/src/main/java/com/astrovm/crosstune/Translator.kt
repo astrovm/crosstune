@@ -7,6 +7,7 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okio.utf8Size
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -36,7 +37,8 @@ internal class Translator(
         val done = translated(words, found, { "$GOOGLE|$target|$it" }) { missing, onFound -> google(missing, target, onFound) } ||
             translated(words, found, { "|$target|$it" }) { missing, onFound -> myMemory(missing, target, onFound) }
         cache.save()
-        if (!done) return null
+        // A line sung over and over is told each time: more than a song's is none.
+        if (!done || lines.sumOf { found[it]?.utf8Size() ?: 0L } > MOST_BYTES) return null
         // A line already in [target] comes back as it was, and is no use under itself.
         return lines.map { line -> found[line]?.takeUnless { it.equals(line.trim(), ignoreCase = true) } }
     }
@@ -227,6 +229,8 @@ internal class Translator(
         const val GOOGLE_URL = "https://clients5.google.com/translate_a/t"
         const val MYMEMORY_URL = "https://api.mymemory.translated.net/get"
         const val WIKTIONARY_URL = "https://en.wiktionary.org/api/rest_v1/page/definition"
+        /** More than any song's translation takes, repeats included. */
+        private const val MOST_BYTES = 4L * 1024 * 1024
         /** What MyMemory says, as a 403, for words already in the language asked for. */
         private const val SAME_LANGUAGE = "DISTINCT LANGUAGES"
         /** Wikimedia asks to be told who's calling. */

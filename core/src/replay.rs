@@ -331,6 +331,9 @@ pub(crate) fn write_link(link: &Link) -> Value {
     }))
 }
 
+/// What a thread of an iPhone's has, a quarter of what tests have: no lookup may need more.
+const PHONE_STACK: usize = 512 * 1024;
+
 /// Holds what comes of each scene to what came of it in the app: `play` says it.
 pub(crate) fn compare(name: &str, play: impl Fn(&Value, &Arc<Replay>) -> Value + Sync) -> std::io::Result<()> {
     let scenes = scenes(name)?;
@@ -349,10 +352,14 @@ pub(crate) fn compare(name: &str, play: impl Fn(&Value, &Arc<Replay>) -> Value +
     let wrong: Vec<String> = std::thread::scope(|threads| {
         let parts: Vec<_> = scenes
             .chunks(played.div_ceil(at_once).max(1))
-            .map(|part| threads.spawn(|| part.iter().filter_map(differs).collect::<Vec<_>>()))
-            .collect();
-        parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|_| vec!["a lookup panicked".to_string()])).collect()
-    });
+            .map(|part| {
+                let part = || part.iter().filter_map(differs).collect::<Vec<_>>();
+                std::thread::Builder::new().stack_size(PHONE_STACK).spawn_scoped(threads, part)
+            })
+            .collect::<std::io::Result<_>>()?;
+        let wrong = parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|_| vec!["a lookup panicked".to_string()]));
+        std::io::Result::Ok(wrong.collect())
+    })?;
     // Only the first are shown, so a file named here gets them all.
     if let Ok(to) = std::env::var("DIFFERENCES") {
         std::fs::write(to, wrong.join("\n\n"))?;

@@ -1811,7 +1811,8 @@ private fun SongSearchSheet(
                     // Offline, nothing found means nothing asked: the field's icon says so, and it's asked again once back.
                     if (state.songSearch.isEmpty() && !state.isAskingForSongs && !state.offline) {
                         Text(
-                            stringResource(R.string.song_search_none, state.songSearchQuery),
+                            if (state.songSearchFailed) stringResource(R.string.error_service_unavailable)
+                            else stringResource(R.string.song_search_none, state.songSearchQuery),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(vertical = 12.dp)
                         )

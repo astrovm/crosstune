@@ -93,8 +93,11 @@ const DOMAINS: [(&str, Service); 11] = [
     ("prestoclassical.co.uk", Service::PrestoMusic),
 ];
 
-/// Stops at quotes, angle brackets and CJK brackets, which share text often wraps links in.
-static URL: LazyLock<Pattern> = LazyLock::new(|| caseless(r#"https?://[^\s"'<>「」『』（）【】]+"#));
+/// Stops at quotes, angle brackets and CJK brackets, which share text often wraps links in. An apostrophe inside a word is no quote:
+/// ".../don't-stop-me-now/1440806041".
+static URL: LazyLock<Pattern> = LazyLock::new(|| {
+    caseless(r#"https?://[^\s"'<>「」『』（）【】]++(?:(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}])[^\s"'<>「」『』（）【】]++)*+"#)
+});
 static GOOGLE_HOST: LazyLock<Pattern> = LazyLock::new(|| pattern(r"(www\.)?google\.[a-z]{2,3}(\.[a-z]{2})?"));
 static SPOTIFY_IN_PAGE: LazyLock<Pattern> =
     LazyLock::new(|| pattern(r"https://open\.spotify\.com/(?:intl-[A-Za-z-]+/)?((?:track|album|artist|playlist)/[A-Za-z0-9]{22})"));

@@ -58,10 +58,28 @@ internal object Takes {
      * elsewhere is no take: "(Unplugged at the Mix Lounge)" and "(アンプラグド・ピアノ・セッション)" are the live take's.
      * "(MTV Unplugged)" starts with no such word; [namesUnpluggedShow] reads it as a live album directly.
      */
-    fun saysLiveOnAlbum(album: String): Boolean {
-        val tags = tagsOf(SongNames.narrow(album))
+    fun saysLiveOnAlbum(album: String): Boolean =
         // A live remix belongs to the remix, whether the notes share brackets or have their own.
-        return tags.any { unpluggedTag(it) || isLiveTag(it, includeUnclearLive = true) } && albumVersions(album).isEmpty()
+        (hasUnpluggedTag(album) || tagsOf(SongNames.narrow(album)).any { isLiveTag(it, includeUnclearLive = true) }) && albumVersions(album).isEmpty()
+
+    /** A tag of [name] says how a live take was played, as "(Unplugged)" and "(アンプラグド)" do. */
+    fun hasUnpluggedTag(name: String): Boolean = tagsOf(SongNames.narrow(name)).any(::unpluggedTag)
+
+    /** What each tag of a name's [notes] says, or all of them when they're no tags, as "—Studio". */
+    fun notesApart(notes: String): Set<String> =
+        tagsOf(notes).map(SongNames::normalize).ifEmpty { listOf(SongNames.normalize(notes)).filter(String::isNotEmpty) }.toSet()
+
+    /**
+     * What each tag of [notes] in another script says in English, "live" for "(ライブ)" and "unplugged" for "(アンプラグド)", when
+     * it says no more than that. Null for any other tag, as "(映画版)".
+     */
+    fun labelsInEnglish(notes: String): List<String?> = tagsOf(SongNames.narrow(notes)).map { tag ->
+        when {
+            SongNames.wordList(tag).isNotEmpty() -> null
+            SongNames.normalize(tag) in UNPLUGGED_MARKS -> UNPLUGGED
+            bareLiveLabel(tag) -> "live"
+            else -> null
+        }
     }
 
     /** Non-live notes on the release. An unplugged concert is a live recording, not a competing arrangement. */
@@ -98,12 +116,21 @@ internal object Takes {
     private fun unpluggedTag(tag: String): Boolean {
         // Words in any script, and apart where the script changes, so "アンプラグドRemix" is two words, as "Unplugged Remix" is.
         val words = SongNames.writtenWords(tag).map(SongNames::normalize).flatMap(::scriptRuns)
-            .dropWhile { it.all(Char::isDigit) }
+            .dropWhile(::isNumber)
         val first = words.firstOrNull().orEmpty()
         val mark = UNPLUGGED_MARKS.firstOrNull(first::startsWith) ?: return false
         if (mark == UNPLUGGED && first != UNPLUGGED) return false
         // The mark itself ends in no take, so the tag's end is read with it: "アンプラグドリミックス" ends in a remix.
-        return !endsInTake(words.dropLastWhile { it in VERSION_ENDINGS || it.all(Char::isDigit) })
+        return !endsInTake(words.dropLastWhile { it in VERSION_ENDINGS || isNumber(it) })
+    }
+
+    /** A styled digit, as in "𝟚𝟘𝟚𝟜", takes two characters. */
+    private fun isNumber(word: String): Boolean = word.codePoints().allMatch(Character::isDigit)
+
+    private fun withoutNumberBefore(letters: String): String {
+        var start = 0
+        while (start < letters.length && Character.isDigit(letters.codePointAt(start))) start += Character.charCount(letters.codePointAt(start))
+        return letters.substring(start)
     }
 
     /** [word], as [SongNames.normalize] leaves it, split where Latin letters and digits meet another script. */
@@ -275,7 +302,7 @@ internal object Takes {
         val words = SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }
         val first = words.firstOrNull()
         return liveTag(first, words, includeUnclearLive) || words.take(2).joinToString("") in LIVE_PAIRS ||
-            SongNames.liveMarks.any(SongNames.normalize(tag).trimStart(Char::isDigit)::startsWith)
+            SongNames.liveMarks.any(withoutNumberBefore(SongNames.normalize(tag))::startsWith)
     }
 
     /** How deep a tag inside others is still read. No name has more, and each deeper one would take more of the stack. */
@@ -292,7 +319,7 @@ internal object Takes {
             pair in LIVE_PAIRS -> words.drop(2)
             else -> words
         }
-        val letters = SongNames.normalize(tag).trimStart(Char::isDigit)
+        val letters = withoutNumberBefore(SongNames.normalize(tag))
         val afterLive = SongNames.liveMarks.firstOrNull(letters::startsWith)?.let(letters::removePrefix) ?: letters
         val start = OTHER_MARKS.entries.firstOrNull { afterLive.startsWith(it.key) }?.value
             ?: other.firstOrNull()?.let(firstWords::get)

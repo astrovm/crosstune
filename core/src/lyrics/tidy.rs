@@ -12,7 +12,6 @@ use crate::text::{filled, is_blank, is_digit, is_name_letter, narrow, trim};
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-/// A web address, as a lyrics site's ad for itself: "{more ILLIT lyrics at lyricsify.com/u/KPopLRCFiles}".
 /// An apostrophe ending a word, before a space or the line's end, not one escaped: "friend' and".
 static APOSTROPHE_FOR_COMMA: LazyLock<Pattern> = LazyLock::new(|| pattern(r"(?<=\p{L})'(?=\s|$)"));
 

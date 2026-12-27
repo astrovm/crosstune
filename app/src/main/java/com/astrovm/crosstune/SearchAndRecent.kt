@@ -148,11 +148,13 @@ internal class SearchAndRecent(
                 // The sheet says what it's looking for while it looks.
                 songSearchQuery = words,
                 songSearch = emptyList(),
+                songSearchFailed = false,
                 result = null,
                 destinationUrls = emptyMap(),
                 link = null
             )
-            val songs = searcher.search(words)
+            val found = searcher.search(words)
+            val songs = found.orEmpty()
             // The sheet says what was found, an empty list included, so it is the one place that
             // does. NOT_FOUND reads as a link that went missing, and would sit over the songs of
             // the next search, so any error from before is cleared with it.
@@ -162,6 +164,7 @@ internal class SearchAndRecent(
                 isSearchingSongs = false,
                 isAskingForSongs = describes,
                 songSearch = songs,
+                songSearchFailed = found == null,
                 songsFromChatGpt = 0,
                 songSearchQuery = words,
                 error = null
@@ -185,7 +188,7 @@ internal class SearchAndRecent(
         named.map { (title, artist) ->
             async {
                 // Titles and artists swapped happen.
-                searcher.search("$title $artist").firstOrNull { found ->
+                searcher.search("$title $artist").orEmpty().firstOrNull { found ->
                     (SongNames.same(found.title, title) && SongNames.sameArtist(found.artist, artist)) ||
                         (SongNames.same(found.title, artist) && SongNames.sameArtist(found.artist, title))
                 }
@@ -234,7 +237,7 @@ internal class SearchAndRecent(
     /** Closes the songs offered, leaving the typed text as it was. */
     fun dismissSongSearch() {
         searchJob?.cancel()
-        uiState = uiState.copy(isSearchingSongs = false, isAskingForSongs = false, songSearch = emptyList(), songsFromChatGpt = 0, songSearchQuery = "")
+        uiState = uiState.copy(isSearchingSongs = false, isAskingForSongs = false, songSearch = emptyList(), songSearchFailed = false, songsFromChatGpt = 0, songSearchQuery = "")
     }
 
     /**

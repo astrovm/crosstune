@@ -378,7 +378,10 @@ class LyricsFinderTest {
                 keep("Edit", 400_000, saidMs = 150_000)
                 assertEquals("Edit", shown(null))
                 keep("Unknown", null)
+                // As near both, the newest is it.
                 assertEquals("Studio", shown(201_000))
+                assertEquals("Studio, before", shown(201_001))
+                assertEquals("Studio, before", shown(205_000))
                 assertEquals("Live", shown(303_000))
                 assertEquals("Edit", shown(151_000))
                 // None is as long: the newest.
@@ -1013,6 +1016,45 @@ class LyricsFinderTest {
         assertTrue(fake.requestedUrls.none { "itunes.apple.com" in it })
         // The app playing it knows its own recording better than a hearing does.
         assertEquals("Live", words(MusicMetadata("Song", "Band", lengthMs = 311_000, heardLengthMs = 245_300)))
+    }
+
+    @Test
+    fun ofTimedCopiesTheFirstThatCanFollowTheSongIsTaken() {
+        fun copy(words: String, seconds: Int?, last: String) =
+            """{"trackName":"Song","artistName":"Band","duration":$seconds,"plainLyrics":"$words","syncedLyrics":"[00:01.00] $words\n[$last"}"""
+        fun taken(lengthMs: Long?, vararg copies: String): String? {
+            fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") copies.joinToString(",", "[", "]") else "{}") }
+            return words(MusicMetadata("Song", "Band", lengthMs = lengthMs))
+        }
+        val inTime = copy("In time", null, "03:23.00] Last")
+        // Timed past the song's end, it's another recording's, whether it says how long that one is or not.
+        val late = copy("Late", null, "03:23.01] Last")
+        assertEquals("In time", taken(200_000, late, inTime))
+        assertEquals("In time", taken(200_000, copy("Late", 200, "03:23.01] Last"), copy("In time", 201, "03:20.00] Last")))
+        assertEquals("In time", taken(200_000, copy("Longer", 204, "00:05.00] Last"), inTime))
+        assertEquals("As long", taken(200_000, copy("As long", 203, "00:05.00] Last"), inTime))
+        // What's timed with nothing sung ends no song.
+        assertEquals("Blank end", taken(200_000, copy("Blank end", null, "05:00.00] "), inTime))
+        // With none that can, the first timed stays: its words are the song's.
+        assertEquals("Late", taken(200_000, late, copy("Longer", 260, "00:05.00] Last")))
+        // Not knowing how long the song is, the first timed is it.
+        assertEquals("Late", taken(null, late, inTime))
+    }
+
+    @Test
+    fun aCreditInRareCharactersIsLeftOut() {
+        val song = MusicMetadata("Hatsukoi", "Hiroko Mita")
+        val sung = listOf("五月雨は緑色", "悲しくさせたよ")
+        fun cleaned(lines: List<String>) = LyricsFinder.cleaned(Lyrics.Found(lines.joinToString("\n"), source = LyricsFinder.NETEASE), song).words.lines()
+        // Each of these is two of Kotlin's characters.
+        assertEquals(sung, cleaned(listOf("𠮷𠮷 : Someone") + sung))
+        assertEquals(sung, cleaned(sung + listOf("𠮷𠮷 : Someone", "𠮷 : Another")))
+        assertEquals(sung, cleaned(sung + listOf("Bass : Someone", "Drums : Another")))
+        // A label of no letters is none, nor is a time, in styled digits either.
+        for (times in listOf(listOf("7 : 30", "8 : 30"), listOf("When it's 𝟙𝟙: 𝟛𝟘", "When it's 𝟙𝟚: 𝟛𝟘"), listOf("♪ : la", "♫ : la"))) {
+            assertEquals(sung + times, cleaned(sung + times))
+        }
+        assertEquals(listOf("♪ : la") + sung, cleaned(listOf("♪ : la") + sung))
     }
 
     @Test

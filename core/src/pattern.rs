@@ -80,6 +80,12 @@ impl Pattern {
         self.all().is_match(text).unwrap_or(false)
     }
 
+    /// Whether it takes more than [`STEPS`] to say if all of `text` matches.
+    #[cfg(test)]
+    pub(crate) fn gives_up(&self, text: &str) -> bool {
+        self.all().is_match(text).is_err()
+    }
+
     /// How long the match that starts `text` is.
     pub(crate) fn starts(&self, text: &str) -> Option<usize> {
         self.here.get_or_init(|| compiled(&format!(r"\A(?:{})", self.written))).find(text).ok().flatten().map(|found| found.end())

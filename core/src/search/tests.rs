@@ -89,6 +89,18 @@ fn titles(songs: &[Song]) -> Vec<&str> {
 }
 
 #[test]
+fn an_answer_without_its_list_isnt_an_empty_one() {
+    let song = json!({"results": [{"trackName": "Song", "artistName": "Band"}]}).to_string();
+    for (deezer, apple) in [("{}", "{}"), (r#"{"data":"none"}"#, r#"{"results":null}"#), ("<html>", "{}")] {
+        assert_eq!(searched(&stores(deezer, apple), "AR", "Song"), Err(Failure::ServiceUnavailable), "{deezer} and {apple}");
+        // One service that answers is enough.
+        assert_eq!(names(&found(deezer, &song, "Song")), [("Song", "Band")], "{deezer}");
+        assert_eq!(names(&found(&rows(&[("Song", "Band")]), apple, "Song")), [("Song", "Band")], "{apple}");
+        assert_eq!(searched(&stores(NOTHING, apple), "AR", "Song"), Ok(vec![]), "{apple}");
+    }
+}
+
+#[test]
 fn a_song_is_found_with_its_own_link_and_cover() {
     let deezer = json!({"data": [{"title": "Dakare Ni Kita Onna", "link": "https://www.deezer.com/track/608098722",
         "artist": {"name": " Kingo Hamada "}, "album": {"cover_big": "https://cdn/1.jpg"}}]});

@@ -42,8 +42,14 @@ internal object MusicLinks {
     private const val NOW_PLAYING_SEARCH = "https://www.google.com/search?q="
     private val frontendSites = Frontend.SOURCES.flatMap { it.sites }.toSet()
 
-    /** Stops at quotes, angle brackets and CJK brackets, which share text often wraps links in. */
-    private val urlRegex = phoneRegex("""https?://[^\s"'<>「」『』（）【】]+""", RegexOption.IGNORE_CASE)
+    /**
+     * Stops at quotes, angle brackets and CJK brackets, which share text often wraps links in. An apostrophe inside a word is
+     * no quote: ".../don't-stop-me-now/1440806041".
+     */
+    private val urlRegex = phoneRegex(
+        """https?://[^\s"'<>「」『』（）【】]++(?:(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}])[^\s"'<>「」『』（）【】]++)*+""",
+        RegexOption.IGNORE_CASE
+    )
     private val spotifyIdRegex = phoneRegex("""^[A-Za-z0-9]{22}$""")
     private val youtubeIdRegex = phoneRegex("""^[A-Za-z0-9_-]{11}$""")
     /** Playlist IDs, e.g. PL… for user playlists or OLAK5uy_… for albums on YouTube Music. */

@@ -111,6 +111,7 @@ fn matcher(scene: &Value, web: &Arc<Replay>, told: &Arc<Told>) -> Matcher {
             aliases_ms: or("alias_timeout_ms", usual.aliases_ms),
             apple_proof_ms: or("apple_wait_ms", usual.apple_proof_ms),
             explicit_ms: or("explicit_wait_ms", usual.explicit_ms),
+            help_ms: None,
         })
         .remembering(None, or("missing_for_ms", 0))
 }

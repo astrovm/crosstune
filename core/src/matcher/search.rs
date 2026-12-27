@@ -21,11 +21,14 @@ pub struct Waits {
     pub apple_proof_ms: u64,
     /// For Apple to say whether the link's edition is explicit.
     pub explicit_ms: u64,
+    /// For MusicBrainz to say who an artist is or what album a song is on, from the lookup's start, before the lookup goes on
+    /// without it. When none, its trouble is the lookup's.
+    pub help_ms: Option<u64>,
 }
 
 impl Default for Waits {
     fn default() -> Self {
-        Self { search_ms: 5_000, pick_ms: 8_000, aliases_ms: 2_100, apple_proof_ms: 500, explicit_ms: 1_000 }
+        Self { search_ms: 5_000, pick_ms: 8_000, aliases_ms: 2_100, apple_proof_ms: 500, explicit_ms: 1_000, help_ms: None }
     }
 }
 
@@ -88,6 +91,16 @@ impl Search {
 
     pub(super) async fn within<T>(&self, ms: u64, asked: impl Future<Output = T>) -> Option<T> {
         within(self.outside.as_ref(), ms, asked).await
+    }
+
+    /// What MusicBrainz says. When the lookup can go on without it, its trouble, or its not saying by `until`, is told apart
+    /// from a service's.
+    pub(super) async fn helped<T>(&self, until: u64, asked: impl Future<Output = Result<T, Trouble>>) -> Result<T, Trouble> {
+        if self.waits.help_ms.is_none() {
+            return asked.await;
+        }
+        let said = self.within(until.saturating_sub(self.now()), asked).await;
+        said.and_then(Result::ok).ok_or(Trouble::Unhelped)
     }
 
     pub(super) async fn get(&self, address: &str, asked: &[(&str, &str)]) -> Result<Value, Trouble> {

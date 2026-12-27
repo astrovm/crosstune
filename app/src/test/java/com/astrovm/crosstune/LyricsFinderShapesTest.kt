@@ -129,9 +129,11 @@ class LyricsFinderShapesTest {
             }
             assertEquals(short, Lyrics.None, lookUp(caption.copy(title = short)))
         }
-        val exact = "Red sky dawn"
-        route(lrclib = "[${sheet(credit, exact)}]")
-        assertEquals(exact, words(lookUp(caption.copy(title = exact))))
+        // Ten letters are enough, those that take two of Kotlin's characters too.
+        for ((exact, isEnough) in listOf("Red sky dawn" to true, "𠮷𠮷𠮷𠮷 𠮷𠮷𠮷 𠮷𠮷𠮷" to true, "𠮷𠮷𠮷 𠮷𠮷𠮷 𠮷𠮷𠮷" to false)) {
+            route(lrclib = "[${sheet(credit, exact)}]")
+            assertEquals(exact, exact.takeIf { isEnough }, words(lookUp(caption.copy(title = exact))))
+        }
         for (verse in listOf("$line tonight", "When $line", "Copper lanterns\ndrift", "Copper lanterns dríft")) {
             route(lrclib = "[${sheet(credit, verse)}]")
             assertEquals(verse, Lyrics.None, lookUp(caption))
