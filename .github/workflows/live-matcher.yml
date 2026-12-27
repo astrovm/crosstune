@@ -7,8 +7,10 @@ on:
   pull_request:
     paths:
       - .github/workflows/live-matcher.yml
-      - core/src/**
+      - core/**
       - extension/core/**
+      - extension/scripts/core.mjs
+      - extension/scripts/node-core.ts
       - extension/scripts/live-check.ts
       - extension/scripts/live-check-links.json
 
