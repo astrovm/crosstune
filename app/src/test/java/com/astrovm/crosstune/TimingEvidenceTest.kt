@@ -28,6 +28,10 @@ class TimingEvidenceTest {
         assertFalse(TimingEvidence.usable(listOf(LyricLine(-1, "First"))))
         assertFalse(TimingEvidence.usable(lines.reversed()))
         assertTrue(TimingEvidence.usable(lines + LyricLine(5001, ""), 5001))
+        // Nor is a note on how the end is sung, or a site's ad, a line that's sung after it.
+        assertTrue(TimingEvidence.usable(lines + LyricLine(5001, "(x2)"), 5001))
+        assertTrue(TimingEvidence.usable(lines + LyricLine(9000, "More at www.lyrics.example"), 5001))
+        assertFalse(TimingEvidence.usable(listOf(LyricLine(-1, "(x2)")) + lines))
         assertFalse(TimingEvidence.usable(listOf(LyricLine(1000, "First", endMs = 999))))
         assertTrue(TimingEvidence.usable(listOf(LyricLine(1000, "First", endMs = 1000))))
         assertFalse(TimingEvidence.usable(listOf(LyricLine(1000, "First", listOf(TimedWord(999, "First"))))))

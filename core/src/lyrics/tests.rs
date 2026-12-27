@@ -804,6 +804,20 @@ fn words_in_capitals_take_names_from_whichever_copy_comes_first() {
 }
 
 #[test]
+fn a_known_videos_times_past_the_songs_end_give_way_to_ones_that_fit() {
+    let source = |last: &'static str| {
+        let web = Replay::answering(0, move |request| {
+            let video = video_with(&[("First line of it", "1000"), ("Second line of it", last)], request);
+            video.unwrap_or_else(|| nowhere_else(request, || copy("", TIMED)))
+        });
+        let song = Song { url: Some("https://music.youtube.com/watch?v=songvideo00".to_string()), ..song() };
+        found(&web.run(finder(&web).lyrics_of(&song))).and_then(|found| found.source.clone())
+    };
+    assert_eq!(source("199000").as_deref(), Some("youtube_music"));
+    assert_eq!(source("240000").as_deref(), Some("lrclib"));
+}
+
+#[test]
 fn words_are_kept_with_the_day_they_were_found() {
     let web = Replay::answering(3 * DAY_MS + 5, |request| nowhere_else(request, || copy("", TIMED)));
     let paper = Arc::new(Paper::default());

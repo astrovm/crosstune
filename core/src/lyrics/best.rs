@@ -144,8 +144,9 @@ impl Finder {
             Either::Left((own, _)) => (own, None),
             Either::Right((answer, official)) => (official.await, Some(answer)),
         };
-        // Other copies cannot improve this recording's own times.
-        if let Some(own) = own.clone().filter(|own| own.timing() >= Timing::Well && youtube_id(song).is_some()) {
+        // Other copies cannot improve this recording's own times, unless they go on past its end.
+        let is_its_own = |own: &Found| own.timing() >= Timing::Well && youtube_id(song).is_some() && own.is_timed_for(song.length_ms);
+        if let Some(own) = own.clone().filter(is_its_own) {
             if needs_sentence_case(&own.words) && others_answer.is_none() {
                 // The copies already asked for supply the names in words in capitals: what they found isn't used here.
                 self.in_time(others).await;

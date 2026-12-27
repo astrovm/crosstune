@@ -99,7 +99,8 @@ internal object MusicLinks {
      */
     private fun parseLine(line: String): LinkInput? {
         val urls = urlRegex.matchesIn(line).toList()
-        if (urls.isEmpty()) return parseOne(line.trim()) ?: parseWords(line)
+        // With a blank in it, it's no address alone: what's written beside one is no part of it.
+        if (urls.isEmpty()) return line.trim().takeIf { it.none(Char::isWhitespace) }?.let(::parseOne) ?: parseWords(line)
         var from = 0
         for (url in urls) {
             val words = line.substring(from, url.range.first)

@@ -111,6 +111,29 @@ fn an_artist_in_another_script_is_the_one_playing_unless_the_song_is_as_long_as_
     assert!(in_store(Some(200_000), Value::Null).is_some());
 }
 
+/// Two names in one script can be told apart, so one as long as the song isn't the other's.
+#[test]
+fn the_artist_playing_is_the_one_of_their_name() {
+    let in_store = |playing: &str, listed: &[&str]| {
+        let songs: Vec<Value> = listed.iter().map(|artist| but(song("春", artist, 1), "trackTimeMillis", json!(200_000))).collect();
+        let web = web_with([("search", results(&songs))]);
+        let playing = Song { length_ms: Some(200_000), ..Song::new("春", playing) };
+        web.run(finder(&web).in_store(&playing, None)).map(|recording| recording.names.artist)
+    };
+    for (playing, listed, theirs) in [
+        ("田中太郎", &["山田花子", "田中太郎"][..], Some("田中太郎")),
+        ("田中太郎", &["Hanako", "田中太郎"], Some("田中太郎")),
+        ("田中太郎", &["山田花子", "Taro"], Some("Taro")),
+        ("田中太郎", &["山田花子"], None),
+        ("田中太郎", &["ハナコ"], Some("ハナコ")),
+        ("Taro", &["Hanako", "山田花子", "Taro"], Some("Taro")),
+        ("Taro", &["Hanako", "山田花子"], Some("山田花子")),
+        ("Taro", &["Hanako"], None),
+    ] {
+        assert_eq!(in_store(playing, listed).as_deref(), theirs, "{playing}: {listed:?}");
+    }
+}
+
 #[test]
 fn another_title_is_the_songs_only_when_its_own_store_has_it_so() {
     let playing = Song { length_ms: Some(200_000), ..Song::new("체포하겠어", "사운드베리 시어터") };

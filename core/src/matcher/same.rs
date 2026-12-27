@@ -73,6 +73,11 @@ fn are_in_one_script(one: &BTreeSet<String>, other: &BTreeSet<String>) -> bool {
     ours.is_empty() || theirs.is_empty() || !ours.is_disjoint(&theirs)
 }
 
+/// The same of the artists two credits lead with.
+pub(crate) fn are_credits_in_one_script(one: &str, other: &str) -> bool {
+    are_in_one_script(&individual_leads(one), &individual_leads(other))
+}
+
 /// The artists of a credit before its guests: "Band" of "Band feat. Guest", "112" of "112 feat. Guest".
 pub(super) fn lead_artists(credit: &str, whole: Option<&str>) -> BTreeSet<String> {
     artists_of(&without_guests(credit), whole)

@@ -40,7 +40,7 @@ use youtube::Unsettled;
 
 pub use memory::{Lookup, Match, Retry};
 pub use queue::Queue;
-pub(crate) use same::{album_key as album_name_key, signs_alone};
+pub(crate) use same::{album_key as album_name_key, are_credits_in_one_script as are_in_one_script, signs_alone};
 pub use search::Waits;
 pub use stores::Found;
 

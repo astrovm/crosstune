@@ -960,9 +960,10 @@ internal class ExactMatcher(
         // None found after one failed is no answer, not "not there", as the one that failed may have been it.
         if (copies.isEmpty()) (failed ?: answers.firstNotNullOfOrNull { it.exceptionOrNull() })?.let { throw it }
         // Another concert's copy can be more played: the code of the one on the link's album tells them apart.
-        val own = deezer.named.filter(itsOwnTake(metadata) { readOnDeezer(it).album }).mapNotNull { it.code("isrc")?.lowercase() }
-        val (its, others) = mostPlayed(copies).partition { it.code("isrc")?.lowercase() in own }
-        return asLongAs(metadata, its + others, ::durationMs)
+        val far = farFromItsAlbum<JSONObject>(metadata) { readOnDeezer(it).album }
+        val onDeezer = deezer.named.groupBy({ it.code("isrc")?.lowercase() }, far)
+        val nearest = nearestFirst(mostPlayed(copies)) { onDeezer[it.code("isrc")?.lowercase()]?.min() ?: ELSEWHERE }
+        return asLongAs(metadata, nearest, ::durationMs)
     }
 
     /**
@@ -4146,19 +4147,23 @@ internal class ExactMatcher(
     }
 
     /**
-     * Which of what a store found is on the link's own album, by its name, when [link] is to a take, as a concert's. Another
-     * concert's song goes by the same name and can last about as long, so only its album tells the two apart.
+     * How far what a store found is from the link's own album, by its name, when [link] is to a take, as a concert's. Another
+     * concert's song goes by the same name and can last about as long, so only its album tells the two apart, or only a note
+     * after that: "Hits (Live at Paris)" lacks the one of "Hits (Live at Wembley)".
      */
-    private fun <T> itsOwnTake(link: MusicMetadata, album: (T) -> String?): (T) -> Boolean {
-        val take = link.album != null && (saysATake(link.title) || takesByItsAlbum(link).isNotEmpty())
-        return { found -> take && onAnAlbumNamedSo(link, album(found)) }
+    private fun <T> farFromItsAlbum(link: MusicMetadata, album: (T) -> String?): (T) -> Int {
+        val own = link.album?.takeIf { saysATake(link.title) || takesByItsAlbum(link).isNotEmpty() }
+        return { found ->
+            val its = album(found)
+            if (own != null && its != null && onAnAlbumNamedSo(link, its)) tagsLacked(own, its) else ELSEWHERE
+        }
     }
 
-    /** What a store [found] with those first, each in the order found. */
-    private fun <T> itsTakeFirst(link: MusicMetadata, found: List<T>, album: (T) -> String?): List<T> {
-        val (own, others) = found.partition(itsOwnTake(link, album))
-        return own + others
-    }
+    /** What a store [found] with the nearest to the link's album first, each in the order found. */
+    private fun <T> itsTakeFirst(link: MusicMetadata, found: List<T>, album: (T) -> String?): List<T> =
+        nearestFirst(found, farFromItsAlbum(link, album))
+
+    private fun <T> nearestFirst(found: List<T>, far: (T) -> Int): List<T> = found.map { it to far(it) }.sortedBy { it.second }.map { it.first }
 
     /** Whether two songs' albums go by one name but for their notes. */
     private fun onAnAlbumNamedSo(song: MusicMetadata, album: String?): Boolean =
@@ -4172,9 +4177,12 @@ internal class ExactMatcher(
      * Whether an album's tags, but for its edition, are all the [other]'s too: not "Hits (Studio Version)" for "Hits (Live)", nor
      * "Hits (Studio)" for "Hits (Live at Studio 54)".
      */
-    private fun saysNoMore(album: String, other: String): Boolean {
+    private fun saysNoMore(album: String, other: String): Boolean = tagsLacked(album, other) == 0
+
+    /** How many of an album's tags, but for its edition, the [other] doesn't have. */
+    private fun tagsLacked(album: String, other: String): Int {
         fun tags(name: String) = Takes.notesApart(name.trim().removePrefix(SongNames.bareTitle(name)))
-        return tags(other).containsAll(tags(SongNames.withoutEditionTag(album)))
+        return (tags(SongNames.withoutEditionTag(album)) - tags(other)).size
     }
 
     private fun byTheArtist(metadata: MusicMetadata, artist: String, lengthMs: Long?): Boolean {
@@ -4522,6 +4530,9 @@ internal class ExactMatcher(
         /** How far a row's length, shown to the second, may be from the recording's, rounded either way. */
         private const val SHOWN_LENGTH_MS = 1_000L
 
+        /** How far from the link's own album is what's on none of its name. */
+        private const val ELSEWHERE = Int.MAX_VALUE
+
         /** What a tag that names a part of a song starts with: "(Pt. 2)", "(Part II)". */
         private val PART_LABELS = setOf("part", "pt")
 
@@ -4660,6 +4671,9 @@ private fun leadsInOneScript(one: Set<String>, other: Set<String>): Boolean {
     val theirs = scripts(other)
     return ours.isEmpty() || theirs.isEmpty() || ours.any(theirs::contains)
 }
+
+/** The same of the artists two credits lead with. */
+internal fun creditsInOneScript(one: String, other: String): Boolean = leadsInOneScript(individualLeads(one), individualLeads(other))
 
 /**
  * The scripts Unicode gives a sign more than one script writes with, as the long vowel mark "ー" both kana write: the

@@ -238,7 +238,8 @@ pub(super) fn usable(lines: &[Line], length_ms: Option<i64>) -> bool {
     let has_words = lines.iter().any(|line| is_sung(&line.text));
     let fits = |line: &Line| {
         line.ms >= 0
-            && length_ms.is_none_or(|length| line.is_blank() || line.ms < length)
+            // A site's ad or a note on how it's sung can come after the end.
+            && length_ms.is_none_or(|length| line.ms < length || !is_sung(&line.text))
             && line.end_ms.is_none_or(|end| end >= line.ms)
             && line.words.iter().all(|word| word.ms >= line.ms && line.end_ms.is_none_or(|end| word.ms <= end))
             && line.words.is_sorted_by_key(|word| word.ms)
@@ -419,6 +420,10 @@ mod tests {
             // A blank can come once the song is over.
             (vec![line(5, &[], None), Line::new(100, "")], true),
             (vec![Line::new(5, "")], false),
+            // As can a note on how the end is sung, or a site's ad.
+            (vec![line(5, &[], None), Line::new(100, "(x2)")], true),
+            (vec![line(5, &[], None), Line::new(100, "More at www.lyrics.example")], true),
+            (vec![Line::new(-1, "(x2)"), line(5, &[], None)], false),
         ] {
             assert_eq!(usable(&sheet, Some(100)), is, "{sheet:?}");
         }

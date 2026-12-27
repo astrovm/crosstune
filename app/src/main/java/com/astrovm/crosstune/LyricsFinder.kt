@@ -980,9 +980,9 @@ internal class LyricsFinder(
         val byWord = async { (fromNetEase(metadata, null, timeoutMs).seen() as? Lyrics.Found)?.takeIf { timing(it) == WORD_TIMED } }
         val elsewhere = async { anywhere(metadata, timeoutMs, recording = tie) }
         val own = official.await()
-        // Other copies cannot improve this recording's own times. Only capitalized words need
-        // their case evidence before those copies are cancelled.
-        if (own != null && RecordingKey.youTubeId(metadata) != null && timing(own) >= WELL_TIMED) {
+        // Other copies cannot improve this recording's own times, unless they go on past its end. Only
+        // capitalized words need their case evidence before those copies are cancelled.
+        if (own != null && RecordingKey.youTubeId(metadata) != null && timing(own) >= WELL_TIMED && fits(own, metadata)) {
             finishCaseEvidence(own, timeoutMs, { elsewhere.await(); byWord.await() }) { byWord.cancel(); elsewhere.cancel() }
             return@coroutineScope Best(own, own = true)
         }
@@ -1802,17 +1802,24 @@ internal class LyricsFinder(
         tie?.checkRivals(songs)
         // Null when either's length isn't known.
         fun asLong(song: JSONObject) = metadata.lengthMs?.let { length -> song.positiveLong("trackTimeMillis")?.let { abs(it - length) <= SAME_RECORDING_LENGTH_MS } }
-        val named = songs.firstOrNull { song ->
-            val artist = song.nonBlankString("artistName") ?: return@firstOrNull false
-            sameTitle(song.optString("trackName"), metadata.title) &&
-                // An artist in another script can't be compared, so the length mustn't say it's another's song.
-                (SongNames.sameArtist(artist, metadata.artist) || (!artist.hasLatin() && asLong(song) != false) || (asLong(song) == true && !metadata.artist.hasLatin()))
-        } ?: songs.firstOrNull { asLong(it) != false }?.takeIf { namedAtHome(metadata, it.optLong("trackId")) }
+        val ofTheName = songs.filter { sameTitle(it.optString("trackName"), metadata.title) && it.nonBlankString("artistName") != null }
+        val named = ofTheName.firstOrNull { SongNames.sameArtist(it.optString("artistName"), metadata.artist) }
+            ?: ofTheName.firstOrNull { couldBeTheirs(it.optString("artistName"), metadata.artist, asLong(it)) }
+            ?: songs.firstOrNull { asLong(it) != false }?.takeIf { namedAtHome(metadata, it.optLong("trackId")) }
         tie?.searched(metadata.title, songs, named != null)
         named?.let { song ->
             val names = metadata.copy(title = song.optString("trackName"), artist = song.optString("artistName"))
             Recording(song.optLong("trackId"), song.positiveLong("trackTimeMillis"), names, song.optString("primaryGenreName")).takeIf { it.id > 0 }
         }
+    }
+
+    /**
+     * Whether [artist], as the store names one, may be the one [playing] in another script. The two can't be compared, so the
+     * length mustn't say it's another's song: whether it's [asLong], null when either's isn't known.
+     */
+    private fun couldBeTheirs(artist: String, playing: String, asLong: Boolean?): Boolean = when {
+        !artist.hasLatin() -> asLong != false && (playing.hasLatin() || !creditsInOneScript(artist, playing))
+        else -> asLong == true && !playing.hasLatin()
     }
 
     /** The store's title is the one playing, also when only its movement index is written the other way. */

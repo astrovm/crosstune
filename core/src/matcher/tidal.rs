@@ -3,7 +3,7 @@
 //! Not on Deezer, or under another code, it may still be on TIDAL, so none found is searched for there.
 
 use super::apple::{deezer_artist, deezer_length};
-use super::recordings::{album_of, is_named, is_titled_on, its_own_take, matches_on};
+use super::recordings::{ELSEWHERE, album_of, far_from_its_album, is_named, is_titled_on, matches_on};
 use super::same::{as_long_first, is_as_long, matches, of_whole_credit, opening_first, whole_credit};
 use super::search::{Search, distinct, is_deezer_busy, or_gone};
 use super::songs::only;
@@ -277,12 +277,14 @@ impl Search {
             return Err(trouble);
         }
         // Another concert's copy can be more played: the code of the one on the link's album tells them apart.
-        let is_its_take = its_own_take(song, |found| read_on_deezer(found).album);
-        let own: Vec<String> = deezer.named.iter().filter(|found| is_its_take(found)).filter_map(|found| code(found, "isrc")).collect();
-        let (mut copies, others): (Vec<Value>, Vec<Value>) = most_played(copies)
-            .into_iter()
-            .partition(|copy| code(copy, "isrc").is_some_and(|isrc| own.iter().any(|own| own.eq_ignore_ascii_case(&isrc))));
-        copies.extend(others);
+        let far = far_from_its_album(song, |found| read_on_deezer(found).album);
+        let on_deezer: Vec<(String, usize)> = deezer.named.iter().filter_map(|found| Some((code(found, "isrc")?, far(found)))).collect();
+        let mut copies = most_played(copies);
+        copies.sort_by_cached_key(|copy| {
+            let isrc = code(copy, "isrc").unwrap_or_default();
+            let its = on_deezer.iter().filter(|(code, _)| code.eq_ignore_ascii_case(&isrc));
+            its.map(|(_, far)| *far).min().unwrap_or(ELSEWHERE)
+        });
         Ok(as_long_first(song, copies, deezer_length).into_iter().next())
     }
 
@@ -544,7 +546,7 @@ impl Search {
         let link_first_until = self.now() + self.waits.search_ms * LINK_FIRST_FIFTHS / 5;
         let helped_until = self.now() + self.waits.help_ms.unwrap_or_default();
         let link = song.url.as_deref().and_then(link_for);
-        let deezer = self.helped(last_call, async { or_gone(self.deezer_artist_codes(song, link.as_ref()).await) }).await;
+        let deezer = self.helped(last_call.min(helped_until), async { or_gone(self.deezer_artist_codes(song, link.as_ref()).await) }).await;
         let is_unbacked = matches!(&deezer, Ok(Some(codes)) if !codes.is_backed);
         let linked = (Box::pin(self.linked_artist_on_tidal(song, link.as_ref(), helped_until)) as Waiting<'_, _>).shared();
         // One artist's songs: all of one shape and ranked alike, so the likeliest named on TIDAL wins.

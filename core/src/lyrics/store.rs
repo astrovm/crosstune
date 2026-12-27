@@ -8,6 +8,7 @@ use super::scripts::has_latin;
 use super::{Finder, SAME_LENGTH_MS, distinct_by};
 use crate::Song;
 use crate::json::Json;
+use crate::matcher::are_in_one_script;
 use crate::names::{bare_title, home_store, same, same_artist};
 use crate::pattern::{Pattern, caseless};
 use crate::text::{normalize, trim, upper};
@@ -209,15 +210,21 @@ impl Finder {
             let lengths = song.length_ms.zip(found.positive("trackTimeMillis"));
             lengths.map(|(length, this)| this.abs_diff(length) <= SAME_LENGTH_MS)
         };
-        let is_it = |found: &&Value| {
-            let Some(artist) = found.filled("artistName") else { return false };
-            // An artist in another script can't be compared, so the length mustn't say it's another's song.
-            let is_theirs = same_artist(artist, &song.artist)
-                || !has_latin(artist) && is_as_long(found) != Some(false)
-                || !has_latin(&song.artist) && is_as_long(found) == Some(true);
-            is_title(&found.text("trackName"), &song.title) && is_theirs
+        let of_the_name: Vec<(&Value, &str)> = songs
+            .iter()
+            .filter(|found| is_title(&found.text("trackName"), &song.title))
+            .filter_map(|found| Some((*found, found.filled("artistName")?)))
+            .collect();
+        // An artist in another script can't be compared, so the length mustn't say it's another's song.
+        let could_be_theirs = |found: &Value, artist: &str| match (has_latin(artist), has_latin(&song.artist)) {
+            (false, true) => is_as_long(found) != Some(false),
+            (true, false) => is_as_long(found) == Some(true),
+            (false, false) => !are_in_one_script(artist, &song.artist) && is_as_long(found) != Some(false),
+            (true, true) => false,
         };
-        let mut named = songs.iter().copied().find(is_it);
+        let theirs = of_the_name.iter().find(|(_, artist)| same_artist(artist, &song.artist));
+        let mut named =
+            theirs.or_else(|| of_the_name.iter().find(|(found, artist)| could_be_theirs(found, artist))).map(|(found, _)| *found);
         if named.is_none()
             && let Some(first) = songs.iter().copied().find(|found| is_as_long(found) != Some(false))
             && self.is_named_at_home(song, id_of(first, "trackId")).await?

@@ -401,28 +401,39 @@ fn is_on_an_album_named_so(song: &Song, found: &Song) -> bool {
     bare(song).zip(bare(found)).is_some_and(|(own, album)| is_same_album(&own, &album))
 }
 
-/// Which of what a store found is on the link's own album, by its name, when the link is to a take, as a concert's. Another
-/// concert's song goes by the same name and can last about as long, so only its album tells the two apart.
-pub(super) fn its_own_take<'s, F>(song: &'s Song, album: impl Fn(&F) -> Option<String> + 's) -> impl Fn(&F) -> bool + 's {
-    let is_a_take = song.album.is_some() && (says_a_take(&song.title) || !takes_by_its_album(song).is_empty());
-    move |found| is_a_take && is_on_an_album_named_so(song, &Song { album: album(found), ..Song::default() })
+/// What's on no album of the link's own album's name.
+pub(super) const ELSEWHERE: usize = usize::MAX;
+
+/// How far what a store found is from the link's own album, by its name, when the link is to a take, as a concert's. Another
+/// concert's song goes by the same name and can last about as long, so only its album tells the two apart, or only a note after
+/// that: "Hits (Live at Paris)" lacks the one of "Hits (Live at Wembley)".
+pub(super) fn far_from_its_album<'s, F>(song: &'s Song, album: impl Fn(&F) -> Option<String> + 's) -> impl Fn(&F) -> usize + 's {
+    let own = song.album.as_deref().filter(|_| says_a_take(&song.title) || !takes_by_its_album(song).is_empty());
+    move |found| {
+        let named_so = own.zip(album(found)).filter(|(own, album)| is_same_album(&bare_title(own), &bare_title(album)));
+        named_so.map_or(ELSEWHERE, |(own, album)| tags_lacked(own, &album))
+    }
 }
 
-/// What a store found with those first, each in the order found.
-pub(super) fn its_take_first<'s, F>(song: &'s Song, found: Vec<F>, album: impl Fn(&F) -> Option<String> + 's) -> Vec<F> {
-    let (mut own, others): (Vec<F>, Vec<F>) = found.into_iter().partition(its_own_take(song, album));
-    own.extend(others);
-    own
+/// What a store found with the nearest to the link's album first, each in the order found.
+pub(super) fn its_take_first<'s, F>(song: &'s Song, mut found: Vec<F>, album: impl Fn(&F) -> Option<String> + 's) -> Vec<F> {
+    found.sort_by_cached_key(far_from_its_album(song, album));
+    found
 }
 
 /// Whether an album's tags, but for its edition, are all the `other`'s too: not "Hits (Studio Version)" for "Hits (Live)", nor
 /// "Hits (Studio)" for "Hits (Live at Studio 54)".
 fn says_no_more(album: &str, other: &str) -> bool {
+    tags_lacked(album, other) == 0
+}
+
+/// How many of an album's tags, but for its edition, the `other` doesn't have.
+fn tags_lacked(album: &str, other: &str) -> usize {
     let tags = |name: &str| {
         let (name, bare) = (trim(name), bare_title(name));
         notes_apart(name.strip_prefix(bare.as_str()).unwrap_or(name))
     };
-    tags(&without_edition_tag(album)).is_subset(&tags(other))
+    tags(&without_edition_tag(album)).difference(&tags(other)).count()
 }
 
 /// Whether a title says it's a take, and not only its album.
@@ -632,7 +643,7 @@ mod tests {
         };
         let as_found = ["Best", "Hits", "Live at Home", "Hits (Live)", "LIVE AT HOME (Remastered)"];
         assert_eq!(first("Song", Some("Live at Home")), ["Live at Home", "LIVE AT HOME (Remastered)", "Best", "Hits", "Hits (Live)"]);
-        assert_eq!(first("Song", Some("Hits (Live)")), ["Hits", "Hits (Live)", "Best", "Live at Home", "LIVE AT HOME (Remastered)"]);
+        assert_eq!(first("Song", Some("Hits (Live)")), ["Hits (Live)", "Hits", "Best", "Live at Home", "LIVE AT HOME (Remastered)"]);
         assert_eq!(first("Song (Live)", Some("Hits")), ["Hits", "Hits (Live)", "Best", "Live at Home", "LIVE AT HOME (Remastered)"]);
         for (title, album) in [("Song", Some("Hits")), ("Song", None), ("Song (Live)", None), ("Song (Live)", Some("Live at Work"))] {
             assert_eq!(first(title, album), as_found, "{title} on {album:?}");

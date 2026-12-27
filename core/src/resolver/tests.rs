@@ -93,6 +93,13 @@ fn an_albums_songs_are_on_it() {
 }
 
 #[test]
+fn an_albums_name_on_its_songs_cant_fill_the_memory() {
+    let song = "spotify:track:4cOdK2wGLETKBW3PvgPWqT";
+    let page = embed(&json!({"name": "x".repeat(1024 * 1024), "trackList": vec![json!({"uri": song, "title": "a"}); 64]}));
+    assert_eq!(read(ALBUM, page).0.map(|album| album.tracks.len()), Ok(31));
+}
+
+#[test]
 fn an_embed_page_that_names_nothing_is_no_item() {
     let nothing = embed(&json!({"name": " "}));
     for page in [nothing, embed(&Value::Null), "<html></html>".to_string(), r#"<script id="__NEXT_DATA__">{</script>"#.to_string()] {

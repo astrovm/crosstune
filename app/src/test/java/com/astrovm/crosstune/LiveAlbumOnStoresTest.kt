@@ -111,6 +111,15 @@ class LiveAlbumOnStoresTest {
         assertEquals(everywhere(2), opened(on("Hits (Acoustic)"), Kept(1, "Song (Acoustic)", "Best", 247, plays = 90), Kept(2, album = "Hits (Acoustic)", seconds = 240)))
         // With none on the link's album, the first is as good a guess as before.
         assertEquals(everywhere(1), opened(on("Live at Rome"), paris, named))
+        // Concerts can go by one album's name, each by its own note, which an edition doesn't change.
+        val hits = "Hits (Live at Wembley)"
+        val deluxe = "$hits [Deluxe Edition]"
+        val other = Kept(1, album = "Hits (Live at Paris)", seconds = 240, plays = 90)
+        for ((link, its) in listOf(hits to hits, hits to deluxe, deluxe to hits, "Hits (Live)" to "Hits (Live)")) {
+            assertEquals("$link: $its", everywhere(2), opened(on(link), other, Kept(2, album = its, seconds = 240, plays = 10)))
+        }
+        assertEquals(everywhere(1), opened(on("Hits (Live)"), other, Kept(2, album = "Hits (Live at Rome)", seconds = 240, plays = 10)))
+        assertEquals(everywhere(2), opened(on("Hits (Live)"), paris, Kept(2, album = "Hits (Live at Rome)", seconds = 240, plays = 10)))
         // A studio song is on many albums, and any of them has it.
         assertEquals(everywhere(1), opened(on("Hits"), Kept(1, album = "Best", seconds = 240, plays = 90), Kept(2, album = "Hits", seconds = 240)))
         // One of another length on that album is another take of the concert's, where a store says how long it is.

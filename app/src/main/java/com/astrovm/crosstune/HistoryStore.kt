@@ -221,8 +221,9 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
             playedBy = playedByOf(link)
         )
         val missingAlbum = if (type == ItemType.TRACK) album == null else tracks.any { it.album == null }
+        val checked = (!link.hasCatalogAlbum || has("album") || !missingAlbum) && !metadata.editionUnread
         return HistoryEntry(
-            link, metadata, prepared, albumChecked = (!link.hasCatalogAlbum || has("album") || !missingAlbum) && !metadata.editionUnread,
+            link, metadata.asKept(checked), prepared, albumChecked = checked,
             spotifyWordsOff = optBoolean("spotifyWordsOff"),
             playedByUnknown = playedByUnknownOf(link)
         )
@@ -345,6 +346,9 @@ private val MusicLink.tellsEdition: Boolean
 private val MusicLink.hasCatalogAlbum: Boolean
     get() = isSpotifySong(service, type) ||
         type != ItemType.ARTIST && (service == MusicService.APPLE_MUSIC || service == MusicService.DEEZER)
+
+/** Kept before an album's songs said they're on it, it isn't asked for them again, unless its catalogue still has to be [checked]. */
+private fun MusicMetadata.asKept(checked: Boolean): MusicMetadata = if (checked && type == ItemType.ALBUM) withItsNameOnSongs() else this
 
 /** Fill missing catalogue details while keeping the saved tracks in order. */
 private fun MusicMetadata.withMissingCatalogueDetails(latest: MusicMetadata): MusicMetadata =

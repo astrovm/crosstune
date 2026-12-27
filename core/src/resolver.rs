@@ -249,9 +249,11 @@ impl Resolver {
 
 /// An album with its name on each song its service says none of: picked from it, "Song" on "Hits (Live)" isn't the studio's.
 fn with_its_album(mut album: Song) -> Song {
-    for song in album.tracks.iter_mut().filter(|song| song.album.as_ref().is_none_or(|name| name.chars().all(is_blank))) {
-        song.album = Some(album.title.clone());
-    }
+    let named = |song: Song| match song.album {
+        Some(name) if !name.chars().all(is_blank) => Song { album: Some(name), ..song },
+        _ => Song { album: Some(album.title.clone()), ..song },
+    };
+    album.tracks = list_of(std::mem::take(&mut album.tracks).into_iter().map(named));
     album
 }
 

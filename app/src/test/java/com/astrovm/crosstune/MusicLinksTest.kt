@@ -429,6 +429,12 @@ class MusicLinksTest {
         }
         // A word as long as an ID is still a word.
         assertNull(link("Hear $id now"))
+        // What's written after an address without its scheme is no part of it.
+        val song = "https://soundcloud.com/band/song"
+        for (text in listOf("soundcloud.com/band/song", " soundcloud.com/band/song ", "soundcloud.com/band/song meet at gate seven", "soundcloud.com/band/song\u00a0or spotify:track:$id")) {
+            assertLink(text, MusicService.SOUNDCLOUD, ItemType.TRACK, "band/song", song)
+        }
+        assertLink("deezer.com/track/3135556 deezer.com/track/1", MusicService.DEEZER, ItemType.TRACK, "3135556", "https://www.deezer.com/track/3135556")
     }
 
     @Test

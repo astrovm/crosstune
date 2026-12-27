@@ -3262,6 +3262,35 @@ class LyricsFinderTest {
         }
     }
 
+    /** Two names in one script can be told apart, so a song as long as the one playing isn't that one's by another. */
+    @Test
+    fun theArtistPlayingIsTheOneOfTheirName() {
+        // The US store has a Magnetic by each of [artists], the first's under the ID 1; Japan's names it by a number after theirs.
+        fun wordsOf(playing: String, vararg artists: String): String? {
+            fake.handler = { request ->
+                val url = request.url
+                val songs = artists.mapIndexed { at, artist -> """{"trackId":${at + 1},"trackName":"Magnetic","artistName":${quote(artist)},"trackTimeMillis":160000}""" }
+                when {
+                    url.host == "lrclib.net" -> url.queryParameter("artist_name").orEmpty().let { name ->
+                        FakeSpotify.html(request, if (name.startsWith("No. ")) "[${answer("Magnetic", name, "Sung by $name")}]" else "[]")
+                    }
+                    url.encodedPath == "/search" -> FakeSpotify.html(request, """{"results":${songs.joinToString(",", "[", "]")}}""")
+                    url.encodedPath == "/lookup" -> FakeSpotify.html(request, """{"results":[{"trackName":"Magnetic","artistName":"No. ${url.queryParameter("id")}"}]}""")
+                    else -> FakeSpotify.html(request, """{"result":{"songs":[]}}""")
+                }
+            }
+            return words(MusicMetadata("Magnetic", playing, lengthMs = 160_000))
+        }
+        assertEquals("Sung by No. 2", wordsOf("田中太郎", "山田花子", "田中太郎"))
+        assertEquals("Sung by No. 2", wordsOf("田中太郎", "Hanako", "田中太郎"))
+        assertEquals("Sung by No. 2", wordsOf("田中太郎", "山田花子", "ハナコ"))
+        assertEquals("Sung by No. 1", wordsOf("田中太郎", "ハナコ"))
+        assertNull(wordsOf("田中太郎", "山田花子"))
+        assertEquals("Sung by No. 3", wordsOf("Taro", "Hanako", "山田花子", "Taro"))
+        assertEquals("Sung by No. 2", wordsOf("Taro", "Hanako", "山田花子"))
+        assertNull(wordsOf("Taro", "Hanako"))
+    }
+
     @Test
     fun aSongTheUsStoreTranslatesIsFoundWhenItsHomeStoreNamesItAsGiven() {
         // Korea's store has 체포하겠어 by 아일릿; the US store and LRCLIB, You're Under Arrest by ILLIT.
@@ -4022,6 +4051,15 @@ class LyricsFinderTest {
         val found = runBlocking { withYouTubeMusic().lyricsOf(song) } as Lyrics.Found
         assertEquals("First line\nSecond line", found.words)
         assertEquals(listOf(LyricLine(1_000, "First line"), LyricLine(3_000, ""), LyricLine(9_000, "Second line")), found.lines)
+    }
+
+    @Test
+    fun aKnownVideosTimesPastTheSongsEndGiveWayToOnesThatFit() {
+        val known = song.copy(url = "https://music.youtube.com/watch?v=dQw4w9WgXcQ", lengthMs = 20_000)
+        for ((last, source) in listOf(19_000L to LyricsFinder.YOUTUBE_MUSIC, 40_000L to LyricsFinder.LRCLIB)) {
+            everywhere("[${timedOnLrclib.dropLast(1)},\"duration\":20}]", youTubeMusicPage("First" to 1_000L, "Second" to last))
+            assertEquals("$last", source, (runBlocking { withYouTubeMusic("dQw4w9WgXcQ").lyricsOf(known) } as Lyrics.Found).source)
+        }
     }
 
     @Test

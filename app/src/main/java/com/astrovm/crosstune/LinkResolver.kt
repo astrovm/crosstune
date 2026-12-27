@@ -92,12 +92,8 @@ internal class LinkResolver(
     private suspend fun resolveLink(link: MusicLink): Resolution {
         val resolution = lookUp(link)
         if (resolution !is Resolution.Resolved || link.type != ItemType.ALBUM) return resolution
-        return resolution.copy(metadata = withItsAlbum(resolution.metadata))
+        return resolution.copy(metadata = resolution.metadata.withItsNameOnSongs())
     }
-
-    /** An [album] with its name on each song its service says none of: picked from it, "Song" on "Hits (Live)" isn't the studio's. */
-    private fun withItsAlbum(album: MusicMetadata): MusicMetadata =
-        album.copy(tracks = album.tracks.map { if (it.album.isNullOrBlank()) it.copy(album = album.title) else it })
 
     private suspend fun lookUp(link: MusicLink): Resolution = guarded(link) {
         if (link.isYouTubeMusicBrowse()) {

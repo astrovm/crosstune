@@ -66,6 +66,10 @@ internal data class MusicMetadata(
     val identity: MusicMetadata get() = copy(artworkUrl = null)
 }
 
+/** An album with its name on each song its service says none of: picked from it, "Song" on "Hits (Live)" isn't the studio's. */
+internal fun MusicMetadata.withItsNameOnSongs(): MusicMetadata =
+    copy(tracks = tracks.map { if (it.album.isNullOrBlank()) it.copy(album = title) else it })
+
 /** Turns each service's page, oEmbed or API response into [MusicMetadata]. Returns null when unusable. */
 internal object MetadataParsers {
     private val metaTagRegex = phoneRegex("""<meta\s[^>]*>""", RegexOption.IGNORE_CASE)

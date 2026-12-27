@@ -752,6 +752,20 @@ class HistoryStoreTest {
         assertEquals(recovered.copy(artworkUrl = cover), reopened.metadata.tracks.first())
     }
 
+    /** Picked from it, a song of a live album isn't the studio's, also when it was kept before its songs said so. */
+    @Test
+    fun theSongsOfAnAlbumKeptBeforeTheySaidTheirsAreOnIt() {
+        val songs = listOf(MusicMetadata("Song", "Band"), MusicMetadata("Guest song", "Guest", album = "Their Own"))
+        fun albums(link: String, type: ItemType, checked: Boolean = true): List<String?> {
+            store.replace(listOf(HistoryEntry(checkNotNull(MusicLinks.linkFor(link)), MusicMetadata("Hits (Live)", "Band", type, tracks = songs), albumChecked = checked)))
+            return HistoryStore(preferences).load().single().metadata.tracks.map { it.album }
+        }
+        assertEquals(listOf("Hits (Live)", "Their Own"), albums("https://band.bandcamp.com/album/hits-live", ItemType.ALBUM))
+        assertEquals(listOf(null, "Their Own"), albums("https://soundcloud.com/band/sets/hits-live", ItemType.PLAYLIST))
+        // This one's songs are still asked for, each with its own.
+        assertEquals(listOf(null, "Their Own"), albums("https://music.apple.com/us/album/hits-live/1440806041", ItemType.ALBUM, checked = false))
+    }
+
     @Test
     fun anOldEntrysAlbumIsCheckedOnlyOnceTheCatalogueAnswers() {
         val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/2"))

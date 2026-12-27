@@ -652,6 +652,14 @@ fn a_concerts_song_opens_over_another_concerts() {
     // With none on the link's album, or only one of another length, the first is as good a guess as before.
     assert_eq!(opened("Live at Rome", &[paris.clone(), wembley(240)]), everywhere("1"));
     assert_eq!(opened("Live at Wembley", &[paris, wembley(400)]), everywhere("1"));
+    // Concerts can go by one album's name, each by its own note, which an edition doesn't change.
+    let on = |id: u64, album: &str| row(id, "Song", album, 240);
+    for album in ["Hits (Live at Wembley)", "Hits (Live at Wembley) [Deluxe Edition]"] {
+        assert_eq!(opened("Hits (Live at Wembley)", &[on(1, "Hits (Live at Paris)"), on(2, album)]), everywhere("2"), "{album}");
+        assert_eq!(opened(album, &[on(1, "Hits (Live at Paris)"), on(2, "Hits (Live at Wembley)")]), everywhere("2"), "{album}");
+    }
+    assert_eq!(opened("Hits (Live)", &[on(1, "Hits (Live at Paris)"), on(2, "Hits (Live at Rome)")]), everywhere("1"));
+    assert_eq!(opened("Hits (Live)", &[on(1, "Live at Paris"), on(2, "Hits (Live at Rome)")]), everywhere("2"));
     // A studio song is on many albums, and any of them has it.
     assert_eq!(opened("Hits", &[row(1, "Song", "Best", 240), row(2, "Song", "Hits", 240)]), everywhere("1"));
 }
@@ -675,7 +683,9 @@ fn a_browser_can_search_tidal_when_deezer_is_down() {
     let coded = Song { isrc: Some("X1".to_string()), upc: Some("1".to_string()), ..song("Song") };
     for item in [ItemType::Track, ItemType::Album, ItemType::Artist] {
         let named = Song { item, ..song("Song") };
-        for (deezer, gives_up, goes_on) in [(Some(answer(503, "", &[])), 0, 0), (None, 5_000, 4_500)] {
+        // An artist's lookup can take longer, for all that those who help are asked, so it's them that are waited for so long.
+        let no_longer = if item == ItemType::Artist { 3_000 } else { 4_500 };
+        for (deezer, gives_up, goes_on) in [(Some(answer(503, "", &[])), 0, 0), (None, 5_000, no_longer)] {
             assert_eq!(look(&named, Waits::default(), deezer.clone(), 200), (Match::Failed, gives_up), "{item:?}");
             assert_eq!(look(&named, helped, deezer, 200), (Match::Missing, goes_on), "{item:?}");
         }
@@ -684,6 +694,28 @@ fn a_browser_can_search_tidal_when_deezer_is_down() {
             assert_eq!(look(&Song { item, ..coded.clone() }, helped, Some(answer(503, "", &[])), 503).0, Match::Failed, "{item:?}");
         }
     }
+}
+
+/// Deezer is asked twice for an artist, each time for as long as a browser waits for the whole answer.
+#[test]
+fn an_artist_a_slow_deezer_knows_leaves_time_to_search_tidal() {
+    let artist =
+        Song { item: ItemType::Artist, url: Some("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk".to_string()), ..song("Love") };
+    let no_one = Knows { artist: Some(Ok(None)), album: Some(Ok(None)), linked: Some(Ok(None)) };
+    let look = |waits: Waits| {
+        let web = Replay::answering_after(0, |request| {
+            let known = json!({"data": [{"id": 1, "name": "Love"}]});
+            Some(match &request.url {
+                url if url.contains("/search/artist") => (3_500, answer(200, &known.to_string(), &[])),
+                url if url.contains("/search") => (3_500, answer(200, "{\"data\": []}", &[])),
+                _ => (3_500, answer(503, "", &[])),
+            })
+        });
+        let matcher = Matcher::new(web.clone(), Arc::new(NoOne), Arc::new(no_one.clone()), "US").waiting(waits);
+        (web.run(matcher.lookup(Service::Tidal, &artist, None, None)).found, web.now_ms())
+    };
+    assert_eq!(look(Waits { help_ms: Some(5_000), ..Waits::default() }), (Match::Missing, 5_000));
+    assert_eq!(look(Waits::default()), (Match::Failed, 7_000));
 }
 
 /// A guest whose name has "Mix" in it makes no mix the song's.

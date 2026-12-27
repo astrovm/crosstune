@@ -137,7 +137,9 @@ pub fn parse(text: &str) -> Option<Input> {
 fn parse_line(line: &str) -> Option<Input> {
     let urls = URL.all_in(line);
     if urls.is_empty() {
-        return parse_address(trim(line)).or_else(|| parse_words(line));
+        // With a blank in it, it's no address alone: what's written beside one is no part of it.
+        let alone = Some(trim(line)).filter(|line| !line.contains(is_blank));
+        return alone.and_then(parse_address).or_else(|| parse_words(line));
     }
     let mut from = 0;
     for url in urls {
