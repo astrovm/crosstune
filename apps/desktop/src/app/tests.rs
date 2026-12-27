@@ -453,6 +453,25 @@ fn a_service_without_it_offers_the_rest(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn what_was_to_open_in_one_service_opens_in_no_other(cx: &mut TestAppContext) {
+    let app = App::open("changed", r#"{"service":"SPOTIFY"}"#, cx);
+    app.type_in("https://www.deezer.com/album/7", cx);
+    cx.update(|cx| cx.open_url("about:blank"));
+    // Another service is chosen for good while this one is still looked in.
+    app.on(cx, |window, cx| {
+        app.app.update(cx, |this, cx| {
+            this.open_in(Service::Tidal, cx);
+            assert!(this.waits.opening.is_some());
+            this.choose(|settings| settings.service = Some(Service::Deezer.key().to_string()), window, cx);
+        });
+    });
+    app.settle(cx);
+    assert_eq!(cx.opened_url().as_deref(), Some("about:blank"));
+    app.click("open", cx);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://www.deezer.com/album/7"));
+}
+
+#[gpui_kit::test]
 fn what_goes_wrong_is_said_and_tried_again(cx: &mut TestAppContext) {
     let app = App::open("wrong", "", cx);
     app.type_in("https://example.com/page", cx);

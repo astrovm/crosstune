@@ -46,9 +46,10 @@ fn handed_over(folder: &Path, link: &str) -> io::Result<Option<Receiver<String>>
             // Each by itself, so one that never ends what it says holds up no other.
             let _ = std::thread::Builder::new().name("link".to_string()).spawn(move || {
                 let mut link = String::new();
-                let is_text = other.take(LONGEST).read_to_string(&mut link).is_ok();
+                // One cut short could be another link.
+                let is_whole = other.take(LONGEST + 1).read_to_string(&mut link).is_ok_and(|read| read as u64 <= LONGEST);
                 drop(heard);
-                if is_text {
+                if is_whole {
                     let _ = tell.try_send(link);
                 }
             });
@@ -95,6 +96,17 @@ mod tests {
         Stream::connect(name(folder.path())?)?.write_all(&[0xff, 0xfe])?;
         assert!(or_hand_over(folder.path(), "https://youtu.be/2").is_none());
         assert_eq!(handed.recv_blocking().ok().as_deref(), Some("https://youtu.be/2"));
+        // Nor is what's longer than any link, however it would read cut short.
+        let limit = usize::try_from(LONGEST).unwrap_or(usize::MAX);
+        let as_long = |letters: usize, letter: &str| format!("https://youtu.be/{}", letter.repeat(letters - "https://youtu.be/".len()));
+        for (letters, letter, is_heard) in [(limit + 1, "a", false), (limit, "b", true)] {
+            assert!(or_hand_over(folder.path(), &as_long(letters, letter)).is_none());
+            assert!(or_hand_over(folder.path(), "https://youtu.be/next").is_none());
+            let mut links: Vec<String> = (0..1 + usize::from(is_heard)).filter_map(|_| handed.recv_blocking().ok()).collect();
+            links.sort_by_key(String::len);
+            let expected = [Some("https://youtu.be/next".to_string()), is_heard.then(|| as_long(letters, letter))];
+            assert_eq!(links, expected.into_iter().flatten().collect::<Vec<_>>());
+        }
         // One still saying its link holds up no other.
         let mut slow = Stream::connect(name(folder.path())?)?;
         slow.write_all(b"https://youtu.be/")?;

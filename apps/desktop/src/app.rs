@@ -296,7 +296,8 @@ impl Crosstune {
         if service != before {
             for shown in &mut self.shown {
                 if let Finding::Card(card) = shown {
-                    (card.service, card.opening) = (service, None);
+                    // Nor does it still open by itself: it was asked to in the service there was.
+                    (card.service, card.opening, card.opens) = (service, None, false);
                 }
             }
             self.look_for_opening(cx);

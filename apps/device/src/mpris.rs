@@ -178,7 +178,7 @@ impl Memory {
 /// [playing] with one of each two that Plasma's extension and the browser itself say of the same playback: the one that plays, as
 /// they may be two tabs after all, then the one that says what it plays, then the one with more buttons that work, as they're
 /// pressed on it, then the one that says who plays it, then the one with a link, and the extension's when they say as much. What it
-/// leaves out is as the other says.
+/// leaves out is as the other says, and so is the title when only the other says who plays it, as this one's can be the page's.
 fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
     let (extensions, others): (Vec<Playback>, Vec<Playback>) = playing
         .drain(..)
@@ -238,6 +238,9 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
                 }
                 (Some(_), None) => left.speed = left.speed.or(other.speed),
                 _ => {}
+            }
+            if left.artist.is_empty() && !other.artist.is_empty() && !other.title.is_empty() {
+                left.title = other.title;
             }
             for (left, other) in [
                 (&mut left.artist, other.artist),
@@ -1481,6 +1484,37 @@ pub mod tests {
             );
             assert_eq!((one.title.as_str(), one.url.as_deref()), ("Home", PAGE));
             assert_eq!(&one.id[PREFIX.len()..], id);
+        }
+    }
+
+    #[test]
+    fn the_one_that_says_who_plays_the_song_says_its_name() {
+        let says = (true, true);
+        for (own, theirs, song) in [
+            (
+                ("Home - YouTube Music", ""),
+                ("Home", "Band"),
+                ("Home", "Band"),
+            ),
+            (("Home", "Band"), ("Home - YouTube", ""), ("Home", "Band")),
+            (("Home", ""), ("", "Band"), ("Home", "Band")),
+            (("Home - YouTube", ""), ("Home", ""), ("Home - YouTube", "")),
+            (
+                ("Home - YouTube", "Band"),
+                ("Home", "Band"),
+                ("Home - YouTube", "Band"),
+            ),
+        ] {
+            // The browser's own is the one with more buttons that work, so it's the one left.
+            let mut plasma = tab(theirs, PAGE, true, "Playing", says);
+            plasma.player = with(plasma.player, [("CanGoNext", false.into())]);
+            let one = one_of(tab(own, None, false, "Playing", says), plasma);
+            assert_eq!(&one.id[PREFIX.len()..], "firefox.instance_1");
+            assert_eq!((one.title.as_str(), one.artist.as_str()), song, "{own:?}");
+            assert_eq!(one.url.as_deref(), PAGE);
+            // Pressed, it's still the browser's own that's asked, by what it says itself.
+            let now = session(&one.id, &tab(own, None, false, "Playing", says));
+            assert_eq!(now.or_moved_on(&one), Ok(()), "{own:?}");
         }
     }
 
