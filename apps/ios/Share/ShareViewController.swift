@@ -16,9 +16,9 @@ class ShareViewController: UIViewController {
     guard let items = extensionContext?.inputItems as? [NSExtensionItem], let shared = await SharedLink.inItems(items)
     else { return show(.notMusic) }
     if let url = OpenLink.address(for: shared), await handover.open(url, from: self) { return close() }
-    // iOS or its owner refused. The app reads what's copied too, and words with no link in them would be a song's name there.
-    guard SharedLink.hasLink(shared) else { return show(.notMusic) }
-    handover.copy(shared)
+    // iOS or its owner refused. The app reads what's copied too.
+    guard let link = SharedLink.toCopy(of: shared) else { return show(.notMusic) }
+    handover.copy(link)
     show(.linkCopied)
   }
 

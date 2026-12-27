@@ -6,6 +6,8 @@ import Foundation
 final class AppModel: ObservableObject {
   /// How long a passing word stays, as that a link was copied.
   static let saidForMs: UInt64 = 3_000
+  /// When a song that was heard is taken to be over, unless its length is known.
+  static let longestHeardMs: Int64 = 600_000
 
   /// What's on the first screen, over the words of what plays.
   enum Finding: Equatable {
@@ -171,7 +173,7 @@ final class AppModel: ObservableObject {
   /// Shows the song that plays, in place of what's shown.
   func showPlaying() {
     guard let playing = player.playing, playing.isASong else { return }
-    var song = playing.song
+    var song = playing.songNow
     song.artwork = player.cover
     typed = ""
     showNothing()
@@ -194,9 +196,14 @@ final class AppModel: ObservableObject {
   }
 
   /// What a card's words follow: the player once it plays their song, and until then where the song was heard. What that plays on
-  /// can't be moved from here.
+  /// can't be moved from here, nor does it say when the song is over.
   private func following(_ card: Card) -> SongWords.Following? {
-    isPlaying(card) ? player.following : card.heard.map { SongWords.Following(place: $0, canSeek: false) }
+    if isPlaying(card) { return player.following }
+    guard var place = card.heard else { return nil }
+    let endMs = card.item.song.lengthMs.map(Int64.init) ?? Self.longestHeardMs
+    let positionMs = place.positionMs + Int64(Double(tools.clock.nowMs - place.atMs) * place.speed)
+    if positionMs >= endMs { place = Place(positionMs: endMs, atMs: place.atMs, speed: place.speed, playing: false) }
+    return SongWords.Following(place: place, canSeek: false)
   }
 
   private func followShown() {

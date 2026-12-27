@@ -175,6 +175,23 @@ final class PlayerTests: XCTestCase {
     XCTAssertEqual(words.lit?.line, 9)
   }
 
+  func testASongWhoseLengthWasCorrectedIsHeldAsLongAsItIs() throws {
+    let tune = { (duration: TimeInterval) in Track(title: "Tune", artist: "Singer", album: "Record", duration: duration) }
+    let world = World(track: tune(200))
+    let player = world.app.player
+    player.look()
+    world.player.track = tune(202)
+    player.look()
+    let held = try XCTUnwrap(player.playing?.songNow)
+    // Another recording of it plays by the time it's let go.
+    world.player.track = tune(198)
+    player.seek(toMs: 90_000, in: held)
+    XCTAssertEqual(world.player.pressed, [])
+    world.player.track = tune(204)
+    player.seek(toMs: 90_000, in: held)
+    XCTAssertEqual(world.player.pressed, ["seek 90.0"])
+  }
+
   func testASongThatsOverIsNotMoved() async throws {
     let world = World(track: .tune)
     let player = world.app.player

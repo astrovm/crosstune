@@ -15,39 +15,54 @@ enum SharedLink {
     if text.utf8.count < most { return [text] }
     guard text.utf8.count <= mostRead else { return [] }
     let lines = self.lines(of: text)
-    let links = lines.flatMap(links(in:))
+    let reader = Reader()
+    let links = lines.flatMap(reader.links(in:))
     // A phone that names what it hears shares the song on a line, and a search for it on the next, at the end of the text: neither
     // says the song to the core alone.
-    guard let last = lines.last, links.last == last, let song = lines.dropLast().last, self.links(in: song).isEmpty,
+    guard let last = lines.last, links.last == last, let song = lines.dropLast().last, reader.links(in: song).isEmpty,
       song.utf8.count < mostOfAName
     else { return links }
     return links.dropLast() + ["\(song)\n\(last)"]
   }
 
-  /// Whether `text` has an address in it, music's or not.
-  static func hasLink(_ text: String) -> Bool { lines(of: text).contains { !links(in: $0).isEmpty } }
+  /// What to copy of `text` for the app to read, where words with no link among them would be a song's name to look for: all of it
+  /// with an address on the web, which names no song, and otherwise only its lines that are an address. Nothing when it has none.
+  static func toCopy(of text: String) -> String? {
+    let reader = Reader()
+    if text.contains(reader.onTheWeb) { return text }
+    let links = lines(of: text).flatMap(reader.links(in:))
+    return links.isEmpty ? nil : links.joined(separator: "\n")
+  }
 
   private static func lines(of text: String) -> [String] {
     text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
   }
 
-  private static func links(in line: String) -> [String] {
-    // Up to what the core ends one at, so what follows it doesn't make it too long to hand over. An apostrophe inside a word is no quote.
-    let link = #/https?://(?:[\p{L}\p{N}]'(?=[\p{L}\p{N}])|[^\s"'<>「」『』（）【】])+/#.ignoresCase().matchingSemantics(.unicodeScalar)
-    let onTheWeb = line.matches(of: link).map { String($0.output) }
-    guard onTheWeb.isEmpty else { return onTheWeb }
-    return isALinkAlone(line) ? [line] : []
-  }
+  /// Finds the links of a text's lines, with patterns made once for all of them: a text can have a hundred thousand.
+  private struct Reader {
+    /// An address up to what the core ends one at, so what follows it doesn't make it too long to hand over. An apostrophe inside a
+    /// word is no quote.
+    let onTheWeb = #/https?://(?:[\p{L}\p{N}]'(?=[\p{L}\p{N}])|[^\s"'<>「」『』（）【】])+/#.ignoresCase()
+      .matchingSemantics(.unicodeScalar)
+    private let port = #/\.?(?::\d+)?$/#
 
-  /// Whether a line is only "spotify:track:…", or an address without its "https://". "18:30" is none, nor is "and/or".
-  private static func isALinkAlone(_ line: String) -> Bool {
-    guard !line.contains(where: \.isWhitespace) else { return false }
-    if line.prefix(8).lowercased() == "spotify:" { return true }
-    guard let host = line.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first, host.count < line.count,
-      let dot = host.lastIndex(of: ".")
-    else { return false }
-    let domain = host[dot...].dropFirst()
-    return domain.count >= 2 && domain.allSatisfy(\.isLetter)
+    func links(in line: String) -> [String] {
+      let found = line.matches(of: onTheWeb).map { String($0.output) }
+      guard found.isEmpty else { return found }
+      return isALinkAlone(line) ? [line] : []
+    }
+
+    /// Whether a line is only "spotify:track:…", or an address without its "https://", which can say its port. "18:30" is none, nor
+    /// is "and/or".
+    private func isALinkAlone(_ line: String) -> Bool {
+      guard !line.contains(where: \.isWhitespace) else { return false }
+      if line.prefix(8).lowercased() == "spotify:" { return true }
+      guard let slash = line.firstIndex(of: "/") else { return false }
+      let host = line[..<slash].replacing(port, with: "")
+      guard let dot = host.lastIndex(of: ".") else { return false }
+      let domain = host[dot...].dropFirst()
+      return domain.count >= 2 && domain.allSatisfy(\.isLetter)
+    }
   }
 
   /// A text of the first of the parts that fit, each once, whole and on lines of its own: part of a link would lead elsewhere.

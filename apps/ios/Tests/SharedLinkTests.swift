@@ -38,28 +38,34 @@ final class SharedLinkTests: XCTestCase {
     }
   }
 
-  func testTellsWhetherATextHasALink() {
-    for text in [
-      "https://a", "News\r\nsee (HTTP://b)", "spotify:track:4uLU6hMCjMI75M1A2tKUQC", "Spotify:track:1", "Song\n deezer.com/track/1 ",
-      "band.bandcamp.com/track/song", "t.me/",
+  /// Words beside an address the core knows by its "https://" are no song's name to it. Beside any other they could be.
+  func testCopiesNothingThatCouldBeLookedForAsASongsName() {
+    for text in ["https://a", "News\r\nsee (HTTP://b)", "Song by Band\nhttps://www.google.com/search?q=Song+by+Band"] {
+      XCTAssertEqual(SharedLink.toCopy(of: text), text)
+    }
+    for (text, copied) in [
+      ("spotify:track:4uLU6hMCjMI75M1A2tKUQC", "spotify:track:4uLU6hMCjMI75M1A2tKUQC"), ("Spotify:track:1", "Spotify:track:1"),
+      ("Song\n deezer.com/track/1 ", "deezer.com/track/1"), ("band.bandcamp.com/track/song", "band.bandcamp.com/track/song"),
+      ("t.me/", "t.me/"), ("Meet me at 8 at my place\nexample.com/news\nBring wine\ndeezer.com:443/track/2", "example.com/news\ndeezer.com:443/track/2"),
+      ("deezer.com./track/1", "deezer.com./track/1"),
     ] {
-      XCTAssertTrue(SharedLink.hasLink(text), text)
+      XCTAssertEqual(SharedLink.toCopy(of: text), copied, text)
     }
     for text in [
       "", "Meet me at 8", "Song by Band\nand/or another", "Dinner tomorrow\n18:30\nAt my place", "note:this", "w/o", "1.5/2", "e.g/x", "/a.bc",
-      "deezer.com", "see deezer.com/track/1", "spotify", "a.b2/c", ".",
-    ] { XCTAssertFalse(SharedLink.hasLink(text), text) }
+      "deezer.com", "see deezer.com/track/1", "spotify", "a.b2/c", ".", "deezer.com:/track/1", "deezer.com:a/track/1", "/", ":80/a",
+    ] { XCTAssertNil(SharedLink.toCopy(of: text), text) }
   }
 
   func testReadsNoMoreThanABook() {
     let link = "https://example.com/a"
-    let book = { (length: Int) in link + String(repeating: "\n", count: length - link.utf8.count) }
+    let book = { (length: Int) in link + String(String(repeating: "\nand/or", count: length / 7).prefix(length - link.utf8.count)) }
     XCTAssertEqual(SharedLink.inText(book(SharedLink.mostRead)), [link])
     XCTAssertEqual(SharedLink.inText(book(SharedLink.mostRead + 1)), [])
   }
 
   func testHandsOverTheLinksOnLinesOfTheirOwnInALongText() {
-    let links = ["spotify:track:4uLU6hMCjMI75M1A2tKUQC", "open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC", "https://example.com/a"]
+    let links = ["spotify:track:4uLU6hMCjMI75M1A2tKUQC", "deezer.com:443/track/3135556", "https://example.com/a"]
     let words = String(repeating: "a word: and/or another\nword\n\n", count: SharedLink.most / 20)
     XCTAssertEqual(SharedLink.inText(words), [])
     XCTAssertEqual(SharedLink.inText("\(words) \(links[0])\t\r\n\(links[1])\nsee \(links[2])\n\(words)"), links)

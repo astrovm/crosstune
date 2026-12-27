@@ -44,13 +44,17 @@ final class PlayingTests: XCTestCase {
     XCTAssertTrue(first.plays(song(198_000)))
     // The song shown is still the first said, and not what it's told by.
     XCTAssertEqual(now.song.lengthMs, 200_000)
+    XCTAssertEqual(now.songNow.lengthMs, 202_000)
+    XCTAssertEqual(now.songNow.title, "Tune")
     XCTAssertTrue(now.plays(song(204_000)))
     XCTAssertFalse(now.plays(song(198_000)))
     XCTAssertTrue(now.plays(song(nil)))
     XCTAssertFalse(now.plays(songNamed(title: "Other", artist: "Singer")))
     // Once it says none, the one it said counts.
     corrected.lengthMs = nil
-    XCTAssertFalse(try playing(corrected, after: first).plays(song(300_000)))
+    let silent = try playing(corrected, after: first)
+    XCTAssertFalse(silent.plays(song(300_000)))
+    XCTAssertEqual(silent.songNow, silent.song)
   }
 
   func testMovesOnByTheClock() throws {

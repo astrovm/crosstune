@@ -568,6 +568,31 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.app.pages, [])
   }
 
+  /// Nothing says when a song that plays on something else ends, and its words keep the phone awake for as long as it goes on.
+  func testASongHeardIsOverByItsEnd() async throws {
+    let world = World(track: Track(title: "Other", artist: "Singer", album: "Record", duration: 200))
+    world.player.isPlaying = false
+    world.app.player.look()
+    world.microphone.hears = [PretendMicrophone.tone]
+    world.app.listen()
+    await until("a card") { world.card != nil }
+    let card = try XCTUnwrap(world.card)
+    let heard = try XCTUnwrap(card.heard)
+    let endMs = card.item.song.lengthMs.map(Int64.init) ?? AppModel.longestHeardMs
+    world.app.showWords(of: card)
+    let left = endMs - heard.positionMs - (world.clock.nowMs - heard.atMs)
+    await world.clock.pass(left - 1)
+    world.app.player.look()
+    XCTAssertEqual(world.words?.following, SongWords.Following(place: heard, canSeek: false))
+    await world.clock.pass(1)
+    world.app.player.look()
+    let over = Place(positionMs: endMs, atMs: heard.atMs, speed: heard.speed, playing: false)
+    XCTAssertEqual(world.words?.following, SongWords.Following(place: over, canSeek: false))
+    await world.clock.pass(60_000)
+    world.app.player.look()
+    XCTAssertEqual(world.words?.following?.place, over)
+  }
+
   func testNothingPlaysToShow() {
     let world = World()
     world.app.showPlaying()

@@ -27,7 +27,7 @@ struct PlayerBar: View {
     let isFlat = height == .compact
     let parts = isFlat ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 0))
     return parts {
-      if let lengthMs = playing.session.lengthMs { slider(playing.song, lengthMs).frame(maxWidth: isFlat ? 220 : .infinity) }
+      if let lengthMs = playing.session.lengthMs { slider(playing.songNow, lengthMs).frame(maxWidth: isFlat ? 220 : .infinity) }
       HStack(spacing: 4) {
         name(of: playing.song).disabled(!playing.isASong)
         // The keys the Music app has for them.
