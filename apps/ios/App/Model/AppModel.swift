@@ -6,7 +6,7 @@ import Foundation
 final class AppModel: ObservableObject {
   /// How long a passing word stays, as that a link was copied.
   static let saidForMs: UInt64 = 3_000
-  /// When a song that was heard is taken to be over, unless its length is known.
+  /// How long a song that was heard is taken to go on for, unless its length is known.
   static let longestHeardMs: Int64 = 600_000
 
   /// What's on the first screen, over the words of what plays.
@@ -200,7 +200,7 @@ final class AppModel: ObservableObject {
   private func following(_ card: Card) -> SongWords.Following? {
     if isPlaying(card) { return player.following }
     guard var place = card.heard else { return nil }
-    let endMs = card.item.song.lengthMs.map(Int64.init) ?? Self.longestHeardMs
+    let endMs = card.item.song.lengthMs.map(Int64.init) ?? place.positionMs + Self.longestHeardMs
     // It can be told to go faster than any number of milliseconds holds.
     let positionMs = Double(place.positionMs) + Double(tools.clock.nowMs - place.atMs) * place.speed
     if positionMs >= Double(endMs) { place = Place(positionMs: endMs, atMs: place.atMs, speed: place.speed, playing: false) }

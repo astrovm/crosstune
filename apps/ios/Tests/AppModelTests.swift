@@ -593,6 +593,25 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.words?.following?.place, over)
   }
 
+  /// A mix or a concert goes on for longer than most songs.
+  func testASongHeardLateGoesOnFromThere() async throws {
+    let answer = ("amp.shazam.com", #"{"matches":[{"id":"1","offset":630}],"track":{"title":"Heard","subtitle":"Singer"}}"#)
+    let world = World(answers: [answer] + PretendWeb.answers)
+    world.microphone.hears = [PretendMicrophone.tone]
+    world.app.listen()
+    await until("a card") { world.card != nil }
+    let card = try XCTUnwrap(world.card)
+    let heard = try XCTUnwrap(card.heard)
+    XCTAssertEqual(heard.positionMs, 630_000)
+    XCTAssertNil(card.item.song.lengthMs)
+    world.app.showWords(of: card)
+    XCTAssertEqual(world.words?.following?.place, heard)
+    await world.clock.pass(AppModel.longestHeardMs - (world.clock.nowMs - heard.atMs))
+    world.app.player.look()
+    let over = Place(positionMs: 630_000 + AppModel.longestHeardMs, atMs: heard.atMs, speed: heard.speed, playing: false)
+    XCTAssertEqual(world.words?.following?.place, over)
+  }
+
   func testASongHeardFasterThanAnyClockIsOver() async throws {
     let answer = ("amp.shazam.com", #"{"matches":[{"id":"1","offset":10,"timeskew":1e20}],"track":{"title":"Heard","subtitle":"Singer"}}"#)
     let world = World(answers: [answer] + PretendWeb.answers)

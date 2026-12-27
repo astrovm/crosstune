@@ -25,7 +25,7 @@ final class DeviceMicrophone: AudioInput {
     guard session.isInputAvailable else { throw Microphone.Trouble.unavailable }
     let engine = AVAudioEngine()
     self.engine = engine
-    try start(engine, hear)
+    try Self.start(engine, hear)
     listenForTrouble(engine, session, hear)
   }
 
@@ -43,11 +43,11 @@ final class DeviceMicrophone: AudioInput {
     try AVAudioSession.sharedInstance().setActive(active)
   }
 
-  private func start(_ engine: AVAudioEngine, _ hear: @escaping @MainActor (Sound) -> Void) throws {
+  private static func start(_ engine: AVAudioEngine, _ hear: @escaping @MainActor (Sound) -> Void) throws {
     let format = engine.inputNode.outputFormat(forBus: 0)
     // A tap on a microphone that isn't there ends the app.
     guard format.sampleRate > 0, format.channelCount > 0 else { throw Microphone.Trouble.unavailable }
-    engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: nil, block: Self.tap(hear))
+    engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: nil, block: tap(hear))
     engine.prepare()
     try engine.start()
   }
@@ -58,11 +58,13 @@ final class DeviceMicrophone: AudioInput {
     on(AVAudioSession.interruptionNotification, of: session) { hear(.lost) }
     on(AVAudioSession.mediaServicesWereResetNotification, of: session) { hear(.lost) }
     on(UIApplication.didEnterBackgroundNotification, of: nil) { hear(.leftScreen) }
-    // Headphones going in or out stop the engine, and it starts again with what's there now.
-    on(.AVAudioEngineConfigurationChange, of: engine) { [weak self] in
-      guard let self, self.engine === engine else { return }
-      engine.inputNode.removeTap(onBus: 0)
-      do { try self.start(engine, hear) } catch { hear(.lost) }
+    // Headphones going in or out stop the engine. This can come once it's closed, and whoever listened no longer starts it then.
+    on(.AVAudioEngineConfigurationChange, of: engine) {
+      hear(
+        .changed {
+          engine.inputNode.removeTap(onBus: 0)
+          try Self.start(engine, hear)
+        })
     }
   }
 

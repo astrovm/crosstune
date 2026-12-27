@@ -30,6 +30,18 @@ class ShareViewController: UIViewController {
   }
 }
 
+/// Does what it's given the first time only, as a view can come onto the screen again and an answer is waited for once.
+@MainActor
+final class Once {
+  private var isDone = false
+
+  func act(_ what: () -> Void) {
+    if isDone { return }
+    isDone = true
+    what()
+  }
+}
+
 extension UIViewController {
   /// Fills the screen with `content`, over what it had.
   func show(_ content: some View) {

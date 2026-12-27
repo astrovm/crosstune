@@ -85,6 +85,20 @@ final class MicrophoneTests: XCTestCase {
     XCTAssertEqual(input.did, ["open", "close"])
   }
 
+  func testHearsOnWhenHeadphonesGoInOrOut() async {
+    var started = 0
+    let changed = Sound.changed { started += 1 }
+    input.hears = [.samples([1]), changed, .samples([2]), .leftScreen, changed]
+    let heard = await hear(seconds: 1)
+    XCTAssertEqual(heard.sound, Data([1, 0, 2, 0]))
+    XCTAssertNil(heard.trouble)
+    // One that comes once the listening is over starts nothing.
+    XCTAssertEqual(started, 1)
+    input.hears = [.samples([1]), .changed { throw CancellationError() }, .samples([2])]
+    let lost = await hear(seconds: 1)
+    XCTAssertEqual(lost.trouble, .unavailable)
+  }
+
   func testGivesUpOnSoundThatDoesNotCome() async {
     let silent = await hear(seconds: 0.01, patience: 0.05)
     XCTAssertEqual(silent.trouble, .unavailable)

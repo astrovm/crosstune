@@ -72,6 +72,8 @@ enum Sound: Sendable {
   case samples([Int16])
   /// The app isn't on screen any more, where iOS lets no app listen.
   case leftScreen
+  /// What it's heard with changed, as headphones went in or out, and it hears nothing until it's started again.
+  case changed(startAgain: @MainActor @Sendable () throws -> Void)
   /// A call or another app took the microphone.
   case lost
 }
@@ -113,6 +115,8 @@ private final class Listen {
       recording.add(samples)
       tell.yield(recording.data)
       if recording.isFull { stop() }
+    case .changed(let startAgain):
+      do { try startAgain() } catch { finish(.failure(.unavailable)) }
     case .leftScreen:
       stop()
     case .lost:

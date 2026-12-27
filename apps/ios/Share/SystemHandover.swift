@@ -28,13 +28,9 @@ private struct Opener: View {
   let url: URL
   let opened: (Bool) -> Void
   @Environment(\.openURL) private var openURL
-  @State private var asked = false
+  @State private var once = Once()
 
   var body: some View {
-    Color.clear.onAppear {
-      guard !asked else { return }
-      asked = true
-      openURL(url, completion: opened)
-    }
+    Color.clear.onAppear { once.act { openURL(url, completion: opened) } }
   }
 }

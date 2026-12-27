@@ -78,6 +78,14 @@ final class ShareViewControllerTests: XCTestCase {
     XCTAssertEqual(context.closed, 1)
   }
 
+  func testAsksIOSOnceHoweverOftenItComesOnScreen() {
+    let once = Once()
+    var asked: [Int] = []
+    once.act { asked.append(1) }
+    once.act { asked.append(2) }
+    XCTAssertEqual(asked, [1])
+  }
+
   func testSaysWhatToDo() {
     XCTAssertEqual(Notice.Kind.linkCopied.title?.text, "Link copied")
     XCTAssertEqual(Notice.Kind.linkCopied.says.text, "Open Crosstune")
