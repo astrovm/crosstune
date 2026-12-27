@@ -60,20 +60,33 @@ internal object Takes {
      */
     fun saysLiveOnAlbum(album: String): Boolean =
         // A live remix belongs to the remix, whether the notes share brackets or have their own.
-        (hasUnpluggedTag(album) || tagsOf(SongNames.narrow(album)).any { isLiveTag(it, includeUnclearLive = true) && !addsSongs(it) }) && albumVersions(album).isEmpty()
+        (hasUnpluggedTag(album) || tagsOf(SongNames.narrow(withoutAddedSongs(album))).any { isLiveTag(it, includeUnclearLive = true) }) &&
+            albumVersions(album).isEmpty()
 
     /**
-     * [tag] names what an edition adds to an album, "Live EP Bonus Edition" or "Acoustic Bonus Tracks", and so says nothing of the
-     * songs it had.
+     * [album]'s name without the tags that name what an edition adds to it, "Live EP Bonus Edition" or "Acoustic Bonus Tracks": they
+     * say nothing of the songs it had.
      */
+    fun withoutAddedSongs(album: String): String {
+        val own = StringBuilder()
+        val opened = ArrayDeque<Int>()
+        for (char in album) {
+            val start = if (char in TAG_BRACKET_CLOSES) opened.removeLastOrNull() else null
+            if (char in TAG_BRACKET_OPENS) opened.addLast(own.length)
+            if (start != null && opened.size < DEEPEST && addsSongs(own.substring(start))) own.setLength(start) else own.append(char)
+        }
+        return partsAtDashes(own.toString()).filterIndexed { at, part -> at == 0 || !addsSongs(part) }.joinToString("")
+    }
+
+    /** [tag] names what an edition adds to an album. */
     private fun addsSongs(tag: String): Boolean {
-        val words = SongNames.wordList(tag)
-        val letters = SongNames.normalize(tag)
+        val words = SongNames.wordList(SongNames.narrow(tag))
+        val letters = SongNames.normalize(SongNames.narrow(tag))
         return words.withIndex().any { (at, word) -> word == "bonus" && words.getOrElse(at + 1) { "track" } in ADDED } || ADDED_MARKS.any(letters::contains)
     }
 
     /** A tag of [album] says how a live take was played, as "(Unplugged)" and "(アンプラグド)" do. */
-    fun hasUnpluggedTag(album: String): Boolean = tagsOf(SongNames.narrow(album)).any { unpluggedTag(it) && !addsSongs(it) }
+    fun hasUnpluggedTag(album: String): Boolean = tagsOf(SongNames.narrow(withoutAddedSongs(album))).any(::unpluggedTag)
 
     /** What each tag of a name's [notes] says, or all of them when they're no tags, as "—Studio". */
     fun notesApart(notes: String): Set<String> =
@@ -94,8 +107,8 @@ internal object Takes {
 
     /** Non-live notes on the release. An unplugged concert is a live recording, not a competing arrangement. */
     fun albumVersions(album: String): Set<Take> {
-        val tags = tagsOf(SongNames.withoutEditionTag(SongNames.narrow(album)))
-        return tags.filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) || newMixAndMaster(it) || namesWorks(it) || addsSongs(it) }
+        val tags = tagsOf(SongNames.withoutEditionTag(SongNames.narrow(withoutAddedSongs(album))))
+        return tags.filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) || newMixAndMaster(it) || namesWorks(it) }
             .flatMap { otherTakesOf(it, ALBUM_WORDS) }.toSet()
     }
 
@@ -221,7 +234,7 @@ internal object Takes {
      * compatibility copy, as a store may write it wide: "（ＭＴＶ　Ｕｎｐｌｕｇｇｅｄ）".
      */
     fun namesUnpluggedShow(album: String, artist: String): Boolean {
-        val written = Normalizer.normalize(album, Normalizer.Form.NFKC)
+        val written = Normalizer.normalize(withoutAddedSongs(album), Normalizer.Form.NFKC)
         val tags = tagsOf(written)
         if (tags.any(::saysAnotherVersionThanLive)) return false
         return tags.any(::tagNamesUnpluggedShow) || namedForUnpluggedShow(SongNames.wordList(SongNames.bareTitle(written)), artist)
@@ -285,7 +298,7 @@ internal object Takes {
     private val DISCO_LABELS = DISCO_LATIN_ENDINGS.map { "disco$it" }.toSet() + DISCO_JAPANESE_LABELS
 
     /** The text of each tag in [name]: what's inside brackets, and what follows a dash set apart by spaces. */
-    private fun tagsOf(name: String): List<String> {
+    fun tagsOf(name: String): List<String> {
         val tags = mutableListOf<String>()
         var depth = 0
         var start = 0
@@ -295,17 +308,17 @@ internal object Takes {
                 char in TAG_BRACKET_CLOSES && depth > 0 -> if (--depth == 0) tags += name.substring(start, at)
             }
         }
-        return tags + afterSpacedDashes(name)
+        return tags + partsAtDashes(name).drop(1)
     }
 
     /** The brackets that hold a tag; 「」 hold a show's name, or a quote. */
     private const val TAG_BRACKET_OPENS = "([【〔（［"
     private const val TAG_BRACKET_CLOSES = ")]】〕）］"
 
-    /** What starts at each dash set apart by spaces in [name], up to the next one. */
-    private fun afterSpacedDashes(name: String): List<String> {
+    /** [name] cut at each dash set apart by spaces, which starts the part after it. */
+    private fun partsAtDashes(name: String): List<String> {
         val cuts = (1 until name.lastIndex).filter { name[it] in TitleDelimiters.DASHES && name[it - 1].isWhitespace() && name[it + 1].isWhitespace() }
-        return cuts.zip(cuts.drop(1) + name.length) { from, to -> name.substring(from, to) }
+        return (listOf(0) + cuts).zip(cuts + name.length) { from, to -> name.substring(from, to) }
     }
 
     fun isLiveTag(tag: String, includeUnclearLive: Boolean = false): Boolean {

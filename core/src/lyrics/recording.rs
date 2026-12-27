@@ -3,6 +3,7 @@
 use crate::Song;
 use crate::labels::initials;
 use crate::links::{Input, Link, parse};
+use crate::matcher::signs_alone;
 use crate::pattern::{Pattern, caseless};
 use crate::services::{ItemType, Service};
 use crate::text::{filled, normalize};
@@ -61,9 +62,10 @@ pub fn recording_key(song: &Song) -> String {
     [Some(name_key(song)), recording, length, album_key(song)].into_iter().flatten().collect::<Vec<String>>().join("\0")
 }
 
-/// The song's name in a key, whichever recording of it.
+/// The song's name in a key, whichever recording of it. The signs of a name that's nothing else come first: "♪" isn't "★".
 pub(super) fn name_key(song: &Song) -> String {
-    format!("{}\0{}", normalize(&song.title), normalize(&song.artist))
+    let (title, artist) = (&song.title, &song.artist);
+    format!("{}{}{}\0{}", signs_alone(title), signs_alone(artist), normalize(title), normalize(artist))
 }
 
 fn track(song: &Song) -> Option<Link> {

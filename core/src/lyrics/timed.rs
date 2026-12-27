@@ -1,5 +1,6 @@
 //! Timed words, as LRCLIB and most players write them, "[01:02.34] A line", and as NetEase times them word by word.
 
+use super::tidy::cut_notes;
 use super::{Line, Word};
 use crate::pattern::{Pattern, caseless, pattern};
 use crate::text::{anycase, digit_value, filled, is_blank, narrow, trim};
@@ -53,13 +54,22 @@ pub(super) fn is_ad(line: &str) -> bool {
 }
 
 fn is_sung(line: &str) -> bool {
-    !line.chars().all(is_blank) && !is_ad(line) && !is_music_mark(line)
+    !line.chars().all(is_blank) && !is_ad(line) && !is_music_mark(line) && cut_notes(line).is_none_or(|sung| !sung.is_empty())
 }
 
 /// Whether `words` are a song's: more than ads and notes, and no more than one could have.
 pub(super) fn could_be_sung(words: &str) -> bool {
-    let is_too_long = words.encode_utf16().count() as u64 > MAX_SUNG || lines_of(words).nth(MAX_LINES).is_some();
-    !is_too_long && lines_of(words).any(is_sung)
+    is_as_long_as_a_songs(words) && lines_of(words).any(is_sung)
+}
+
+fn is_as_long_as_a_songs(words: &str) -> bool {
+    words.encode_utf16().count() as u64 <= MAX_SUNG && lines_of(words).nth(MAX_LINES).is_none()
+}
+
+/// Whether words and their lines are no more than a song has, as all that are found: a kept file can say anything.
+pub(super) fn fit_a_song(words: &str, lines: &[Line]) -> bool {
+    let sung = lines.iter().map(|line| line.text.encode_utf16().count() as u64).sum::<u64>();
+    is_as_long_as_a_songs(words) && lines.len() <= MAX_LINES && sung <= MAX_SUNG
 }
 
 /// A time in ms, in any script's digits, or none for one longer than any song has.
@@ -303,10 +313,29 @@ mod tests {
         }
         assert!(could_be_sung("Mr. Big. www") && !is_ad("lyrics.example"));
         // Nor notes alone.
-        for marks in ["♪", "♪♪\n♫ Music ♫", "♪\nhttps://lyrics.example\n "] {
+        for marks in ["♪", "♪♪\n♫ Music ♫", "♪\nhttps://lyrics.example\n ", "(x2)", "(Repeat chorus)\n[Fade out]"] {
             assert!(!could_be_sung(marks) && !usable(&[Line::new(0, marks)], None), "{marks}");
         }
-        assert!(could_be_sung("♪ La la") && usable(&[Line::new(0, "♪"), Line::new(1, "♪ La la")], None));
+        assert!(
+            could_be_sung("(x2)\nLa la (x2)") && could_be_sung("♪ La la") && usable(&[Line::new(0, "♪"), Line::new(1, "♪ La la")], None)
+        );
+    }
+
+    #[test]
+    fn a_song_has_so_many_letters_and_lines_at_most() {
+        let line = |letters: usize| Line::new(0, &"♪".repeat(letters));
+        for (words, lines, fit) in [
+            ("a".repeat(1_000_000), vec![line(999_999), line(1)], true),
+            ("a".repeat(1_000_001), vec![], false),
+            // As a phone counts them, two for each past the first 65,536.
+            ("𝟙".repeat(500_001), vec![], false),
+            ("a".to_string(), vec![line(1_000_000), line(1)], false),
+            ("\n".repeat(9_999), vec![line(1); 10_000], true),
+            ("\n".repeat(10_000), vec![], false),
+            ("a".to_string(), vec![line(1); 10_001], false),
+        ] {
+            assert_eq!(fit_a_song(&words, &lines), fit, "{} letters, {} lines", words.len(), lines.len());
+        }
     }
 
     #[test]

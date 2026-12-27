@@ -1,7 +1,8 @@
 //! What an album, a video or a link says of the take it has: live, unplugged, a disco version.
 
 use super::{
-    FIRST_WORDS, Kinds, LIVE_PAIRS, MARKS, PAIRS, Take, in_tags, is_live, is_number, others_of, pair_of, tags_of, take_of, words_of,
+    DEEPEST, FIRST_WORDS, Kinds, LIVE_PAIRS, MARKS, PAIRS, Take, in_tags, is_live, is_number, others_of, pair_of, parts_at_dashes, tags_of,
+    take_of, words_of,
 };
 use crate::names::{artist_names, bare_title, says_another_version, without_edition_tag, without_featuring};
 use crate::notes::{LIVE_WORDS, NORMALIZED_LIVE_MARKS, word_list, written_words};
@@ -10,6 +11,7 @@ use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 const TAG_OPENS: [char; 6] = ['(', '[', '【', '〔', '（', '［'];
+const TAG_CLOSES: [char; 6] = [')', ']', '】', '〕', '）', '］'];
 /// The album or the song's known name can tell which arrangement it is. A translated label alone must not let the picker
 /// take an unrelated title by an unknown artist for the song.
 const TRANSLATED: Kinds = &[(Take::Acoustic, "acustico acustica")];
@@ -110,16 +112,39 @@ pub fn names_only_live(name: &str) -> bool {
 /// album of either is the live take's. Not when the tag ends in another take, as "(Unplugged Remix)" does.
 #[must_use]
 pub fn says_live_on_album(album: &str) -> bool {
-    let is_a_live_ones = |tag: &str| is_live(tag, true) && !adds_songs(tag);
+    let own = narrow(&without_added_songs(album));
     // A live remix belongs to the remix, whether the notes share brackets or have their own.
-    (has_unplugged_tag(album) || tags_of(&narrow(album)).into_iter().any(is_a_live_ones)) && album_versions(album).is_empty()
+    (has_unplugged_tag(album) || tags_of(&own).into_iter().any(|tag| is_live(tag, true))) && album_versions(album).is_empty()
 }
 
-/// Whether a tag names what an edition adds to an album, "Live EP Bonus Edition" or "Acoustic Bonus Tracks", and so says nothing of
-/// the songs it had.
+/// An album's name without the tags that name what an edition adds to it, "Live EP Bonus Edition" or "Acoustic Bonus Tracks": they
+/// say nothing of the songs it had.
+#[must_use]
+pub fn without_added_songs(album: &str) -> String {
+    let mut own = String::with_capacity(album.len());
+    let mut opened = Vec::new();
+    for letter in album.chars() {
+        if TAG_OPENS.contains(&letter) {
+            opened.push(own.len());
+        } else if TAG_CLOSES.contains(&letter)
+            && let Some(start) = opened.pop()
+            && opened.len() < DEEPEST
+            && adds_songs(&own[start..])
+        {
+            own.truncate(start);
+            continue;
+        }
+        own.push(letter);
+    }
+    let parts = parts_at_dashes(&own).into_iter().enumerate();
+    parts.filter(|(at, part)| *at == 0 || !adds_songs(part)).map(|(_, part)| part).collect()
+}
+
+/// Whether a tag names what an edition adds to an album.
 fn adds_songs(tag: &str) -> bool {
-    let words = word_list(tag);
-    let letters = normalize(tag);
+    let tag = narrow(tag);
+    let words = word_list(&tag);
+    let letters = normalize(&tag);
     let is_added = |(at, word): (usize, &String)| word == "bonus" && words.get(at + 1).is_none_or(|next| is(next, &ADDED));
     words.iter().enumerate().any(is_added) || ADDED_MARKS.iter().any(|mark| letters.contains(mark.as_str()))
 }
@@ -134,7 +159,7 @@ pub(crate) fn notes_apart(notes: &str) -> BTreeSet<String> {
 /// Whether an album's tag says how a live take was played, as "(Unplugged)" and "(アンプラグド)" do.
 #[must_use]
 pub fn has_unplugged_tag(album: &str) -> bool {
-    tags_of(&narrow(album)).into_iter().any(|tag| is_unplugged(tag) && !adds_songs(tag))
+    tags_of(&narrow(&without_added_songs(album))).into_iter().any(is_unplugged)
 }
 
 /// The words a title's tags say in another script, "live" for "(ライブ)" and "unplugged" for "(アンプラグド)", when they say no
@@ -153,14 +178,10 @@ pub(crate) fn labels_in_english(notes: &str) -> Vec<Option<&'static str>> {
 /// Non-live notes on the release. An unplugged concert is a live recording, not a competing arrangement.
 #[must_use]
 pub fn album_versions(album: &str) -> BTreeSet<Take> {
-    let untagged = without_edition_tag(&narrow(album));
+    let untagged = without_edition_tag(&narrow(&without_added_songs(album)));
     let first_words: Vec<_> = FIRST_WORDS.iter().chain(TRANSLATED).chain(OF_EVERY_SONG).copied().collect();
     let is_no_take = |tag: &str| {
-        is_unplugged(tag)
-            || is_unplugged_show(tag) && !says_another_than_live(tag)
-            || is_new_mix_and_master(tag)
-            || names_works(tag)
-            || adds_songs(tag)
+        is_unplugged(tag) || is_unplugged_show(tag) && !says_another_than_live(tag) || is_new_mix_and_master(tag) || names_works(tag)
     };
     let own = tags_of(&untagged).into_iter().filter(|tag| !is_no_take(tag));
     own.flat_map(|tag| others_of(tag, &first_words, 0)).collect()
@@ -295,7 +316,7 @@ fn is_mix_year(word: &str) -> bool {
 /// name: "Unplugged Hearts". A tag of another take, "(Karaoke Unplugged)", makes the album that take's.
 #[must_use]
 pub fn names_unplugged_show(album: &str, artist: &str) -> bool {
-    let written = narrow(album);
+    let written = narrow(&without_added_songs(album));
     let tags = tags_of(&written);
     if tags.iter().any(|tag| says_another_than_live(tag)) {
         return false;

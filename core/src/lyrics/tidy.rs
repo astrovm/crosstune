@@ -73,7 +73,7 @@ fn without_masked(text: &str, mask: &mut impl Iterator<Item = bool>) -> String {
 }
 
 /// A line without its performance notes, or none when it has none.
-fn cut_notes(line: &str) -> Option<String> {
+pub(super) fn cut_notes(line: &str) -> Option<String> {
     note_mask(line).map(|mask| trim(&without_masked(line, &mut mask.into_iter())).to_string())
 }
 

@@ -3,11 +3,11 @@
 use super::Answer;
 use super::apple::{AppleSearch, Failed, explicitness};
 use super::judge::{Asked, Judge, Names};
-use super::recordings::{Disco, adds_a_version_to_a_live_link, album_in_a_songs_words, part_said};
+use super::recordings::{Disco, adds_a_version_to_a_live_link, album_in_a_songs_words, as_the_store_calls_it, part_said};
 use super::rows::{BETWEEN, Row, all_show_the_same, grouped, of_edition};
 use super::same::{
-    SAME_LENGTH_MS, as_long_first, is_by_the_artist, is_same_recording_length, is_titled, matches, matches_loosely, of_whole_credit,
-    whole_credit, within,
+    SAME_LENGTH_MS, album_key, as_long_first, is_by_the_artist, is_same_recording_length, is_titled, matches, matches_loosely,
+    of_whole_credit, whole_credit, within,
 };
 use super::search::{Search, distinct};
 use super::songs::only;
@@ -121,6 +121,8 @@ impl Search {
     async fn song_among(&self, items: Vec<Value>, target: Service, song: &Song, loosely: bool) -> Result<Answer, Trouble> {
         let watch = watch_url(target);
         let rows: Vec<Row> = items.iter().map(Row::of).collect();
+        let read = |row: &Row| Song { album: Some(row.album().to_string()), length_ms: row.length, ..Song::new(&row.name, row.artist()) };
+        let song = &*as_the_store_calls_it(song, rows.iter().map(read));
         let asked = Asked::of(song, self.guide.as_ref());
         let unnamed = Names::default();
         let by_length = Judge { asked: &asked, names: &unnamed };
@@ -534,7 +536,7 @@ fn could_be_localized(judge: Judge<'_>, row: &Row) -> bool {
     // One side of a dash could be a recording label, as in "First Love - 2022 Mix".
     is_as_long
         && (!is_another || asked.disco.is_on_album(album))
-        && normalize(&asked.song.title) == normalize(&row.name)
+        && album_key(&asked.song.title) == album_key(&row.name)
         && asked.recording.is_row(row)
         && !judge.is_another_take(row)
 }

@@ -119,14 +119,36 @@ class TakesTest {
         assertTrue(Takes.albumVersions("Hits (Remixes)").isEmpty() && Takes.looseTakes("Hits Instrumentals Demos").isEmpty())
         assertEquals(setOf(Takes.Take.ACOUSTIC), Takes.albumVersions("Hits (Live (Acústica))"))
         // What an edition adds says nothing of the songs the album had.
-        for (album in listOf("Hits (Acoustic Bonus Tracks Edition)", "Hits (Acoustic Bonus)", "Hits (アコースティック・ボーナストラック)")) assertTrue(album, Takes.albumVersions(album).isEmpty())
+        for (album in listOf("Hits (Acoustic Bonus Tracks Edition)", "Hits (Acoustic Bonus)", "Hits (アコースティック・ボーナストラック)", "Hits (Deluxe (Acoustic Bonus Tracks))")) assertTrue(album, Takes.albumVersions(album).isEmpty())
         for (album in listOf("Hits (Acoustic) [Bonus Tracks]", "Hits (Acoustic at Bonus Arena)")) assertEquals(album, setOf(Takes.Take.ACOUSTIC), Takes.albumVersions(album))
-        for (album in listOf("Hits (Live)", "Hits (Live) [Bonus Track Version]", "Hits (Live at Bonus Arena)", "Hits (Unplugged) [Bonus Tracks]")) assertTrue(album, Takes.saysLiveOnAlbum(album))
-        for (album in listOf("Hits (Live EP Bonus Edition)", "Hits [Live Bonus]", "Hits (ライブ・ボーナストラック)", "Hits (Unplugged Bonus Disc)")) assertFalse(album, Takes.saysLiveOnAlbum(album))
+        for (album in listOf("Hits (Live)", "Hits (Live) [Bonus Track Version]", "Hits (Live at Bonus Arena)", "Hits (Unplugged) [Bonus Tracks]",
+            "Hits (Live (Bonus Tracks))", "Hits - Live at Wembley (Bonus Tracks)")) assertTrue(album, Takes.saysLiveOnAlbum(album))
+        for (album in listOf("Hits (Live EP Bonus Edition)", "Hits [Live Bonus]", "Hits (ライブ・ボーナストラック)", "Hits (Unplugged Bonus Disc)",
+            "Hits - Live Bonus Tracks", "Hits (Deluxe (Live Bonus Tracks))")) assertFalse(album, Takes.saysLiveOnAlbum(album))
+        assertTrue(Takes.namesUnpluggedShow("Hits (MTV Unplugged) [Bonus Tracks]", ""))
+        assertFalse(Takes.namesUnpluggedShow("Hits (Bonus Disc: MTV Unplugged)", ""))
         for (name in listOf("Live Forever", "Hits (Live & Unplugged)", "Hits - Radio Edit", "Hits (Short Version)", "Hits (Album Version)",
             "Hits (Acústico MTV)", "Hits (MTV Acústico)")) {
             assertTrue(name, Takes.albumVersions(name).isEmpty())
         }
+    }
+
+    @Test
+    fun anAlbumsNameLosesTheTagsOfTheSongsAnEditionAdds() {
+        fun nested(tag: String, depth: Int) = "Hits ${"(".repeat(depth)}$tag Hall${")".repeat(depth)}"
+        for ((album, own) in mapOf(
+            "Hits (Live Sessions Bonus Disc)" to "Hits ",
+            "Hits [ライブ・ボーナストラック] (Live)" to "Hits  (Live)",
+            "Hits （Ｌｉｖｅ　Ｂｏｎｕｓ　Ｔｒａｃｋｓ）" to "Hits ",
+            "Hits - Live Bonus Tracks - Remastered" to "Hits - Remastered",
+            "Hits (Bonus Disc (Live)) (Live)" to "Hits  (Live)",
+            "Bonus Tracks" to "Bonus Tracks",
+            "Hits) (Live" to "Hits) (Live",
+            "Hits (Live)" to "Hits (Live)",
+            // As deep as any tag is read.
+            nested("(Bonus)", 15) to nested("", 15),
+            nested("(Bonus)", 16) to nested("(Bonus)", 16),
+        )) assertEquals(album, own, Takes.withoutAddedSongs(album))
     }
 
     @Test

@@ -101,7 +101,7 @@ class CoreLookupsTest {
     /** What earlier versions kept, each a version, the song it was for and its words. */
     private suspend fun kept(earlier: JSONArray): LookupCache {
         val cache = LookupCache(File.createTempFile("lyrics", ".json").apply { delete(); deleteOnExit() }, Dispatchers.Unconfined)
-        (0 until earlier.length()).map(earlier::getJSONArray).forEach { cache.put("${it.getInt(0)}\u0000${RecordingKey.of(song(it.getJSONObject(1)))}", it.getString(2)) }
+        (0 until earlier.length()).map(earlier::getJSONArray).forEach { cache.put("${it.getInt(0)}\u0000${RecordingKey.ofWords(song(it.getJSONObject(1)))}", it.getString(2)) }
         return cache
     }
 

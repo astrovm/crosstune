@@ -5,7 +5,7 @@
 
 use crate::Song;
 use crate::json::{self, Json};
-use crate::matcher::Guide;
+use crate::matcher::{Guide, album_name_key as key};
 use crate::names::{bare_title, cover_of, says_another_version, without_article};
 use crate::notes::word_list;
 use crate::pages::{Failure, deezer_error, deezer_title};
@@ -61,7 +61,7 @@ impl Searcher {
         let count = spoken.len();
         let stores = [deezer, apple].into_iter().flat_map(Result::unwrap_or_default);
         let songs = spoken.into_iter().chain(stores).enumerate().map(|(at, song)| (at < count, song));
-        let distinct: Vec<_> = songs.filter(|(_, song)| known.insert((normalize(&song.title), normalize(&song.artist)))).collect();
+        let distinct: Vec<_> = songs.filter(|(_, song)| known.insert((key(&song.title), key(&song.artist)))).collect();
         let words = word_list(typed);
         // A song whose name is what was typed, word for word, "Heart of Glass", is what was meant, not a song by Heart. A cover
         // that adds the artist to its name, "Idol Yoasobi Instrumental", isn't.

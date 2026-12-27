@@ -116,7 +116,7 @@ fn in_order(name: &str, artists: &[&str], include_unclear_live: bool) -> Vec<Tak
 }
 
 /// The text of each tag in `name`: what's inside brackets, and what follows a dash set apart by spaces.
-fn tags_of(name: &str) -> Vec<&str> {
+pub(crate) fn tags_of(name: &str) -> Vec<&str> {
     let mut tags = Vec::new();
     let mut depth = 0;
     let mut start = 0;
@@ -133,15 +133,20 @@ fn tags_of(name: &str) -> Vec<&str> {
             }
         }
     }
-    let spaced = |(at, letter): &(usize, char)| {
+    tags.extend(parts_at_dashes(name).into_iter().skip(1));
+    tags
+}
+
+/// A name cut at each dash set apart by spaces, which starts the part after it.
+fn parts_at_dashes(name: &str) -> Vec<&str> {
+    let is_spaced = |(at, letter): &(usize, char)| {
         DASHES.contains(letter)
             && letter_before(name, *at).is_some_and(is_blank)
             && letter_at(name, at + letter.len_utf8()).is_some_and(is_blank)
     };
-    let mut cuts: Vec<usize> = name.char_indices().filter(spaced).map(|(at, _)| at).collect();
-    cuts.push(name.len());
-    tags.extend(cuts.windows(2).map(|cut| &name[cut[0]..cut[1]]));
-    tags
+    let dashes = name.char_indices().filter(is_spaced).map(|(at, _)| at);
+    let cuts: Vec<usize> = std::iter::once(0).chain(dashes).chain([name.len()]).collect();
+    cuts.windows(2).map(|cut| &name[cut[0]..cut[1]]).collect()
 }
 
 fn is_number(word: &str) -> bool {
@@ -292,9 +297,36 @@ mod tests {
             ("Hits [Live Bonus]", false),
             ("Hits (ライブ・ボーナストラック)", false),
             ("Hits (Unplugged Bonus Disc)", false),
+            ("Hits - Live Bonus Tracks", false),
+            // Only the tag that says so is the added songs'.
+            ("Hits (Live (Bonus Tracks))", true),
+            ("Hits - Live at Wembley (Bonus Tracks)", true),
+            ("Hits (Deluxe (Live Bonus Tracks))", false),
         ] {
             assert_eq!(says_live_on_album(album), is_live, "{album}");
         }
+        assert!(names_unplugged_show("Hits (MTV Unplugged) [Bonus Tracks]", ""));
+        assert!(!names_unplugged_show("Hits (Bonus Disc: MTV Unplugged)", ""));
+    }
+
+    #[test]
+    fn an_albums_name_loses_the_tags_of_the_songs_an_edition_adds() {
+        for (album, own) in [
+            ("Hits (Live Sessions Bonus Disc)", "Hits "),
+            ("Hits [ライブ・ボーナストラック] (Live)", "Hits  (Live)"),
+            ("Hits （Ｌｉｖｅ　Ｂｏｎｕｓ　Ｔｒａｃｋｓ）", "Hits "),
+            ("Hits - Live Bonus Tracks - Remastered", "Hits - Remastered"),
+            ("Hits (Bonus Disc (Live)) (Live)", "Hits  (Live)"),
+            ("Bonus Tracks", "Bonus Tracks"),
+            ("Hits) (Live", "Hits) (Live"),
+            ("Hits (Live)", "Hits (Live)"),
+        ] {
+            assert_eq!(without_added_songs(album), own, "{album}");
+        }
+        // As deep as any tag is read.
+        let nested = |tag: &str, depth: usize| format!("Hits {}{tag} Hall{}", "(".repeat(depth), ")".repeat(depth));
+        assert_eq!(without_added_songs(&nested("(Bonus)", 15)), nested("", 15));
+        assert_eq!(without_added_songs(&nested("(Bonus)", 16)), nested("(Bonus)", 16));
     }
 
     #[test]

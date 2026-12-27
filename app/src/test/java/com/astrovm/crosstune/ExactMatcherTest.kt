@@ -1787,6 +1787,16 @@ class ExactMatcherTest {
         assertEquals(ExactMatcher.Match.Failed, localizedMatch(song, listOf(original, localizedRow("Kenshi Yonezu", "other000000")), mapOf("ja" to listOf(right, wrongId))))
     }
 
+    /** The names of signs alone have no letters to tell them apart. */
+    @Test
+    fun aLocalizedCreditMakesNoOtherSongOfSignsTheirs() {
+        val song = MusicMetadata("♪", "米津玄師", lengthMs = 256_000)
+        for ((listed, expected) in listOf("♪" to localizedFound("original000"), "★" to ExactMatcher.Match.Failed)) {
+            fun row(credit: String) = localizedRow(credit, "original000", title = listed)
+            assertEquals(listed, expected, localizedMatch(song, listOf(row("Kenshi Yonezu")), mapOf("ja" to listOf(row(song.artist)))))
+        }
+    }
+
     @Test
     fun localizedCreditsCanKeepBothNames() {
         val original = listOf(localizedRow("Band", "original000"))

@@ -4,7 +4,7 @@
 
 use super::Answer;
 use super::apple::deezer_length;
-use super::recordings::{is_titled_on, matches_on};
+use super::recordings::{album_of, as_the_store_calls_it, is_named, is_titled_on, on_its_live_album};
 use super::same::{by_whole_credit, is_as_long, link_length};
 use super::search::{Search, distinct, is_rate_limited, or_gone};
 use super::songs::only;
@@ -46,7 +46,7 @@ impl Pages {
         audio.cloned().flatten().or(first)
     }
 
-    fn songs(&self) -> impl Iterator<Item = &Song> {
+    fn songs(&self) -> impl Iterator<Item = &Song> + Clone {
         self.tracks.iter().map(|track| &track.song)
     }
 
@@ -63,7 +63,8 @@ type Artist<'a> = Shared<Waiting<'a, Result<Option<String>, Trouble>>>;
 
 impl Search {
     pub(super) async fn on_spotify(&self, song: &Song, last_call: u64, is_queued: bool) -> Result<Answer, Trouble> {
-        let pages = pin!(self.spotify_pages(song, last_call, |found| is_named(song, found)));
+        let is_it = |found: &Song| is_named(song, found) || on_its_live_album(song, found).is_some();
+        let pages = pin!(self.spotify_pages(song, last_call, is_it));
         // On a slow list the album lookup can run out of time, so MusicBrainz is asked for the artist while ListenBrainz is still
         // busy. Spotify is asked for the artist's songs only if they're needed.
         let artist = async { or_gone(self.spotify_artist_id(&song.artist, last_call).await) };
@@ -93,7 +94,9 @@ impl Search {
         let mut found = named(song, pages.songs());
         if found.is_empty() {
             pages.rate_limit()?;
-            most_played = self.artists_songs(artist.await?).await?;
+            // Spotify's own trouble is told over its helper's, which only means a search.
+            let artist = artist.await.map_err(|trouble| pages.failure.filter(|_| trouble == Trouble::Unhelped).unwrap_or(trouble))?;
+            most_played = self.artists_songs(artist).await?;
             found = named(song, &most_played);
         }
         let close: Vec<&Song> = found.iter().copied().filter(|found| is_as_long(song, found.length_ms)).collect();
@@ -207,17 +210,9 @@ impl Search {
     }
 }
 
-/// A song page's album, blank when the page doesn't say.
-fn album_of(found: &Song) -> &str {
-    found.album.as_deref().unwrap_or_default()
-}
-
-fn is_named(song: &Song, found: &Song) -> bool {
-    matches_on(song, &found.title, album_of(found), &found.artist, found.length_ms)
-}
-
 /// Those that are the song, by all of its credit when one that opens says so.
-fn named<'s>(song: &Song, found: impl IntoIterator<Item = &'s Song>) -> Vec<&'s Song> {
+fn named<'s>(song: &Song, found: impl IntoIterator<Item = &'s Song> + Clone) -> Vec<&'s Song> {
+    let song = &*as_the_store_calls_it(song, found.clone());
     let is_it = |found: &&Song| is_named(song, found);
     let opens = |found: &&Song| is_as_long(song, found.length_ms) && found.url.is_some();
     by_whole_credit(song, found.into_iter().filter(is_it).collect(), opens, |found| found.artist.clone())

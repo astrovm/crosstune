@@ -357,7 +357,8 @@ class MusicLinksTest {
         assertFalse("   ", MusicLinks.looksLikeALink("   "))
         assertFalse("just some words", MusicLinks.looksLikeALink("just some words"))
         assertTrue(MusicLinks.looksLikeALink(" https://example.com/news\nhttps://example.org "))
-        assertFalse(MusicLinks.looksLikeALink("https://example.com/news song"))
+        for (text in listOf("https://example.com/news song", "Meet me at 8,\ndetails (HTTPS://example.com)")) assertTrue(text, MusicLinks.looksLikeALink(text))
+        for (text in listOf("example.com/news song", "song https://", "http song")) assertFalse(text, MusicLinks.looksLikeALink(text))
         assertFalse(MusicLinks.looksLikeALink("example.t/song"))
     }
 

@@ -146,6 +146,9 @@ fn apple_adds_what_deezer_does_not_have() {
         (Some("https://music.apple.com/us/song/2"), Some("https://is1/c.jpg"))
     );
     assert_eq!(titles(&found("{}", apple, "Love Me Do")), ["Love Me Do", "Yesterday"]);
+    // Names of signs alone have no letters to tell them apart.
+    let signs = [("♪", "Band"), ("★", "Band"), ("♪", "!!!"), ("♪", "???")];
+    check("Band", &[&signs[..], &signs[..1]].concat(), &signs);
 }
 
 #[test]

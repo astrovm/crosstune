@@ -57,7 +57,7 @@ internal class SongSearcher(
             // Deezer can't tell "Yoru ni Kakeru YOASOBI" is YOASOBI's 夜に駆ける, and puts
             // covers that spell the name out ahead of it.
             val typed = SongNames.words(words)
-            val distinct = songs.distinctBy { SongNames.normalize(it.title) + "|" + SongNames.normalize(it.artist) }
+            val distinct = songs.distinctBy { albumKey(it.title) + "|" + albumKey(it.artist) }
             // A song whose name is what was typed, word for word, "Heart of Glass", is what was
             // meant, not a song by Heart. A cover that adds the artist to its name, "Idol Yoasobi
             // Instrumental", isn't.

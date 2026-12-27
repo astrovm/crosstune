@@ -577,6 +577,35 @@ fn offline_a_recording_as_long_lends_its_words_first() {
     assert_eq!((words(&look.lyrics), look.is_fallback), (Some("Unknown"), false));
 }
 
+/// Their letters alone, they'd all be one song with no name, by one band with none.
+#[test]
+fn offline_a_song_named_by_signs_lends_nothing_to_another() {
+    let web = Replay::silent();
+    let finder = finder(&web).remembering(Arc::new(Paper::default()));
+    let note = Song { recording_id: Some("app:one".to_string()), length_ms: Some(200_000), ..Song::new("♪", "Band") };
+    let other_app = Song { recording_id: Some("app:two".to_string()), ..note.clone() };
+    finder.keep(&note, &Lyrics::Found(Found { words: "Of the note".to_string(), ..Found::default() }));
+    for same in [note.clone(), other_app, Song::new("♪", "Band")] {
+        assert_eq!(words(&web.run(finder.lyrics_of(&same))), Some("Of the note"), "{same:?}");
+    }
+    let named = |title: &str, artist: &str| Song { title: title.to_string(), artist: artist.to_string(), ..note.clone() };
+    for other in [named("★", "Band"), Song { recording_id: None, ..named("★", "Band") }, named("♪", "!!!"), named("Song", "Band")] {
+        assert_eq!(web.run(finder.lyrics_of(&other)), Lyrics::Unavailable, "{other:?}");
+    }
+}
+
+/// A kept file can say anything, so it's read only as far as what's found is.
+#[test]
+fn kept_words_longer_than_a_songs_are_looked_for_again() {
+    let web = Replay::silent();
+    let lines = |count: usize| "a\n".repeat(count - 1) + "a";
+    for (words, is_kept) in [(lines(10_000), true), (lines(10_001), false)] {
+        let finder = finder(&web).remembering(Arc::new(Paper::default()));
+        finder.keep(&song(), &Lyrics::Found(Found { words, ..Found::default() }));
+        assert_eq!(finder.is_kept(&song()), is_kept);
+    }
+}
+
 #[test]
 fn only_a_song_by_someone_has_words() {
     let web = Replay::silent();
@@ -663,6 +692,41 @@ fn a_note_on_how_its_sung_is_no_words() {
     }
     let web = Replay::answering(0, |request| nowhere_else(request, || copy("La la (x2)", "")));
     assert!(words(&web.run(finder(&web).lyrics_of(&song()))).is_some());
+    // Nor does it hide the words timed beside it, or another copy's.
+    let copy = |plain: &str, timed: &str| json!({"trackName": "Song", "artistName": "Band", "duration": 200, "plainLyrics": plain, "syncedLyrics": timed});
+    for copies in
+        [json!([copy("(x2)", TIMED)]), json!([copy("", "[00:01.00](x2)"), copy("", TIMED)]), json!([copy("(x2)", ""), copy("", TIMED)])]
+    {
+        let web = web_with([("lrclib", copies.clone())]);
+        let looked = web.run(finder(&web).lyrics_of(&song()));
+        assert_eq!(
+            found(&looked).map(|found| (found.words.as_str(), found.lines.len())),
+            Some(("First line of it\nSecond line of it", 2)),
+            "{copies}"
+        );
+    }
+}
+
+/// A master whose song and singer only the stores tell apart: its words in full are found, and those of its other name are slow.
+#[test]
+fn a_masters_words_are_shown_when_the_time_runs_out_for_its_other_names() {
+    let track = |name: &str, by: &str| json!({"results": [{"trackName": name, "artistName": by, "trackId": 71, "artistId": 5, "trackTimeMillis": 210_000}]});
+    let (title, artist) = ("Copper Carousel (2021 Master)", "銅色の回転木馬 (2021 Master)");
+    let (in_us, in_japan) = (track(title, "Lake Choir"), track(artist, "湖の合唱団"));
+    let words_of = json!([{"trackName": title, "artistName": "Lake Choir", "duration": 210, "plainLyrics": "A silver pine"}]);
+    let web = Replay::answering(0, move |request| match &request.url {
+        url if url.contains("country=us") && url.contains("term=Copper") => answer(200, &in_us.to_string(), &[]),
+        url if url.contains("/lookup") && url.contains("country=jp") => answer(200, &in_japan.to_string(), &[]),
+        url if url.contains("lrclib") && url.contains("Master") && url.contains("artist_name=Lake") => {
+            answer(200, &words_of.to_string(), &[])
+        }
+        _ => nowhere_else(request, || answer(200, "[]", &[])),
+    });
+    let is_late = |request: &Request| request.url.contains("track_name=Copper%20Carousel&") && request.url.contains("artist_name=Lake");
+    let late = Finder::new(Arc::new(Late(web.clone(), is_late)), Arc::new(NoGuide), "test");
+    let started = web.now_ms();
+    let looked = web.run(late.waiting(Waits { total_ms: 900, ..Waits::default() }).lyrics_of(&Song::new(title, artist)));
+    assert_eq!((words(&looked), web.now_ms() - started), (Some("A silver pine"), 900));
 }
 
 #[test]

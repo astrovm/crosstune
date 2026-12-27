@@ -403,6 +403,19 @@ class MatcherEditionsTest {
         )) assertEquals("$link: $video", expected, opensVideo(link, "Band", video))
     }
 
+    /** "(Part 2)" is of another recording, however the part is written and whatever tag comes after it. */
+    @Test
+    fun aVideoOfAPartIsNotTheWholeSong() {
+        for ((link, video, expected) in listOf(
+            Triple("Song", "Band - Song (Part 2)", false),
+            Triple("Song", "Band - Song (Pt. 2) (Official Video)", false),
+            Triple("Song", "Band - Song (Live, Part 2)", false),
+            Triple("Song", "Band - Song [Part II]", false),
+            Triple("Song", "Band - Song (Official Video)", true),
+            Triple("Song (Part 2)", "Band - Song (Part 2)", true),
+        )) assertEquals("$link: $video", expected, opensVideo(link, "Band", video))
+    }
+
     /** Whether a song listed only as a [video], its artist's own, opens it. */
     private fun opensVideo(title: String, artist: String, video: String): Boolean =
         opens(MusicMetadata(title, artist, lengthMs = 240_000), emptyList(), listOf(row(video, "$artist • 1M views • 4:00", "video000000")), "") != null

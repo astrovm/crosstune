@@ -75,7 +75,8 @@ internal object SyncedLyrics {
     fun isSitesAd(line: String): Boolean = webAddress.containsMatchIn(line)
 
     /** Whether [line] says anything to sing. */
-    fun isSungLine(line: String): Boolean = line.isNotBlank() && !isSitesAd(line) && !isMusicMark(line)
+    fun isSungLine(line: String): Boolean =
+        line.isNotBlank() && !isSitesAd(line) && !isMusicMark(line) && withoutPerformanceNotes(line).isNotEmpty()
 
     /** Whether [words] are a song's: more than ads and notes, and no more than one could have. */
     fun couldBeSung(words: String): Boolean =

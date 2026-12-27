@@ -376,7 +376,7 @@ class CoreAnswersTest {
             list(sheet(LyricsSync.adjust(best, points, 1.02, last, best.lastOrNull()?.timeMs?.plus(9_000)))),
             list(changes.map { "$it" }),
             list(places.map { "${SyncedLyrics.indexAt(best, it, byEar = false)} ${SyncedLyrics.nextAfter(changes, it)} ${best.sumOf { line -> SyncedLyrics.wordsSungBy(line.words, it) }}" }),
-            cell(RecordingKey.of(song), text),
+            cell(RecordingKey.ofWords(song), text),
             cell(RecordingKey.youTubeId(song), text),
             cell(ChordFinder.unescape(text), text),
             cell(LyricsFinder.letrasOriginal(text), text),

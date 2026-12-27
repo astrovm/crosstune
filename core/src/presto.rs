@@ -23,6 +23,8 @@ static NAMES: LazyLock<Pattern> = LazyLock::new(|| pattern(r"^[\p{L}'’. &,-]+$
 static CREDIT_SEPARATORS: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[^\p{L}\p{N}\p{M}]+"));
 /// More musicians than any piece names.
 const MOST_MUSICIANS: usize = 100;
+/// More letters than a musician's name has, or than name who wrote a piece.
+const MOST_OF_A_NAME: usize = 200;
 /// What a surname starts with, capitalized as often as not.
 const PARTICLES: [&str; 14] = ["van", "von", "der", "den", "de", "di", "da", "del", "della", "du", "la", "le", "ter", "ten"];
 
@@ -69,11 +71,19 @@ pub(crate) fn matches_album_artists(wanted: &[String], credits: &str) -> bool {
 pub(crate) fn song(title: &str, musicians: &[String], composer: Option<&str>) -> Song {
     let (credit, rest) = title.split_once(": ").unwrap_or_default();
     let credit = credit.replace('\u{a0}', " ");
-    let writers = if NAMES.is_all(&credit) { writers(&credit) } else { Vec::new() };
-    let is_by_one = |name: &str| writers.iter().any(|writer| writer.is(name));
+    let writers = if could_name(&credit) && NAMES.is_all(&credit) { writers(&credit) } else { Vec::new() };
+    let is_by_one = |name: &str| {
+        let words = if could_name(name) && !writers.is_empty() { words(name).map(str::to_string).collect() } else { Vec::new() };
+        let read = readings(&words);
+        writers.iter().any(|writer| writer.is(&read))
+    };
     let player = musicians.iter().find(|musician| is_by_one(musician));
     let wrote = player.is_some() || composer.is_some_and(is_by_one);
     Song::new(if wrote { trim(rest) } else { title }, player.or(musicians.first()).map_or("", String::as_str))
+}
+
+fn could_name(name: &str) -> bool {
+    name.encode_utf16().count() <= MOST_OF_A_NAME
 }
 
 /// Who a title's credit names, by surname and the names or initials before it: "Davis, M" is one, "Taylor Swift, Jack Antonoff"
@@ -159,12 +169,11 @@ impl Writer {
         Self { surname: normalize(surname), particles: read_names(&particles, |_| false), givens: readings(&given) }
     }
 
-    /// Whether `name` is theirs: its last words are the surname, whole, and the names before match the credit's, an initial its
-    /// name's first letter. "Al Di Meola" is "A. DiMeola", but "Bill Evans" isn't "Evans, M", and "." is no one.
-    fn is(&self, name: &str) -> bool {
-        let words: Vec<String> = words(name).map(str::to_string).collect();
+    /// Whether a name, by its two `readings`, is theirs: its last words are the surname, whole, and the names before match the
+    /// credit's, an initial its name's first letter. "Al Di Meola" is "A. DiMeola", but "Bill Evans" isn't "Evans, M", and "." is no one.
+    fn is(&self, readings: &[Vec<Name>; 2]) -> bool {
         let prefixed: String = self.particles.iter().map(|name| name.text.as_str()).chain([self.surname.as_str()]).collect();
-        readings(&words).iter().any(|words| {
+        readings.iter().any(|words| {
             // A particle is the surname's, as in "Eddie Van Halen", or else a name of its own, as in "V. Morrison".
             self.givens.iter().any(|given| {
                 ends_in(words, given, &prefixed) || ends_in(words, &[given.as_slice(), &self.particles].concat(), &self.surname)

@@ -135,7 +135,9 @@ impl Judge<'_> {
     /// "Perfect"; what's in them, "(終わらない歌 An Endless Song)", is what it's called elsewhere or said of it.
     pub(super) fn is_titled_as_a_video(&self, title: &str, by_alias: bool) -> bool {
         let (titles, artists) = (&self.names.titles, &self.names.artists);
-        if !titles.iter().any(|name| is_title_in(name, title) && self.is_as_live(name, title)) || self.is_another_version_of_a_video(title)
+        if !titles.iter().any(|name| is_title_in(name, title) && self.is_as_live(name, title))
+            || self.is_another_version_of_a_video(title)
+            || self.has_an_unexpected_part(&[title.to_string()])
         {
             return false;
         }

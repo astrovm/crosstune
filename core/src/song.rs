@@ -130,6 +130,24 @@ mod tests {
         assert_eq!((title(100), title(101)), (Some(true), Some(false)));
     }
 
+    /// A credit of thousands of names, each read against thousands of words, would take minutes.
+    #[test]
+    fn no_ones_name_has_more_than_two_hundred_letters() {
+        for (letters, is_theirs) in [(200, true), (201, false)] {
+            let name = format!("Davis {}", "B".repeat(letters - 6));
+            let read = |title: String, musician: &str, composer: Option<&str>| {
+                let song = presto::song(&title, &[musician.to_string()], composer);
+                assert_eq!((song.title == "Song", song.title == title), (is_theirs, !is_theirs), "{title} by {musician}");
+                assert_eq!(song.artist, musician);
+            };
+            read(format!("{name}: Song"), &name, None);
+            // Nor is whoever has one the writer named shortly.
+            let credit = format!("D. {}: Song", "B".repeat(letters - 6));
+            read(credit.clone(), &name, None);
+            read(credit, "A", Some(&name));
+        }
+    }
+
     /// Songs with a letter for a name each, and what the list says once a mebibyte long.
     #[test]
     fn what_a_list_says_once_for_all_its_songs_cant_fill_the_memory() {

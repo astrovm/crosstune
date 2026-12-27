@@ -3,7 +3,7 @@
 use super::Guide;
 use super::recordings::{
     Disco, Recording, album_in_a_songs_words, excuses, is_karaoke_album, is_live_album, is_same_part, live_arrangement, names_take,
-    numbered_part_before_notes, row_takes,
+    numbered_part_before_notes, row_takes, says_a_part,
 };
 use super::rows::{Row, all_show_the_same, grouped, ids};
 use super::same::{
@@ -213,8 +213,7 @@ impl Judge<'_> {
     }
 
     pub(super) fn has_an_unexpected_part(&self, titles: &[String]) -> bool {
-        titles.iter().any(|title| numbered_part_before_notes(title).is_some())
-            && self.names.titles.iter().all(|title| numbered_part_before_notes(title).is_none())
+        titles.iter().any(|title| says_a_part(title)) && !self.names.titles.iter().any(|title| says_a_part(title))
     }
 
     /// Whether a row says it's a live, karaoke or other take, by a tag or by the album it's on, and nothing says the song is

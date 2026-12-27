@@ -3,11 +3,11 @@
 //! Not on Deezer, or under another code, it may still be on TIDAL, so none found is searched for there.
 
 use super::apple::{deezer_artist, deezer_length};
-use super::recordings::{is_titled_on, matches_on};
+use super::recordings::{album_of, is_named, is_titled_on, matches_on};
 use super::same::{as_long_first, is_as_long, matches, of_whole_credit, opening_first, whole_credit};
 use super::search::{Search, distinct, is_deezer_busy, or_gone};
 use super::songs::only;
-use super::stores::{link_to, those_on_deezer};
+use super::stores::{as_deezer_calls_it, link_to, those_on_deezer};
 use crate::Song;
 use crate::apis::tidal_track;
 use crate::json::Json;
@@ -182,6 +182,8 @@ async fn first_found<R, S: PartialEq>(
 
 /// Deezer's songs or albums by the link's name and artist.
 struct OnDeezer {
+    /// What's asked for, by the name Deezer has for its album.
+    song: Song,
     search: Vec<Value>,
     /// Those by all of the credit, with the evidence of those that open.
     named: Vec<Value>,
@@ -256,7 +258,7 @@ impl Search {
             of_whole_credit(copies, whole.as_deref(), song_artist)
         };
         let first = codes(&deezer.named);
-        let ask = |isrcs: &[String]| isrcs.iter().map(|isrc| self.copies_on_tidal(song, isrc.clone())).collect::<Vec<_>>();
+        let ask = |isrcs: &[String]| isrcs.iter().map(|isrc| self.copies_on_tidal(&deezer.song, isrc.clone())).collect::<Vec<_>>();
         let half = self.waits.search_ms / 2;
         let mut answers = self.copies_under(ask(&first), last_call, half).await;
         // TIDAL may have no copy as long as the link under the codes of those by all of the credit, and the song under another's,
@@ -328,17 +330,18 @@ impl Search {
             song.item == ItemType::Track
                 && found["explicit_lyrics"].as_bool().zip(song.explicit).is_some_and(|(said, wanted)| said != wanted)
         };
-        let is_it = |found: &Value| {
-            let (title, album, artist) = (found.text("title"), found["album"].text("title"), deezer_artist(found));
-            matches_on(song, &title, &album, &artist, deezer_length(found))
-                || parts.contains(&whole_artist(&artist)) && is_titled_on(song, &title, &album, &artist)
+        let offered: Vec<&Value> = search.iter().filter(|found| !is_other_edition(found)).collect();
+        let song = as_deezer_calls_it(song, offered.iter().copied()).into_owned();
+        let is_it = |found: &Song| {
+            let is_titled = || is_titled_on(&song, &found.title, album_of(found), &found.artist);
+            is_named(&song, found) || parts.contains(&whole_artist(&found.artist)) && is_titled()
         };
-        let found = those_on_deezer(song, search.iter().filter(|found| !is_other_edition(found)).collect(), is_it);
-        let whole = lead.or_else(|| whole_credit(song, found.iter().filter(|found| opens(found)).map(|found| deezer_artist(found))));
+        let found = those_on_deezer(&song, offered, is_it);
+        let whole = lead.or_else(|| whole_credit(&song, found.iter().filter(|found| opens(found)).map(|found| deezer_artist(found))));
         let named = opening_first(found.clone(), whole.as_deref(), |found| opens(found), |found| deezer_artist(found));
         let others = found.into_iter().filter(|found| !named.iter().any(|named| std::ptr::eq(*named, *found))).cloned().collect();
         let named = named.into_iter().cloned().collect();
-        Ok(OnDeezer { named, others, whole, search })
+        Ok(OnDeezer { song, named, others, whole, search })
     }
 
     /// The album by the link's own barcode, as a Deezer album's, which is the edition itself, with no search. Else, or when TIDAL

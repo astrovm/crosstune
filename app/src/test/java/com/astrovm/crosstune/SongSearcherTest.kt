@@ -153,6 +153,10 @@ class SongSearcherTest {
             ),
             found("Love Me Do")
         )
+        // Names of signs alone have no letters to tell them apart.
+        val signs = listOf("♪" to "Band", "★" to "Band", "♪" to "!!!", "♪" to "???")
+        respond(deezer(*(signs + signs.first()).toTypedArray()))
+        assertEquals(signs, found("Band").map { it.title to it.artist })
     }
 
     @Test

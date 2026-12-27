@@ -390,6 +390,22 @@ fn a_lookup_can_do_without_musicbrainz() {
     assert_eq!([0, 29_000, 2_000].map(looks), [true, false, true]);
 }
 
+/// Only MusicBrainz being busy leaves a search to open. Spotify's own page failing says nothing of whether it has the song.
+#[test]
+fn spotify_that_fails_is_told_over_musicbrainz_that_fails() {
+    for (status, came_to) in [(503, Match::Failed), (404, Match::Missing)] {
+        let web = Replay::answering(0, move |request| match &request.url {
+            url if url.contains("listenbrainz.org") => json(&json!([{"spotify_track_ids": ["one"]}])),
+            url if url.contains("open.spotify.com") => answer(status, "", &[]),
+            _ => json(&json!({"data": []})),
+        });
+        let directory = Knows { artist: Some(Err(Trouble::Refused(503))), album: Some(Ok(None)), linked: None };
+        let helped = Waits { help_ms: Some(3_000), ..Waits::default() };
+        let matcher = Matcher::new(web.clone(), Arc::new(NoOne), Arc::new(directory), "US").waiting(helped);
+        assert_eq!(web.run(matcher.lookup(Service::Spotify, &song("Song"), None, None)).found, came_to, "{status}");
+    }
+}
+
 /// What YouTube Music lists for a search: each row by its name and the line under it.
 fn youtube_list(kind: &str, rows: &[(&str, &str)], line: &dyn Fn(&str) -> String) -> Value {
     let column = |text: &str| json!({"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": text}]}}});
@@ -586,6 +602,52 @@ fn a_guests_name_makes_no_mix_the_songs_video() {
     ] {
         assert_eq!(is_opened(title, video), expected, "{title}: {video}");
     }
+}
+
+/// "(Part 2)" is of another recording, however the part is written and whatever tag comes after it.
+#[test]
+fn a_video_of_a_part_isnt_the_whole_song() {
+    for (title, video, expected) in [
+        ("Song", "Band - Song (Part 2)", false),
+        ("Song", "Band - Song (Pt. 2) (Official Video)", false),
+        ("Song", "Band - Song [Part II]", false),
+        ("Song", "Band - Song (Official Video)", true),
+        ("Song (Part 2)", "Band - Song (Part 2)", true),
+    ] {
+        let link = Song { length_ms: Some(240_000), ..song(title) };
+        assert_eq!(opened_on_youtube(&link, &[], &[(video, "Band")]).is_some(), expected, "{title}: {video}");
+    }
+}
+
+/// When the stores are down, a song may be found by its artist's name in their own script, and by nothing else of it.
+#[test]
+fn an_artists_name_in_two_scripts_makes_no_other_song_theirs() {
+    let opened = |link: &str, listed: &str| {
+        let row = |artist: &str| {
+            let column = |runs: Value| json!({"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": runs}}});
+            let credit = json!({"text": artist, "navigationEndpoint": {"browseEndpoint": {"browseId": "UCband"}}});
+            let about = json!([credit, {"text": " • "}, {"text": "Album"}, {"text": " • "}, {"text": "4:00"}]);
+            json!({"musicResponsiveListItemRenderer": {
+                "flexColumns": [column(json!([{"text": listed}])), column(about)],
+                "playlistItemData": {"videoId": "song"},
+            }})
+        };
+        let list =
+            |rows: &[Value]| json!({"contents": {"sectionListRenderer": {"contents": [{"musicShelfRenderer": {"contents": rows}}]}}});
+        let (english, japanese, none) = (list(&[row("Band")]), list(&[row("バンド")]), list(&[]));
+        let web = Replay::answering(0, move |request| {
+            let asked = request.json.as_deref().unwrap_or_default();
+            match &request.url {
+                url if !url.contains("music.youtube.com") => Err(Trouble::Network),
+                _ if asked.contains(youtube_music::VIDEOS) => json(&none),
+                _ => json(if asked.contains("\"hl\":\"ja\"") { &japanese } else { &english }),
+            }
+        });
+        let link = Song { length_ms: Some(240_000), ..Song::new(link, "バンド") };
+        matches!(web.run(matcher(&web).lookup(Service::YoutubeMusic, &link, None, None)).found, Match::Found { .. })
+    };
+    assert!(opened("Song", "Song") && opened("♪", "♪"));
+    assert!(!opened("Song", "Other") && !opened("♪", "★"));
 }
 
 /// Whoever asks may be on any thread, so what they're given to wait for must go between them.

@@ -15,6 +15,32 @@ pub const SUNG_IN: [&str; 16] = ["en", "es", "pt", "de", "fr", "it", "nl", "pl",
 const CHINESE: &str = "zh";
 const SIMPLIFIED: &str = "zh-CN";
 const TRADITIONAL: &str = "zh-TW";
+/// Whole tags from before a language was one part of them, by the language each says.
+const OLD_TAGS: [(&str, &str); 23] = [
+    ("art-lojban", "jbo"),
+    ("cel-gaulish", "xtg"),
+    ("i-ami", "ami"),
+    ("i-bnn", "bnn"),
+    ("i-default", "en"),
+    ("i-hak", "hak"),
+    ("i-klingon", "tlh"),
+    ("i-lux", "lb"),
+    ("i-mingo", "see"),
+    ("i-navajo", "nv"),
+    ("i-pwn", "pwn"),
+    ("i-tao", "tao"),
+    ("i-tay", "tay"),
+    ("i-tsu", "tsu"),
+    ("no-bok", "nb"),
+    ("no-nyn", "nn"),
+    ("sgn-be-fr", "sfb"),
+    ("sgn-be-nl", "vgt"),
+    ("sgn-ch-de", "sgg"),
+    ("zh-guoyu", "cmn"),
+    ("zh-hakka", "hak"),
+    ("zh-min", "nan"),
+    ("zh-xiang", "hsn"),
+];
 /// The code whoever translates songs, or hears them, all take: Indonesian's, Hebrew's and Yiddish's own where a system still says
 /// their old ones, and Norwegian's, whichever way it's written. An unknown language has none.
 const WRITTEN_AS: [(&str, &str); 5] = [("in", "id"), ("iw", "he"), ("ji", "yi"), ("nb", "no"), ("und", "")];
@@ -51,11 +77,12 @@ struct Tag {
 
 impl Tag {
     fn read(tag: &str) -> Self {
+        let tag = OLD_TAGS.iter().find(|(old, _)| old.eq_ignore_ascii_case(tag)).map_or(tag, |(_, language)| language);
         // What follows a single letter isn't where the language is spoken: "fr-u-ca-gregory" asks for a calendar.
         let mut parts = tag.split(['-', '_']).take_while(|part| part.len() > 1).peekable();
         let is = |part: &str, letters: usize| part.len() == letters && part.bytes().all(|letter| letter.is_ascii_alphabetic());
         let mut said = parts.next().unwrap_or_default();
-        // One of a family can be said after it: "zh-yue" is "yue", and "zh-min-nan" is "nan".
+        // One of a family can be said after it: "zh-yue" is "yue", and "zh-yue-Hant-HK" is too.
         while let Some(own) = parts.next_if(|part| is(part, 3)) {
             said = own;
         }

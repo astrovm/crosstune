@@ -93,7 +93,7 @@ private fun noteMask(text: String): BooleanArray? {
 private fun String.without(cut: BooleanArray, from: Int = 0) = filterIndexed { at, _ -> !cut[from + at] }
 
 /** [line] without its performance notes; the same when it has none. */
-private fun withoutPerformanceNotes(line: String): String = noteMask(line)?.let { line.without(it).trim() } ?: line
+internal fun withoutPerformanceNotes(line: String): String = noteMask(line)?.let { line.without(it).trim() } ?: line
 
 /**
  * [line] without its performance notes, the words timed one by one cut the same way, each keeping
@@ -858,7 +858,7 @@ internal class LyricsFinder(
         }
         // The very recording's own words come first, kept under an older cache version or not, and then those of the nearest to its
         // length of any as long, the newest of those as near, which another app may name otherwise.
-        val recording = RecordingKey.of(metadata)
+        val recording = RecordingKey.ofWords(metadata)
         val (key, kept) = candidates.lastOrNull { (key) -> key.substringAfter('\u0000') == recording }
             ?: candidates.asReversed().mapNotNull { entry -> gapToKept(metadata, entry.first, entry.second)?.let { it to entry } }.minByOrNull { it.first }?.second
             ?: candidates.lastOrNull() ?: return null
@@ -905,7 +905,7 @@ internal class LyricsFinder(
         metadata: MusicMetadata,
         versions: Iterable<Int> = keptVersions
     ): List<String> {
-        val name = "${SongNames.normalize(metadata.title)}\u0000${SongNames.normalize(metadata.artist)}"
+        val name = RecordingKey.nameOfWords(metadata)
         return versions.map { version -> "$version\u0000$name" }
     }
 
@@ -975,7 +975,7 @@ internal class LyricsFinder(
      * The song, whatever the case or spacing of its name. Words kept by versions that didn't ask
      * YouTube Music or check timings may be worse than what's there now, so they're asked for again.
      */
-    private fun cacheKey(metadata: MusicMetadata, version: Int = cacheVersion(metadata)) = "$version\u0000${RecordingKey.of(metadata)}"
+    private fun cacheKey(metadata: MusicMetadata, version: Int = cacheVersion(metadata)) = "$version\u0000${RecordingKey.ofWords(metadata)}"
 
     /**
      * [found] timed as a well-timed copy of the song on LRCLIB times the same words, which may be
@@ -1157,6 +1157,8 @@ internal class LyricsFinder(
         for (song in track.songs) {
             val found = verifiedWords(song, timeoutMs) { it.asLongAs(track.lengthMs) == true && it.timedFor(metadata.lengthMs) } ?: continue
             fallback = if (fallback == null) found else betterNamed(fallback, found)
+            // The time can run out while the other names are asked for.
+            lookup.keep(fallback)
             if (romanizedScript(fallback.words) == null && timing(fallback) >= WELL_TIMED) return fallback
         }
         return fallback

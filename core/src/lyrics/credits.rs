@@ -251,6 +251,8 @@ impl Finder {
                 Some(best) if !is_better_named(best, &found) => best,
                 best => best.insert(found),
             };
+            // The time can run out while the other names are asked for.
+            look.saw(best);
             if romanized_script(&best.words).is_none() && best.timing() >= Timing::Well {
                 return Some(best.clone());
             }

@@ -148,7 +148,7 @@ pub(super) fn is_by_the_artist(song: &Song, artist: &str, length: Option<u64>) -
 }
 
 pub(super) fn is_titled(song: &Song, name: &str, album: &str) -> bool {
-    same_version(&song.title, name, album) && (song.item != ItemType::Album || album_signs(&song.title) == album_signs(name))
+    same_version(&song.title, name, album) && (song.item != ItemType::Album || signs_alone(&song.title) == signs_alone(name))
 }
 
 /// Whether something found is what's asked for: the same name and at least one artist in common, so remixes, covers and
@@ -234,19 +234,20 @@ pub(super) fn is_credited_to_a_part(song: &Song, credit: &str, whole: Option<&st
 /// An album's name as two services' are compared. The signs in a name like "÷ (Deluxe)" stay: the edition alone would put it
 /// on "+ (Deluxe)" too.
 pub(crate) fn album_key(name: &str) -> String {
-    album_signs(name) + &normalize(name)
+    signs_alone(name) + &normalize(name)
 }
 
 /// The same, whatever way its disco note is written.
 pub(super) fn disco_album_key(name: &str) -> String {
-    album_signs(name) + &without_disco_note(name)
+    signs_alone(name) + &without_disco_note(name)
 }
 
 pub(super) fn is_same_album(one: &str, other: &str) -> bool {
     album_key(one) == album_key(other)
 }
 
-fn album_signs(name: &str) -> String {
+/// The signs of a name that has nothing else, and nothing for any other.
+pub(crate) fn signs_alone(name: &str) -> String {
     let title = bare_title(&narrow(name));
     if !normalize(&title).is_empty() {
         return String::new();

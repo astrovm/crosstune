@@ -1,6 +1,7 @@
 //! What songs' words were, kept as the Android app keeps them.
 
 use super::recording::{has_same_instrumental_album, initials_of_file, length_in, name_key, recording_key};
+use super::timed::fit_a_song;
 use super::{Finder, Found, Line, Lyrics, NETEASE, SAME_LENGTH_MS, TIMED_BY, Timing, Word, YOUTUBE_MUSIC};
 use crate::Song;
 use crate::json::{self, Json};
@@ -99,7 +100,7 @@ fn read(kept: &str) -> Option<(Found, bool)> {
         retry_timing: false,
         source,
     };
-    Some((found, kept["provisional"] == true))
+    fit_a_song(&found.words, &found.lines).then_some((found, kept["provisional"] == true))
 }
 
 impl Finder {

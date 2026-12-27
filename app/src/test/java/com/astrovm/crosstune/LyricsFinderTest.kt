@@ -394,6 +394,29 @@ class LyricsFinderTest {
         }
     }
 
+    /** Their letters alone, they'd all be one song with no name, by one band with none. */
+    @Test
+    fun offlineASongNamedBySignsLendsNothingToAnother() {
+        val file = File.createTempFile("lyrics", ".json")
+        try {
+            val cache = LookupCache(file, Dispatchers.Unconfined)
+            val finder = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = cache)
+            fake.handler = { throw IOException("offline") }
+            val note = MusicMetadata("♪", "Band", recordingId = "app:one", lengthMs = 200_000)
+            runBlocking {
+                cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.ofWords(note)}", """{"words":"Of the note","lines":[]}""")
+                for (same in listOf(note, note.copy(recordingId = "app:two"), note.copy(recordingId = null, lengthMs = null))) {
+                    assertEquals("$same", "Of the note", (finder.lyricsOf(same) as? Lyrics.Found)?.words)
+                }
+                for (other in listOf(note.copy(title = "★"), note.copy(title = "★", recordingId = null), note.copy(artist = "!!!"), note.copy(title = "Song"))) {
+                    assertEquals("$other", Lyrics.Unavailable, finder.lyricsOf(other))
+                }
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
     /** LRCLIB's and NetEase's words are there at once, and YouTube Music never says which video the song is. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun foundInTime(lrclib: String, netEase: String, song: MusicMetadata, busyTimes: Int = 0): Lyrics {
@@ -5766,6 +5789,40 @@ class LyricsFinderTest {
             if (it.host != "lrclib.net") null else if (it.queryParameter("artist_name") == "Lake Choir") copy("Lake Choir") else "[]"
         }
         assertEquals("First line of it", (lead as? Lyrics.Found)?.words)
+    }
+
+    /** A master whose song and singer only the stores tell apart: its words in full are found, and those of its other name are slow. */
+    @Test
+    fun aMastersWordsAreShownWhenTheTimeRunsOutForItsOtherNames() {
+        val song = MusicMetadata("Copper Carousel (2021 Master)", "銅色の回転木馬 (2021 Master)")
+        fun track(name: String, by: String) = """{"results":[{"trackName":"$name","artistName":"$by","trackId":71,"artistId":5,"trackTimeMillis":210000}]}"""
+        val look = foundWhenSomeNeverAnswer(song, 900, 900) { url ->
+            when {
+                url.host == "itunes.apple.com" && url.queryParameter("term") == song.title -> track(song.title, "Lake Choir")
+                url.host == "itunes.apple.com" && url.encodedPath == "/lookup" -> track(song.artist, "湖の合唱団")
+                url.host == "itunes.apple.com" -> """{"results":[]}"""
+                url.host != "lrclib.net" -> "{}"
+                url.queryParameter("artist_name") != "Lake Choir" -> "[]"
+                url.queryParameter("track_name") == "Copper Carousel" -> null
+                else -> "[${lasting(answer(song.title, "Lake Choir", "A silver pine"), 210.0)}]"
+            }
+        }
+        assertEquals("A silver pine", (look as? Lyrics.Found)?.words)
+    }
+
+    /** A note on how it's sung hides neither the words timed beside it nor another copy's. */
+    @Test
+    fun aNoteAloneDoesNotHideTheWords() {
+        val timed = "[00:01.00]First line\n[00:09.00]Second line"
+        for (copies in listOf(
+            listOf(answer("Song", "Band", "(x2)", synced = timed)),
+            listOf(answer("Song", "Band", "", synced = "[00:01.00](x2)"), answer("Song", "Band", "", synced = timed)),
+            listOf(answer("Song", "Band", "(x2)"), answer("Song", "Band", "", synced = timed)),
+        )) {
+            fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") copies.joinToString(",", "[", "]") else "{}") }
+            val look = found(song) as? Lyrics.Found
+            assertEquals("$copies", "First line\nSecond line" to 2, look?.words to look?.lines?.size)
+        }
     }
 
     @Test

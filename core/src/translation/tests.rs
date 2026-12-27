@@ -137,7 +137,7 @@ fn a_translation_no_song_has_is_a_failure() {
 /// Each row can be short enough and all of them fill the memory, or a file that then can't be read.
 #[test]
 fn more_than_a_songs_translation_isnt_kept() {
-    let long = "a".repeat(70 * 1024);
+    let long = "a".repeat(64 * 1024);
     let web = Replay::answering(0, move |request| {
         let rows: Value = asked(request).iter().map(|_| json!([long, "en"])).collect();
         answer(if request.url.starts_with(GOOGLE_URL) { 200 } else { 500 }, &rows.to_string(), &[])
@@ -147,10 +147,10 @@ fn more_than_a_songs_translation_isnt_kept() {
     let translator = Translator::new(web.clone(), Some(shelf.clone()));
     assert_eq!(web.run(translator.translate(&song, "es")), None);
     assert!(shelf.take().is_some_and(|kept| kept.len() < 5 * 1024 * 1024));
-    // What was kept for one song leaves as much room for the next, and is counted for its own.
-    assert_eq!(web.run(translator.translate(&song[..60], "es")).map(|lines| lines.len()), None);
-    assert_eq!(web.run(translator.translate(&song[..58], "es")).map(|lines| lines.len()), Some(58));
-    assert_eq!(web.run(translator.translate(&song[100..158], "es")).map(|lines| lines.len()), Some(58));
+    // Four megabytes are still one's. What was kept for one song leaves as much room for the next, and is counted for its own.
+    assert_eq!(web.run(translator.translate(&song[..65], "es")).map(|lines| lines.len()), None);
+    assert_eq!(web.run(translator.translate(&song[..64], "es")).map(|lines| lines.len()), Some(64));
+    assert_eq!(web.run(translator.translate(&song[100..164], "es")).map(|lines| lines.len()), Some(64));
 }
 
 #[test]
