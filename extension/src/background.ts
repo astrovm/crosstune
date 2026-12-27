@@ -22,14 +22,14 @@ let counter = 0;
  * also once the browser has stopped this page and started it again.
  */
 const sentKey = (tabId: number): string => `sent:${tabId}`;
-/** Two for a link at most. */
-const MAX_SENT = 20;
+/** Two for a page at most. */
+const MAX_SENT = 2 * 20;
 
 /**
  * A tab's navigation, and when it began. A short link only says what it's to by the page it came to, and that page can write its
- * address another way since. Whoever has to know that it came there is told.
+ * address another way since. Whoever has to know that it came there is told, and what its later addresses named is kept.
  */
-type Seen = { url: string; at: number; page?: string; now?: string; comes?: () => void };
+type Seen = { url: string; at: number; page?: string; now?: string; named: Item[]; comes?: () => void };
 
 /**
  * Each tab's last navigation. Firefox tells of a navigation to another site twice, once more as it moves it to that site's own
@@ -52,7 +52,7 @@ async function onNavigation(details: chrome.webNavigation.WebNavigationBaseCallb
   const { tabId, url } = details;
   const last = lastSeen.get(tabId);
   if (last !== undefined && last.url === url && details.timeStamp - last.at < SAME_NAVIGATION_MS) return;
-  const seen: Seen = { url, at: details.timeStamp };
+  const seen: Seen = { url, at: details.timeStamp, named: [] };
   lastSeen.set(tabId, seen);
   // Wherever a tab goes next, nothing still looked for its last link is for it.
   const mine = ++counter;
@@ -122,7 +122,8 @@ async function onMoved(tabId: number, url: string): Promise<void> {
     if (page === undefined || latest.get(tabId) !== mine) return;
     const link = linkOf(seen.page ?? seen.url) ?? linkOf(seen.url);
     if (link === undefined) seen.page = url;
-    else if (!isSame(link, page)) letGo(tabId);
+    else if ([link, ...seen.named].every((named) => isSame(named, page))) seen.named.push(page);
+    else letGo(tabId);
   } catch {
     // Without the core, no tab is sent anywhere.
   }

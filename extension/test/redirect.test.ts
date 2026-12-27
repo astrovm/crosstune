@@ -216,10 +216,17 @@ test("a link goes where the settings say, once, and never against whoever browse
     arrives({ ...elsewhere, url: page, tabId: 40 + at, transitionQualifiers: ["server_redirect"] });
     moves({ frameId: 0, tabId: 40 + at, url: then });
   }
+  // Its other address does say when the next is another album's.
+  const rewrites = [[OF_ALBUM, BROWSE, OF_ALBUM], [OF_ALBUM, `${OF_ALBUM}x`], [OF_ALBUM, `${BROWSE}b`]];
+  for (const [at, urls] of rewrites.entries()) {
+    opens("https://www.deezer.com/track/2", { tabId: 50 + at });
+    arrives({ ...elsewhere, url: BROWSE, tabId: 50 + at, transitionQualifiers: ["server_redirect"] });
+    for (const url of urls) moves({ frameId: 0, tabId: 50 + at, url });
+  }
   await goes();
   answer(Response.json({ ...track, id: 2 }));
-  await goes(...Array<string>(12).fill(FOUND));
-  assert.deepEqual([12, 15, 16, 22, 23, 24, 33, 34, 35, 37, 40, 41].map((tab) => tabs[tab]), Array(12).fill(FOUND));
+  await goes(...Array<string>(13).fill(FOUND));
+  assert.deepEqual([12, 15, 16, 22, 23, 24, 33, 34, 35, 37, 40, 41, 50].map((tab) => tabs[tab]), Array(13).fill(FOUND));
   // Only a tab that was sent away counts as such.
   assert.deepEqual(kept["sent:8"], [SONG]);
   // Going Back from there lands on the page a short link came to: Chrome names the address that wrote itself last, Firefox its first.
@@ -243,7 +250,7 @@ test("a link goes where the settings say, once, and never against whoever browse
   comes(LAST, 34, "forward_back");
   await goes();
   // Only so many are kept.
-  const links = Array.from({ length: 20 }, (_, at) => `${SONG}?at=${at}`);
+  const links = Array.from({ length: 40 }, (_, at) => `${SONG}?at=${at}`);
   for (const link of links) {
     opens(link, { tabId: 34 });
     await t.waitFor(() => assert.deepEqual(sent.splice(0), [FOUND]));
