@@ -58,7 +58,7 @@ fn youtube_music_words(page: &Value) -> Option<Found> {
         })
         .collect();
     let words = lines.iter().map(|(text, _)| text.as_str()).filter(|text| !text.is_empty()).collect::<Vec<&str>>().join("\n");
-    if words.is_empty() || !could_be_sung(&words) {
+    if !could_be_sung(&words) {
         return None;
     }
     let timed: Option<Vec<Line>> = lines.iter().map(|(text, start)| Some(Line::new((*start)?, text))).collect();

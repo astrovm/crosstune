@@ -331,8 +331,8 @@ pub(crate) fn write_link(link: &Link) -> Value {
     }))
 }
 
-/// What a thread of an iPhone's has, a quarter of what tests have: no lookup may need more.
-const PHONE_STACK: usize = 512 * 1024;
+/// What a thread of an iPhone's has, a quarter of what tests have: no lookup may need more. One whose coverage is counted does.
+const PHONE_STACK: usize = if cfg!(coverage) { 2048 } else { 512 } * 1024;
 
 /// Holds what comes of each scene to what came of it in the app: `play` says it.
 pub(crate) fn compare(name: &str, play: impl Fn(&Value, &Arc<Replay>) -> Value + Sync) -> std::io::Result<()> {

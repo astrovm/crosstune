@@ -12,7 +12,7 @@ use crate::names::{
 use crate::notes::{LIVE_WORDS, word_list, written_words};
 use crate::pattern::{Pattern, caseless};
 use crate::text::delimiters::{NORMALIZED, TAG_DASHES};
-use crate::text::{bracket_tags, filled, is_space, letter_at, letter_before, narrow, normalize, trim};
+use crate::text::{bracket_tags, is_space, letter_at, letter_before, narrow, normalize, trim};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::sync::{LazyLock, OnceLock};
@@ -52,7 +52,7 @@ impl Copy {
     pub(super) fn words(&self) -> Option<&str> {
         let read = || {
             let words = trim(&without_names_header(self.said["plainLyrics"].as_str()?)).to_string();
-            filled(words).filter(|words| could_be_sung(words))
+            Some(words).filter(|words| could_be_sung(words))
         };
         self.words.get_or_init(read).as_deref()
     }

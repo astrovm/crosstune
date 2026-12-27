@@ -354,6 +354,15 @@ class MatcherEditionsTest {
         assertEquals("studio00000", opened("Live Forever", live, studio))
     }
 
+    /** Nor does a queue, which takes a song named loosely when none is named the same. */
+    @Test
+    fun aLiveLinkInAQueueOpensNoStudioSongWithLiveInItsName() {
+        val link = MusicMetadata("Live Forever Tonight (Live)", "Artist", lengthMs = 240_000)
+        fun queued(name: String) = queue(link, listOf(row(name, "Artist • Album • 4:00", "song0000000")), "")
+        assertEquals("song0000000", queued("Tonight, Live Forever (Live)"))
+        assertNull(queued("Tonight, Live Forever"))
+    }
+
     /** The same of a video, whose title can have its band's name too. */
     @Test
     fun aLiveLinkOpensNoStudioVideoWithLiveInItsName() {

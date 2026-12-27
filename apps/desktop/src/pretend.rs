@@ -25,6 +25,8 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Pretend {
     /// Each with its status.
     answers: Mutex<Vec<(String, u16, String)>>,
+    /// Those given a single time, before any of the others.
+    once: Mutex<Vec<(String, String)>>,
     offline: Mutex<bool>,
     /// What it was asked for.
     asked: Mutex<Vec<String>>,
@@ -35,12 +37,17 @@ pub struct Pretend {
 impl Pretend {
     pub fn answering(clock: BackgroundExecutor, answers: &[(&str, &str)]) -> Self {
         let answers = answers.iter().map(|(at, answer)| (at.to_string(), 200, answer.to_string())).collect();
-        Self { answers: Mutex::new(answers), offline: Mutex::default(), asked: Mutex::default(), clock }
+        Self { answers: Mutex::new(answers), once: Mutex::default(), offline: Mutex::default(), asked: Mutex::default(), clock }
     }
 
     /// Answers this from now on, whatever it did before.
     pub fn answer(&self, at: &str, status: u16, body: &str) {
         lock(&self.answers).insert(0, (at.to_string(), status, body.to_string()));
+    }
+
+    /// Answers this the first time it's asked, and then what it did before.
+    pub fn answer_once(&self, at: &str, body: &str) {
+        lock(&self.once).push((at.to_string(), body.to_string()));
     }
 
     /// How often it was asked for an address with this in it.
@@ -59,6 +66,9 @@ impl Outside for Pretend {
         let answers = lock(&self.answers);
         let found = answers.iter().find(|(at, ..)| request.url.contains(at));
         let (status, body) = found.map_or((404, String::new()), |(_, status, answer)| (*status, answer.clone()));
+        let mut once = lock(&self.once);
+        let at = once.iter().position(|(at, _)| request.url.contains(at));
+        let (status, body) = at.map_or((status, body), |at| (200, once.remove(at).1));
         let answer = Answer { status, url: request.url, headers: Vec::new(), body };
         let is_offline = *lock(&self.offline);
         Box::pin(std::future::ready(if is_offline { Err(Trouble::Network) } else { Ok(answer) }))

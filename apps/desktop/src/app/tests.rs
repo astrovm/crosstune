@@ -976,22 +976,42 @@ fn a_length_said_better_gets_the_words_that_follow_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn words_shown_stay_until_nearer_ones_are_found(cx: &mut TestAppContext) {
     const LRCLIB: &str = "lrclib.net/api/search?track_name=Tune";
-    // What a second look finds, and what's shown after it: other words, and whether they follow the song.
-    for (name, second, shown) in
-        [("length-none", "[]".to_string(), ("Shorter", false)), ("length-other", copies(&[(None, "Another")]), ("Another", true))]
-    {
+    let plain = r#"[{"trackName":"Tune","artistName":"Singer","duration":199,"plainLyrics":"Plain\nNext\nLast"}]"#.to_string();
+    // The length said later, what a second look finds, and what's shown after it: which words, and whether they follow the song.
+    for (name, ms, second, shown) in [
+        ("length-none", 202_000, "[]".to_string(), ("Shorter", false)),
+        ("length-other", 202_000, copies(&[(None, "Another")]), ("Another", true)),
+        ("length-near", 199_000, copies(&[(Some(199), "Nearer")]), ("Nearer", true)),
+        // Words that follow the song are worth more than nearer ones that can't.
+        ("length-plain", 199_000, plain, ("Shorter", true)),
+    ] {
         let app = App::open(name, "", cx);
         app.web.answer(LRCLIB, 200, &copies(&[(Some(197), "Shorter")]));
         app.desk.plays(vec![session(false)]);
         app.look(cx);
         assert_eq!(app.lit(cx), Some(0), "{name}");
         app.web.answer(LRCLIB, 200, &second);
-        app.desk.plays(vec![Session { duration_ms: Some(202_000), ..session(false) }]);
+        app.desk.plays(vec![Session { duration_ms: Some(ms), ..session(false) }]);
         app.look(cx);
         assert_eq!(app.line(0, cx).map(|(line, _)| line).as_deref(), Some(shown.0), "{name}");
         // Those of a shorter recording can't follow this one, so they're only read.
         assert_eq!(app.lit(cx).is_some(), shown.1, "{name}");
+        // Nor can they once the player stops saying how long it is.
+        app.desk.plays(vec![Session { duration_ms: None, ..session(false) }]);
+        app.look(cx);
+        assert_eq!(app.lit(cx).is_some(), shown.1, "{name}");
     }
+}
+
+#[gpui_kit::test]
+fn words_found_without_times_are_timed_by_a_later_copy(cx: &mut TestAppContext) {
+    const LRCLIB: &str = "lrclib.net/api/search?track_name=Tune";
+    let app = App::open("timed-later", "", cx);
+    app.web.answer(LRCLIB, 200, &copies(&[(Some(200), "First")]));
+    app.web.answer_once(LRCLIB, r#"[{"trackName":"Tune","artistName":"Singer","duration":200,"plainLyrics":"First\nNext\nLast"}]"#);
+    app.desk.plays(vec![session(false)]);
+    app.look(cx);
+    assert_eq!((app.line(0, cx).map(|(line, _)| line).as_deref(), app.lit(cx)), (Some("First"), Some(0)));
 }
 
 #[gpui_kit::test]

@@ -1800,7 +1800,7 @@ internal class LyricsFinder(
     private fun wordsAmongCopies(named: List<Answer>, lengthMs: Long?): Lyrics? {
         val songs = lengthMs?.let { length -> named.sortedBy { copy -> copy.lengthMs()?.let { abs(it - length).takeIf { gap -> gap <= SAME_LENGTH_MS } } ?: Long.MAX_VALUE } } ?: named
         val timed = songs.filter { it.synced().isNotEmpty() }
-        val song = timed.firstOrNull { it.canFollow(lengthMs) } ?: timed.firstOrNull() ?: songs.firstOrNull { it.plain() != null } ?: songs.firstOrNull() ?: return null
+        val song = lengthMs?.let { length -> timed.firstOrNull { it.canFollow(length) } } ?: timed.firstOrNull() ?: songs.firstOrNull { it.plain() != null } ?: songs.firstOrNull() ?: return null
         val lines = song.synced()
         // Timed words are the words too, once their timings are taken off.
         val words = song.plain() ?: lines.joinToString("\n") { it.text }.trim().ifEmpty { return Lyrics.Instrumental.takeIf { named.any(Answer::instrumental) } }
@@ -2038,7 +2038,7 @@ internal class LyricsFinder(
         if (content?.contains(LETRAS_INSTRUMENTAL) == true) return Lyrics.Instrumental
         val words = content
             ?.replace(letrasStanza, "\n\n")?.replace(letrasBreak, "\n")?.let(::withoutTags)
-            ?.let { ChordFinder.unescape(it).trim() }?.takeIf { it.isNotEmpty() && SyncedLyrics.couldBeSung(it) }
+            ?.let { ChordFinder.unescape(it).trim() }?.takeIf(SyncedLyrics::couldBeSung)
         return words?.let { Lyrics.Found(it, source = LETRAS) } ?: Lyrics.None
     }
 
@@ -2099,7 +2099,7 @@ internal class LyricsFinder(
         val opening = lines.firstOrNull()?.takeIf { it.startsWith(title) && " Lyrics" in it }
         val words = lines.drop(if (opening != null) 1 else 0).filterNot { geniusTag.matches(it) }
             .joinToString("\n").replace(blankLines, "\n\n").trim()
-        return words.takeIf { it.isNotEmpty() && SyncedLyrics.couldBeSung(it) }
+        return words.takeIf(SyncedLyrics::couldBeSung)
     }
 
     /** A page that only answers a request that looks like a browser's. */
@@ -2122,7 +2122,7 @@ internal class LyricsFinder(
         val all = data.objects()
         val texts = all.map { line -> line.nonBlankString("lyricLine").orEmpty().trim().takeUnless { it == "♪" }.orEmpty() }
         val words = texts.filter { it.isNotEmpty() }.joinToString("\n")
-        if (words.isEmpty() || !SyncedLyrics.couldBeSung(words)) return null
+        if (!SyncedLyrics.couldBeSung(words)) return null
         val starts = all.mapNotNull { it.optJSONObject("cueRange")?.optString("startTimeMilliseconds").orEmpty().let(SyncedLyrics::millis) }
         if (starts.size < all.size) return Lyrics.Found(words, source = YOUTUBE_MUSIC)
         return Lyrics.Found(words, SyncedLyrics.withPauses(texts.zip(starts) { text, start -> LyricLine(start, text) }.sortedBy { it.timeMs }), source = YOUTUBE_MUSIC)
@@ -2342,7 +2342,7 @@ internal class LyricsFinder(
          * so more than a song could have are none.
          */
         private val plainWords by lazy {
-            (json.opt("plainLyrics") as? String)?.let(::withoutNamesHeader)?.trim()?.takeIf { it.isNotEmpty() && SyncedLyrics.couldBeSung(it) }
+            (json.opt("plainLyrics") as? String)?.let(::withoutNamesHeader)?.trim()?.takeIf(SyncedLyrics::couldBeSung)
         }
 
         fun plain(): String? = plainWords
@@ -2365,11 +2365,9 @@ internal class LyricsFinder(
          * Its lines are timed for a recording as long as [playingMs]: words timed past its end are another's, whether LRCLIB says how
          * long that one is or not.
          */
-        fun canFollow(playingMs: Long?): Boolean {
-            playingMs ?: return true
+        fun canFollow(playingMs: Long): Boolean =
             // The last line is sung: a pause no line follows isn't kept.
-            return synced().last().timeMs <= playingMs + SAME_LENGTH_MS && lengthMs().let { it == null || abs(it - playingMs) <= SAME_LENGTH_MS }
-        }
+            synced().last().timeMs <= playingMs + SAME_LENGTH_MS && lengthMs().let { it == null || abs(it - playingMs) <= SAME_LENGTH_MS }
 
         /**
          * The very song asked about, name for name. A title compared without its edition tag would
