@@ -619,6 +619,62 @@ fn a_look_says_whose_words_they_are() {
         assert_eq!(words("lrclib", timed).is_timed_for(playing), is, "{timed:?} {playing:?}");
     }
     assert!(Line::new(5, "Sung").is_timed() && !Line::new(Line::UNMATCHED, "Sung").is_timed());
+    // Sung past the recording's end, they're another's, however long theirs is.
+    for (lines, playing, is) in [
+        (vec![Line::new(203_000, "Sung")], Some(200_000), true),
+        (vec![Line::new(203_001, "Sung")], Some(200_000), false),
+        (vec![Line::new(203_001, "Sung")], None, true),
+        (vec![Line::new(1_000, "Sung"), Line::new(203_001, " "), Line::new(Line::UNMATCHED, "Sung")], Some(200_000), true),
+        (vec![Line::new(203_001, "Sung"), Line::new(204_000, "")], Some(200_000), false),
+        (vec![Line::new(i64::MAX, "Sung")], Some(u64::MAX), true),
+        (vec![], Some(0), true),
+    ] {
+        let timed = Found { lines: lines.clone(), ..Found::default() };
+        assert_eq!(timed.is_timed_for(playing), is, "{lines:?} {playing:?}");
+        assert_eq!(Found { length_ms: playing, ..timed }.is_timed_for(playing), is, "{lines:?} {playing:?}");
+    }
+}
+
+#[test]
+fn words_sung_past_the_recordings_end_give_way_to_ones_that_fit() {
+    let on_lrclib =
+        json!([{"trackName": "Song", "artistName": "Band", "syncedLyrics": "[00:30.00]First of the whole\n[04:00.00]Last of the whole"}]);
+    let on_netease = json!({"id": 1, "name": "Song", "duration": 200_000, "artists": [{"name": "Band"}], "album": {"name": "Album"}});
+    let web = web_with([
+        ("lrclib", on_lrclib),
+        ("music.163.com/api/search", json!({"result": {"songs": [on_netease]}})),
+        ("music.163.com/api/song/lyric id=1&", json!({"lrc": {"lyric": "[00:30.00]First of this one\n[03:00.00]Last of this one"}})),
+    ]);
+    let first = |length_ms: Option<u64>| {
+        let looked = web.run(finder(&web).lyrics_of(&Song { length_ms, ..song() }));
+        words(&looked).map(|words| words.lines().next().unwrap_or_default().to_string())
+    };
+    assert_eq!(first(Some(200_000)).as_deref(), Some("First of this one"));
+    assert_eq!(first(Some(260_000)).as_deref(), Some("First of the whole"));
+    assert_eq!(first(None).as_deref(), Some("First of the whole"));
+}
+
+#[test]
+fn a_note_on_how_its_sung_is_no_words() {
+    for (plain, timed) in [("(x2)", ""), ("♪", ""), ("♪♪\n♫ Music ♫", ""), ("", "[00:01.00]♪\n[00:09.00]♫"), ("", "[00:01.00](x2)")]
+    {
+        let web = Replay::answering(0, move |request| nowhere_else(request, || copy(plain, timed)));
+        assert_eq!(web.run(finder(&web).lyrics_of(&song())), Lyrics::None, "{plain} {timed}");
+    }
+    let web = Replay::answering(0, |request| nowhere_else(request, || copy("La la (x2)", "")));
+    assert!(words(&web.run(finder(&web).lyrics_of(&song()))).is_some());
+}
+
+#[test]
+fn no_more_copies_are_read_than_a_song_could_have() {
+    let sung = |others: usize| {
+        let copy = |title: &str| json!({"trackName": title, "artistName": "Band", "duration": 200, "plainLyrics": "First line of it"});
+        let mut copies = vec![copy("Another"); others];
+        copies.push(copy("Song"));
+        let web = web_with([("lrclib", json!(copies))]);
+        web.run(finder(&web).lyrics_of(&song()))
+    };
+    assert_eq!((words(&sung(49)), sung(50)), (Some("First line of it"), Lyrics::None));
 }
 
 #[test]
@@ -729,16 +785,28 @@ fn well_timed_words_give_way_only_far_from_what_two_copies_agree_on() {
         let lines = timed(late).into_iter().map(|line| format!("[00:{:02}.{:02}]{}", line.ms / 1_000, line.ms % 1_000 / 10, line.text));
         lines.collect::<Vec<String>>().join("\n")
     };
-    let copy = |late: i64| json!({"trackName": "Kite", "artistName": "Lake Choir", "duration": 200, "syncedLyrics": sheet(late)});
-    let song = Song { length_ms: Some(200_000), ..Song::new("Kite (Live)", "Lake Choir") };
-    let starts = |late: i64| {
-        let web = web_with([("lrclib track_name=Kite& artist_name=Lake%20Choir", json!([copy(late), copy(late + 1_000)]))]);
-        let found = Found { words: LINES.join("\n"), lines: timed(0), length_ms: Some(200_000), ..Found::from(LRCLIB) };
-        let better = web.run(finder(&web).timed_better(&song, found));
+    let song = Song::new("Kite (Live)", "Lake Choir");
+    let starts = |late: i64, song: &Song, copies_seconds: f64| {
+        let copy =
+            |late: i64| json!({"trackName": "Kite", "artistName": "Lake Choir", "duration": copies_seconds, "syncedLyrics": sheet(late)});
+        let in_store = json!({"trackId": 7, "trackName": "Kite (Live)", "artistName": "Lake Choir", "trackTimeMillis": 200_000});
+        let web = web_with([
+            ("lrclib track_name=Kite& artist_name=Lake%20Choir", json!([copy(late), copy(late + 1_000)])),
+            ("itunes.apple.com/search", json!({"results": [in_store]})),
+        ]);
+        let found = Found { words: LINES.join("\n"), lines: timed(0), ..Found::from(LRCLIB) };
+        let better = web.run(finder(&web).timed_better(song, found));
         better.lines.first().map(|line| line.ms)
     };
-    assert_eq!(starts(5_000), Some(10_000));
-    assert_eq!(starts(5_010), Some(15_010));
+    let long = |length_ms: u64| Song { length_ms: Some(length_ms), ..song.clone() };
+    assert_eq!(starts(5_000, &long(200_000), 200.0), Some(10_000));
+    assert_eq!(starts(5_010, &long(200_000), 200.0), Some(15_010));
+    // Copies of a take as long, by the song's own length, or what's heard of it, or else a store's.
+    for (song, at) in [(long(260_000), 260.0), (Song { heard_length_ms: Some(260_000), ..song.clone() }, 260.0), (song.clone(), 200.0)] {
+        for (seconds, start) in [(at - 15.001, 10_000), (at - 15.0, 15_010), (at + 15.0, 15_010), (at + 15.001, 10_000)] {
+            assert_eq!(starts(5_010, &song, seconds), Some(start), "{seconds} {song:?}");
+        }
+    }
 }
 
 #[test]

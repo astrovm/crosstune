@@ -18,6 +18,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertNull
@@ -4623,6 +4624,76 @@ class LyricsFinderTest {
         // Without a length for the first copy there's no reason to rule it out.
         remixTimedEarly(unmeasured, copies[1], storeSeconds = 324.001)
         assertEquals(found, found(remix))
+        // The song's own length, or what's heard of it, says it before a store does.
+        for (song in listOf(remix.copy(lengthMs = 324_000), remix.copy(heardLengthMs = 324_000))) {
+            remixTimedEarly(*copies, storeSeconds = 324.001)
+            assertEquals("$song", found.lines, (found(song) as Lyrics.Found).lines)
+        }
+        for (song in listOf(remix.copy(lengthMs = 324_001), remix.copy(heardLengthMs = 324_001))) {
+            remixTimedEarly(*copies, storeSeconds = 324.0)
+            assertEquals("$song", SyncedLyrics.parse(early), (found(song) as Lyrics.Found).lines)
+        }
+    }
+
+    @Test
+    fun wordsSungPastTheRecordingsEndAreAnothers() {
+        for ((lines, playing, timed) in listOf(
+            Triple(listOf(LyricLine(203_000, "Sung")), 200_000L, true),
+            Triple(listOf(LyricLine(203_001, "Sung")), 200_000L, false),
+            Triple(listOf(LyricLine(203_001, "Sung")), null, true),
+            Triple(listOf(LyricLine(1_000, "Sung"), LyricLine(203_001, " "), LyricLine(LyricLine.UNMATCHED_CUE, "Sung")), 200_000L, true),
+            Triple(listOf(LyricLine(203_001, "Sung"), LyricLine(204_000, "")), 200_000L, false),
+            Triple(emptyList(), 0L, true)
+        )) {
+            for (length in listOf(null, playing)) assertEquals("$lines $playing", timed, Lyrics.Found("Sung", lines, length).timedFor(playing))
+        }
+        // LRCLIB's, of no length it says, give way to ones as long as what plays.
+        fun first(lengthMs: Long?): String? {
+            fake.handler = { request ->
+                val url = request.url
+                FakeSpotify.html(request, when {
+                    url.host == "lrclib.net" -> "[${answer("Song", "Band", "", synced = "[00:30.00]First of the whole\n[04:00.00]Last of the whole")}]"
+                    url.encodedPath == "/api/search/get" -> """{"result":{"songs":[{"id":1,"name":"Song","artists":[{"name":"Band"}],"duration":200000}]}}"""
+                    url.encodedPath == "/api/song/lyric" -> """{"lrc":{"lyric":${quote("[00:30.00]First of this one\n[03:00.00]Last of this one")}}}"""
+                    else -> """{"results":[]}"""
+                })
+            }
+            return words(song.copy(lengthMs = lengthMs))?.lines()?.first()
+        }
+        assertEquals("First of this one", first(200_000))
+        assertEquals("First of the whole", first(260_000))
+        assertEquals("First of the whole", first(null))
+    }
+
+    @Test
+    fun aNoteOnHowItsSungIsNoWords() {
+        for ((plain, timed) in listOf("(x2)" to "", "♪" to "", "♪♪\n♫ Music ♫" to "", "" to "[00:01.00]♪\n[00:09.00]♫", "" to "[00:01.00](x2)")) {
+            everywhere("[${answer("Song", "Band", plain, synced = timed)}]", null)
+            assertEquals("$plain $timed", Lyrics.None, found(song))
+        }
+        everywhere("[${answer("Song", "Band", "La la (x2)")}]", null)
+        assertNotNull(words(song))
+    }
+
+    @Test
+    fun noMoreCopiesAreReadThanASongCouldHave() {
+        fun after(others: Int): Lyrics {
+            everywhere((List(others) { answer("Another", "Band", "First line of it") } + answer("Song", "Band", "First line of it")).joinToString(",", "[", "]"), null)
+            return found(song)
+        }
+        assertEquals("First line of it", (after(49) as? Lyrics.Found)?.words)
+        assertEquals(Lyrics.None, after(50))
+    }
+
+    @Test
+    fun aSongNamedBySignsAloneIsTheOneOfThoseSigns() {
+        for (artist in listOf("Lake Choir", "Lake Choir, Second")) {
+            val song = MusicMetadata("♪", artist)
+            for ((title, found) in listOf("♪" to true, "★" to false, "♪♪" to false)) {
+                everywhere("[${answer(title, artist, "First line of it")}]", null)
+                assertEquals("$title by $artist", "First line of it".takeIf { found }, words(song))
+            }
+        }
     }
 
     @Test

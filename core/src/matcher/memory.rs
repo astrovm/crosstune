@@ -5,7 +5,7 @@ use super::recordings::{asks_for_disco, is_on_a_studio_album, takes_by_its_album
 use super::same::{album_key, disco_album_key, link_length};
 use super::{checks_apple_album, is_youtube, match_version};
 use crate::Song;
-use crate::json::Json;
+use crate::json::{self, Json};
 use crate::kept::{Answers, DAY_MS, Shelf};
 use crate::links::Link;
 use crate::services::{ItemType, Service};
@@ -83,7 +83,7 @@ impl Saved {
         if !kept.starts_with('{') {
             return Some(Self { url: Some(kept.to_string()), retry: None });
         }
-        let kept: Value = serde_json::from_str(kept).ok()?;
+        let kept = json::read(kept)?;
         let held_at_ms = kept.whole("heldAtMs").and_then(|at| u64::try_from(at).ok());
         Some(Self { url: kept["url"].as_str().filter(|url| !url.is_empty()).map(str::to_string), retry: Some(Retry { held_at_ms }) })
     }

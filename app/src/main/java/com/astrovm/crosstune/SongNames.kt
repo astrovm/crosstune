@@ -577,15 +577,15 @@ internal object SongNames {
     private class SaidTogether(private val narrow: String, private val starts: List<Int>, private val ends: List<Int>) {
         private val said = StringBuilder()
         // Where in it each name's letters start, and where they end.
-        private val from = IntArray(starts.size)
-        private val to = MutableList(starts.size) { 0 }
+        private val from = mutableListOf<Int>()
+        private val to = mutableListOf<Int>()
 
         init {
-            for (at in starts.indices) {
-                from[at] = said.length
+            for ((at, next) in (starts.drop(1) + narrow.length).withIndex()) {
+                from += said.length
                 said.append(normalize(narrow.substring(starts[at], ends[at])))
-                to[at] = said.length
-                said.append(normalize(narrow.substring(ends[at], starts.getOrElse(at + 1) { ends[at] })))
+                to += said.length
+                said.append(normalize(narrow.substring(ends[at], next)))
             }
         }
 
@@ -678,7 +678,7 @@ internal object SongNames {
      * [one] and [other] read as one name. A name of marks only, as "♪♪♪", has no letters for [normalize] to keep, so it's
      * the same only as those marks: "♪" and "★" are other songs, and so are "÷ (Deluxe)" and "+ (Deluxe)", with a note after.
      */
-    private fun sameName(one: String, other: String): Boolean {
+    fun sameName(one: String, other: String): Boolean {
         if (normalize(one) != normalize(other)) return false
         val names = listOf(bareTitle(one), bareTitle(other))
         return names.any { normalize(it).isNotEmpty() } || marks(names[0]) == marks(names[1])

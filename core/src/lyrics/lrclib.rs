@@ -10,6 +10,8 @@ use crate::text::trim;
 use crate::web::asking;
 use crate::web_access::{Request, Trouble, within};
 
+/// More copies of a song than LRCLIB ever answers with, which is 20: each is lined up with the words it may time.
+const MOST_COPIES: usize = 50;
 const SEARCH_URL: &str = "https://lrclib.net/api/search";
 /// How long all the tries together have, so the other places still get their turn.
 const TOTAL_MS: u64 = 12_000;
@@ -100,7 +102,7 @@ impl Finder {
     /// itself, so the difference between "none" and "wouldn't answer" rests on it.
     async fn copies_at(&self, asked: &[(&str, &str)]) -> Result<Option<Vec<Copy>>, Trouble> {
         let found = self.answer(Request::get(asking(SEARCH_URL, asked))).await?;
-        Ok(found.as_array().map(|copies| as_many_as_fit(copies.iter().filter_map(Copy::of), Copy::most_bytes)))
+        Ok(found.as_array().map(|copies| as_many_as_fit(copies.iter().filter_map(Copy::of).take(MOST_COPIES), Copy::most_bytes)))
     }
 
     /// What it has by a song's names.

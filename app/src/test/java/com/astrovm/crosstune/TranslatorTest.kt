@@ -107,6 +107,10 @@ class TranslatorTest {
         googleTranslates { row }
         assertEquals(List(256) { row }, translate(List(256) { "Night $it" }))
         assertNull(translate(List(1_000) { "Star $it" }))
+        // Google's rows past them aren't read, so the last is asked for again.
+        val asked = googleAsked().size
+        assertEquals(listOf(row), translate(listOf("Star 999")))
+        assertEquals(asked + 1, googleAsked().size)
         // Those kept are counted too.
         assertNull(translate(List(257) { if (it < 256) "Night $it" else "Sky" }))
         assertTrue("${cacheFile.length()}", cacheFile.length() < 9 * 1024 * 1024)

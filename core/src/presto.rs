@@ -3,6 +3,7 @@
 //! song with who wrote it, "Davis, M: So What", which no other service writes.
 
 use crate::Song;
+use crate::apis::MAX_TRACKS;
 use crate::json::Json;
 use crate::names::same;
 use crate::pages::clock_ms;
@@ -20,6 +21,8 @@ pub(crate) const API: &str = "https://ajax-www.prestomusic.com/api/app/6";
 /// Names alone, as a title starts with who wrote it: "Davis, M", not "Symphony No. 5".
 static NAMES: LazyLock<Pattern> = LazyLock::new(|| pattern(r"^[\p{L}'’. &,-]+$"));
 static CREDIT_SEPARATORS: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[^\p{L}\p{N}\p{M}]+"));
+/// More musicians than any piece names.
+const MOST_MUSICIANS: usize = 100;
 /// What a surname starts with, capitalized as often as not.
 const PARTICLES: [&str; 14] = ["van", "von", "der", "den", "de", "di", "da", "del", "della", "du", "la", "le", "ter", "ten"];
 
@@ -193,7 +196,9 @@ pub(crate) fn album(answer: &Value) -> Option<Song> {
 /// theirs, as on the album, though Presto lists a piece's musicians in another order and may spell them another way.
 pub(crate) fn tracks(answer: &Value, album: &Song) -> Vec<Song> {
     let songs = answer["payload"].objects("works").flat_map(|work| {
-        let named = work.objects("artistData").filter_map(|artist| artist.filled("artistName")).map(|name| trim(name).to_string());
+        // Each song's title is read against them all.
+        let credited = work.objects("artistData").take(MOST_MUSICIANS);
+        let named = credited.filter_map(|artist| artist.filled("artistName")).map(|name| trim(name).to_string());
         let mut musicians: Vec<String> = named.collect();
         musicians.sort_by_key(|name| Reverse(same(name, &album.artist)));
         work.objects("tracks").filter_map(move |track| {
@@ -202,5 +207,5 @@ pub(crate) fn tracks(answer: &Value, album: &Song) -> Vec<Song> {
             Some(Song { artwork: album.artwork.clone(), length_ms, ..song(title, &musicians, work.filled("composerName")) })
         })
     });
-    list_of(songs)
+    list_of(songs.take(MAX_TRACKS))
 }

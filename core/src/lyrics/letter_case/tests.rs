@@ -150,6 +150,7 @@ fn a_dotless_i_is_written_where_it_has_its_own_letter() {
         ("İIII", false),
         ("I SING IN İSTANBUL", false),
         ("WITH YOU", false),
+        ("you", false),
     ] {
         assert_eq!(has_dotless_i(words), has, "{words}");
     }

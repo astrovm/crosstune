@@ -23,8 +23,12 @@ pub(crate) fn path(url: &Url) -> String {
 
 /// The parts of an address's path that say anything, decoded.
 pub(crate) fn segments(url: &Url) -> Vec<String> {
-    let parts = url.path_segments().into_iter().flatten().filter(|part| !part.is_empty());
-    parts.map(|part| percent_decode_str(part).decode_utf8_lossy().into_owned()).collect()
+    every_segment(url).filter(|part| !part.is_empty()).collect()
+}
+
+/// The same with the empty ones, as after each "/" of "//song".
+pub(crate) fn every_segment(url: &Url) -> impl Iterator<Item = String> {
+    url.path_segments().into_iter().flatten().map(|part| percent_decode_str(part).decode_utf8_lossy().into_owned())
 }
 
 /// The first value a query has for `name`. One named with no "=" has none.

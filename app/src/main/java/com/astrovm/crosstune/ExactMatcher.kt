@@ -2797,7 +2797,7 @@ internal class ExactMatcher(
         if (recording.onAlbum.any { it != Takes.Take.LIVE }) return null
         return playable(items).singleOrNull {
             keepsRerecording(recording, it.name, it.album) && sameRecordingLength(it.lengthMs, link) &&
-                sameArtist(metadata, it.details.first()) && SongNames.same(metadata.title, SongNames.bareTitle(it.name)) &&
+                byTheArtist(metadata, it.details.first(), it.lengthMs) && SongNames.same(metadata.title, SongNames.bareTitle(it.name)) &&
                 takeSaysLive(it.name) == true && liveAlbum(it.album, it.name, it.details.first())
         }
     }
@@ -2962,8 +2962,9 @@ internal class ExactMatcher(
     /**
      * Whether a name or its album says the takes the link's album does, when only that says some, and its album no more: not
      * "Hits (Acoustic) (Instrumental)" for "Hits (Acoustic)", nor the other way, though a concert is live and acoustic alike. A
-     * name that says one itself may be on an album of others, as "Song (Live)" on "Song (Remix)" is. When the link's says none,
-     * "Hits", theirs says no other recording, as "Hits (Live)" does: remixes come with their original, and covers are the artist's own.
+     * name that says one itself may be on an album of remixes or covers, as "Song (Live)" on "Song (Remix)" is. When the link's says
+     * none, "Hits", theirs says no other recording, as "Hits (Live)" does: remixes come with their original, and covers are the
+     * artist's own.
      */
     private fun isTheAlbumsTake(wanted: RequestedRecording, name: String, album: String, artist: String): Boolean {
         val theirs = allTakesOf(album, name, artist)
@@ -2972,7 +2973,7 @@ internal class ExactMatcher(
         val (concert, others) = wanted.onAlbum.partition { it in OF_A_CONCERT }
         val more = theirs - wanted.onAlbum - if (concert.isEmpty()) emptySet() else OF_A_CONCERT
         return (concert.isEmpty() || concert.any(::isSaid)) && others.all(::isSaid) &&
-            (saysATake(name) || Takes.looseTakes(name).containsAll(more))
+            Takes.looseTakes(name).containsAll(if (saysATake(name)) more - WITH_ORIGINALS else more)
     }
 
     /** The takes only [link]'s album says its song is, so a store may name another recording by the same name. */
@@ -3411,11 +3412,13 @@ internal class ExactMatcher(
     )
 
     /**
-     * [takesOf], and live too when a tag says so beside another take, as "Hits (Live) (Instrumental)" does. Elsewhere a live remix
-     * is a remix, so a store's album of them excuses no live row.
+     * [takesOf], and live too when a tag or the name before it says so beside another take, as "Hits (Live) (Instrumental)" and
+     * "Live at Wembley (Instrumental)" do. Elsewhere a live remix is a remix, so a store's album of them excuses no live row.
      */
-    private fun allTakesOf(album: String, title: String, artist: String): Set<Takes.Take> =
-        takesOf(album, title, artist) + Takes.takesInTags(album, includeUnclearLive = false).filter { it == Takes.Take.LIVE }
+    private fun allTakesOf(album: String, title: String, artist: String): Set<Takes.Take> {
+        val live = Takes.Take.LIVE in Takes.takesInTags(album, includeUnclearLive = false) || liveAlbum(SongNames.bareTitle(album), title, artist)
+        return if (live) takesOf(album, title, artist) + Takes.Take.LIVE else takesOf(album, title, artist)
+    }
 
     private fun primaryEdition(metadata: MusicMetadata, found: AppleSong?): LinkedEdition? {
         val song = found?.song ?: return null

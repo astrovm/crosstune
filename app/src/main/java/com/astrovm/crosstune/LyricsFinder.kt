@@ -270,6 +270,8 @@ private fun isHeading(line: String, song: MusicMetadata): Boolean {
     return rest.codePoints().allMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }
 }
 
+private val smallLatin = ('a'..'z').toSet()
+
 /**
  * [line] without what brackets after one of [names] in another script say in Latin letters: the same name in them, as "周杰伦 (Jay
  * Chou)".
@@ -279,7 +281,7 @@ private fun withoutLatinNames(line: String, names: Set<String>): String {
     val parts = SongNames.narrowName(line).split('(')
     return parts.first() + parts.zipWithNext { before, part ->
         val said = part.substringBefore(')')
-        val sameName = nameKey(said).all { it in 'a'..'z' } && others.any { nameKey(before).endsWith(it) }
+        val sameName = nameKey(said).all(smallLatin::contains) && others.any { nameKey(before).endsWith(it) }
         " " + if (sameName) part.drop(said.length) else part
     }.joinToString("")
 }
@@ -654,8 +656,9 @@ internal class LyricsFinder(
             /** The alternate timed sheet couldn't be checked, so the plain words aren't final. */
             val retryTiming: Boolean = false
         ) : Lyrics {
-            /** Whether they're timed for a recording as long as [playingMs], or there's no telling they aren't. */
-            fun timedFor(playingMs: Long?) = asLongAs(playingMs) != false
+            /** Whether they're timed for a recording as long as [playingMs], or there's no telling they aren't: sung past its end, they're another's. */
+            fun timedFor(playingMs: Long?) = asLongAs(playingMs) != false &&
+                (playingMs == null || (lines.lastOrNull { it.heard && it.text.isNotBlank() }?.timeMs ?: 0) <= playingMs + SAME_LENGTH_MS)
 
             /** Whether they're timed for a recording as long as [ms]: null when either length is null. */
             fun asLongAs(ms: Long?): Boolean? = lengthMs?.let { timed -> ms?.let { abs(timed - it) <= SAME_LENGTH_MS } }
@@ -732,7 +735,9 @@ internal class LyricsFinder(
         }
         val picked = inTime ?: before
         val available = saved.fillingMiss(lookup.known(picked.lyrics, metadata, late = inTime == null))
-        val found = (available as? Lyrics.Found)?.let { words -> withContext(matching) { cleaned(words, metadata, lookup.copies.toList()) } } ?: available
+        val clean = (available as? Lyrics.Found)?.let { words -> withContext(matching) { cleaned(words, metadata, lookup.copies.toList()) } }
+        // When all there was is a note on how it's sung, "(x2)", nothing is left.
+        val found = if (clean?.words?.isBlank() == true) Lyrics.None else clean ?: available
         if (found == Lyrics.Unavailable) keptUnderName(metadata)?.let { return FirstLook(asKept(it, metadata), final = true, fallback = true) }
         // Once this recording is confirmed instrumental, none of NetEase's old lyrics for it may return offline, under any
         // version kept before: the one before the initials upgrade too, though NetEase's words there aren't checked again.
@@ -1009,10 +1014,10 @@ internal class LyricsFinder(
 
     /**
      * LRCLIB's copies of [metadata]'s song under its [bare] name that may be the same take: about as long
-     * as the song, where a store says how long it is, and one for each timing.
+     * as the song, where it or else a store says how long it is, and one for each timing.
      */
     private suspend fun takesNamed(metadata: MusicMetadata, bare: String, timeoutMs: Long): List<Answer> {
-        val lengthMs = withTimeoutOrNull(timeoutMs) { inStore(metadata) }?.lengthMs
+        val lengthMs = metadata.lengthMs ?: metadata.heardLengthMs ?: withTimeoutOrNull(timeoutMs) { inStore(metadata) }?.lengthMs
         return copiesNamed(metadata, bare, timeoutMs)
             .filter { copy -> lengthMs == null || copy.lengthMs()?.let { abs(it - lengthMs) <= SAME_TAKE_LENGTH_MS } != false }
             .distinctBy { copy -> copy.synced().filter { it.text.isNotBlank() }.map { it.timeMs } }
@@ -2203,7 +2208,7 @@ internal class LyricsFinder(
         // naming itself, which is no list of answers, so the difference between "none" and
         // "wouldn't answer" rests on it.
         val list = parse(url) as? JSONArray ?: return null
-        return list.objects().mapNotNull(Answer::of)
+        return list.objects().mapNotNull(Answer::of).take(MOST_COPIES)
     }
 
     /** A same-length cover can still be by someone else. Check the reading of an alternate credit. */
@@ -2336,7 +2341,7 @@ internal class LyricsFinder(
         private val album = json.nonBlankString("albumName").orEmpty()
 
         fun isFullCredit(song: MusicMetadata): Boolean =
-            SongNames.normalize(title) == SongNames.normalize(song.title) &&
+            SongNames.sameName(title, song.title) &&
                 SongNames.artistNames(artist).map(SongNames::normalize) == SongNames.artistNames(song.artist).map(SongNames::normalize)
 
         /**
@@ -2385,12 +2390,12 @@ internal class LyricsFinder(
 
         /**
          * The very song asked about, name for name. A title compared without its edition tag would
-         * make a remaster the same song as the plain recording, so [SongNames.normalize] is used on
+         * make a remaster the same song as the plain recording, so [SongNames.sameName] is used on
          * its own here and no tag is taken off: when both this and a plain-titled answer are there,
          * the plain one wins. [belongsTo] takes the tag off, so no song's words are lost over it.
          */
         fun isExact(metadata: MusicMetadata) =
-            SongNames.normalize(title) == SongNames.normalize(metadata.title) && SongNames.sameArtist(artist, metadata.artist)
+            SongNames.sameName(title, metadata.title) && SongNames.sameArtist(artist, metadata.artist)
 
         /**
          * The very recording, name for name but for a guest or remaster tag, so not "Song (Inst.)" for "Song (feat.
@@ -2820,6 +2825,9 @@ internal class LyricsFinder(
 
         /** How much longer or shorter another copy's recording can be and still be the same take, remastered or not. */
         const val SAME_TAKE_LENGTH_MS = 15_000L
+
+        /** More copies of a song than LRCLIB ever answers with, which is 20: each is lined up with the words it may time. */
+        private const val MOST_COPIES = 50
 
         /** How far apart two copies of the same take of a song may be in length. */
         const val SAME_LENGTH_MS = SAME_RECORDING_LENGTH_MS

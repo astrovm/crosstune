@@ -118,15 +118,15 @@ ExactMatcher.kt:2089-2089 ExactMatcher::knownVideoFitsSource	2089	replaced boole
 ExactMatcher.kt:2609-2609 ExactMatcher::deezerSongRow	2609	changed conditional boundary	1
 ExactMatcher.kt:2677-2680 ExactMatcher::equivalentAlbumReleases	2677	replaced return value with Collections.emptySet for com/astrovm/crosstune/ExactMatcher::equivalentAlbumReleases	1
 ExactMatcher.kt:2677-2680 ExactMatcher::equivalentAlbumReleases	2680	changed conditional boundary	1
-ExactMatcher.kt:3172-3172 ExactMatcher::pickedFrom	3172	changed conditional boundary	1
-ExactMatcher.kt:3237-3237 ExactMatcher::beforeTrailingWord	3237	changed conditional boundary	1
-ExactMatcher.kt:3535-3535 ExactMatcher::deezerNames	3535	replaced return value with Collections.emptyList for com/astrovm/crosstune/ExactMatcher::deezerNames	1
-ExactMatcher.kt:3786-3786 ExactMatcher::anotherScriptSong	3786	changed conditional boundary	1
-ExactMatcher.kt:3849-3852 ExactMatcher::withoutLatinCredit	3849	changed conditional boundary	1
-ExactMatcher.kt:3849-3852 ExactMatcher::withoutLatinCredit	3849	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3849-3852 ExactMatcher::withoutLatinCredit	3850	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3849-3852 ExactMatcher::withoutLatinCredit	3852	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:4023-4023 ExactMatcher::titleIn	4023	changed conditional boundary	1
+ExactMatcher.kt:3173-3173 ExactMatcher::pickedFrom	3173	changed conditional boundary	1
+ExactMatcher.kt:3238-3238 ExactMatcher::beforeTrailingWord	3238	changed conditional boundary	1
+ExactMatcher.kt:3538-3538 ExactMatcher::deezerNames	3538	replaced return value with Collections.emptyList for com/astrovm/crosstune/ExactMatcher::deezerNames	1
+ExactMatcher.kt:3789-3789 ExactMatcher::anotherScriptSong	3789	changed conditional boundary	1
+ExactMatcher.kt:3852-3855 ExactMatcher::withoutLatinCredit	3852	changed conditional boundary	1
+ExactMatcher.kt:3852-3855 ExactMatcher::withoutLatinCredit	3852	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3852-3855 ExactMatcher::withoutLatinCredit	3853	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3852-3855 ExactMatcher::withoutLatinCredit	3855	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:4026-4026 ExactMatcher::titleIn	4026	changed conditional boundary	1
 Feedback.kt:410-410 ComposableSingletons$FeedbackKt::lambda_1839583395$lambda$0	410	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 Feedback.kt:534-535 FeedbackKt::SendDialog$lambda$2$1	534	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 Feedback.kt:534-535 FeedbackKt::SendDialog$lambda$2$1	535	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
@@ -230,8 +230,8 @@ ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	77	Replaced float s
 ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	77	removed call to androidx/compose/ui/graphics/drawscope/DrawScope::drawCircle-VaOC9Bg$default	1
 ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	79	replaced return value with null for com/astrovm/crosstune/ListeningScreenKt::Waves$lambda$1$0	1
 ListeningScreen.kt:84-84 ComposableSingletons$ListeningScreenKt::lambda_318421735$lambda$0	84	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsFinder.kt:555-555 LyricsFinderKt::isLostLetter	555	changed conditional boundary	1
-LyricsFinder.kt:570-570 LyricsFinderKt::inCaseOf	570	changed conditional boundary	1
+LyricsFinder.kt:557-557 LyricsFinderKt::isLostLetter	557	changed conditional boundary	1
+LyricsFinder.kt:572-572 LyricsFinderKt::inCaseOf	572	changed conditional boundary	1
 LyricsScreen.kt:1269-1270 ComposableSingletons$LyricsScreenKt::lambda__2130154271$lambda$0	1269	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:1269-1270 ComposableSingletons$LyricsScreenKt::lambda__2130154271$lambda$0	1270	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 LyricsScreen.kt:1303-1303 LyricsScreenKt::SingingModelOffer$lambda$6	1303	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1

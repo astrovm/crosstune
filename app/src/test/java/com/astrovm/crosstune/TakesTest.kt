@@ -118,6 +118,11 @@ class TakesTest {
         assertEquals(setOf(Takes.Take.A_CAPPELLA), Takes.albumVersions("Hits (Acapellas)"))
         assertTrue(Takes.albumVersions("Hits (Remixes)").isEmpty() && Takes.looseTakes("Hits Instrumentals Demos").isEmpty())
         assertEquals(setOf(Takes.Take.ACOUSTIC), Takes.albumVersions("Hits (Live (Acústica))"))
+        // What an edition adds says nothing of the songs the album had.
+        for (album in listOf("Hits (Acoustic Bonus Tracks Edition)", "Hits (Acoustic Bonus)", "Hits (アコースティック・ボーナストラック)")) assertTrue(album, Takes.albumVersions(album).isEmpty())
+        for (album in listOf("Hits (Acoustic) [Bonus Tracks]", "Hits (Acoustic at Bonus Arena)")) assertEquals(album, setOf(Takes.Take.ACOUSTIC), Takes.albumVersions(album))
+        for (album in listOf("Hits (Live)", "Hits (Live) [Bonus Track Version]", "Hits (Live at Bonus Arena)", "Hits (Unplugged) [Bonus Tracks]")) assertTrue(album, Takes.saysLiveOnAlbum(album))
+        for (album in listOf("Hits (Live EP Bonus Edition)", "Hits [Live Bonus]", "Hits (ライブ・ボーナストラック)", "Hits (Unplugged Bonus Disc)")) assertFalse(album, Takes.saysLiveOnAlbum(album))
         for (name in listOf("Live Forever", "Hits (Live & Unplugged)", "Hits - Radio Edit", "Hits (Short Version)", "Hits (Album Version)",
             "Hits (Acústico MTV)", "Hits (MTV Acústico)")) {
             assertTrue(name, Takes.albumVersions(name).isEmpty())

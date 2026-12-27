@@ -710,7 +710,8 @@ tasks.withType<Test>().configureEach {
         val read = listOf("README.md", "CREDITS.md", "report/worker.js", "scripts/syncreplay/songs.tsv").map(repo::file)
         val pages = repo.dir("docs").asFileTree.matching { include("**/privacy/index.html") }
         val listings = repo.dir("fastlane/metadata/android").asFileTree.matching { include("*/*.txt") }
-        inputs.files(read, pages, listings, repo.dir("core/tests/answers")).withPathSensitivity(PathSensitivity.RELATIVE)
+        val tables = layout.projectDirectory.dir("src/test/regextable")
+        inputs.files(read, pages, listings, tables, repo.dir("core/tests/answers")).withPathSensitivity(PathSensitivity.RELATIVE)
             .withPropertyName("readByTests")
     }
     // A thread that dies on an exception fails no test: a fake server's handler that throws on a request it

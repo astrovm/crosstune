@@ -177,10 +177,14 @@ impl Found {
         self.source.as_ref().is_some_and(|from| from.starts_with(source))
     }
 
-    /// Whether they're timed for a recording as long as this, or there's no telling they aren't.
+    /// Whether they're timed for a recording as long as this, or there's no telling they aren't. Where their own length isn't known, as
+    /// YouTube Music's never is, a last line past the recording's end says they're another's, as a whole song's are for the half minute
+    /// of it a site plays.
     #[must_use]
     pub fn is_timed_for(&self, length_ms: Option<u64>) -> bool {
-        is_same_length(self.length_ms, length_ms)
+        let last = self.lines.iter().rfind(|line| line.is_timed() && !line.is_blank()).map_or(0, |line| line.ms);
+        let ends_by = |length: u64| i64::try_from(length.saturating_add(SAME_LENGTH_MS)).unwrap_or(i64::MAX);
+        is_same_length(self.length_ms, length_ms) && length_ms.is_none_or(|length| last <= ends_by(length))
     }
 
     /// Whether they're the words of the song a cover covers, it having none of its own.
@@ -425,7 +429,11 @@ impl Finder {
             (lyrics, _) => lyrics,
         };
         let lyrics = match lyrics {
-            Lyrics::Found(found) => Lyrics::Found(cleaned(&found, song, &look.copies())),
+            Lyrics::Found(found) => {
+                let clean = cleaned(&found, song, &look.copies());
+                // All there was is a note on how it's sung, "(x2)".
+                if clean.words.chars().all(is_blank) { Lyrics::None } else { Lyrics::Found(clean) }
+            }
             lyrics => lyrics,
         };
         if lyrics == Lyrics::Unavailable

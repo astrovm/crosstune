@@ -4,7 +4,7 @@ use crate::Song;
 use crate::pattern::{Pattern, caseless, pattern};
 use crate::services::{ItemType, Service};
 use crate::text::{is_blank, is_digit, is_line_break, trim};
-use crate::web::{address, asking, host, is_on, path, query, segments};
+use crate::web::{address, asking, every_segment, host, is_on, path, query, segments};
 use std::sync::LazyLock;
 use url::Url;
 
@@ -151,7 +151,7 @@ pub(crate) fn parse_address(value: &str) -> Option<Input> {
         return Some(input);
     }
     // g.co also shortens Google's other links; its shared results are under /kgs.
-    let is_shared = host(&url) == "g.co" && segments(&url).first().is_some_and(|first| first == "kgs");
+    let is_shared = host(&url) == "g.co" && every_segment(&url).next().is_some_and(|first| first == "kgs");
     let is_short = SHORT_HOSTS.contains(&host(&url)) || is_on(host(&url), "spotify.link");
     // Short links are always served over HTTPS.
     (is_shared || is_short).then(|| url.set_scheme("https")).and_then(Result::ok).map(|()| Input::ShortLink(url.into()))
@@ -411,11 +411,11 @@ fn audiomack(parts: &[&str]) -> Option<Link> {
 }
 
 /// A Presto Music album, as its app shares it, streaming.prestomusic.com/album/{code}, or as its shop links it,
-/// www.prestomusic.com/{genre}/products/{code}--{name}. Either opens as the app's.
+/// www.prestomusic.com/{genre}/products/{code}--{name}, whatever the shop puts before that. Either opens as the app's.
 fn presto(parts: &[&str]) -> Option<Link> {
     let code = match parts {
         ["album", code] => code,
-        [_, .., "products", product] => product.split("--").next()?,
+        [before @ .., "products", product] if !before.is_empty() && !before.contains(&"products") => product.split("--").next()?,
         _ => return None,
     };
     is_number(code)

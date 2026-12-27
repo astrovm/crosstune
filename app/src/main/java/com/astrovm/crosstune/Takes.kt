@@ -60,10 +60,20 @@ internal object Takes {
      */
     fun saysLiveOnAlbum(album: String): Boolean =
         // A live remix belongs to the remix, whether the notes share brackets or have their own.
-        (hasUnpluggedTag(album) || tagsOf(SongNames.narrow(album)).any { isLiveTag(it, includeUnclearLive = true) }) && albumVersions(album).isEmpty()
+        (hasUnpluggedTag(album) || tagsOf(SongNames.narrow(album)).any { isLiveTag(it, includeUnclearLive = true) && !addsSongs(it) }) && albumVersions(album).isEmpty()
 
-    /** A tag of [name] says how a live take was played, as "(Unplugged)" and "(アンプラグド)" do. */
-    fun hasUnpluggedTag(name: String): Boolean = tagsOf(SongNames.narrow(name)).any(::unpluggedTag)
+    /**
+     * [tag] names what an edition adds to an album, "Live EP Bonus Edition" or "Acoustic Bonus Tracks", and so says nothing of the
+     * songs it had.
+     */
+    private fun addsSongs(tag: String): Boolean {
+        val words = SongNames.wordList(tag)
+        val letters = SongNames.normalize(tag)
+        return words.withIndex().any { (at, word) -> word == "bonus" && words.getOrElse(at + 1) { "track" } in ADDED } || ADDED_MARKS.any(letters::contains)
+    }
+
+    /** A tag of [album] says how a live take was played, as "(Unplugged)" and "(アンプラグド)" do. */
+    fun hasUnpluggedTag(album: String): Boolean = tagsOf(SongNames.narrow(album)).any { unpluggedTag(it) && !addsSongs(it) }
 
     /** What each tag of a name's [notes] says, or all of them when they're no tags, as "—Studio". */
     fun notesApart(notes: String): Set<String> =
@@ -85,7 +95,7 @@ internal object Takes {
     /** Non-live notes on the release. An unplugged concert is a live recording, not a competing arrangement. */
     fun albumVersions(album: String): Set<Take> {
         val tags = tagsOf(SongNames.withoutEditionTag(SongNames.narrow(album)))
-        return tags.filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) || newMixAndMaster(it) || namesWorks(it) }
+        return tags.filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) || newMixAndMaster(it) || namesWorks(it) || addsSongs(it) }
             .flatMap { otherTakesOf(it, ALBUM_WORDS) }.toSet()
     }
 
@@ -400,6 +410,12 @@ internal object Takes {
     private val WORKS = setOf(
         "works", "music", "pieces", "sonata", "sonatas", "concerto", "concertos", "trio", "trios", "quartet", "quartets", "quintet", "quintets"
     )
+
+    /** What follows "bonus" where songs are added to an album, and not in a hall's name, as in "Live at Bonus Arena". */
+    private val ADDED = setOf("track", "tracks", "song", "songs", "edition", "version", "disc", "disk", "cd", "dvd", "ep", "album")
+
+    /** A bonus track, as in "ライブ・ボーナストラック". */
+    private val ADDED_MARKS = listOf("ボーナストラック", "ボーナスディスク", "보너스트랙").map(SongNames::normalize)
 
     /** What can join a new mix and its remaster, or end them, in an album's name: "Remix and Remaster Edition". */
     private val NEW_MIX_JOINS = setOf("and", "edition", "version")

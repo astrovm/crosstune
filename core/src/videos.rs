@@ -232,11 +232,15 @@ pub(crate) fn bracketed_song(title: &str) -> Option<(String, String)> {
 /// after it.
 fn song_read_whole(text: &str) -> Option<(&str, &str)> {
     let last_break = text.rfind(is_line_break).unwrap_or(0);
+    // The next close, one for all the opens before it.
+    let mut close = 0;
     let mut past_line = false;
     for (at, letter) in text.char_indices() {
         if matches!(letter, '「' | '『') {
             let song = at + letter.len_utf8();
-            let close = song + text[song..].find(SONG_CLOSES)?;
+            if close < song {
+                close = song + text[song..].find(SONG_CLOSES)?;
+            }
             if close >= last_break {
                 return Some((&text[..spaces_start(text, at)], &text[song..close]));
             }
@@ -422,6 +426,9 @@ mod tests {
         assert_eq!(bracketed_song("A「|」\n「B」"), Some(("A「|」".into(), "B".into())));
         assert_eq!(bracketed_song("「|」\nQ"), None);
         assert_eq!(bracketed_song("「|」"), None);
+        // Each of these opens closes before the last line, which is looked up once for them all.
+        assert_eq!(bracketed_song(&format!("A「|」{}」\nB", "「".repeat(300_000))), None);
+        assert_eq!(bracketed_song("A「|」「B」\n「C」"), Some(("A「|」「B」".into(), "C".into())));
         assert_eq!(without_blank_song("A「」B「 」\nC「 」"), "A「」B\nC「 」");
         assert_eq!(without_blank_song("A「"), "A「");
     }

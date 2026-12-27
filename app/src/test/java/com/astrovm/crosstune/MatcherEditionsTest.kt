@@ -195,6 +195,16 @@ class MatcherEditionsTest {
         assertTrue(opens(song.copy(album = null), takes, emptyList(), null) != "collab00000")
     }
 
+    /** The live take as long as a plain link is its artist's own, not another's with the same guest. */
+    @Test
+    fun aLinkAsLongAsTheLiveTakeOpensItsArtistsOwn() {
+        val link = MusicMetadata("Song", "Artist feat. Choir", lengthMs = 300_000)
+        val studio = row("Song", "Artist • Album • 4:00", "studio00000")
+        fun live(credit: String) = row("Song (Live)", "$credit • Live at Budokan • 5:00", "live0000000")
+        for (credit in listOf("Artist", "Artist feat. Choir")) assertEquals(credit, "live0000000", opens(link, listOf(studio, live(credit)), emptyList(), null))
+        assertEquals("studio00000", opens(link, listOf(studio, live("Another feat. Choir")), emptyList(), null))
+    }
+
     @Test
     fun aRadioEditOrItsVideoWinsOverTheLongAlbumTake() {
         val link = MusicMetadata("Song", "Artist", lengthMs = 210_000)

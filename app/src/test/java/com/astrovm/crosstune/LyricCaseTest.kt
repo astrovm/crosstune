@@ -6,6 +6,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LyricCaseTest {
+    @Test
+    fun aDotlessIIsWrittenWhereItHasItsOwnLetter() {
+        for ((words, has) in listOf(
+            "İKİMİZ BİR IŞIK ALTINDA" to true, "ikimiz bir ışık altında" to true, "İII" to true, "İIII" to false,
+            "I SING IN İSTANBUL" to false, "WITH YOU" to false, "you" to false
+        )) assertEquals(words, has, hasDotlessI(words))
+    }
+
     @Test fun aSongInLettersPastUFFFFIsCasedAsOneInLatin() {
         // Deseret's letters are each two chars. Read letter by letter, its capitals are those of a song in Latin.
         for (text in listOf("WE WALK THROUGH THE NIGHT TOGETHER\nHELLO", "we walk with MIRA ELVER through the night\nwe wait by the river", "We walk\nThrough the night")) {

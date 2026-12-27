@@ -33,7 +33,7 @@ const AUDIOMACK_KEY: &str = "audiomack-web";
 const AUDIOMACK_SECRET: &str = "bd8a07e9f23fbe9d808646b730f89b8e";
 const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
 /// As many of a list's songs as are worth listing; a queue plays 50 at a time.
-const MAX_TRACKS: usize = 500;
+pub(crate) const MAX_TRACKS: usize = 500;
 const PAGE: usize = 100;
 const SOUNDCLOUD_BATCH: usize = 50;
 
@@ -237,9 +237,7 @@ impl Apis {
     /// The songs of the Presto Music album with this code, by its leader where they play, with its cover.
     pub(crate) async fn presto_tracks(&self, code: &str, album: &Song) -> Result<Vec<Song>, Trouble> {
         let answer = self.object(Request::get(format!("{}/tracks/{code}", presto::API))).await?;
-        let mut tracks = presto::tracks(&answer, album);
-        tracks.truncate(MAX_TRACKS);
-        Ok(tracks)
+        Ok(presto::tracks(&answer, album))
     }
 }
 

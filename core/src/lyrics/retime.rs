@@ -89,11 +89,14 @@ impl Finder {
         (!agrees(&rough, agreed, CLOSE_MS * 2)).then(|| borrowing(found, agreed.clone()))
     }
 
-    /// LRCLIB's copies of the song under its bare name that may be the same take: about as long as the song, where a store says how
-    /// long it is, and one for each timing.
+    /// LRCLIB's copies of the song under its bare name that may be the same take: about as long as the song, where it or else a store
+    /// says how long it is, and one for each timing.
     async fn takes_named(&self, song: &Song, bare: &str) -> Vec<Copy> {
-        let in_store = self.in_time(self.in_store(song, None)).await.flatten().and_then(|recording| recording.length_ms);
-        let is_as_long = |copy: &Copy| in_store.zip(copy.length_ms()).is_none_or(|(store, ms)| store.abs_diff(ms) <= SAME_TAKE_MS);
+        let length = match song.length_ms.or(song.heard_length_ms) {
+            None => self.in_time(self.in_store(song, None)).await.flatten().and_then(|recording| recording.length_ms),
+            known => known,
+        };
+        let is_as_long = |copy: &Copy| length.zip(copy.length_ms()).is_none_or(|(length, ms)| length.abs_diff(ms) <= SAME_TAKE_MS);
         let mut copies = self.copies_named(song, bare).await;
         copies.retain(is_as_long);
         distinct_by(copies, |copy| sung_at(copy.lines()))

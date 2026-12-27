@@ -491,6 +491,7 @@ class SongNamesEdgesTest {
         assertEquals(setOf("acdc", "acdcacdc"), SongNames.artists("AC/DC, AC/DC", "AC/DC"))
         // A name it holds that a conjunction joins is whole too; other names are split as ever.
         assertEquals(setOf("zionylennox", "q", "zionylennoxq"), SongNames.artists("Zion y Lennox & Q", "Zion y Lennox"))
+        assertEquals(setOf("zionylennox"), SongNames.artists("Zion y Lennox", "Zion y Lennox"))
         assertEquals(setOf("simongarfunkel"), SongNames.artists("Simon & Garfunkel", "Other"))
         assertEquals(SongNames.artists("A & B"), SongNames.artists("A & B", null))
         assertEquals(SongNames.artists("A & B"), SongNames.artists("A & B", " "))
@@ -505,6 +506,8 @@ class SongNamesEdgesTest {
         assertEquals(setOf("acdc", "guest", "acdcguest"), SongNames.artists("AC / DC & Guest", "AC/DC"))
         assertEquals(setOf("acdc", "guest", "acdcguest"), SongNames.artists("The AC/DC & Guest", "AC/DC"))
         assertEquals(setOf("guest", "acdc", "guesttheacdc"), SongNames.artists("Guest, The AC/DC", "AC/DC"))
+        assertEquals(setOf("saltpepper", "guest", "saltpepperguest"), SongNames.artists("The Salt & Pepper & Guest", "Salt & Pepper"))
+        assertEquals(setOf("guest", "saltpepper", "guestthesaltpepper"), SongNames.artists("Guest, The Salt & Pepper", "Salt & Pepper"))
         // Only on a name's bounds: "MAC/DC" holds "AC/DC" in its letters, but is another name.
         assertEquals(SongNames.artists("MAC/DC & Guest"), SongNames.artists("MAC/DC & Guest", "AC/DC"))
         assertEquals(SongNames.artists("AC/DCX & Guest"), SongNames.artists("AC/DCX & Guest", "AC/DC"))

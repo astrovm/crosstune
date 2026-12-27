@@ -75,9 +75,9 @@ internal object SyncedLyrics {
     fun isSitesAd(line: String): Boolean = webAddress.containsMatchIn(line)
 
     /** Whether [line] says anything to sing. */
-    fun isSungLine(line: String): Boolean = line.isNotBlank() && !isSitesAd(line)
+    fun isSungLine(line: String): Boolean = line.isNotBlank() && !isSitesAd(line) && !isMusicMark(line)
 
-    /** Whether [words] are a song's: more than ads, and no more than one could have. */
+    /** Whether [words] are a song's: more than ads and notes, and no more than one could have. */
     fun couldBeSung(words: String): Boolean =
         words.length <= MAX_SUNG && words.lineSequence().drop(MAX_LINES).none() && words.lineSequence().any(::isSungLine)
 
@@ -101,7 +101,10 @@ internal object SyncedLyrics {
         var sung = 0L
         var lines = 0
         return lrc.lineSequence().asIterable().flatMap { raw ->
-            val stamps = generateSequence(stamp.matchAt(raw, 0)) { stamp.matchAt(raw, it.range.last + 1) }.toList()
+            // Those it opens with, one after another, and no more than it takes to tell there are too many.
+            var end = 0
+            val opens = stamp.matchesIn(raw).takeWhile { it.range.first == end.also { _ -> end = it.range.last + 1 } }
+            val stamps = opens.take(MAX_LINES - lines + 1).toList()
             val last = stamps.lastOrNull() ?: return@flatMap emptySequence()
             val rest = raw.substring(last.range.last + 1).let { if (isMusicMark(wordStamp.replace(it, ""))) "" else it }
             // Enhanced LRC times each word too; a line sung more than once can't say which time they're for.

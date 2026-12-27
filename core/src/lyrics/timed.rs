@@ -53,10 +53,10 @@ pub(super) fn is_ad(line: &str) -> bool {
 }
 
 fn is_sung(line: &str) -> bool {
-    !line.chars().all(is_blank) && !is_ad(line)
+    !line.chars().all(is_blank) && !is_ad(line) && !is_music_mark(line)
 }
 
-/// Whether `words` are a song's: more than ads, and no more than one could have.
+/// Whether `words` are a song's: more than ads and notes, and no more than one could have.
 pub(super) fn could_be_sung(words: &str) -> bool {
     let is_too_long = words.encode_utf16().count() as u64 > MAX_SUNG || lines_of(words).nth(MAX_LINES).is_some();
     !is_too_long && lines_of(words).any(is_sung)
@@ -302,6 +302,11 @@ mod tests {
             assert!(could_be_sung(&with_words) && usable(&[Line::new(0, ad), Line::new(1, "One line")], None), "{ad}");
         }
         assert!(could_be_sung("Mr. Big. www") && !is_ad("lyrics.example"));
+        // Nor notes alone.
+        for marks in ["♪", "♪♪\n♫ Music ♫", "♪\nhttps://lyrics.example\n "] {
+            assert!(!could_be_sung(marks) && !usable(&[Line::new(0, marks)], None), "{marks}");
+        }
+        assert!(could_be_sung("♪ La la") && usable(&[Line::new(0, "♪"), Line::new(1, "♪ La la")], None));
     }
 
     #[test]

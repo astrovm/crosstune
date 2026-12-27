@@ -2,8 +2,12 @@
 
 use crate::pattern::{Pattern, pattern};
 use crate::text::is_blank;
-use serde_json::Value;
+use serde::de::IgnoredAny;
+use serde_json::{Deserializer, Value};
 use std::sync::LazyLock;
+
+/// More values than any answer has. Read, each takes up to tens of times the room it's written in.
+const MOST_VALUES: usize = 500_000;
 
 /// A letter written as its two halves, or half of one, its only group. A service that cuts a name at so many letters can cut an
 /// emoji in the middle.
@@ -94,10 +98,31 @@ impl Json for Value {
     }
 }
 
-/// The JSON a page's data or an answer starts with, whatever comes after it, or none when it isn't any. Half a letter in it is
-/// left out, so the rest of the answer isn't lost.
+/// How many values some JSON says at most, by what starts and parts them.
+fn values_in(json: &str) -> usize {
+    let (mut is_text, mut is_escaped) = (false, false);
+    let is_one = |letter: &u8| {
+        if is_text {
+            is_text = is_escaped || *letter != b'"';
+            is_escaped = !is_escaped && *letter == b'\\';
+            return false;
+        }
+        is_text = *letter == b'"';
+        matches!(letter, b'[' | b'{' | b',')
+    };
+    json.as_bytes().iter().copied().filter(is_one).count()
+}
+
+/// The JSON a page's data or an answer starts with, whatever comes after it, or none when it isn't any or says more than one could.
+/// Half a letter in it is left out, so the rest of the answer isn't lost.
 pub(crate) fn read(text: &str) -> Option<Value> {
-    let read = |text: &str| serde_json::Deserializer::from_str(text).into_iter().next()?.ok();
+    let mut all = Deserializer::from_str(text).into_iter::<IgnoredAny>();
+    all.next()?.ok()?;
+    let text = &text[..all.byte_offset()];
+    if values_in(text) > MOST_VALUES {
+        return None;
+    }
+    let read = |text: &str| Deserializer::from_str(text).into_iter().next()?.ok();
     read(text).or_else(|| {
         let mut whole = String::with_capacity(text.len());
         let mut from = 0;
@@ -135,6 +160,17 @@ mod tests {
         assert_eq!(said.search(&mut |value| value["id"].as_i64()), Some(2));
         assert!(said.search(&mut |value| value["nothing"].as_i64()).is_none() && read("{").is_none() && read("").is_none());
         assert_eq!(read("[1] x"), Some(json!([1])));
+    }
+
+    #[test]
+    fn an_answer_says_no_more_than_so_much() {
+        // What's in a text is no value, whatever it's written with.
+        assert_eq!(values_in(r#"{"a": [1, 2], "[,{": "\\", "b": "\",["}"#), 5);
+        let list = |values: usize| format!("[{}0]", "0,".repeat(values - 1));
+        assert_eq!(read(&list(MOST_VALUES)).and_then(|list| list.as_array().map(Vec::len)), Some(500_000));
+        assert_eq!(read(&list(MOST_VALUES + 1)), None);
+        // What comes after it isn't it.
+        assert_eq!(read(&format!("[1] {}", list(MOST_VALUES + 1))), Some(json!([1])));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use super::recording::{has_same_instrumental_album, initials_of_file, length_in, name_key, recording_key};
 use super::{Finder, Found, Line, Lyrics, NETEASE, SAME_LENGTH_MS, TIMED_BY, Timing, Word, YOUTUBE_MUSIC};
 use crate::Song;
-use crate::json::Json;
+use crate::json::{self, Json};
 use crate::kept::Answers;
 use crate::names::{band_name, could_match_part, lead_artist, says_instrumental, with_guests};
 use serde_json::{Value, json};
@@ -87,7 +87,7 @@ fn read_line(kept: &Value) -> Option<Line> {
 
 /// Words kept, and whether they're still to be timed better. "None", as earlier versions kept, isn't words, so it's asked again.
 fn read(kept: &str) -> Option<(Found, bool)> {
-    let kept: Value = serde_json::from_str(kept).ok()?;
+    let kept = json::read(kept)?;
     let source = kept["source"].as_str().filter(|source| !source.is_empty()).map(str::to_string);
     let found = Found {
         words: kept["words"].as_str()?.to_string(),

@@ -86,6 +86,24 @@ class SyncedLyricsTest {
         }
         assertTrue(SyncedLyrics.couldBeSung("Mr. Big. www"))
         assertFalse(SyncedLyrics.isSitesAd("lyrics.example"))
+        // Nor notes alone.
+        for (marks in listOf("♪", "♪♪\n♫ Music ♫", "♪\nhttps://lyrics.example\n ")) {
+            assertFalse(marks, SyncedLyrics.couldBeSung(marks))
+            assertFalse(marks, TimingEvidence.usable(marks.lines().mapIndexed { at, line -> LyricLine(at.toLong(), line) }))
+        }
+        assertTrue(SyncedLyrics.couldBeSung("♪ La la"))
+        assertTrue(TimingEvidence.usable(listOf(LyricLine(0, "♪"), LyricLine(1, "♪ La la"))))
+    }
+
+    @Test(timeout = 20_000)
+    fun aLineOfNothingButTimesIsReadOnce() {
+        // As many as an answer has room for.
+        val stamps = "[0:0]".repeat(1_000_000)
+        assertEquals(emptyList<LyricLine>(), SyncedLyrics.parse("${stamps}a"))
+        assertEquals(emptyList<LyricLine>(), SyncedLyrics.parse("[00:01.00]b\n${stamps}a"))
+        // Only those it opens with are times.
+        assertEquals(listOf(LyricLine(1_000, "a [00:02.00]"), LyricLine(3_000, "a [00:02.00]")), SyncedLyrics.parse("[00:01.00][00:03.00]a [00:02.00]"))
+        assertEquals(emptyList<LyricLine>(), SyncedLyrics.parse("a[00:01.00]"))
     }
 
     @Test

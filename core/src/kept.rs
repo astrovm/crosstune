@@ -1,5 +1,6 @@
 //! Remembers what was found for songs, such as each one's video or cover, so a playlist shown or played again needs no lookups.
 
+use crate::json;
 use crate::web_access::Shared;
 use serde_json::{Value, json};
 use std::cmp::Reverse;
@@ -40,7 +41,7 @@ pub(crate) struct Answers {
 
 impl Answers {
     pub(crate) fn on(shelf: Arc<dyn Shelf>, most: usize, today: u64) -> Self {
-        let read = shelf.read().and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        let read = shelf.read().and_then(|text| json::read(&text));
         let mut answers = Self { shelf, most, entries: HashMap::new(), uses: 0, changed: false };
         // Unreadable, it starts over.
         for entry in read.as_ref().and_then(Value::as_array).into_iter().flatten() {

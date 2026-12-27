@@ -262,6 +262,12 @@ mod tests {
             ("Hits (Deluxe) [2019 Remix & Remaster]", vec![]),
             ("Hits (Remix and Remastered Version)", vec![]),
             ("Hits (Remix & Remaster) [Demos]", vec![Take::Demo]),
+            // What an edition adds says nothing of the songs the album had.
+            ("Hits (Acoustic Bonus Tracks Edition)", vec![]),
+            ("Hits (Acoustic Bonus)", vec![]),
+            ("Hits (アコースティック・ボーナストラック)", vec![]),
+            ("Hits (Acoustic) [Bonus Tracks]", vec![Take::Acoustic]),
+            ("Hits (Acoustic at Bonus Arena)", vec![Take::Acoustic]),
             // What's written for an instrument is no arrangement of a song.
             ("Satie - Piano Works", vec![]),
             ("Satie - 3 Piano Pieces (Demos)", vec![Take::Demo]),
@@ -277,6 +283,18 @@ mod tests {
         }
         // Nor does a song's own title say so.
         assert!(loose("Hits Instrumentals Demos").is_empty());
+        for (album, is_live) in [
+            ("Hits (Live)", true),
+            ("Hits (Live) [Bonus Track Version]", true),
+            ("Hits (Live at Bonus Arena)", true),
+            ("Hits (Unplugged) [Bonus Tracks]", true),
+            ("Hits (Live EP Bonus Edition)", false),
+            ("Hits [Live Bonus]", false),
+            ("Hits (ライブ・ボーナストラック)", false),
+            ("Hits (Unplugged Bonus Disc)", false),
+        ] {
+            assert_eq!(says_live_on_album(album), is_live, "{album}");
+        }
     }
 
     #[test]

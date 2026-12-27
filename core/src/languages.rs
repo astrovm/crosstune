@@ -53,9 +53,14 @@ impl Tag {
     fn read(tag: &str) -> Self {
         // What follows a single letter isn't where the language is spoken: "fr-u-ca-gregory" asks for a calendar.
         let mut parts = tag.split(['-', '_']).take_while(|part| part.len() > 1).peekable();
-        let said = parts.next().unwrap_or_default().to_ascii_lowercase();
-        let language = WRITTEN_AS.iter().find(|(old, _)| *old == said).map_or(said, |(_, now)| (*now).to_string());
         let is = |part: &str, letters: usize| part.len() == letters && part.bytes().all(|letter| letter.is_ascii_alphabetic());
+        let mut said = parts.next().unwrap_or_default();
+        // One of a family can be said after it: "zh-yue" is "yue", and "zh-min-nan" is "nan".
+        while let Some(own) = parts.next_if(|part| is(part, 3)) {
+            said = own;
+        }
+        let said = said.to_ascii_lowercase();
+        let language = WRITTEN_AS.iter().find(|(old, _)| *old == said).map_or(said, |(_, now)| (*now).to_string());
         let script = parts.next_if(|part| is(part, 4)).map(str::to_ascii_lowercase);
         let region = parts.next_if(|part| is(part, 2)).map(str::to_ascii_uppercase);
         Self { language, script, region }

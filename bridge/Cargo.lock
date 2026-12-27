@@ -280,6 +280,7 @@ dependencies = [
  "futures-util",
  "hmac",
  "percent-encoding",
+ "serde",
  "serde_json",
  "sha1",
  "unicode-normalization",

@@ -54,7 +54,7 @@ pub fn same(one: &str, other: &str) -> bool {
 
 /// Two names read as one. A name of marks only, as "♪♪♪", has no letters to keep, so it's the same only as those marks, with
 /// a note after them too: "÷ (Deluxe)" isn't "+ (Deluxe)".
-fn same_name(one: &str, other: &str) -> bool {
+pub(crate) fn same_name(one: &str, other: &str) -> bool {
     let marks = |name: &str| narrow(name).replace(is_blank, "");
     if normalize(one) != normalize(other) {
         return false;

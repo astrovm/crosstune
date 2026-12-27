@@ -6,8 +6,8 @@ use super::{Line, is_same_length};
 use crate::Song;
 use crate::json::Json as _;
 use crate::names::{
-    album_of_instrumentals, artist_names, artists, bare_title, lead_inside, same, same_artist, same_version, says_another_version,
-    says_instrumental, with_guests, without_edition_tag, without_featuring, words_match,
+    album_of_instrumentals, artist_names, artists, bare_title, lead_inside, same, same_artist, same_name, same_version,
+    says_another_version, says_instrumental, with_guests, without_edition_tag, without_featuring, words_match,
 };
 use crate::notes::{LIVE_WORDS, word_list, written_words};
 use crate::pattern::{Pattern, caseless};
@@ -88,7 +88,7 @@ impl Copy {
 
     pub(super) fn is_full_credit(&self, song: &Song) -> bool {
         let names = |credit: &str| artist_names(credit).iter().map(|name| normalize(name)).collect::<Vec<String>>();
-        normalize(&self.title) == normalize(&song.title) && names(&self.artist) == names(&song.artist)
+        same_name(&self.title, &song.title) && names(&self.artist) == names(&song.artist)
     }
 
     /// Whether `whole`, a title in one piece, is this copy's artist and song together, either way around.
@@ -107,7 +107,7 @@ impl Copy {
     /// plain recording, so no tag is taken off here: when both this and a plain-titled copy are there, the plain one wins.
     /// [`Self::belongs_to`] takes the tag off, so no song's words are lost over it.
     pub(super) fn is_exact(&self, song: &Song) -> bool {
-        normalize(&self.title) == normalize(&song.title) && same_artist(&self.artist, &song.artist)
+        same_name(&self.title, &song.title) && same_artist(&self.artist, &song.artist)
     }
 
     /// The very recording, name for name but for a guest or remaster tag, so not "Song (Inst.)" for "Song (feat. Guest)"; by its
@@ -207,6 +207,17 @@ mod tests {
         };
         assert_eq!(words(10_000), Some(10_000));
         assert_eq!(words(10_001), None);
+    }
+
+    #[test]
+    fn a_song_named_by_signs_alone_is_the_one_of_those_signs() {
+        for (title, is_it) in [("♪", true), (" ♪ ", true), ("★", false), ("♪♪", false), ("", false)] {
+            let song = Song::new("♪", "Lake Choir");
+            let copy = Copy::of(&json!({"trackName": title, "artistName": "Lake Choir"}));
+            assert_eq!(copy.is_some_and(|copy| copy.is_exact(&song)), is_it, "{title}");
+            let copy = Copy::of(&json!({"trackName": title, "artistName": "Lake Choir"}));
+            assert_eq!(copy.is_some_and(|copy| copy.is_full_credit(&song)), is_it, "{title}");
+        }
     }
 
     #[test]

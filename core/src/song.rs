@@ -116,6 +116,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_presto_album_has_so_many_songs_and_musicians() {
+        // The writer is told from the title when a musician has the name, so the last one read says how many are.
+        let title = |musicians: usize| {
+            let mut played: Vec<Value> = vec![json!({"artistName": "Someone Else"}); musicians - 1];
+            played.push(json!({"artistName": "Miles Davis"}));
+            let work = json!({"artistData": played, "tracks": vec![json!({"trackTitle": "Davis, M: So What"}); 501]});
+            let songs = presto::tracks(&json!({"payload": {"works": [work]}}), &Song::default());
+            assert_eq!(songs.len(), 500);
+            songs.first().map(|song| song.artist.contains("Davis"))
+        };
+        assert_eq!((title(100), title(101)), (Some(true), Some(false)));
+    }
+
     /// Songs with a letter for a name each, and what the list says once a mebibyte long.
     #[test]
     fn what_a_list_says_once_for_all_its_songs_cant_fill_the_memory() {

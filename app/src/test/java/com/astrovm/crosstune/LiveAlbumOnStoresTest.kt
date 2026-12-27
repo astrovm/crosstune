@@ -126,6 +126,36 @@ class LiveAlbumOnStoresTest {
         assertEquals(everywhere(null), opened(link, Kept(1, album = "Hits (Unplugged Remix)")))
     }
 
+    /** A take in the song's own name excuses an album of remixes or covers it's on, and no album of a third take. */
+    @Test
+    fun aTakesSongIsNotFoundOnAnAlbumOfAnother() {
+        val acoustic = studio.copy(album = "Hits (Acoustic)")
+        fun onDeezer(link: MusicMetadata, name: String, album: String) = opened(link, Kept(1, name, album))[MusicService.DEEZER]
+        for (album in listOf("Hits (Instrumental)", "Hits (Karaoke)")) assertNull(album, onDeezer(acoustic, "Song (Acoustic)", album))
+        for (album in listOf("Song (Remix)", "Hits (Covers)", "Hits")) assertEquals(album, 1, onDeezer(acoustic, "Song (Acoustic)", album))
+    }
+
+    /** Live songs an edition adds say so themselves, so the album's own are the studio's. */
+    @Test
+    fun aStudioSongOfAnEditionWithLiveOnesOpens() {
+        val edition = "Hits (Live EP Bonus Edition)"
+        assertEquals(everywhere(1), opened(studio.copy(album = edition), Kept(1, album = "Hits"), Kept(2, "Song (Live)", "Best")))
+        assertEquals(everywhere(1), opened(studio, Kept(1, album = edition)))
+        assertEquals(everywhere(null), opened(studio.copy(album = edition), Kept(1, album = "Hits (Live)")))
+    }
+
+    /** An album is live by its name too, whatever take a tag after it says. */
+    @Test
+    fun aConcertsInstrumentalsAreNotTheStudios() {
+        val sung = "Hits (Instrumental)"
+        for (concert in listOf("Live at Wembley (Instrumental)", "Hits (Live) (Instrumental)")) {
+            fun onDeezer(link: String, album: String) = opened(studio.copy(album = link), Kept(1, album = album))[MusicService.DEEZER]
+            assertNull(concert, onDeezer(sung, concert))
+            assertNull(concert, onDeezer(concert, sung))
+            assertEquals(concert, 1, onDeezer(concert, concert))
+        }
+    }
+
     /** "Studio" in the name of a concert's hall says nothing of a studio album. */
     @Test
     fun anAlbumsTagsAreComparedOneByOne() {
@@ -329,10 +359,10 @@ class LiveAlbumOnStoresTest {
     /** Without the link's album, a live album's song may be the one. It's never a studio album's, whichever is asked for first. */
     @Test
     fun whatsFoundBeforeAnAlbumIsKnownIsntItsSongs() = runBlocking {
-        for (albums in listOf(listOf(null, "Hits"), listOf("Hits", null))) {
+        for (albums in listOf(null, " ").flatMap { listOf(listOf(it, "Hits"), listOf("Hits", it)) }) {
             val matcher = matcher(Kept(1, album = "Hits (Live)"), cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
             for (album in albums) {
-                val wanted = "https://www.deezer.com/track/1".takeIf { album == null }
+                val wanted = "https://www.deezer.com/track/1".takeIf { album != "Hits" }
                 assertEquals("$album of $albums", wanted, matcher.find(MusicService.DEEZER, studio.copy(album = album)))
             }
         }

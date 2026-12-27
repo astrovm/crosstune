@@ -333,7 +333,7 @@ internal class ServiceApis(
 }
 
 /** A YouTube text, as it comes in pieces, "runs", put back together. */
-internal fun JSONObject?.runsText(): String = this?.optJSONArray("runs").objects().joinToString("") { it.optString("text") }
+internal fun JSONObject?.runsText(): String = this?.optJSONArray("runs").objects().joinToString("") { it.textAt("text") }
 
 /** What kind of video YouTube Music says [answer] is about: ATV, a song; OMV, an official video; UGC, someone's upload. */
 internal fun musicVideoTypeIn(answer: Any): String? = musicVideoType.find(answer.toString())?.groupValues?.get(1)

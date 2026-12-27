@@ -23,6 +23,8 @@ const NEW_MIX_JOINS: [&str; 3] = ["and", "edition", "version"];
 const WORKS: [&str; 13] = [
     "works", "music", "pieces", "sonata", "sonatas", "concerto", "concertos", "trio", "trios", "quartet", "quartets", "quintet", "quintets",
 ];
+/// What follows "bonus" where songs are added to an album, and not in a hall's name, as in "Live at Bonus Arena".
+const ADDED: [&str; 12] = ["track", "tracks", "song", "songs", "edition", "version", "disc", "disk", "cd", "dvd", "ep", "album"];
 /// How or where the live take was played is not another arrangement.
 const PRESENTATION: [&str; 6] = ["unplugged", "mtv", "session", "sessions", "concert", "tour"];
 const UNPLUGGED: &str = "unplugged";
@@ -52,6 +54,8 @@ static LIVE_ALBUMS: LazyLock<Vec<String>> = LazyLock::new(|| {
     normalized("live livever liveversion envivo aovivo ライブ ライヴ ライブバージョン ライヴバージョン 现场版 現場版 라이브 라이브버전")
 });
 static UNPLUGGED_MARKS: LazyLock<Vec<String>> = LazyLock::new(|| normalized("unplugged アンプラグド 언플러그드"));
+/// A bonus track, as in "ライブ・ボーナストラック".
+static ADDED_MARKS: LazyLock<Vec<String>> = LazyLock::new(|| normalized("ボーナストラック ボーナスディスク 보너스트랙"));
 /// What a take's name may end in that says nothing of the take: "(Unplugged Remix Version)" is a remix.
 static VERSION_ENDINGS: LazyLock<Vec<String>> = LazyLock::new(|| normalized("version versions ver edit バージョン 버전"));
 /// The same takes in other scripts, as a word ends: "アンプラグド・リミックス" is a remix.
@@ -106,8 +110,18 @@ pub fn names_only_live(name: &str) -> bool {
 /// album of either is the live take's. Not when the tag ends in another take, as "(Unplugged Remix)" does.
 #[must_use]
 pub fn says_live_on_album(album: &str) -> bool {
+    let is_a_live_ones = |tag: &str| is_live(tag, true) && !adds_songs(tag);
     // A live remix belongs to the remix, whether the notes share brackets or have their own.
-    (has_unplugged_tag(album) || tags_of(&narrow(album)).into_iter().any(|tag| is_live(tag, true))) && album_versions(album).is_empty()
+    (has_unplugged_tag(album) || tags_of(&narrow(album)).into_iter().any(is_a_live_ones)) && album_versions(album).is_empty()
+}
+
+/// Whether a tag names what an edition adds to an album, "Live EP Bonus Edition" or "Acoustic Bonus Tracks", and so says nothing of
+/// the songs it had.
+fn adds_songs(tag: &str) -> bool {
+    let words = word_list(tag);
+    let letters = normalize(tag);
+    let is_added = |(at, word): (usize, &String)| word == "bonus" && words.get(at + 1).is_none_or(|next| is(next, &ADDED));
+    words.iter().enumerate().any(is_added) || ADDED_MARKS.iter().any(|mark| letters.contains(mark.as_str()))
 }
 
 /// What each tag of a name's notes says, or all of them when they're no tags, as "—Studio".
@@ -117,10 +131,10 @@ pub(crate) fn notes_apart(notes: &str) -> BTreeSet<String> {
     if tags.is_empty() { whole() } else { tags }
 }
 
-/// Whether a tag says how a live take was played, as "(Unplugged)" and "(アンプラグド)" do.
+/// Whether an album's tag says how a live take was played, as "(Unplugged)" and "(アンプラグド)" do.
 #[must_use]
-pub fn has_unplugged_tag(name: &str) -> bool {
-    tags_of(&narrow(name)).into_iter().any(is_unplugged)
+pub fn has_unplugged_tag(album: &str) -> bool {
+    tags_of(&narrow(album)).into_iter().any(|tag| is_unplugged(tag) && !adds_songs(tag))
 }
 
 /// The words a title's tags say in another script, "live" for "(ライブ)" and "unplugged" for "(アンプラグド)", when they say no
@@ -142,7 +156,11 @@ pub fn album_versions(album: &str) -> BTreeSet<Take> {
     let untagged = without_edition_tag(&narrow(album));
     let first_words: Vec<_> = FIRST_WORDS.iter().chain(TRANSLATED).chain(OF_EVERY_SONG).copied().collect();
     let is_no_take = |tag: &str| {
-        is_unplugged(tag) || is_unplugged_show(tag) && !says_another_than_live(tag) || is_new_mix_and_master(tag) || names_works(tag)
+        is_unplugged(tag)
+            || is_unplugged_show(tag) && !says_another_than_live(tag)
+            || is_new_mix_and_master(tag)
+            || names_works(tag)
+            || adds_songs(tag)
     };
     let own = tags_of(&untagged).into_iter().filter(|tag| !is_no_take(tag));
     own.flat_map(|tag| others_of(tag, &first_words, 0)).collect()

@@ -643,7 +643,7 @@ internal class ChordFinder(
         val page = fetch(search.toString()) { code, body -> code == 500 && body.isBlank() }
         // Each song's page, by its row counted from the last.
         val files = laCuerdaFiles.firstBetween(page)?.split(',')?.map { it.trim().trim('\'') }.orEmpty()
-        val last = laCuerdaLast.firstGroup(page)?.toInt() ?: return emptyList()
+        val last = laCuerdaLast.firstGroup(page)?.toIntOrNull() ?: return emptyList()
         var artist: Pair<String, String>? = null
         val found = mutableListOf<Pair<Boolean, String>>()
         laCuerdaResult.matchesIn(page).forEach { match ->
@@ -653,7 +653,7 @@ internal class ChordFinder(
                 return@forEach
             }
             val (by, byName) = artist ?: return@forEach
-            val file = files.getOrNull(last - row.toInt()) ?: return@forEach
+            val file = row.toIntOrNull()?.let { files.getOrNull(last - it) } ?: return@forEach
             if (!named(unescape(listed), title, byArtist(byName, song))) return@forEach
             // Words and chords, not a tab or a bass part.
             takes.filter(Char::isDigit).map { it.digitToInt() }.filter { kinds.getOrNull(it - 1) == 'R' }.forEach { take ->
@@ -697,7 +697,7 @@ internal class ChordFinder(
             val sheet = cifraClubSheet.firstBetween(page) ?: return@searchByTitle null
             // Its chords as Ultimate Guitar marks them, over the words they're played on, without its tabs.
             val content = unescape(cifraClubChord.replaceParts(cifraClubTabs.cutFrom(sheet)) { "[ch]$it[/ch]" }.let { withoutTags(it, least = 0) }.replace("\u200B", ""))
-            ChordSheet(ChordSheets.fromUltimateGuitar(content), capo = cifraClubCapo.firstGroup(page)?.toInt() ?: 0, site = ChordSite.CIFRA_CLUB, url = url)
+            ChordSheet(ChordSheets.fromUltimateGuitar(content), capo = cifraClubCapo.firstGroup(page)?.toIntOrNull() ?: 0, site = ChordSite.CIFRA_CLUB, url = url)
         }
 
     /** The pages of Cifra Club's sheets for [title] by [song]'s artist, searched for by [key]: by the artist first, as its search puts them. */

@@ -6,7 +6,7 @@ use super::recordings::{
     is_only_a_live_take, is_title_track, numbered_part, numbered_part_before_notes, says_take, takes_of_album, title_says_live,
 };
 use super::rows::{Row, all_show_the_same, grouped, ids, of_edition};
-use super::same::{SHOWN_MS, album_key, is_in_another_script, is_one_of_the_artists, is_same_album, is_same_recording_length, within};
+use super::same::{SHOWN_MS, album_key, is_by_the_artist, is_in_another_script, is_same_album, is_same_recording_length, within};
 use super::scripts::{names_in_another_script, repeats_the_title, take_as_long};
 use crate::Song;
 use crate::names::{artists, bare_title, same, says_another_version, without_edition_tag, without_featuring};
@@ -112,7 +112,7 @@ impl Judge<'_> {
             row.id.is_some()
                 && self.asked.recording.is_no_rerecording(&row.name, row.album())
                 && is_same_recording_length(row.length, link)
-                && is_one_of_the_artists(self.song(), row.artist())
+                && is_by_the_artist(self.song(), row.artist(), row.length)
                 && same(&self.song().title, &bare_title(&row.name))
                 && title_says_live(&row.name) == Some(true)
                 && is_live_album(row.album(), &row.name, row.artist())
@@ -641,6 +641,14 @@ mod tests {
         silent.id = None;
         assert!(is_it(&[on("Song (Live)", "Live at Hall")]));
         assert!(!is_it(&[on("Song", "Live at Hall")]) && !is_it(&[silent]));
+        // Its lead is the link's, not another who has the same guest.
+        for (artists, is_it) in [("Band", true), ("Band feat. Choir", true), ("Another feat. Choir", false)] {
+            let song = Song { length_ms: Some(200 * SECOND), ..Song::new("Song", "Band feat. Choir") };
+            let judge = Judge { asked: &Asked::of(&song, &NoOne), names: &Names::default().read() };
+            let mut live = row("Song (Live)", &format!("{artists} • Live at Hall"), Some(200 * SECOND));
+            live.id = Some("live".to_string());
+            assert_eq!(judge.linked_live_edition(&[live], Some(240 * SECOND)).is_some(), is_it, "{artists}");
+        }
         // An album of another take than a live one has none of its live rows.
         for (album, is_it) in [("Hits", true), ("Hits (Live)", true), ("Hits (Instrumental)", false)] {
             let song = Song { length_ms: Some(200 * SECOND), album: Some(album.to_string()), ..Song::new("Song", "Band") };
