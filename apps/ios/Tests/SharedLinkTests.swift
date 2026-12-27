@@ -47,13 +47,14 @@ final class SharedLinkTests: XCTestCase {
       ("spotify:track:4uLU6hMCjMI75M1A2tKUQC", "spotify:track:4uLU6hMCjMI75M1A2tKUQC"), ("Spotify:track:1", "Spotify:track:1"),
       ("Song\n deezer.com/track/1 ", "deezer.com/track/1"), ("band.bandcamp.com/track/song", "band.bandcamp.com/track/song"),
       ("t.me/", "t.me/"), ("Meet me at 8 at my place\nexample.com/news\nBring wine\ndeezer.com:443/track/2", "example.com/news\ndeezer.com:443/track/2"),
-      ("deezer.com./track/1", "deezer.com./track/1"),
+      ("deezer.com./track/1", "deezer.com./track/1"), ("see deezer.com/track/1", "deezer.com/track/1"),
+      ("「spotify:track:1」 or (deezer.com/track/2).", "spotify:track:1\ndeezer.com/track/2)."),
     ] {
       XCTAssertEqual(SharedLink.toCopy(of: text), copied, text)
     }
     for text in [
       "", "Meet me at 8", "Song by Band\nand/or another", "Dinner tomorrow\n18:30\nAt my place", "note:this", "w/o", "1.5/2", "e.g/x", "/a.bc",
-      "deezer.com", "see deezer.com/track/1", "spotify", "a.b2/c", ".", "deezer.com:/track/1", "deezer.com:a/track/1", "/", ":80/a",
+      "deezer.com", "spotify", "a.b2/c", ".", "deezer.com:/track/1", "deezer.com:a/track/1", "/", ":80/a",
     ] { XCTAssertNil(SharedLink.toCopy(of: text), text) }
   }
 
@@ -69,6 +70,15 @@ final class SharedLinkTests: XCTestCase {
     let words = String(repeating: "a word: and/or another\nword\n\n", count: SharedLink.most / 20)
     XCTAssertEqual(SharedLink.inText(words), [])
     XCTAssertEqual(SharedLink.inText("\(words) \(links[0])\t\r\n\(links[1])\nsee \(links[2])\n\(words)"), links)
+  }
+
+  /// The first that's music is the one the core opens, however it's written.
+  func testHandsOverALongTextsLinksInTheirOrder() {
+    let uri = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
+    let story = String(repeating: "word ", count: SharedLink.most / 5)
+    XCTAssertEqual(SharedLink.inText("Listen \(uri) or https://www.deezer.com/track/3135556\n\(story)"), [uri, "https://www.deezer.com/track/3135556"])
+    let links = ["deezer.com/track/1", "https://a/1", uri, "https://a/2", "tidal.com/track/3"]
+    XCTAssertEqual(SharedLink.inText("\(story)\(links[0]) \(links[1])\"\(links[2])<\(links[3]) and/or (\(links[4]) \(story)"), links)
   }
 
   func testHandsOverTheSongNamedBeforeALongTextsLastLink() {

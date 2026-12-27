@@ -26,6 +26,8 @@ struct Playing: Equatable {
   let song: Song
   /// Whether it's a song whose words and links can be looked for. One without an artist, or a station, only has its name shown.
   let isASong: Bool
+  /// How long the player last said the song is. It can stop saying so.
+  private let lengthMs: UInt64?
   /// None when the player doesn't say.
   private(set) var place: Place?
 
@@ -38,6 +40,7 @@ struct Playing: Equatable {
     song.lengthMs = session.lengthMs
     // It can say a little more or less of its length later on, and the words shown are still its.
     if let shown = before?.song, shown.lengthMs != nil, shown.album == song.album, isSameRecording(one: shown, other: song) { song = shown }
+    lengthMs = session.lengthMs ?? (before?.song == song ? before?.lengthMs : nil)
     self.session = session
     self.song = song
     place = session.positionMs.map { Place(positionMs: Int64($0), atMs: nowMs, speed: 1, playing: session.isPlaying) }
@@ -53,14 +56,14 @@ struct Playing: Equatable {
     return title.isEmpty ? nil : songNamed(title: title, artist: session.artist)
   }
 
-  /// The song, as long as the player now says it is.
+  /// The song, as long as the player last said it is.
   var songNow: Song {
     var now = song
-    now.lengthMs = session.lengthMs ?? now.lengthMs
+    now.lengthMs = lengthMs
     return now
   }
 
-  /// Whether it's this song, as long as the player now says it is.
+  /// Whether it's this song, as long as the player last said it is.
   func plays(_ other: Song) -> Bool { isSameRecording(one: songNow, other: other) }
 
   var canSeek: Bool { session.lengthMs != nil }

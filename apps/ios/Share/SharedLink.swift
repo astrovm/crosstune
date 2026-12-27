@@ -26,7 +26,7 @@ enum SharedLink {
   }
 
   /// What to copy of `text` for the app to read, where words with no link among them would be a song's name to look for: all of it
-  /// with an address on the web, which names no song, and otherwise only its lines that are an address. Nothing when it has none.
+  /// with an address on the web, which names no song, and otherwise only its words that are an address. Nothing when it has none.
   static func toCopy(of text: String) -> String? {
     let reader = Reader()
     if text.contains(reader.onTheWeb) { return text }
@@ -45,20 +45,33 @@ enum SharedLink {
     let onTheWeb = #/https?://(?:[\p{L}\p{N}]'(?=[\p{L}\p{N}])|[^\s"'<>「」『』（）【】])+/#.ignoresCase()
       .matchingSemantics(.unicodeScalar)
     private let port = #/\.?(?::\d+)?$/#
+    /// What the core takes to be around a link, an apostrophe aside.
+    private static let quotes: Set<Character> = ["\"", "<", ">", "「", "」", "『", "』", "（", "）", "【", "】"]
 
+    /// A line's links in their order, as the first that's music is the one that opens.
     func links(in line: String) -> [String] {
-      let found = line.matches(of: onTheWeb).map { String($0.output) }
-      guard found.isEmpty else { return found }
-      return isALinkAlone(line) ? [line] : []
+      var links: [String] = []
+      var from = line.startIndex
+      for address in line.matches(of: onTheWeb) {
+        links += addresses(among: line[from..<address.range.lowerBound]) + [String(address.output)]
+        from = address.range.upperBound
+      }
+      return links + addresses(among: line[from...])
     }
 
-    /// Whether a line is only "spotify:track:…", or an address without its "https://", which can say its port. "18:30" is none, nor
-    /// is "and/or".
-    private func isALinkAlone(_ line: String) -> Bool {
-      guard !line.contains(where: \.isWhitespace) else { return false }
-      if line.prefix(8).lowercased() == "spotify:" { return true }
-      guard let slash = line.firstIndex(of: "/") else { return false }
-      let host = line[..<slash].replacing(port, with: "")
+    /// The words that are an address without its "https://", each from its first letter: what a sentence leaves after one is for the
+    /// core to cut.
+    private func addresses(among words: Substring) -> [String] {
+      let words = words.split { $0.isWhitespace || Self.quotes.contains($0) }
+      return words.map { word in String(word.drop { !$0.isLetter && !$0.isNumber }) }.filter(isAnAddress)
+    }
+
+    /// Whether a word is "spotify:track:…", or an address without its "https://", which can say its port. "18:30" is none, nor is
+    /// "and/or".
+    private func isAnAddress(_ word: String) -> Bool {
+      if word.prefix(8).lowercased() == "spotify:" { return true }
+      guard let slash = word.firstIndex(of: "/") else { return false }
+      let host = word[..<slash].replacing(port, with: "")
       guard let dot = host.lastIndex(of: ".") else { return false }
       let domain = host[dot...].dropFirst()
       return domain.count >= 2 && domain.allSatisfy(\.isLetter)

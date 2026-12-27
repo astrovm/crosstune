@@ -593,6 +593,20 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.words?.following?.place, over)
   }
 
+  func testASongHeardFasterThanAnyClockIsOver() async throws {
+    let answer = ("amp.shazam.com", #"{"matches":[{"id":"1","offset":10,"timeskew":1e20}],"track":{"title":"Heard","subtitle":"Singer"}}"#)
+    let world = World(answers: [answer] + PretendWeb.answers)
+    world.microphone.hears = [PretendMicrophone.tone]
+    world.app.listen()
+    await until("a card") { world.card != nil }
+    let card = try XCTUnwrap(world.card)
+    XCTAssertGreaterThan(try XCTUnwrap(card.heard).speed, 1e19)
+    await world.clock.pass(1)
+    world.app.showWords(of: card)
+    XCTAssertEqual(world.words?.song.title, "Heard")
+    XCTAssertEqual(world.words?.following?.place.playing, false)
+  }
+
   func testNothingPlaysToShow() {
     let world = World()
     world.app.showPlaying()

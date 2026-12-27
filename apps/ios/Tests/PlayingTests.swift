@@ -55,6 +55,13 @@ final class PlayingTests: XCTestCase {
     let silent = try playing(corrected, after: first)
     XCTAssertFalse(silent.plays(song(300_000)))
     XCTAssertEqual(silent.songNow, silent.song)
+    let corrects = try playing(corrected, after: now)
+    XCTAssertEqual(corrects.song.lengthMs, 200_000)
+    XCTAssertEqual(corrects.songNow.lengthMs, 202_000)
+    XCTAssertFalse(try playing(corrected, after: corrects).plays(song(198_000)))
+    // But not another song's.
+    corrected.title = "Other"
+    XCTAssertNil(try playing(corrected, after: now).songNow.lengthMs)
   }
 
   func testMovesOnByTheClock() throws {
