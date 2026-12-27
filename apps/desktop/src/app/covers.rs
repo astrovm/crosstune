@@ -17,13 +17,11 @@ struct Cover {
 impl Covers {
     /// Forgets those the last frame didn't show, before another is drawn.
     pub(super) fn forget_unseen(&mut self, window: &mut Window, cx: &mut gpui_kit::App) {
-        self.0.retain(|_, cover| {
-            let was_shown = std::mem::take(&mut cover.is_shown);
-            if !was_shown && let Some(Ok(picture)) = cover.picture.get() {
+        for (_, unseen) in self.0.extract_if(|_, cover| !std::mem::take(&mut cover.is_shown)) {
+            if let Some(Ok(picture)) = unseen.picture.get() {
                 cx.drop_image(picture, Some(&mut *window));
             }
-            was_shown
-        });
+        }
     }
 
     #[cfg(test)]

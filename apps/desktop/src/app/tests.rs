@@ -1458,12 +1458,16 @@ fn words_that_do_not_say_how_long_theirs_is_are_for_the_one_they_were_found_for(
     });
     let lines = vec![Line::new(10_000, "Its own"), Line::new(20_000, "More")];
     let found = Lyrics::Found(Found { words: "Its own\nMore".to_string(), lines, ..Found::default() });
-    sheet.update(cx, |sheet, cx| sheet.found(found, cx));
+    sheet.update(cx, |sheet, cx| sheet.found(found.clone(), cx));
     app.settle(cx);
-    for (seconds, is_lit) in [(200, true), (400, false), (201, true)] {
+    for (seconds, is_lit) in [(200, true), (201, true), (400, false)] {
         app.lasts(seconds, cx);
         assert_eq!(app.line(0, cx), Some(("Its own".to_string(), is_lit)), "{seconds}");
     }
+    // Found again for the longer one, the same words are its own.
+    sheet.update(cx, |sheet, cx| sheet.found(found, cx));
+    app.settle(cx);
+    assert_eq!(app.line(0, cx), Some(("Its own".to_string(), true)));
 }
 
 #[gpui_kit::test]
