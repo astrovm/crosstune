@@ -5,7 +5,7 @@ use super::state::{state, waiting};
 use crate::texts::{Language, Phrase};
 use crosstune_core::Song;
 use crosstune_core::finder::Finder;
-use crosstune_core::lyrics::{Clock, Lyrics};
+use crosstune_core::lyrics::{Clock, Found, Lyrics, is_same_length};
 use crosstune_core::sheet::{Lit, Sheet as Lines};
 use crosstune_core::translation::Translation;
 use gpui_kit::assets::IconName;
@@ -109,6 +109,8 @@ pub(super) struct Sheet {
     reading: Reading,
     /// None while they're looked for.
     lyrics: Option<Lyrics>,
+    /// How long the recording they were found for was said to be, or the first they could follow.
+    found_ms: Option<u64>,
     sheet: Lines,
     /// Each line in Latin letters, if the song isn't in them.
     latin: Option<Vec<Option<String>>>,
@@ -139,6 +141,7 @@ impl Sheet {
             song,
             reading,
             lyrics: None,
+            found_ms: None,
             sheet: Lines::default(),
             latin: None,
             layer: Layer::None,
@@ -188,7 +191,10 @@ impl Sheet {
         }
         self.song.length_ms = length_ms;
         if let Some(lyrics) = &self.lyrics {
-            self.sheet = self.sheet_of(lyrics);
+            self.sheet = self.sheet_of(lyrics, self.found_ms);
+            if self.sheet.is_timed() {
+                self.found_ms = self.found_ms.or(length_ms);
+            }
             self.lit = None;
             self.light(cx);
             self.look_if_outdated(cx);
@@ -202,22 +208,31 @@ impl Sheet {
         }
     }
 
-    fn sheet_of(&self, lyrics: &Lyrics) -> Lines {
+    /// The words as they're shown for the song. Those that don't say how long their recording is are for one of `found_ms`.
+    fn sheet_of(&self, lyrics: &Lyrics, found_ms: Option<u64>) -> Lines {
         match lyrics {
-            Lyrics::Found(found) => Lines::of(found, self.song.length_ms),
+            Lyrics::Found(found) => Lines::of(&Found { length_ms: found.length_ms.or(found_ms), ..found.clone() }, self.song.length_ms),
             _ => Lines::default(),
         }
     }
 
-    fn found(&mut self, lyrics: Lyrics, cx: &mut Context<Self>) {
-        if self.lyrics.as_ref() == Some(&lyrics) {
+    /// Whether the words shown stay when `lyrics` are what's found now, with this `sheet`: looked for again, they give way only to others,
+    /// and to untimed ones only when they can't follow the song. Another recording's only stay while no one says anything of this one's.
+    fn stay(&self, lyrics: &Lyrics, sheet: &Lines) -> bool {
+        let Some(Lyrics::Found(shown)) = &self.lyrics else { return false };
+        if !is_same_length(self.found_ms.or(shown.length_ms), self.asked_ms) {
+            return *lyrics == Lyrics::Unavailable;
+        }
+        !matches!(lyrics, Lyrics::Found(_)) || self.sheet.is_timed() && !sheet.is_timed()
+    }
+
+    pub(super) fn found(&mut self, lyrics: Lyrics, cx: &mut Context<Self>) {
+        let sheet = self.sheet_of(&lyrics, self.asked_ms);
+        if self.stay(&lyrics, &sheet) {
             return;
         }
-        let sheet = self.sheet_of(&lyrics);
-        // Looked for again, the words shown give way only to others, and to untimed ones only when they can't follow the song.
-        if matches!(self.lyrics, Some(Lyrics::Found(_)))
-            && (!matches!(lyrics, Lyrics::Found(_)) || self.sheet.is_timed() && !sheet.is_timed())
-        {
+        self.found_ms = self.asked_ms.or(self.song.length_ms.filter(|_| sheet.is_timed()));
+        if self.lyrics.as_ref() == Some(&lyrics) && self.sheet == sheet {
             return;
         }
         let has_same_words = self.sheet.has_same_words(&sheet);

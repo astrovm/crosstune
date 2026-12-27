@@ -40,6 +40,13 @@ impl Session {
     /// Whether this, what a player says now, is of the song it said [before]. It can say only later what it left out at first, but
     /// two songs of one name are told apart by anything else it says of both.
     pub fn is_still(&self, before: &Session) -> bool {
+        let lengths = self.duration_ms.zip(before.duration_ms);
+        self.is_named_as(before)
+            && lengths.is_none_or(|(now, before)| now.abs_diff(before) <= ROUNDED_MS)
+    }
+
+    /// The same by all but the length, which grows while a page plays what it hasn't loaded whole.
+    pub(crate) fn is_named_as(&self, before: &Session) -> bool {
         let named = |session: &Session| {
             (
                 session.id.clone(),
@@ -50,12 +57,10 @@ impl Session {
         };
         let album =
             |session: &Session| Some(session.album.clone()).filter(|album| !album.is_empty());
-        let lengths = self.duration_ms.zip(before.duration_ms);
         named(self) == named(before)
             && can_be_same(album(self), album(before))
             && can_be_same(self.track.as_ref(), before.track.as_ref())
             && can_be_same(self.url.as_ref(), before.url.as_ref())
-            && lengths.is_none_or(|(now, before)| now.abs_diff(before) <= ROUNDED_MS)
     }
 
     /// This, [gone] later: where it is by then, if it plays.

@@ -64,7 +64,7 @@ impl Crosstune {
                                 .gap_3()
                                 .cursor_pointer()
                                 .tab_index(0)
-                                .child(cover(self.cover.as_deref(), 44., 6., cx))
+                                .child(cover(self.cover.as_deref(), 44., 6., &self.covers, cx))
                                 .child(names(&song.title, &song.artist, cx))
                                 .on_click(cx.listener(|this, _, _, cx| this.show_playing(cx))),
                         )

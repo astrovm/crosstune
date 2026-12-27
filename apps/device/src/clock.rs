@@ -12,8 +12,6 @@ const WHOLE: f64 = 1_000.0;
 /// What a player says of its song.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Said {
-    /// What tells its song from the next.
-    pub track: String,
     pub playing: bool,
     /// How fast it plays, 1 for most.
     pub rate: f64,
@@ -35,20 +33,25 @@ pub struct Clock {
 }
 
 impl Clock {
-    /// Where the player is [now], by what it [said], and what to remember for the next look. [now] is any clock's that
-    /// never goes back.
+    /// Where the player is [now], by what it [said], and what to remember for the next look. [still] is whether it's at the
+    /// song it was at [before]. [now] is any clock's that never goes back.
     ///
     /// A player can say nothing, or 0 while it plays: Firefox and Chrome do when the page doesn't tell them. Others say
     /// where they were at the last pause or seek, so the time since is added.
-    pub fn tell(before: Option<&Clock>, said: Said, now: Duration) -> (Option<u64>, Clock) {
-        let live = before.is_some_and(|before| before.live && before.said.track == said.track);
+    pub fn tell(
+        before: Option<&Clock>,
+        still: bool,
+        said: Said,
+        now: Duration,
+    ) -> (Option<u64>, Clock) {
+        let in_song = before.filter(|_| still);
         let mut clock = Clock {
             said,
             asked: now,
             gone: before.map(|_| 0.0),
-            live,
+            live: in_song.is_some_and(|before| before.live),
         };
-        let position = clock.position(before);
+        let position = clock.position(in_song);
         (position.map(|position| position as u64), clock)
     }
 
@@ -68,9 +71,7 @@ impl Clock {
             return None;
         }
         let mut told = position;
-        if let Some(before) =
-            before.filter(|before| before.said.playing && before.said.track == said.track)
-        {
+        if let Some(before) = before.filter(|before| before.said.playing) {
             let time = millis(self.asked.saturating_sub(before.asked)) * said.rate;
             if before.said.position_ms == said.position_ms {
                 self.gone = before.gone.map(|gone| gone + time);
@@ -103,7 +104,6 @@ mod tests {
     /// A song of three minutes, playing at [position_ms].
     fn at(position_ms: f64) -> Said {
         Said {
-            track: "song".into(),
             playing: true,
             rate: 1.0,
             position_ms: Some(position_ms),
@@ -113,12 +113,17 @@ mod tests {
 
     /// Where a player is told to be at each look, by when in milliseconds it's looked at and what it says then.
     fn told(looks: impl IntoIterator<Item = (u64, Said)>) -> Vec<Option<u64>> {
+        told_of(looks.into_iter().map(|(now, said)| (now, true, said)))
+    }
+
+    /// The same, with whether each look is still at the song of the one before.
+    fn told_of(looks: impl IntoIterator<Item = (u64, bool, Said)>) -> Vec<Option<u64>> {
         let mut clock = None;
         looks
             .into_iter()
-            .map(|(now, said)| {
+            .map(|(now, still, said)| {
                 let (position, next) =
-                    Clock::tell(clock.as_ref(), said, Duration::from_millis(now));
+                    Clock::tell(clock.as_ref(), still, said, Duration::from_millis(now));
                 clock = Some(next);
                 position
             })
@@ -222,17 +227,13 @@ mod tests {
 
     #[test]
     fn the_next_songs_page_may_only_say_where_it_was_at_a_seek() {
-        let next = || Said {
-            track: "next".into(),
-            ..at(20_010.0)
-        };
         assert_eq!(
-            told([
-                (0, at(10_010.0)),
-                (1000, at(11_010.0)),
-                (2000, next()),
-                (3000, next()),
-                (12_000, next())
+            told_of([
+                (0, false, at(10_010.0)),
+                (1000, true, at(11_010.0)),
+                (2000, false, at(20_010.0)),
+                (3000, true, at(20_010.0)),
+                (12_000, true, at(20_010.0))
             ]),
             [
                 Some(10_010),
@@ -335,12 +336,12 @@ mod tests {
 
     #[test]
     fn a_new_song_starts_its_own_time() {
-        let next = Said {
-            track: "next".into(),
-            ..at(10_010.0)
-        };
         assert_eq!(
-            told([(0, at(10_010.0)), (1000, next.clone()), (3000, next)]),
+            told_of([
+                (0, false, at(10_010.0)),
+                (1000, false, at(10_010.0)),
+                (3000, true, at(10_010.0))
+            ]),
             [Some(10_010), Some(10_010), Some(12_010)]
         );
     }

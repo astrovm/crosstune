@@ -1,5 +1,6 @@
 //! What was found: songs to pick from, and an item with where it opens.
 
+use super::covers::Covers;
 use super::header::tool;
 use super::{Card, Crosstune, kind};
 use crate::texts::Phrase;
@@ -34,7 +35,7 @@ impl Crosstune {
                 .rounded(cx.theme().radius)
                 .cursor_pointer()
                 .hover(|row| row.bg(cx.theme().accent))
-                .child(cover(song.artwork.as_deref(), 44., 6., cx))
+                .child(cover(song.artwork.as_deref(), 44., 6., &self.covers, cx))
                 .child(names(&song.title, &song.artist, cx))
                 .tab_index(0)
                 .on_click(cx.listener(move |this, _, _, cx| this.show_song(picked.clone(), cx)))
@@ -61,7 +62,7 @@ impl Crosstune {
                     .items_center()
                     .gap_4()
                     .py_4()
-                    .child(cover(song.artwork.as_deref(), 200., 16., cx))
+                    .child(cover(song.artwork.as_deref(), 200., 16., &self.covers, cx))
                     .child(
                         div()
                             .id("item")
@@ -173,7 +174,7 @@ pub(super) fn names(title: &str, artist: &str, cx: &App) -> Div {
 }
 
 /// A cover of this size, its corners this round, or a note where there's none.
-pub(super) fn cover(address: Option<&str>, size: f32, radius: f32, cx: &App) -> Div {
+pub(super) fn cover(address: Option<&str>, size: f32, radius: f32, covers: &Entity<Covers>, cx: &App) -> Div {
     let note = || Icon::new(IconName::Music).size_2_5();
     let radius = px(radius);
     let (ground, faint) = (cx.theme().secondary, cx.theme().muted_foreground);
@@ -193,6 +194,7 @@ pub(super) fn cover(address: Option<&str>, size: f32, radius: f32, cx: &App) -> 
                 .size(px(size))
                 .rounded(radius)
                 .object_fit(ObjectFit::Cover)
+                .image_cache(covers)
                 .with_fallback(move || note().into_any_element()),
         ),
         None => square.child(note()),

@@ -4,12 +4,20 @@ use super::settings_page::LICENSES;
 use super::sheet::Shown;
 use super::*;
 use crate::finder::finder;
+use crate::picture::tests::of as picture_of;
 use crate::pretend::{Desk, Folder, Paper, Pretend};
 use crate::settings::NotFound;
+use crosstune_core::lyrics::{Found, Line, Lyrics};
 use crosstune_device::{Can, Error, Session};
+use futures_util::future::BoxFuture;
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{TestAppContext, WindowHandle};
+use http_client::{AsyncBody, HttpClient};
+use image::ImageFormat;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use ureq::http::{HeaderValue, Request, Response};
 // GPUI has one of the same name, which a test of it can't be marked with.
 use std::prelude::v1::test;
 
@@ -131,6 +139,12 @@ impl App {
     fn look(&self, cx: &mut TestAppContext) {
         cx.executor().advance_clock(LOOK_EVERY);
         self.settle(cx);
+    }
+
+    /// The player says its song is this long, 12 seconds in.
+    fn lasts(&self, seconds: u64, cx: &mut TestAppContext) {
+        self.desk.plays(vec![Session { duration_ms: Some(seconds * 1000), position_ms: Some(12_000), ..session(false) }]);
+        self.look(cx);
     }
 
     fn says(&self, id: impl Into<ElementId>, cx: &mut TestAppContext) -> Option<String> {
@@ -473,6 +487,64 @@ fn what_goes_wrong_is_said_and_tried_again(cx: &mut TestAppContext) {
     app.web.answer("api.deezer.com/search/track", 200, r#"{"data":[]}"#);
     app.click("retry", cx);
     assert_eq!(app.says("state", cx).as_deref(), Some("No songs found for “nobody's song”."));
+}
+
+/// Where the covers are, and how often each was asked for.
+#[derive(Default)]
+struct Gallery {
+    asked: Mutex<Vec<String>>,
+    is_closed: AtomicBool,
+}
+
+impl HttpClient for Gallery {
+    fn user_agent(&self) -> Option<&HeaderValue> {
+        None
+    }
+
+    fn proxy(&self) -> Option<&http_client::Url> {
+        None
+    }
+
+    fn send(&self, request: Request<AsyncBody>) -> BoxFuture<'static, anyhow::Result<Response<AsyncBody>>> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner).push(request.uri().path().to_string());
+        let is_closed = self.is_closed.load(Ordering::Relaxed);
+        Box::pin(async move {
+            anyhow::ensure!(!is_closed, "closed");
+            Ok(Response::new(AsyncBody::from(picture_of(8, 8, ImageFormat::Png)?)))
+        })
+    }
+}
+
+#[gpui_kit::test]
+fn covers_are_kept_while_theyre_shown(cx: &mut TestAppContext) {
+    let app = App::open("covers", "", cx);
+    let gallery = Arc::new(Gallery::default());
+    cx.update(|cx| cx.set_http_client(gallery.clone()));
+    let asked = |path: &str| gallery.asked.lock().unwrap_or_else(PoisonError::into_inner).iter().filter(|asked| *asked == path).count();
+    let show = |cover: &str, cx: &mut TestAppContext| {
+        let song = Song { artwork: Some(format!("https://covers.example/{cover}")), ..Song::new("Song", "Band") };
+        app.app.update(cx, |this, cx| this.show_song(song, cx));
+        // Its picture comes, and then it's drawn.
+        for _ in 0..3 {
+            app.settle(cx);
+            app.app.update(cx, |_, cx| cx.notify());
+        }
+    };
+    for at in 0..40 {
+        show(&at.to_string(), cx);
+    }
+    assert_eq!(app.app.read_with(cx, |this, cx| this.covers.read(cx).count()), 1);
+    // One that stays is asked for once, and one that comes back again.
+    assert_eq!((asked("/39"), asked("/0")), (1, 1));
+    show("0", cx);
+    assert_eq!(asked("/0"), 2);
+    // One that couldn't be loaded isn't asked for over and over while it's there, but it is the next time.
+    gallery.is_closed.store(true, Ordering::Relaxed);
+    show("lost", cx);
+    assert_eq!(asked("/lost"), 1);
+    show("1", cx);
+    show("lost", cx);
+    assert_eq!(asked("/lost"), 2);
 }
 
 #[gpui_kit::test]
@@ -1329,6 +1401,69 @@ fn a_card_with_no_length_is_as_long_as_the_player_says(cx: &mut TestAppContext) 
         let Some(Finding::Words(sheet)) = this.shown.last() else { panic!("no words") };
         assert_eq!(sheet.read(cx).song.length_ms, Some(200_000));
     });
+}
+
+/// The words of a song nobody said the length of, a line at 10 seconds in what LRCLIB has for one of 200, with a player 12 seconds in.
+fn words_of_no_length(name: &str, cx: &mut TestAppContext) -> App {
+    let app = App::open(name, "", cx);
+    let copy = r#"[{"trackName":"Tune","artistName":"Singer","duration":200,"syncedLyrics":"[00:10.00] Sung\n[00:20.00] More"}]"#;
+    app.web.answer("lrclib.net/api/search?track_name=Tune", 200, copy);
+    let song = Song { title: "Tune".to_string(), artist: "Singer".to_string(), ..Song::default() };
+    app.app.update(cx, |this, cx| this.show_song(song, cx));
+    app.settle(cx);
+    app.click("words", cx);
+    app.lasts(200, cx);
+    assert_eq!(app.line(0, cx), Some(("Sung".to_string(), true)), "{name}");
+    app
+}
+
+fn instrumental(seconds: u32) -> String {
+    let marked = format!(r#"{{"trackName":"Tune","artistName":"Singer","duration":{seconds},"instrumental":true}}"#);
+    format!("[{marked},{marked},{marked}]")
+}
+
+#[gpui_kit::test]
+fn another_recordings_words_give_way_to_anything_said_of_this_one(cx: &mut TestAppContext) {
+    let app = words_of_no_length("anothers", cx);
+    // While nobody answers they're there to be read.
+    app.web.go_offline(true);
+    app.lasts(400, cx);
+    assert_eq!(app.line(0, cx), Some(("Sung".to_string(), false)));
+    app.web.go_offline(false);
+    app.web.answer("lrclib.net/api/search?track_name=Tune", 200, &instrumental(500));
+    app.lasts(500, cx);
+    assert_eq!((app.line(0, cx), app.says("state", cx).as_deref()), (None, Some("This song has no words.")));
+}
+
+#[gpui_kit::test]
+fn a_recordings_words_stay_while_it_plays(cx: &mut TestAppContext) {
+    let plain = r#"[{"trackName":"Tune","artistName":"Singer","duration":202,"plainLyrics":"Sung otherwise\nMore"}]"#;
+    for (name, then) in [("stay-marked", instrumental(202)), ("stay-plain", plain.to_string())] {
+        let app = words_of_no_length(name, cx);
+        app.web.answer("lrclib.net/api/search?track_name=Tune", 200, &then);
+        let asked = app.web.asked_for("lrclib.net/api/search?track_name=Tune");
+        app.lasts(202, cx);
+        assert!(app.web.asked_for("lrclib.net/api/search?track_name=Tune") > asked, "{name}");
+        assert_eq!(app.line(0, cx), Some(("Sung".to_string(), true)), "{name}");
+    }
+}
+
+#[gpui_kit::test]
+fn words_that_do_not_say_how_long_theirs_is_are_for_the_one_they_were_found_for(cx: &mut TestAppContext) {
+    let app = words_of_no_length("no-length", cx);
+    app.web.go_offline(true);
+    let sheet = app.app.read_with(cx, |this, _| match this.shown.last() {
+        Some(Finding::Words(sheet)) => sheet.clone(),
+        _ => panic!("no words"),
+    });
+    let lines = vec![Line::new(10_000, "Its own"), Line::new(20_000, "More")];
+    let found = Lyrics::Found(Found { words: "Its own\nMore".to_string(), lines, ..Found::default() });
+    sheet.update(cx, |sheet, cx| sheet.found(found, cx));
+    app.settle(cx);
+    for (seconds, is_lit) in [(200, true), (400, false), (201, true)] {
+        app.lasts(seconds, cx);
+        assert_eq!(app.line(0, cx), Some(("Its own".to_string(), is_lit)), "{seconds}");
+    }
 }
 
 #[gpui_kit::test]

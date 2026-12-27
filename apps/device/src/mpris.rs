@@ -74,6 +74,15 @@ struct Known {
     missed: u32,
 }
 
+impl Known {
+    /// Where the player is [now], by the [session] it says and what it [said] of its place, and what to remember of it.
+    fn tell(&self, session: &Session, said: Said, now: Duration) -> (Option<u64>, Clock) {
+        let last = self.last.as_ref();
+        let still = last.is_some_and(|(last, _)| session.is_named_as(&last.session));
+        Clock::tell(self.clock.as_ref(), still, said, now)
+    }
+}
+
 /// A session, and what tells whether another one is of the same playback.
 #[derive(Clone)]
 struct Playback {
@@ -122,7 +131,7 @@ impl Memory {
             };
             known.missed = 0;
             let (mut playback, said) = read(name, &answer);
-            let (position, clock) = Clock::tell(known.clock.as_ref(), said, now);
+            let (position, clock) = known.tell(&playback.session, said, now);
             playback.session.position_ms = position;
             known.clock = Some(clock);
             known.last = Some((playback, now));
@@ -149,12 +158,10 @@ impl Memory {
 
     /// Where the player [name] is [now], by its [answer] and what it said before, as it can say where it was a while ago.
     pub fn place(&self, name: &str, answer: &Answer, now: Duration) -> Option<u64> {
-        let (_, said) = read(name.to_string(), answer);
-        let before = self
-            .players
-            .get(name)
-            .and_then(|known| known.clock.as_ref());
-        Clock::tell(before, said, now).0
+        let (playback, said) = read(name.to_string(), answer);
+        let unknown = Known::default();
+        let known = self.players.get(name).unwrap_or(&unknown);
+        known.tell(&playback.session, said, now).0
     }
 }
 
@@ -166,10 +173,12 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
         .partition(|playback| playback.session.id.starts_with(PLASMA));
     playing = others;
     for extension in extensions {
-        let Some(own) = playing
-            .iter()
-            .position(|own| same_playback(&extension, own))
-        else {
+        // Another browser at a song of the same name is no double when the one it speaks for is there.
+        let is_spoken_for = |own: &Playback| own.pid.is_some() && own.pid == extension.speaks_for;
+        let is_there = playing.iter().any(is_spoken_for);
+        let Some(own) = playing.iter().position(|own| {
+            is_spoken_for(own) == is_there && same_playback(&extension, own, is_there)
+        }) else {
             playing.push(extension);
             continue;
         };
@@ -180,8 +189,8 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
     playing
 }
 
-/// Whether [extension], Plasma's, says what the browser [own] says itself.
-fn same_playback(extension: &Playback, own: &Playback) -> bool {
+/// Whether [extension], Plasma's, says what the browser [own] says itself, the one it [speaks_for] or one that can be.
+fn same_playback(extension: &Playback, own: &Playback, speaks_for: bool) -> bool {
     let (theirs, its) = (&extension.session, &own.session);
     let plays_alike = theirs.playing == its.playing;
     // Two links are two tabs, and so are two albums, or two lengths of which only one plays.
@@ -193,7 +202,7 @@ fn same_playback(extension: &Playback, own: &Playback) -> bool {
     if !its.browser || is_another || !plays_alike && !is_as_long {
         return false;
     }
-    if own.pid.is_some() && own.pid == extension.speaks_for {
+    if speaks_for {
         // One of the two can have the page's title in it, or none yet. Two tabs' songs can have such names too, "Home" and "Home Again",
         // and only one of them plays.
         let is_in = theirs.title.contains(&its.title) || its.title.contains(&theirs.title);
@@ -249,7 +258,6 @@ fn read(name: String, answer: &Answer) -> (Playback, Said) {
         .and_then(|rate| number(rate))
         .filter(|rate| *rate > 0.0);
     let said = Said {
-        track: format!("{}\n{title}\n{artist}", track.unwrap_or_default()),
         playing,
         rate: speed.unwrap_or(1.0),
         position_ms: player
@@ -735,6 +743,48 @@ pub mod tests {
     }
 
     #[test]
+    fn another_recording_of_the_song_is_another_song() {
+        let song = |details: &[(&'static str, Variant<'static>)]| {
+            let mut song = HashMap::from([
+                ("xesam:title", Variant::from("Home")),
+                ("xesam:artist", "Artist".into()),
+            ]);
+            song.extend(details.iter().cloned());
+            let says = [
+                ("Metadata", song.into()),
+                ("Position", 32_345_678_i64.into()),
+            ];
+            answer("A", with(spotify(), says))
+        };
+        let album = |album: &'static str| ("xesam:album", Variant::from(album));
+        let link = |link: &'static str| ("xesam:url", Variant::from(link));
+        let length = |seconds: u64| ("mpris:length", Variant::from(seconds * 1_000_000));
+        let id = |id: &'static str| ("mpris:trackid", Variant::from(id));
+        for (before, next, position) in [
+            (vec![album("Studio")], vec![album("Live")], 32_345),
+            (vec![link("https://a/1")], vec![link("https://a/2")], 32_345),
+            (vec![album("Live")], vec![album("Live")], 33_345),
+            // What it says only later, or no more, and a length that grows as the page loads tell no song apart.
+            (vec![], vec![album("Live"), link("https://a/1")], 33_345),
+            (vec![], vec![id("1"), length(200)], 33_345),
+            (vec![album("Live"), id("1")], vec![], 33_345),
+            (vec![length(200)], vec![length(400)], 33_345),
+        ] {
+            let mut memory = Memory::default();
+            look(&mut memory, vec![("a", Some(answer("A", spotify())))], 0);
+            look(&mut memory, vec![("a", Some(song(&before)))], 1_000);
+            let said = memory.place(
+                "org.mpris.MediaPlayer2.a",
+                &song(&next),
+                Duration::from_secs(2),
+            );
+            assert_eq!(said, Some(position), "{before:?} {next:?}");
+            let told = look(&mut memory, vec![("a", Some(song(&next)))], 2_000);
+            assert_eq!(told[0].position_ms, Some(position), "{before:?} {next:?}");
+        }
+    }
+
+    #[test]
     fn a_player_with_nothing_on_is_left_out() {
         let with_song = |song| {
             look(
@@ -1057,6 +1107,32 @@ pub mod tests {
             assert_eq!(left(own("Song", "Artist"), plasma), both[1..]);
             assert_eq!(left(own("Song", "Someone"), plasma), both);
             assert_eq!(left(own("Song - YouTube", "Artist"), plasma), both);
+        }
+    }
+
+    #[test]
+    fn of_two_browsers_plasma_says_what_the_one_it_speaks_for_does() {
+        let ids = |firefox: &'static str, chrome: &'static str| {
+            let own = |title, pid| Some(browser(title, "Artist", None, Some(pid), None));
+            let plasma = browser("Song", "Artist", PAGE, Some(9), Some(8));
+            let answers = vec![
+                ("firefox.instance_1", own(firefox, 7)),
+                ("google-chrome.instance8", own(chrome, 8)),
+                ("plasma-browser-integration", Some(plasma)),
+            ];
+            let sessions = look(&mut Memory::default(), answers, 0).into_iter();
+            let names = sessions.map(|session| session.id[PREFIX.len()..].to_string());
+            names.collect::<Vec<_>>()
+        };
+        let (firefox, plasma) = ("firefox.instance_1", "plasma-browser-integration");
+        for _ in 0..20 {
+            assert_eq!(ids("Song", "Song"), [firefox, plasma]);
+            assert_eq!(ids("Song", "Song - YouTube"), [firefox, plasma]);
+            // The one it speaks for is at another tab's.
+            assert_eq!(
+                ids("Song", "Another"),
+                [firefox, "google-chrome.instance8", plasma]
+            );
         }
     }
 

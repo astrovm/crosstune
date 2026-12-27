@@ -638,7 +638,7 @@ mod tests {
         }
         drop(turn);
         let turn = player(&[("get pPlS", Value::State(b"kPSS"))]);
-        assert_eq!(seek(&sessions[0]), another("apple-music"));
+        assert_eq!(seek(&sessions[0]), another(&sessions[0].app));
         assert_eq!(turn.told(), Vec::<String>::new());
     }
 

@@ -75,7 +75,11 @@ fn main() {
         };
         let opened = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Crosstune::new(tools, window, cx)));
         cx.spawn(async move |cx| {
-            let (window, app) = opened.await?;
+            let (window, app) = opened.await.unwrap_or_else(|error| {
+                // With no window, nothing shows that it runs, and nothing closes it.
+                eprintln!("the window can't be opened: {error:#}");
+                std::process::exit(1)
+            });
             app.update(cx, |app, cx| app.find(&link, true, cx));
             let links = stream::select(handed, asked).map(|link| {
                 window.update(cx, |_, window, cx| {

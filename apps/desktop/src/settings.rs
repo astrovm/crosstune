@@ -2,6 +2,7 @@
 
 use crosstune_core::destination::Missing;
 use crosstune_core::kept::Shelf;
+use crosstune_core::languages::TRANSLATED_INTO;
 use crosstune_core::services::Service;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -87,13 +88,16 @@ impl Default for Settings {
     }
 }
 
+/// Far more than settings ever take.
+const MOST_BYTES: usize = 64 * 1024;
 pub const SMALLEST_WORDS: f32 = 0.6;
 pub const LARGEST_WORDS: f32 = 2.0;
 
 impl Settings {
     /// Those kept, or as they come when there are none or they can't be read. One this version doesn't know is as it comes too.
     pub fn read(shelf: &dyn Shelf) -> Self {
-        let Some(Value::Object(kept)) = shelf.read().and_then(|text| serde_json::from_str(&text).ok()) else {
+        let text = shelf.read().filter(|text| text.len() <= MOST_BYTES);
+        let Some(Value::Object(kept)) = text.and_then(|text| serde_json::from_str(&text).ok()) else {
             return Self::default();
         };
         let mut read = serde_json::to_value(Self::default()).unwrap_or_default();
@@ -106,6 +110,7 @@ impl Settings {
         }
         let mut settings = Self::deserialize(&read).unwrap_or_default();
         settings.words_scale = settings.words_scale.clamp(SMALLEST_WORDS, LARGEST_WORDS);
+        settings.translate_into = settings.translate_into.filter(|into| TRANSLATED_INTO.contains(&into.as_str()));
         settings
     }
 
@@ -165,12 +170,24 @@ mod tests {
     }
 
     #[test]
+    fn a_language_nothing_is_translated_into_is_not_chosen() {
+        let paper = Paper::default();
+        for (kept, into) in [("es-AR", Some("es-AR")), ("es_AR", None), ("es", None), ("", None)] {
+            paper.write(&format!(r#"{{"translate_into":"{kept}"}}"#));
+            assert_eq!(Settings::read(&paper).translate_into.as_deref(), into, "{kept}");
+        }
+    }
+
+    #[test]
     fn choices_nobody_knows_cost_nothing() {
         let paper = Paper::default();
-        let unknown: String = (0..50_000).map(|one| format!(r#""{one}":{one},"#)).collect();
-        paper.write(&format!(r#"{{{unknown}"look":"Dark"}}"#));
-        let started = std::time::Instant::now();
+        let unknown: String = (0..5_000).map(|one| format!(r#""{one}":0,"#)).collect();
+        let kept = format!(r#"{{{unknown}"look":"Dark"}}"#);
+        let as_long_as = |bytes: usize| kept.clone() + &" ".repeat(bytes - kept.len());
+        paper.write(&as_long_as(65_536));
         assert_eq!(Settings::read(&paper), Settings { look: Look::Dark, ..Settings::default() });
-        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        // Longer than they ever are, they aren't read.
+        paper.write(&as_long_as(65_537));
+        assert_eq!(Settings::read(&paper), Settings::default());
     }
 }

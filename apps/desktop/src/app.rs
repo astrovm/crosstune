@@ -1,6 +1,7 @@
 //! The app's window: what it shows, and what each button does. Each part of it is drawn in a file of its own.
 
 mod card;
+mod covers;
 mod header;
 mod player;
 mod settings_page;
@@ -16,6 +17,7 @@ use crate::playing::Playing;
 use crate::settings::{LinkOpens, Settings};
 use crate::texts::{Language, Phrase};
 use crate::updates;
+use covers::Covers;
 use crosstune_core::Song;
 use crosstune_core::destination::{How, Opening, named};
 use crosstune_core::finder::{Finder, Found};
@@ -154,6 +156,7 @@ pub struct Crosstune {
     sheet: Option<Entity<Sheet>>,
     /// The cover of what plays, once there's one.
     cover: Option<String>,
+    covers: Entity<Covers>,
     said: Option<Phrase>,
     /// The version of a newer app, until it's got or put off.
     newer: Option<String>,
@@ -228,6 +231,7 @@ impl Crosstune {
             is_refused: false,
             sheet: None,
             cover: None,
+            covers: cx.new(|_| Covers::default()),
             said: None,
             newer: None,
             waits: Waits::default(),
@@ -758,6 +762,7 @@ fn kind(item: ItemType) -> Option<Phrase> {
 
 impl Render for Crosstune {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.covers.update(cx, |covers, cx| covers.forget_unseen(window, cx));
         let body = match self.page {
             Page::Settings => self.settings_page(cx).into_any_element(),
             Page::Songs => self.body(window, cx),

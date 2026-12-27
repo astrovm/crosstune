@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# open.sh APP PICTURE: opens the app on this screen as a person does, checks its window, and saves a picture of it.
+# open.sh APP PICTURE: opens the app on this screen as a person does, checks its window, and saves a picture of it. Then opens it
+# again where it can't have one.
 # It needs openbox, xdotool, xprop, xwininfo and ImageMagick's import.
 set -euo pipefail
 app=$1 picture=$2
@@ -42,3 +43,10 @@ xdotool windowactivate --sync "$id" key --clearmodifiers alt+F4
 for _ in $(seq 20); do kill -0 "$opened" 2>/dev/null || break; sleep 1; done
 ! kill -0 "$opened" 2>/dev/null || fail "it stays open with its window closed"
 wait "$opened" || fail "it ended with $?"
+
+# With no graphics driver there's no window: it says so and ends, rather than stay behind unseen.
+ended=0
+said=$(VK_DRIVER_FILES=/none VK_ICD_FILENAMES=/none __EGL_VENDOR_LIBRARY_FILENAMES=/none timeout 60 "$app" 2>&1) || ended=$?
+if [ "$ended" != 1 ] || ! grep -q "the window can't be opened" <<< "$said"; then
+  fail "with no graphics driver it ended with $ended: $said"
+fi
