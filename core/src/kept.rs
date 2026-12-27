@@ -253,20 +253,24 @@ pub(crate) mod tests {
 
     #[test]
     fn the_newest_are_written_when_a_shelf_has_no_room_for_all() {
-        let paper = Arc::new(Paper::default());
-        let mut answers = Answers::on(paper.clone(), 9, 7);
         // 16 more with its key, its days, their marks and the comma before it.
         let quarter = MOST_BYTES / 4 - 16;
-        for (key, length) in [("a", 1), ("b", quarter), ("c", quarter), ("d", quarter), ("e", quarter - 1)] {
-            answers.put(key, "x".repeat(length), 7);
+        for (last, all, newest) in
+            [(quarter - 1, MOST_BYTES, &["b", "c", "d", "e"][..]), (quarter, MOST_BYTES / 4 * 3 + 1, &["c", "d", "e"])]
+        {
+            let paper = Arc::new(Paper::default());
+            let mut answers = Answers::on(paper.clone(), 9, 7);
+            for (key, length) in [("a", 1), ("b", quarter), ("c", quarter), ("d", quarter), ("e", last)] {
+                answers.put(key, "x".repeat(length), 7);
+            }
+            answers.save();
+            let written = paper.take().unwrap_or_default();
+            assert_eq!(written.len(), all);
+            let restarted = Answers::on(Paper::saying(&written), 9, 7);
+            assert_eq!(keys(&restarted), newest);
+            // Until the app closes, the rest is still there.
+            assert_eq!(answers.get("a", 7), Some("x"));
         }
-        answers.save();
-        let written = paper.take().unwrap_or_default();
-        assert_eq!(written.len(), MOST_BYTES);
-        let restarted = Answers::on(Paper::saying(&written), 9, 7);
-        assert_eq!(keys(&restarted), ["b", "c", "d", "e"]);
-        // Until the app closes, the rest is still there.
-        assert_eq!(answers.get("a", 7), Some("x"));
     }
 
     #[test]
