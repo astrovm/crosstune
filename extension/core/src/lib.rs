@@ -105,13 +105,15 @@ pub struct Link {
     /// "track", "album", "artist" or "playlist".
     #[wasm_bindgen(readonly, js_name = type)]
     pub item: String,
+    #[wasm_bindgen(readonly)]
+    pub id: String,
 }
 
 /// What an address is a link to, without asking anyone.
 #[wasm_bindgen(js_name = linkOf)]
 #[must_use]
 pub fn link_of(url: &str) -> Option<Link> {
-    link_for(url).map(|link| Link { service: id(link.service), item: link.item.path().to_string() })
+    link_for(url).map(|link| Link { service: id(link.service), item: link.item.path().to_string(), id: link.id })
 }
 
 /// Whether an item of this type can be looked up in a service itself, rather than searched for.

@@ -39,7 +39,7 @@ test("install and update register a single player scoped to Amazon Music", async
         },
         onRemoved: { addListener: (fn: typeof revoked) => { revoked = fn; } },
       },
-      webNavigation: { onBeforeNavigate: event, onCommitted: { addListener: (fn: typeof navigate) => { navigate = fn; } } },
+      webNavigation: { onBeforeNavigate: event, onHistoryStateUpdated: event, onCommitted: { addListener: (fn: typeof navigate) => { navigate = fn; } } },
       tabs: {
         onRemoved: { addListener: (fn: typeof removeTab) => { removeTab = fn; } }, query: async (filter: chrome.tabs.QueryInfo) => filter.url ? [] : openTabs,
         sendMessage: async (id: number, message: object) => {

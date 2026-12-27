@@ -5,7 +5,7 @@
 // original link opens as it would have without the extension.
 
 import { keepTab } from "./browser.ts";
-import { offered, theCore } from "./core.ts";
+import { linkOf, offered, theCore } from "./core.ts";
 import { AMAZON_MATCH, PLAYER_MATCHES, WATCHED_HOSTS, isWatched } from "./hosts.ts";
 import { loadSettings } from "./settings.ts";
 import { SONG_MESSAGE, STOP_AMAZON, songsIn, tabKey, type SongMessage } from "./song.ts";
@@ -17,8 +17,11 @@ const DEADLINE_MS = 8_000;
 const latest = new Map<number, number>();
 let counter = 0;
 
-/** The link each tab was last sent away from. Going Back lands on it again, and must stay there. */
-const sentFrom = new Map<number, string>();
+/**
+ * Where the link each tab was last sent away from is kept. Going Back lands on it again, and must stay there, also once the
+ * browser has stopped this page and started it again.
+ */
+const sentKey = (tabId: number): string => `sent:${tabId}`;
 
 /**
  * Each tab's last navigation, and when. Firefox tells of a navigation to another site twice, once
@@ -36,23 +39,22 @@ async function onNavigation(details: chrome.webNavigation.WebNavigationBaseCallb
   // Wherever a tab goes next, nothing still looked for its last link is for it.
   const mine = ++counter;
   latest.set(tabId, mine);
+  const isStill = () => latest.get(tabId) === mine;
 
   try {
-    if (sentFrom.get(tabId) === url) {
-      sentFrom.delete(tabId);
-      return;
-    }
+    const key = sentKey(tabId);
+    if ((await chrome.storage.session.get(key))[key] === url) return await chrome.storage.session.remove(key);
     const settings = await loadSettings();
     if (!settings.enabled) return;
     const core = await theCore();
     const destination = await core.redirect(url, offered(settings.service), DEADLINE_MS);
-    if (destination === undefined || latest.get(tabId) !== mine) return;
-    sentFrom.set(tabId, url);
-    await chrome.tabs.update(tabId, { url: destination.url });
+    if (destination === undefined || !isStill()) return;
+    await keepTab({ [key]: url }, isStill);
+    if (isStill()) await chrome.tabs.update(tabId, { url: destination.url });
   } catch {
     // The tab is gone or the browser refused; the link stays as it was.
   } finally {
-    if (latest.get(tabId) === mine) latest.delete(tabId);
+    if (isStill()) latest.delete(tabId);
   }
 }
 
@@ -63,7 +65,7 @@ chrome.webNavigation.onBeforeNavigate.addListener((details) => void onNavigation
 // Spotify's short links live on a subdomain of their own for each sender.
 chrome.webNavigation.onBeforeNavigate.addListener((details) => void onNavigation(details), { url: [{ hostSuffix: ".spotify.link" }] });
 
-/** Lets a tab that went elsewhere be: what's looked for its last link isn't for it, and the same link opened again is a new one. */
+/** Lets a tab that went elsewhere be: what's looked for its last link isn't for it, and the same link opened again is looked for anew. */
 function letGo(tabId: number): void {
   latest.delete(tabId);
   lastSeen.delete(tabId);
@@ -73,6 +75,27 @@ function letGo(tabId: number): void {
 // extension has no access to.
 chrome.webNavigation.onBeforeNavigate.addListener(({ frameId, tabId, url }) => {
   if (frameId === 0 && !isWatched(url)) letGo(tabId);
+});
+
+/**
+ * Lets a tab be when its site goes to another item without loading a page. A page that's no item says nothing: a site can ask who
+ * it is before it opens the link, or write the same link its own way.
+ */
+async function onMoved(tabId: number, url: string): Promise<void> {
+  const [from, mine] = [lastSeen.get(tabId)?.url, latest.get(tabId)];
+  if (from === undefined || mine === undefined) return;
+  try {
+    await theCore();
+    const [link, page] = [linkOf(from), linkOf(url)];
+    const isAnother = link !== undefined && page !== undefined && (link.type !== page.type || link.id !== page.id);
+    if (isAnother && latest.get(tabId) === mine) letGo(tabId);
+  } catch {
+    // Without the core, no tab is sent anywhere.
+  }
+}
+
+chrome.webNavigation.onHistoryStateUpdated.addListener(({ frameId, tabId, url }) => {
+  if (frameId === 0) void onMoved(tabId, url);
 });
 
 /**
@@ -87,10 +110,9 @@ function forgetTab(tabId: number): void {
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  latest.delete(tabId);
-  sentFrom.delete(tabId);
-  lastSeen.delete(tabId);
+  letGo(tabId);
   forgetTab(tabId);
+  void chrome.storage.session.remove(sentKey(tabId));
 });
 
 // Chrome can leave an existing content script running after its host access

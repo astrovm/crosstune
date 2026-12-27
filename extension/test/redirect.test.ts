@@ -28,17 +28,28 @@ test("a link goes where the settings say, once, and never against whoever browse
   const told: ((navigation: Navigation) => void)[] = [];
   const toldOfAny: typeof told = [];
   let arrives = (_page: Arrival) => {};
+  let moves = (_page: Omit<Navigation, "timeStamp">) => {};
   const event = { addListener() {} };
   let close = (_id: number) => {};
   let isBroken = true;
+  const kept: Record<string, unknown> = {};
+  const session = {
+    get: async (key: string | null) => {
+      if (isBroken) throw new Error("No storage");
+      return key === null ? { ...kept } : { [key]: kept[key] };
+    },
+    set: async (items: object) => void Object.assign(kept, items),
+    remove: async (keys: string | string[]) => { for (const key of [keys].flat()) delete kept[key]; },
+  };
   Object.assign(globalThis, {
     chrome: {
       runtime: { getURL: () => CORE_URL, getManifest: () => ({ version: "0.0.0" }), onInstalled: event, onMessage: event },
-      storage: { local: { get: async (defaults: object) => ({ ...defaults, ...settings }) }, session: { get: async () => { if (isBroken) throw new Error("No storage"); return {}; }, set: async () => {}, remove: async () => {} } },
+      storage: { local: { get: async (defaults: object) => ({ ...defaults, ...settings }) }, session },
       permissions: { onRemoved: event },
       webNavigation: {
         onBeforeNavigate: { addListener: (listener: (typeof told)[0], only?: object) => void (only === undefined ? toldOfAny : told).push(listener) },
         onCommitted: { addListener: (listener: typeof arrives) => { arrives = listener; } },
+        onHistoryStateUpdated: { addListener: (listener: typeof moves) => { moves = listener; } },
       },
       tabs: {
         onRemoved: { addListener: (listener: typeof close) => { close = listener; } },
@@ -71,6 +82,17 @@ test("a link goes where the settings say, once, and never against whoever browse
   await goes();
   opens(VIDEO);
   await goes(THERE);
+  // So it does once the browser has stopped the extension's own page and started it again.
+  told.length = toldOfAny.length = 0;
+  const again: string = "../src/background.ts?again";
+  await import(again);
+  opens(VIDEO);
+  await goes();
+  opens(VIDEO, { tabId: 17 });
+  await goes(THERE);
+  assert.deepEqual(Object.keys(kept).filter((key) => key.startsWith("sent:")), ["sent:17"]);
+  close(17);
+  assert.deepEqual(Object.keys(kept).filter((key) => key.startsWith("sent:")), []);
   // A page inside another, and a link that's there already.
   opens(VIDEO, { tabId: 2, frameId: 3 });
   opens(THERE, { tabId: 2 });
@@ -129,8 +151,18 @@ test("a link goes where the settings say, once, and never against whoever browse
   opens("https://www.deezer.com/track/2", { tabId: 16 });
   opens("https://example.com/", { tabId: 16, after: 10 });
   opens("https://www.deezer.com/track/2", { tabId: 16, after: 20 });
+  // A site can go to another of its items without loading a page. One that writes the link its own way, or asks who it is first, is
+  // still at it, and so is one with a page inside it that goes elsewhere.
+  const ALBUM = "https://www.deezer.com/us/album/2";
+  const stays: [string, number][] = [["https://www.deezer.com/us/track/2?utm_source=x", 0], ["https://www.deezer.com/login", 0], [ALBUM, 3]];
+  for (const [at, [url, frameId]] of ([["https://www.deezer.com/us/track/1", 0], [ALBUM, 0], ...stays] as [string, number][]).entries()) {
+    opens("https://www.deezer.com/track/2", { tabId: 20 + at });
+    moves({ frameId, tabId: 20 + at, url });
+  }
+  moves({ frameId: 0, tabId: 30, url: ALBUM });
+  await goes();
   answer(Response.json({ ...track, id: 2 }));
-  await goes(FOUND, FOUND, FOUND);
-  assert.deepEqual([tabs[12], tabs[15], tabs[16]], [FOUND, FOUND, FOUND]);
+  await goes(...Array<string>(6).fill(FOUND));
+  assert.deepEqual([12, 15, 16, 22, 23, 24].map((tab) => tabs[tab]), Array(6).fill(FOUND));
   assert.ok(known.asked.length > 0);
 });

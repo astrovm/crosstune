@@ -16,7 +16,7 @@ What the Chrome Web Store, Firefox Add-ons and Edge Add-ons ask for, ready to pa
 **Permission justifications:**
 
 - `webNavigation`: sees when a tab is about to open a music link, so it can open the same item in the chosen service instead.
-- `storage`: keeps the two settings, on or off and the chosen service, in the browser, and for the session only, what each music tab says it plays and what was found for it.
+- `storage`: keeps the settings, on or off, the chosen service, and whether the lyrics panel shows Latin letters and a translation, in the browser, and for the session only, what each music tab says it plays and what was found for it.
 - `sidePanel`: shows the lyrics in the browser's side panel. Chrome and Edge only; Firefox has its sidebar.
 - `scripting`: reaches the music tabs already open when the extension is installed or updated, so the lyrics work without reloading them. It runs only the extension's own script, on the music sites. It also registers the optional Amazon Music player on Chrome, Edge and Firefox.
 - `declarativeNetRequestWithHostAccess`: YouTube Music's and YouTube's search answers only requests that come from their own site, so the extension's searches to them say they come from it. Nothing else is changed.

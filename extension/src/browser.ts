@@ -128,10 +128,10 @@ export async function browserWithKept(): Promise<Browser> {
 }
 
 /**
- * Keeps what a tab plays. With no room left for it, what was found for earlier songs goes, and is looked up again. `isStill` is
- * whether the tab still plays it by then.
+ * Keeps something of a tab, as what it plays. With no room left for it, what was found for earlier songs goes, and is looked up
+ * again. `isStill` is whether it's still so of the tab by then.
  */
-export async function keepTab(playing: Record<string, object>, isStill: () => boolean): Promise<void> {
+export async function keepTab(playing: Record<string, unknown>, isStill: () => boolean): Promise<void> {
   try {
     await chrome.storage.session.set(playing);
   } catch {
