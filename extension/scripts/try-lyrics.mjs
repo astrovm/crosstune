@@ -3,7 +3,7 @@
 //   npm run core && node scripts/try-lyrics.mjs <title> <artist> [lengthMs]
 //   TRACE=1 node scripts/try-lyrics.mjs ...    also each request's status and its host and path
 
-import { Song, coreInNode } from "./node-core.ts";
+import { Showing, Song, coreInNode } from "./node-core.ts";
 import { send } from "../src/browser.ts";
 
 const [title, artist, length] = process.argv.slice(2);
@@ -27,9 +27,10 @@ const core = coreInNode("", process.env.TRACE ? { send: traced } : {});
 const kept = new Promise(() => {});
 const started = Date.now();
 const say = (step, look) => {
-  const sheet = look.sheet(lengthMs);
-  const lines = sheet.lines().length;
-  const words = look.outcome === "words" ? `${sheet.isTimed ? "timed" : "untimed"}, ${lines} lines` : look.outcome;
+  const showing = new Showing(lengthMs);
+  showing.found(look);
+  const sheet = showing.sheet();
+  const words = showing.outcome === "words" ? `${sheet.isTimed ? "timed" : "untimed"}, ${sheet.lines().length} lines` : showing.outcome;
   console.log(`${step}: ${words}  (${Date.now() - started} ms)`);
 };
 const first = await core.look(song, kept);

@@ -16,6 +16,7 @@ test("a link goes where the settings say, once, and never against whoever browse
   const known = web(t, {
     "https://api.deezer.com/track/1": track,
     "https://api.deezer.com/track/2": async () => (await slow).clone(),
+    "https://link.deezer.com/s/2": () => Object.defineProperty(new Response(), "url", { value: "https://www.deezer.com/track/2" }),
     "https://api.tidal.com/v1/tracks?isrc=": { items: [{ id: 9, title: "Song", artists: [{ name: "Band" }], duration: 200 }] },
     "https://music.youtube.com/youtubei/v1/next": {
       currentVideoEndpoint: { watchEndpoint: { watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType: "MUSIC_VIDEO_TYPE_ATV" } } } },
@@ -160,9 +161,27 @@ test("a link goes where the settings say, once, and never against whoever browse
     moves({ frameId, tabId: 20 + at, url });
   }
   moves({ frameId: 0, tabId: 30, url: ALBUM });
+  // A short link says what it's to only by the page it comes to, there at once or once that knows who asks.
+  const [ITS, OTHER, LOGIN] = ["https://www.deezer.com/us/track/2", "https://www.deezer.com/us/track/1", "https://www.deezer.com/login"];
+  for (const [at, [page, ...then]] of [[ITS, OTHER], [LOGIN, ITS, OTHER], [ITS, ITS], [LOGIN, LOGIN, ITS, `${ITS}?utm_source=x`]].entries()) {
+    opens("https://link.deezer.com/s/2", { tabId: 31 + at });
+    arrives({ frameId: 0, tabId: 31 + at, url: String(page), timeStamp: 0, transitionQualifiers: ["server_redirect"] });
+    for (const url of then) moves({ frameId: 0, tabId: 31 + at, url });
+  }
+  // One that its service moved to another number is still what was opened, and a login says nothing of a link that names its item.
+  opens("https://www.deezer.com/track/2", { tabId: 35 });
+  arrives({ ...elsewhere, url: "https://www.deezer.com/track/3", tabId: 35, transitionQualifiers: ["server_redirect"] });
+  moves({ frameId: 0, tabId: 35, url: "https://www.deezer.com/us/track/3" });
+  opens("https://www.deezer.com/track/2", { tabId: 36 });
+  arrives({ ...elsewhere, url: LOGIN, tabId: 36, transitionQualifiers: ["server_redirect"] });
+  moves({ frameId: 0, tabId: 36, url: OTHER });
+  // One opened as the page before it goes elsewhere is another navigation.
+  opens("https://www.deezer.com/track/2", { tabId: 37 });
+  moves({ frameId: 0, tabId: 37, url: OTHER });
+  opens("https://www.deezer.com/track/2", { tabId: 37 });
   await goes();
   answer(Response.json({ ...track, id: 2 }));
-  await goes(...Array<string>(6).fill(FOUND));
-  assert.deepEqual([12, 15, 16, 22, 23, 24].map((tab) => tabs[tab]), Array(6).fill(FOUND));
+  await goes(...Array<string>(10).fill(FOUND));
+  assert.deepEqual([12, 15, 16, 22, 23, 24, 33, 34, 35, 37].map((tab) => tabs[tab]), Array(10).fill(FOUND));
   assert.ok(known.asked.length > 0);
 });

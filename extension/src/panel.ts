@@ -5,7 +5,7 @@
 // turns that on, and never when they're in the language they'd go into. The shared core finds the words
 // and says which line is sung; this page tells it what plays, and draws.
 
-import { Song, Work, beginLook, fitsLength, isNoneOutdated, load, theCore, translatedInto, type Line, type Look, type Sheet } from "./core.ts";
+import { Showing, Song, Work, beginLook, fitsLength, load, theCore, translatedInto, type Line, type Look, type Sheet } from "./core.ts";
 import { host, type Layers } from "./host.ts";
 import { viewOf, type View } from "./panelview.ts";
 import { currentSong, sameRecording, type PlayerPosition, type TabSong } from "./song.ts";
@@ -76,20 +76,14 @@ let access = true;
 let song: TabSong | null = null;
 /** How long the recording lasts, by the last that said: its player, or the tab's report. */
 let lengthMs: number | undefined;
-/** What was found for the song, or undefined while looking. */
-let found: Look | undefined;
+/** What's shown of the song's words, by the same rules as in the apps. There's none before the first report. */
+let showing: Showing | undefined;
 /** The words found, as they're shown for a recording this long. */
 let sheet: Sheet | undefined;
-/** Whether the words found are timed, for this recording or for another. */
-let hasTimes = false;
 /** The look-up under way: a new song takes its place. */
 let looking: Work | undefined;
 /** How long the recording was said to last when its words were last looked up. */
 let askedMs: number | undefined;
-/** The length of the recording the words found were looked up for, when it was known. */
-let foundMs: number | undefined;
-/** The first length the lines found could follow: that of the recording they're for, when they don't say. */
-let timedMs: number | undefined;
 let view: View = "noSong";
 
 /** What's added under each line, off until someone turns it on, as in the app; kept on this device. */
@@ -228,7 +222,7 @@ function setLayers(change: Partial<Layers>): void {
 }
 
 function draw(): void {
-  view = viewOf({ access, online: navigator.onLine, hasSong: song !== null, outcome: found?.outcome });
+  view = viewOf({ access, online: navigator.onLine, hasSong: song !== null, outcome: showing?.outcome });
   const named = song === null ? undefined : Song.of(song);
   nodes.song.hidden = named === undefined;
   nodes.title.textContent = named?.title ?? "";
@@ -254,29 +248,15 @@ function draw(): void {
   drawTools();
 }
 
-/** Makes the words found those of a recording as long as this one. */
+/** Takes the words as they're shown now. */
 function fit(): void {
-  sheet = found?.outcome === "words" ? found.sheet(lengthMs, timedMs) : undefined;
-  if (sheet?.isTimed) timedMs ??= lengthMs;
-  else stopFollowing();
+  sheet = showing?.sheet();
+  if (sheet?.isTimed !== true) stopFollowing();
 }
 
-/**
- * Shows what was found, unless what's on the page is better: a look-up made again never takes away words, nor lines that follow the
- * song. Another recording's words, by their length or by what they were looked up for, only stay while no one says anything of this one's.
- */
+/** Shows what was found, unless what's on the page is better. */
 function show(answer: Look): void {
-  const isAnothers = cannotFollow() || found?.isAnothers(lengthMs) === true || !fitsLength(foundMs, askedMs);
-  // Half a minute of a song that a site plays isn't what its lines are for.
-  const answersMs = answer.sheet(askedMs, undefined).isTimed ? askedMs : undefined;
-  const isWorse = isAnothers
-    ? answer.outcome === "unavailable"
-    : answer.outcome !== "words" || (sheet?.isTimed === true && !answer.sheet(lengthMs, answersMs).isTimed);
-  if (found?.outcome === "words" && isWorse) return;
-  found = answer;
-  foundMs = askedMs;
-  timedMs = answersMs;
-  hasTimes = answer.outcome === "words" && answer.sheet(undefined, undefined).isTimed;
+  showing?.found(answer);
   fit();
   draw();
 }
@@ -296,7 +276,7 @@ async function look(playing: TabSong, isAnew: boolean): Promise<void> {
   const work = new Work();
   looking = work;
   askedMs = lengthMs;
-  if (found?.outcome !== "words") found = undefined;
+  showing?.look();
   draw();
   const named = recordingOf(playing);
   if (named === undefined) return;
@@ -306,7 +286,7 @@ async function look(playing: TabSong, isAnew: boolean): Promise<void> {
   if (first === undefined || looking !== work) return;
   show(first);
   // With another copy to look for, that one is timed better instead.
-  if (!first.isFinal && !isOutdated()) {
+  if (!first.isFinal && showing?.isOutdated !== true) {
     const better = await core.retimed(named, first, work.dropped);
     if (better === undefined || looking !== work) return;
     show(better);
@@ -317,40 +297,25 @@ async function look(playing: TabSong, isAnew: boolean): Promise<void> {
 }
 
 /**
- * Whether the words are to be looked for again, now that it's known how long the recording is: it's another than the one that was
- * looked up, or they can't follow it, or the core says so.
- */
-function isOutdated(): boolean {
-  if (lengthMs === undefined || lengthMs === askedMs) return false;
-  if (cannotFollow() || !fitsLength(askedMs, lengthMs)) return true;
-  return found?.isOutdated(askedMs, lengthMs) ?? isNoneOutdated(askedMs, lengthMs);
-}
-
-/**
- * Looks again when that's needed, once the look under way is done, or at once when there's nothing to wait for: the recording's words
- * are kept, or it's another recording, for which the sites are asked again.
+ * Looks again when other words may be nearer, now that it's known how long the recording is, once the look under way is done. Or at once
+ * when there's nothing to wait for: the recording's words are kept, or it's another recording, for which the sites are asked again.
  */
 function lookForLength(): void {
-  if (song === null || !isOutdated()) return;
+  if (song === null || (showing?.outcome !== undefined && !showing.isOutdated)) return;
   const isAnother = !fitsLength(askedMs, lengthMs);
   const named = recordingOf(song);
   if (looking === undefined || isAnother || (named !== undefined && isKept(named))) void look(song, isAnother);
 }
 
-/** Whether the words are timed, but for another recording than the one that plays. */
-function cannotFollow(): boolean {
-  return hasTimes && sheet?.isTimed === false;
-}
-
 function hear(length: number | undefined): void {
-  if (length === lengthMs) return;
+  if (showing?.lasts(length) !== true) return;
   lengthMs = length;
   fit();
   lookForLength();
 }
 
 function retry(): void {
-  if (song !== null && (found?.outcome !== "words" || found.isFallback || cannotFollow())) void look(song, true);
+  if (song !== null && (showing?.outcome !== "words" || showing.isFallback)) void look(song, true);
 }
 
 /** Whether two reports are of one song. An album that comes later can change which song a title names, or say no one sings in it. */
@@ -371,8 +336,8 @@ async function readSong(): Promise<void> {
   if (!isSame || isAnyRecording) {
     looking?.end();
     looking = undefined;
-    found = undefined;
     lengthMs = next?.lengthMs;
+    showing = new Showing(lengthMs);
     fit();
     if (next === null) draw();
     else void look(next, !isSame);
@@ -380,7 +345,7 @@ async function readSong(): Promise<void> {
   }
   if (!isSamePlayer) stopFollowing();
   // A player that's closing no longer says how long the song is.
-  hear(next.lengthMs ?? lengthMs);
+  hear(next.lengthMs);
   draw();
 }
 
@@ -394,7 +359,7 @@ async function askPosition(tabId: number): Promise<PlayerPosition | null> {
 
 async function followMusic(): Promise<void> {
   const source = song;
-  if (source === null || document.visibilityState !== "visible" || nodes.words.hidden || !hasTimes) return;
+  if (source === null || document.visibilityState !== "visible" || nodes.words.hidden || showing?.hasTimes !== true) return;
   const position = await askPosition(source.tabId);
   if (song !== source || nodes.words.hidden) return;
   // The player can be on another song before its tab reports it. How long the tab says it is stays, however the player's own moves.

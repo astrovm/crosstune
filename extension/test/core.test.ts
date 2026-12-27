@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Song, canMatch, coreInNode, fitsLength, linkOf, redirected, serviceOf, services, translatedInto, type Playing } from "../scripts/node-core.ts";
+import { Showing, Song, canMatch, coreInNode, fitsLength, linkOf, redirected, serviceOf, services, translatedInto, type Look, type Playing } from "../scripts/node-core.ts";
 import { Work, countryIn } from "../src/core.ts";
 import { DEFAULTS } from "../src/settings.ts";
 import { GOOGLE, LRCLIB, PLAYING, settled, sheetOf, web } from "./support.ts";
@@ -18,6 +18,16 @@ function songOf(change: Partial<Playing> = {}): Song {
   const song = Song.of({ ...PLAYING, ...change });
   assert.ok(song);
   return song;
+}
+
+/** A look's words, as they're shown for a recording this long. */
+function shown(look: Look | undefined, lengthMs?: number): Showing {
+  assert.ok(look);
+  const words = new Showing(lengthMs);
+  words.look();
+  assert.equal(words.outcome, undefined);
+  words.found(look);
+  return words;
 }
 
 test("the services offered are the ones kept in people's settings, by the same names", () => {
@@ -71,15 +81,17 @@ test("lengths within three seconds are one recording, or there's no telling they
 
 test("words are found, fitted to the recording, and lit where the song is", async (t) => {
   web(t, { [LRCLIB]: [sheetOf({ duration: 200, syncedLyrics: "[00:10.00]One\n[00:15.00]사랑해\n[00:20.00]" })] });
-  const look = await coreInNode().look(songOf({ lengthMs: 200_000 }), never());
-  assert.ok(look);
-  assert.deepEqual([look.outcome, look.isFallback], ["words", false]);
-  const sheet = look.sheet(200_400);
+  const words = shown(await coreInNode().look(songOf({ lengthMs: 200_000 }), never()), 200_000);
+  assert.deepEqual([words.outcome, words.isFallback, words.hasTimes], ["words", false, true]);
+  assert.deepEqual([words.lasts(200_000), words.lasts(undefined), words.lasts(200_400)], [false, false, true]);
+  const sheet = words.sheet();
   assert.deepEqual(sheet.lines().map(({ text, latin, isKorean }) => [text, latin, isKorean]).slice(0, 2), [["One", undefined, false], ["사랑해", "saranghae", true]]);
   assert.equal(sheet.isTimed, true);
   assert.deepEqual([0, 10_000, 15_000].map((at) => sheet.lit(at)), [undefined, 0, 1]);
   // Another recording's times are no good for this one, though its words are.
-  const other = look.sheet(300_000);
+  words.lasts(300_000);
+  assert.deepEqual([words.hasTimes, words.isOutdated], [true, true]);
+  const other = words.sheet();
   assert.deepEqual([other.isTimed, other.lit(10_000), other.hasSameWords(sheet)], [false, undefined, true]);
 });
 
@@ -87,9 +99,9 @@ test("each way a look can end has its name, with no words to show", async (t) =>
   const known = web(t);
   const outcome = async (answers: typeof known.answers) => {
     known.answers = answers;
-    const look = await coreInNode().look(songOf(), never());
-    assert.deepEqual(look?.sheet(undefined).lines(), []);
-    return look?.outcome;
+    const none = shown(await coreInNode().look(songOf(), never()));
+    assert.deepEqual([none.sheet().lines(), none.hasTimes], [[], false]);
+    return none.outcome;
   };
   const nothing = { response: { sections: [], docs: [] }, result: { songs: [] }, results: [], data: [] };
   assert.equal(await outcome({ [LRCLIB]: [], "https://solr.sscdn.co/": () => new Response(`letras(${JSON.stringify(nothing)})`), "https://": nothing }), "none");
@@ -119,11 +131,11 @@ test("what's found is kept, so the next panel asks no one", async (t) => {
   const drawers = new Map<string, string>();
   const change = { read: (name: string) => drawers.get(name), write: (name: string, text: string) => void drawers.set(name, text) };
   const song = songOf({ lengthMs: 200_000 });
-  assert.equal((await coreInNode("", change).look(song, never()))?.outcome, "words");
+  assert.equal(shown(await coreInNode("", change).look(song, never())).outcome, "words");
   assert.ok(known.asked.length > 0);
   known.asked = [];
   known.offline = true;
-  assert.equal((await coreInNode("", change).look(song, never()))?.sheet(200_000).isTimed, true);
+  assert.equal(shown(await coreInNode("", change).look(song, never()), 200_000).sheet().isTimed, true);
 });
 
 test("lines are translated only out of another language", async (t) => {

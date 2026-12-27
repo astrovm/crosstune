@@ -24,10 +24,10 @@ let counter = 0;
 const sentKey = (tabId: number): string => `sent:${tabId}`;
 
 /**
- * Each tab's last navigation, and when. Firefox tells of a navigation to another site twice, once
- * more as it moves it to that site's own process; the second is the same one, and is let be.
+ * Each tab's last navigation, when, and the page it came to: a short link only says there what it's to. Firefox tells of a
+ * navigation to another site twice, once more as it moves it to that site's own process; the second is the same one, and is let be.
  */
-const lastSeen = new Map<number, { url: string; at: number }>();
+const lastSeen = new Map<number, { url: string; at: number; page?: string }>();
 const SAME_NAVIGATION_MS = 1_000;
 
 async function onNavigation(details: chrome.webNavigation.WebNavigationBaseCallbackDetails): Promise<void> {
@@ -82,13 +82,15 @@ chrome.webNavigation.onBeforeNavigate.addListener(({ frameId, tabId, url }) => {
  * it is before it opens the link, or write the same link its own way.
  */
 async function onMoved(tabId: number, url: string): Promise<void> {
-  const [from, mine] = [lastSeen.get(tabId)?.url, latest.get(tabId)];
-  if (from === undefined || mine === undefined) return;
+  const [seen, mine] = [lastSeen.get(tabId), latest.get(tabId)];
+  if (seen === undefined || mine === undefined) return;
   try {
     await theCore();
-    const [link, page] = [linkOf(from), linkOf(url)];
-    const isAnother = link !== undefined && page !== undefined && (link.type !== page.type || link.id !== page.id);
-    if (isAnother && latest.get(tabId) === mine) letGo(tabId);
+    const page = linkOf(url);
+    if (page === undefined || latest.get(tabId) !== mine) return;
+    const link = linkOf(seen.page ?? seen.url) ?? linkOf(seen.url);
+    if (link === undefined) seen.page = url;
+    else if (link.type !== page.type || link.id !== page.id) letGo(tabId);
   } catch {
     // Without the core, no tab is sent anywhere.
   }
@@ -157,8 +159,10 @@ async function keepSong(tabId: number, song: object, isAmazon: boolean): Promise
 chrome.webNavigation.onCommitted.addListener(({ frameId, tabId, url, transitionQualifiers }) => {
   if (frameId !== 0) return;
   forgetTab(tabId);
+  const seen = lastSeen.get(tabId);
   // A page a browser kept in memory may only be told of once it's back.
-  if (transitionQualifiers.includes("forward_back") && lastSeen.get(tabId)?.url !== url) letGo(tabId);
+  if (transitionQualifiers.includes("forward_back") && seen?.url !== url) letGo(tabId);
+  else if (seen !== undefined) seen.page = url;
 });
 
 // A static match would require Amazon access on upgrade. The browser checks the optional
