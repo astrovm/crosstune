@@ -192,7 +192,7 @@
     ],
     [
       "p",
-      "适用于 Chrome、Edge、Brave 和 Firefox 的扩展只在它支持的音乐网站上工作。在 Spotify 上找歌时，它会把歌名和艺人名发送到 ListenBrainz 和 MusicBrainz，并读取 Spotify 的公开页面。在其他服务中打开时，接收歌名和艺人名的服务与应用相同。只有打开歌词侧边栏时，它才会把这些信息也发送到 LRCLIB、YouTube Music、网易云音乐、Letras、Genius、Apple 和 Deezer。在 YouTube 和 YouTube Music 上，它还会把正在播放的视频的 ID 发送到 YouTube Music，用来查找该视频自己的歌词。为判断一首歌是否可能是纯音乐，它还可能会将艺人的 Apple Music ID 发送给 Apple。为在 Spotify、YouTube 或 YouTube Music 上找到歌曲，它还可能会将与 Android 应用相同的 ID 和商店代码发送给 Deezer、MusicBrainz 和 Apple。与应用相同，对于 Deezer 无法确定的 TIDAL 艺人，它会把艺人链接的地址和该艺人的 MusicBrainz ID 发送到 MusicBrainz，并把最多三个录音的 ISRC 发送到 TIDAL。在歌词侧边栏中打开翻译后，歌词行会发送到 Google Translate 或 MyMemory。浏览器确定是你的语言的行不会被发送。它无法判断的行会被发送，即使是你的语言。拉丁字母在你的浏览器中生成。它的设置保存在你的浏览器里，也不向开发者发送任何内容。"
+      "适用于 Chrome、Edge、Brave 和 Firefox 的扩展只在它支持的音乐网站上工作。在 Spotify 上找歌时，它会把歌名和艺人名发送到 ListenBrainz 和 MusicBrainz，并读取 Spotify 的公开页面。在其他服务中打开时，接收歌名和艺人名的服务与应用相同。只有打开歌词侧边栏时，它才会把这些信息也发送到 LRCLIB、YouTube Music、网易云音乐、Letras、Genius、Apple、Deezer 和 MusicBrainz。在 YouTube 和 YouTube Music 上，它还会把正在播放的视频的 ID 发送到 YouTube Music，用来查找该视频自己的歌词。为判断一首歌是否可能是纯音乐，它还可能会将艺人的 Apple Music ID 发送给 Apple。为在 Spotify、YouTube 或 YouTube Music 上找到歌曲，它还可能会将与 Android 应用相同的 ID 和商店代码发送给 Deezer、MusicBrainz 和 Apple。与应用相同，对于 Deezer 无法确定的 TIDAL 艺人，它会把艺人链接的地址和该艺人的 MusicBrainz ID 发送到 MusicBrainz，并把最多三个录音的 ISRC 发送到 TIDAL。在歌词侧边栏中打开翻译后，歌词行会发送到 Google Translate 或 MyMemory。浏览器确定是你的语言的行不会被发送。它无法判断的行会被发送，即使是你的语言。拉丁字母在你的浏览器中生成。它的设置保存在你的浏览器里，也不向开发者发送任何内容。"
     ],
     [
       "h2",
@@ -200,7 +200,7 @@
     ],
     [
       "p",
-      "在应用中清除历史记录，或在 Android 设置中清除 Crosstune 的存储空间，即可删除它保存在你手机上的所有内容。开发者没有关于你的账号或历史记录。报告里没有任何能看出是谁发送的信息，所以无法按请求找到某份报告来删除。Crosstune 连接的服务会按各自的政策保存它们收到的请求。"
+      "在应用中清除历史记录，或在 Android 设置中清除 Crosstune 的存储空间，即可删除它保存在你手机上的所有内容。在电脑上，请删除 Crosstune 保存数据的文件夹：Linux 上是 ~/.local/share/crosstune，Mac 上是 ~/Library/Application Support/cc.Crosstune，Windows 上是 %APPDATA%\\Crosstune。在 iPhone 或 iPad 上，请删除应用。浏览器扩展保存的内容会在你移除扩展时一并删除。开发者没有关于你的账号或历史记录。报告里没有任何能看出是谁发送的信息，所以无法按请求找到某份报告来删除。Crosstune 连接的服务会按各自的政策保存它们收到的请求。"
     ],
     [
       "h2",

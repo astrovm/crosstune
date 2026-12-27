@@ -192,7 +192,7 @@
     ],
     [
       "p",
-      "Chrome、Edge、Brave、Firefox 向けの拡張機能は、対応する音楽サイトでだけ動作します。Spotify で曲を探すときは曲名とアーティスト名を ListenBrainz と MusicBrainz に送り、Spotify の公開ページを読み込みます。ほかのサービスで開くときはアプリと同じ送信先に曲名とアーティスト名を送ります。歌詞パネルを開いている間だけ、LRCLIB、YouTube Music、NetEase Cloud Music、Letras、Genius、Apple、Deezer にも送ります。YouTube と YouTube Music では、その動画の歌詞のために、再生中の動画の ID も YouTube Music に送ります。歌のない曲かどうかを推定するために、アーティストの Apple Music ID を Apple に送ることもあります。Spotify、YouTube、YouTube Music で曲を探すために、Android アプリと同じ ID とストアの国コードを Deezer、MusicBrainz、Apple に送ることもあります。アプリと同じく、Deezer で決まらない TIDAL のアーティストについては、アーティストのリンクのアドレスとアーティストの MusicBrainz ID を MusicBrainz に、録音の ISRC を最大 3 件 TIDAL に送ります。パネルで翻訳をオンにすると、行は Google Translate か MyMemory に送られます。ブラウザがあなたの言語だと確実に判断できる行は送られません。判断できない行は、あなたの言語でも送られます。ローマ字はブラウザ内で作られます。設定はブラウザ内に保存され、開発者には何も送りません。"
+      "Chrome、Edge、Brave、Firefox 向けの拡張機能は、対応する音楽サイトでだけ動作します。Spotify で曲を探すときは曲名とアーティスト名を ListenBrainz と MusicBrainz に送り、Spotify の公開ページを読み込みます。ほかのサービスで開くときはアプリと同じ送信先に曲名とアーティスト名を送ります。歌詞パネルを開いている間だけ、LRCLIB、YouTube Music、NetEase Cloud Music、Letras、Genius、Apple、Deezer、MusicBrainz にも送ります。YouTube と YouTube Music では、その動画の歌詞のために、再生中の動画の ID も YouTube Music に送ります。歌のない曲かどうかを推定するために、アーティストの Apple Music ID を Apple に送ることもあります。Spotify、YouTube、YouTube Music で曲を探すために、Android アプリと同じ ID とストアの国コードを Deezer、MusicBrainz、Apple に送ることもあります。アプリと同じく、Deezer で決まらない TIDAL のアーティストについては、アーティストのリンクのアドレスとアーティストの MusicBrainz ID を MusicBrainz に、録音の ISRC を最大 3 件 TIDAL に送ります。パネルで翻訳をオンにすると、行は Google Translate か MyMemory に送られます。ブラウザがあなたの言語だと確実に判断できる行は送られません。判断できない行は、あなたの言語でも送られます。ローマ字はブラウザ内で作られます。設定はブラウザ内に保存され、開発者には何も送りません。"
     ],
     [
       "h2",
@@ -200,7 +200,7 @@
     ],
     [
       "p",
-      "アプリで履歴を消去するか、Android の設定で Crosstune のストレージを消去すると、スマートフォンに保存されているものがすべて削除されます。開発者は、あなたに関するアカウントも履歴も持っていません。報告には送信者を示す情報が含まれないため、ご依頼を受けて特定の報告を探して削除することはできません。Crosstune が接続するサービスは、それぞれのポリシーに従ってリクエストを保管します。"
+      "アプリで履歴を消去するか、Android の設定で Crosstune のストレージを消去すると、スマートフォンに保存されているものがすべて削除されます。パソコンでは、Crosstune がデータを保存しているフォルダを削除してください。Linux は ~/.local/share/crosstune、Mac は ~/Library/Application Support/cc.Crosstune、Windows は %APPDATA%\\Crosstune です。iPhone や iPad では、アプリを削除してください。ブラウザ拡張機能が保存しているものは、拡張機能を削除すると消えます。開発者は、あなたに関するアカウントも履歴も持っていません。報告には送信者を示す情報が含まれないため、ご依頼を受けて特定の報告を探して削除することはできません。Crosstune が接続するサービスは、それぞれのポリシーに従ってリクエストを保管します。"
     ],
     [
       "h2",

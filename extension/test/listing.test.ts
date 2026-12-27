@@ -16,6 +16,7 @@ const LYRICS: Record<string, readonly string[]> = {
   "genius.com": ["Genius"],
   "itunes.apple.com": ["Apple"],
   "api.deezer.com": ["Deezer"],
+  "musicbrainz.org": ["MusicBrainz"],
 };
 
 /** Where it sends the song's lines once translation is turned on. */
@@ -41,9 +42,23 @@ async function askedFor(t: TestContext, answers: Record<string, object>): Promis
   return known.asked.map(({ url }) => new URL(url).host);
 }
 
+/** What YouTube Music and Deezer say of a song by an artist they name otherwise, so it's asked who that is. */
+const BY_ANOTHER_NAME: Record<string, object> = (() => {
+  const column = (text: string) => ({ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text }] } } });
+  const song = { flexColumns: [column("Song"), column("Other • Album • 3:20")], playlistItemData: { videoId: "aaaaaaaaaaa" } };
+  const deezers = { id: 1, title: "Song", duration: 200, artist: { id: 2, name: "Other" }, album: { title: "Album" } };
+  return {
+    "https://music.youtube.com/": { contents: [{ musicResponsiveListItemRenderer: song }] },
+    "https://api.deezer.com/search/artist": { data: [{ id: 2, name: "Other" }] },
+    "https://api.deezer.com/": { data: [deezers] },
+  };
+})();
+
 test("the sites named are the ones the core asks", async (t) => {
   const nothing = { response: { sections: [], docs: [] }, result: { songs: [] }, results: [], data: [] };
-  const lyrics = new Set([...await askedFor(t, {}), ...await askedFor(t, { "https://": nothing })]);
+  const ways: Record<string, object>[] = [{}, { "https://": nothing }, { ...BY_ANOTHER_NAME, "https://": nothing }];
+  const lyrics = new Set<string>();
+  for (const answers of ways) for (const host of await askedFor(t, answers)) lyrics.add(host);
   assert.deepEqual([...lyrics].sort(), Object.keys(LYRICS).sort());
   const known = web(t);
   await coreInNode().translate(["Hola"], "en", never);
