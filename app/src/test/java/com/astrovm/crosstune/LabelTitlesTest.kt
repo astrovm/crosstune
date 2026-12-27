@@ -490,6 +490,15 @@ class LabelTitlesTest {
         assertEquals(3_000L, testScheduler.currentTime)
     }
 
+    /** Each dash is read against all that comes after it, so a title of thousands would take minutes. */
+    @Test
+    fun aSongIsNamedAfterTwentyDashesAtMost() {
+        for ((dashes, isFound) in listOf(0 to true, 19 to true, 20 to false)) {
+            val song = "Song (${" - ".repeat(dashes)})"
+            assertEquals("$dashes", song.takeIf { isFound }, LabelTitles.song(LabelTitles.parts("$song - Film | Singer | Label")))
+        }
+    }
+
     @Test
     fun aTitleWithNothingToLeaveOutIsNotAskedAgain() {
         val finder = finder(mapOf(("Fake Song" to "Fake Singer") to sung))

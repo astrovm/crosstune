@@ -50,12 +50,17 @@ class SongSearcherTest {
     fun aSongIsFoundByItsNameAndKeepsItsOwnLink() {
         respond(
             """{"data":[{"id":608098722,"title":"Dakare Ni Kita Onna","link":"https://www.deezer.com/track/608098722",
-                "artist":{"name":"Kingo Hamada"},"album":{"cover_big":"$cover"}}]}"""
+                "duration":245,"artist":{"name":"Kingo Hamada"},"album":{"title":"Midnight Cruisin'","cover_big":"$cover"}}]}"""
         )
-        val songs = found("Dakare Ni Kita Onna")
+        // Which recording it is goes with it: its album and its length.
         assertEquals(
-            listOf(MusicMetadata("Dakare Ni Kita Onna", "Kingo Hamada", url = "https://www.deezer.com/track/608098722", artworkUrl = cover)),
-            songs
+            listOf(
+                MusicMetadata(
+                    "Dakare Ni Kita Onna", "Kingo Hamada", url = "https://www.deezer.com/track/608098722", artworkUrl = cover,
+                    lengthMs = 245_000, album = "Midnight Cruisin'"
+                )
+            ),
+            found("Dakare Ni Kita Onna")
         )
         // Apple is asked alongside, so either can come first.
         val asked = fake.requestedUrls.first { it.startsWith("https://api.deezer.com/") }
@@ -67,10 +72,16 @@ class SongSearcherTest {
     fun appleAnswersWhenDeezerHasNothing() {
         respond(
             """{"data":[]}""",
-            """{"results":[{"trackName":"Love Me Do","artistName":"The Beatles","trackViewUrl":"https://music.apple.com/us/song/1","artworkUrl100":"https://is1/cover.jpg"}]}"""
+            """{"results":[{"trackName":"Love Me Do","artistName":"The Beatles","collectionName":"Please Please Me","trackTimeMillis":141693,
+                "trackViewUrl":"https://music.apple.com/us/song/1","artworkUrl100":"https://is1/cover.jpg"}]}"""
         )
         assertEquals(
-            listOf(MusicMetadata("Love Me Do", "The Beatles", url = "https://music.apple.com/us/song/1", artworkUrl = "https://is1/cover.jpg")),
+            listOf(
+                MusicMetadata(
+                    "Love Me Do", "The Beatles", url = "https://music.apple.com/us/song/1", artworkUrl = "https://is1/cover.jpg",
+                    lengthMs = 141_693, album = "Please Please Me"
+                )
+            ),
             found("Love Me Do")
         )
         assertTrue(fake.requestedUrls.any { it.startsWith("https://itunes.apple.com/search?") })

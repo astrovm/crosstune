@@ -4,7 +4,7 @@
 
 use super::Answer;
 use super::apple::deezer_length;
-use super::recordings::{album_of, as_the_store_calls_it, is_named, is_titled_on, on_its_live_album};
+use super::recordings::{album_of, as_the_store_has_it, is_named, is_titled_on, on_its_live_album};
 use super::same::{by_whole_credit, is_as_long, link_length};
 use super::search::{Search, distinct, is_rate_limited, or_gone};
 use super::songs::only;
@@ -211,8 +211,9 @@ impl Search {
 }
 
 /// Those that are the song, by all of its credit when one that opens says so.
-fn named<'s>(song: &Song, found: impl IntoIterator<Item = &'s Song> + Clone) -> Vec<&'s Song> {
-    let song = &*as_the_store_calls_it(song, found.clone());
+fn named<'s>(song: &Song, found: impl IntoIterator<Item = &'s Song>) -> Vec<&'s Song> {
+    let (song, found) = as_the_store_has_it(song, found.into_iter().collect(), |found| Song::clone(found));
+    let song = &*song;
     let is_it = |found: &&Song| is_named(song, found);
     let opens = |found: &&Song| is_as_long(song, found.length_ms) && found.url.is_some();
     by_whole_credit(song, found.into_iter().filter(is_it).collect(), opens, |found| found.artist.clone())

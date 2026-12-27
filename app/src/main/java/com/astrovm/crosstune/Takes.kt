@@ -51,6 +51,9 @@ internal object Takes {
      */
     fun namesOnlyLive(name: String): Boolean = SongNames.normalize(name) in LIVE_ALBUM_LABELS
 
+    /** [album] says "en vivo", "ao vivo" or "en directo" anywhere in its name, which only a concert's does: "Hits- Ao Vivo Em Salvador". */
+    fun saysInConcert(album: String): Boolean = SongNames.wordList(album).zipWithNext { one, next -> one + next }.any { it in LIVE_PAIRS }
+
     /**
      * [album]'s tags say a live take, as "(Live)" does, or start with how one was played, as "(Unplugged)", "(アンプラグド)" and
      * a wide "(Ｕｎｐｌｕｇｇｅｄ)" do: an album of either is the live take's. Not when the tag ends in another take, as
@@ -107,9 +110,19 @@ internal object Takes {
 
     /** Non-live notes on the release. An unplugged concert is a live recording, not a competing arrangement. */
     fun albumVersions(album: String): Set<Take> {
-        val tags = tagsOf(SongNames.withoutEditionTag(SongNames.narrow(withoutAddedSongs(album))))
-        return tags.filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) || newMixAndMaster(it) || namesWorks(it) }
-            .flatMap { otherTakesOf(it, ALBUM_WORDS) }.toSet()
+        val untagged = SongNames.withoutEditionTag(SongNames.narrow(withoutAddedSongs(album)))
+        val own = tagsOf(untagged).filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) || newMixAndMaster(it) || namesWorks(it) }
+        return own.flatMap { otherTakesOf(it, ALBUM_WORDS) }.toSet() + setOfNotNull(saidLast(SongNames.bareTitle(untagged).trim()))
+    }
+
+    /**
+     * The take the last word of an album's [title] says every song on it is: "Hits Instrumentals", as "Hits (Instrumentals)". An
+     * album can be named by that word alone, and "Songs & Instrumentals" has other songs too.
+     */
+    private fun saidLast(title: String): Take? {
+        val last = title.takeLastWhile { !it.isWhitespace() }
+        val before = SongNames.normalize(title.dropLast(last.length).trimEnd().takeLastWhile { !it.isWhitespace() })
+        return OF_EVERY_SONG[SongNames.normalize(last)].takeUnless { before.isEmpty() || before in JOINS }
     }
 
     /** Whether [tag] names an edition of the whole album, "2019 Remix & Remaster", and not remixes of its songs. */
@@ -415,9 +428,13 @@ internal object Takes {
 
     // What only an album says, of every song on it: "(Instrumentals)". "(Remixes)" and "(Covers)" say nothing of each one, as
     // such a release often starts with the song itself.
-    private val ALBUM_WORDS = VERSION_WORDS + kinds(
+    private val OF_EVERY_SONG = kinds(
         Take.INSTRUMENTAL to "instrumentals", Take.DEMO to "demos", Take.A_CAPPELLA to "acapellas acappellas cappellas"
     )
+    private val ALBUM_WORDS = VERSION_WORDS + OF_EVERY_SONG
+
+    /** What joins an album's songs and what else is on it: "Songs and Instrumentals". */
+    private val JOINS = setOf("and", "with", "plus", "y", "e", "et", "und")
 
     /** What's written for a piano or a guitar: "Piano Works", "Guitar Concertos". */
     private val WORKS = setOf(

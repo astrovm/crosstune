@@ -111,10 +111,13 @@ fn cut_song(part: &str) -> Option<(String, bool)> {
     (!song.is_empty() && cut).then(|| (song, said.is_some_and(|said| said.len() >= 2)))
 }
 
+/// The most dashes looked at in one title. No song has as many.
+const MOST_DASHES: usize = 20;
+
 /// The song before a spaced dash in `part`, "Song - Film", or none when there is none outside version brackets.
 fn before_film_dash(part: &str) -> Option<&str> {
     let mut from = 0;
-    loop {
+    for _ in 0..MOST_DASHES {
         let (at, dash) = SPACED_DASHES.iter().filter_map(|dash| Some((from + part[from..].find(dash)?, dash))).min_by_key(|(at, _)| *at)?;
         let (before, after) = (trim(&part[..at]), &part[at + dash.len()..]);
         if !inside_version_brackets(before, after) {
@@ -122,6 +125,7 @@ fn before_film_dash(part: &str) -> Option<&str> {
         }
         from = at + dash.len();
     }
+    None
 }
 
 /// Whether `words` end on `upload`, each word of it ignoring case.
@@ -129,4 +133,17 @@ fn says_upload(words: &[&str], upload: &[&str]) -> bool {
     let alike = |word: &str, wanted: &str| word.chars().map(anycase).eq(wanted.chars().map(anycase));
     words.len() >= upload.len()
         && words[words.len() - upload.len()..].iter().zip(upload).all(|(word, wanted)| *wanted == "*" || alike(word, wanted))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_film_is_looked_for_after_so_many_dashes() {
+        for (dashes, is_found) in [(0, true), (19, true), (20, false)] {
+            let song = format!("Song ({})", " - ".repeat(dashes));
+            assert_eq!(song_of(&[&format!("{song} - Film"), "Singer", "Label"]), is_found.then_some(song), "{dashes}");
+        }
+    }
 }

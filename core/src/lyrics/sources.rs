@@ -7,7 +7,7 @@ use super::boxes::{genius, letras};
 use super::look::Look;
 use super::recording::youtube_id;
 use super::scripts::{has_hangul, has_latin};
-use super::timed::{could_be_sung, millis, with_pauses};
+use super::timed::{could_be_sung, is_music_mark, millis, with_pauses};
 use super::{Finder, Found, GENIUS, Line, Lyrics, SAME_LENGTH_MS, YOUTUBE_MUSIC, distinct_by, netease};
 use crate::Song;
 use crate::hangul::romaja;
@@ -54,7 +54,7 @@ fn youtube_music_words(page: &Value) -> Option<Found> {
         .objects("timedLyricsData")
         .map(|line| {
             let text = trim(line.filled("lyricLine").unwrap_or_default()).to_string();
-            (if text == "♪" { String::new() } else { text }, millis(&line["cueRange"].text("startTimeMilliseconds")))
+            (if is_music_mark(&text) { String::new() } else { text }, millis(&line["cueRange"].text("startTimeMilliseconds")))
         })
         .collect();
     let words = lines.iter().map(|(text, _)| text.as_str()).filter(|text| !text.is_empty()).collect::<Vec<&str>>().join("\n");

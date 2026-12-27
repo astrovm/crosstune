@@ -15,6 +15,9 @@ internal object LabelTitles {
     private val spacedDashes = TitleDelimiters.DASHES.map { " $it " }
     private const val SPACED_DASH_WIDTH = 3
 
+    /** The most dashes looked at in one title. No song has as many. */
+    private const val MOST_DASHES = 20
+
     /** Any one word, as the language in "Song With Telugu Lyrics". */
     private const val ANY = "*"
 
@@ -114,13 +117,14 @@ internal object LabelTitles {
     /** The song before a spaced dash in [part] ("Song - Film"), or null when there is none outside version brackets. */
     private fun beforeFilmDash(part: String): String? {
         var from = 0
-        while (true) {
+        repeat(MOST_DASHES) {
             val at = spacedDashes.map { part.indexOf(it, from) }.filter { it != -1 }.minOrNull() ?: return null
             val before = part.substring(0, at).trim()
             val after = part.substring(at + SPACED_DASH_WIDTH)
             if (!TitleDelimiters.insideVersionBrackets(before, after)) return before.takeIf(String::isNotEmpty)
             from = at + SPACED_DASH_WIDTH
         }
+        return null
     }
 
     /** Whether [words] end on [upload], each word of it ignoring case, [ANY] being any word. */

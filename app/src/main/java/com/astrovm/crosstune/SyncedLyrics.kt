@@ -76,7 +76,7 @@ internal object SyncedLyrics {
 
     /** Whether [line] says anything to sing. */
     fun isSungLine(line: String): Boolean =
-        line.isNotBlank() && !isSitesAd(line) && !isMusicMark(line) && withoutPerformanceNotes(line).isNotEmpty()
+        !isSitesAd(line) && withoutPerformanceNotes(line).let { it.isNotBlank() && !isMusicMark(it) }
 
     /** Whether [words] are a song's: more than ads and notes, and no more than one could have. */
     fun couldBeSung(words: String): Boolean =
@@ -86,7 +86,7 @@ internal object SyncedLyrics {
     fun millis(text: String): Long? = plain(text).toLongOrNull()?.takeIf { it in -MAX_MS..MAX_MS }
 
     /** Whether a line is a contributor's mark where nothing is sung: notes alone, or around "Music" in any lettering, "♪♪𝓜𝓾𝓼𝓲𝓬♪♪". */
-    private fun isMusicMark(text: String): Boolean {
+    fun isMusicMark(text: String): Boolean {
         val bare = text.filterNot { it in '♩'..'♬' }
         return bare != text && (bare.isBlank() || Normalizer.normalize(bare, Normalizer.Form.NFKC).trim().equals("music", ignoreCase = true))
     }

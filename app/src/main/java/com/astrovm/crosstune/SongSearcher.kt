@@ -141,12 +141,15 @@ internal class SongSearcher(
             // Without both a name and an artist there's no song to look up anywhere else.
             if (title.isEmpty() || artist.isEmpty()) return@mapNotNull null
             val named = SongNames.normalize("$title $artist")
+            val album = song.optJSONObject("album")
             val found = MusicMetadata(
                 title = title,
                 artist = artist,
-                // Deezer's own link, so a song picked from here opens as itself in its app.
+                // Deezer's own link, so a song picked from here opens as itself in its app, and as the same recording in another.
                 url = song.text("link").ifBlank { null },
-                artworkUrl = song.optJSONObject("album")?.text("cover_big")?.ifBlank { null }
+                artworkUrl = album?.text("cover_big")?.ifBlank { null },
+                lengthMs = song.positiveLong("duration")?.times(1000),
+                album = album?.text("title")?.ifBlank { null }
             )
             Triple(found, typed.count { it in named }, song.optLong("rank"))
         }
@@ -174,7 +177,9 @@ internal class SongSearcher(
                 title = title,
                 artist = artist,
                 url = song.text("trackViewUrl").ifBlank { null },
-                artworkUrl = song.text("artworkUrl100").ifBlank { null }
+                artworkUrl = song.text("artworkUrl100").ifBlank { null },
+                lengthMs = song.positiveLong("trackTimeMillis"),
+                album = song.text("collectionName").ifBlank { null }
             )
         }
     }

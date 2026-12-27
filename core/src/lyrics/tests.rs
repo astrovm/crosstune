@@ -596,14 +596,22 @@ fn offline_a_song_named_by_signs_lends_nothing_to_another() {
 
 /// A kept file can say anything, so it's read only as far as what's found is.
 #[test]
-fn kept_words_longer_than_a_songs_are_looked_for_again() {
+fn kept_words_that_are_no_songs_are_looked_for_again() {
     let web = Replay::silent();
     let lines = |count: usize| "a\n".repeat(count - 1) + "a";
-    for (words, is_kept) in [(lines(10_000), true), (lines(10_001), false)] {
+    let marks = ["♪", "(x2)", ""].map(|mark| (mark.to_string(), false));
+    for (words, is_kept) in [(lines(10_000), true), (lines(10_001), false)].into_iter().chain(marks) {
         let finder = finder(&web).remembering(Arc::new(Paper::default()));
         finder.keep(&song(), &Lyrics::Found(Found { words, ..Found::default() }));
         assert_eq!(finder.is_kept(&song()), is_kept);
     }
+    // A recording with words lends them, though one with none is nearer and newer.
+    let finder = finder(&web).remembering(Arc::new(Paper::default()));
+    let of = |length_ms: u64| Song { length_ms: Some(length_ms), ..song() };
+    for (length_ms, words) in [(200_000, "Words"), (201_000, "♪")] {
+        finder.keep(&of(length_ms), &Lyrics::Found(Found { words: words.to_string(), ..Found::default() }));
+    }
+    assert_eq!(words(&web.run(finder.first_look(&of(201_500))).lyrics), Some("Words"));
 }
 
 #[test]
@@ -795,9 +803,36 @@ fn words_timed_better_are_still_marked_instrumental() {
     let web = Replay::answering(0, |request| nowhere_else(request, || copy("", TIMED)));
     let marked = Found { words: "First line of it\nSecond line of it".to_string(), marked_instrumental: true, ..Found::from(NETEASE) };
     let timed = web.run(finder(&web).retimed(&song(), Lyrics::Found(marked.clone())));
-    let expected =
-        Found { lines: timed::parse(TIMED), times_borrowed: true, source: Some("netease, timed by lrclib".to_string()), ..marked };
+    let expected = Found {
+        lines: timed::parse(TIMED),
+        length_ms: Some(200_000),
+        times_borrowed: true,
+        source: Some("netease, timed by lrclib".to_string()),
+        ..marked
+    };
     assert_eq!(timed, Lyrics::Found(expected));
+}
+
+#[test]
+fn words_take_no_times_from_a_copy_of_another_length() {
+    // The copy LRCLIB has is of a recording of 200 seconds.
+    let web = Replay::answering(0, |request| nowhere_else(request, || copy("", TIMED)));
+    let plain = |length_ms| Found { words: "First line of it\nSecond line of it".to_string(), length_ms, ..Found::from(NETEASE) };
+    for (length_ms, heard_length_ms, of_words, is_timed) in [
+        (Some(203_000), None, None, true),
+        (Some(204_000), None, None, false),
+        (None, Some(260_000), None, false),
+        (None, None, Some(197_000), true),
+        (None, None, Some(196_000), false),
+        (Some(200_000), None, Some(260_000), false),
+        (None, None, None, true),
+    ] {
+        let song = Song { length_ms, heard_length_ms, ..song() };
+        let Lyrics::Found(found) = web.run(finder(&web).retimed(&song, Lyrics::Found(plain(of_words)))) else { panic!("no words") };
+        assert_eq!(!found.lines.is_empty(), is_timed, "{length_ms:?} {heard_length_ms:?} {of_words:?}");
+        // They're then of a recording as long as the copy's.
+        assert_eq!(found.length_ms, if is_timed { Some(200_000) } else { of_words });
+    }
 }
 
 #[test]

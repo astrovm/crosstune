@@ -103,11 +103,13 @@ fn an_answer_without_its_list_isnt_an_empty_one() {
 #[test]
 fn a_song_is_found_with_its_own_link_and_cover() {
     let deezer = json!({"data": [{"title": "Dakare Ni Kita Onna", "link": "https://www.deezer.com/track/608098722",
-        "artist": {"name": " Kingo Hamada "}, "album": {"cover_big": "https://cdn/1.jpg"}}]});
+        "artist": {"name": " Kingo Hamada "}, "album": {"cover_big": "https://cdn/1.jpg", "title": "Midnight Cruisin'"}, "duration": 257}]});
     let web = stores(deezer.to_string(), NOTHING);
     let wanted = Song {
         url: Some("https://www.deezer.com/track/608098722".to_string()),
         artwork: Some("https://cdn/1.jpg".to_string()),
+        album: Some("Midnight Cruisin'".to_string()),
+        length_ms: Some(257_000),
         ..Song::new("Dakare Ni Kita Onna", "Kingo Hamada")
     };
     assert_eq!(found_by(&web, "AR", " Dakare Ni Kita Onna "), [wanted]);
@@ -136,7 +138,8 @@ fn hong_kong_is_only_asked_when_what_it_says_can_be_read() {
 #[test]
 fn apple_adds_what_deezer_does_not_have() {
     let apple = r#"{"results":[{"trackName":"Love Me Do","artistName":"The Beatles","trackViewUrl":"https://music.apple.com/us/song/1"},
-        {"trackName":"Yesterday","artistName":"The Beatles","trackViewUrl":"https://music.apple.com/us/song/2","artworkUrl100":"https://is1/c.jpg"}]}"#;
+        {"trackName":"Yesterday","artistName":"The Beatles","trackViewUrl":"https://music.apple.com/us/song/2","artworkUrl100":"https://is1/c.jpg",
+        "collectionName":"Help! (Remastered)","trackTimeMillis":125000}]}"#;
     let songs = found(&rows(&[("Love me do", "Beatles"), ("Love Me Do", "The Beatles")]), apple, "Love Me Do");
     assert_eq!(names(&songs), [("Love me do", "Beatles"), ("Love Me Do", "The Beatles"), ("Yesterday", "The Beatles")]);
     // The same song from both is one, and Deezer's comes first.
@@ -145,6 +148,9 @@ fn apple_adds_what_deezer_does_not_have() {
         (songs[2].url.as_deref(), songs[2].artwork.as_deref()),
         (Some("https://music.apple.com/us/song/2"), Some("https://is1/c.jpg"))
     );
+    // Its album and length tell the recording in another store.
+    assert_eq!((songs[2].album.as_deref(), songs[2].length_ms), (Some("Help! (Remastered)"), Some(125_000)));
+    assert_eq!((songs[1].album.as_deref(), songs[1].length_ms), (None, None));
     assert_eq!(titles(&found("{}", apple, "Love Me Do")), ["Love Me Do", "Yesterday"]);
     // Names of signs alone have no letters to tell them apart.
     let signs = [("♪", "Band"), ("★", "Band"), ("♪", "!!!"), ("♪", "???")];

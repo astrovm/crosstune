@@ -54,7 +54,8 @@ pub(super) fn is_ad(line: &str) -> bool {
 }
 
 fn is_sung(line: &str) -> bool {
-    !line.chars().all(is_blank) && !is_ad(line) && !is_music_mark(line) && cut_notes(line).is_none_or(|sung| !sung.is_empty())
+    let is_sung = |line: &str| !line.chars().all(is_blank) && !is_music_mark(line);
+    !is_ad(line) && is_sung(cut_notes(line).as_deref().unwrap_or(line))
 }
 
 /// Whether `words` are a song's: more than ads and notes, and no more than one could have.
@@ -66,10 +67,10 @@ fn is_as_long_as_a_songs(words: &str) -> bool {
     words.encode_utf16().count() as u64 <= MAX_SUNG && lines_of(words).nth(MAX_LINES).is_none()
 }
 
-/// Whether words and their lines are no more than a song has, as all that are found: a kept file can say anything.
+/// Whether words are a song's, and their lines no more than one has, as all that are found: a kept file can say anything.
 pub(super) fn fit_a_song(words: &str, lines: &[Line]) -> bool {
     let sung = lines.iter().map(|line| line.text.encode_utf16().count() as u64).sum::<u64>();
-    is_as_long_as_a_songs(words) && lines.len() <= MAX_LINES && sung <= MAX_SUNG
+    could_be_sung(words) && lines.len() <= MAX_LINES && sung <= MAX_SUNG
 }
 
 /// A time in ms, in any script's digits, or none for one longer than any song has.
@@ -98,7 +99,7 @@ fn offset_in(lrc: &str) -> i64 {
 }
 
 /// Whether a line is a contributor's mark where nothing is sung: notes alone, or around "Music" in any lettering, "♪♪𝓜𝓾𝓼𝓲𝓬♪♪".
-fn is_music_mark(text: &str) -> bool {
+pub(super) fn is_music_mark(text: &str) -> bool {
     let bare: String = text.chars().filter(|letter| !('♩'..='♬').contains(letter)).collect();
     bare != text && (bare.chars().all(is_blank) || trim(&narrow(&bare)).chars().map(anycase).eq("music".chars()))
 }
@@ -313,7 +314,7 @@ mod tests {
         }
         assert!(could_be_sung("Mr. Big. www") && !is_ad("lyrics.example"));
         // Nor notes alone.
-        for marks in ["♪", "♪♪\n♫ Music ♫", "♪\nhttps://lyrics.example\n ", "(x2)", "(Repeat chorus)\n[Fade out]"] {
+        for marks in ["♪", "♪♪\n♫ Music ♫", "♪\nhttps://lyrics.example\n ", "(x2)", "♪ (x2)", "(Repeat chorus)\n[Fade out]"] {
             assert!(!could_be_sung(marks) && !usable(&[Line::new(0, marks)], None), "{marks}");
         }
         assert!(
@@ -330,8 +331,9 @@ mod tests {
             // As a phone counts them, two for each past the first 65,536.
             ("𝟙".repeat(500_001), vec![], false),
             ("a".to_string(), vec![line(1_000_000), line(1)], false),
-            ("\n".repeat(9_999), vec![line(1); 10_000], true),
-            ("\n".repeat(10_000), vec![], false),
+            ("a".to_string() + &"\n".repeat(9_999), vec![line(1); 10_000], true),
+            ("a".to_string() + &"\n".repeat(10_000), vec![], false),
+            ("♪".to_string(), vec![line(1)], false),
             ("a".to_string(), vec![line(1); 10_001], false),
         ] {
             assert_eq!(fit_a_song(&words, &lines), fit, "{} letters, {} lines", words.len(), lines.len());

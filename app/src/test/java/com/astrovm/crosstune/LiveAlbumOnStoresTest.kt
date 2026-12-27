@@ -5,6 +5,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -190,6 +191,12 @@ class LiveAlbumOnStoresTest {
     fun theStudioSongAloneIsNotFoundForALiveAlbumsLink() {
         assertEquals(everywhere(null), opened(live, Kept(1, album = "Hits")))
         assertEquals(everywhere(null), opened(live, Kept(1, "Song (Remix)", "Hits (Live)")))
+        // In Portuguese and Spanish the album's name says it anywhere.
+        for (album in listOf("Hits- Ao Vivo Em Salvador", "En Vivo Desde Madrid", "Hits En Directo 2019")) {
+            assertEquals(album, everywhere(2), opened(live.copy(album = album), Kept(1, album = "Hits"), Kept(2, album = album)))
+            assertEquals(album, everywhere(null), opened(live.copy(album = album), Kept(1, album = "Hits")))
+            assertEquals(album, everywhere(null), opened(studio, Kept(2, album = album)))
+        }
         // An album the store doesn't say is no evidence against the song.
         assertEquals(everywhere(1), opened(live, Kept(1)))
         assertEquals(everywhere(1), opened(live, Kept(1, album = null)))
@@ -245,7 +252,15 @@ class LiveAlbumOnStoresTest {
             assertEquals("$store", 2, found(store, link, own, atTheStudio))
             assertEquals("$store", 2, found(store, link, own.copy(name = "Song (En Vivo)")))
             // With one as long that says nothing, on whichever album, that's it.
-            assertEquals("$store", 1, found(store, link, own, atTheStudio.copy(seconds = 425)))
+            for (seconds in listOf(422, 425)) assertEquals("$store $seconds", 1, found(store, link, own, atTheStudio.copy(seconds = seconds)))
+            // One that's only near as long is, on an album of that name.
+            assertEquals("$store", 2, found(store, link, atTheStudio.copy(seconds = 421), own))
+            assertEquals("$store", 2, found(store, link, atTheStudio.copy(seconds = 418), own))
+            assertEquals("$store", 1, found(store, link, own, atTheStudio.copy(album = "Ultimo Concierto (Remastered)", seconds = 418)))
+            // Another concert's isn't it, however long.
+            for (seconds in listOf(425, 432)) {
+                assertEquals("$store $seconds", 2, found(store, link, Kept(1, album = "Paris (Live)", seconds = seconds), own))
+            }
             // As the link's service names an edition, and as this one does.
             val remastered = link.copy(album = "Hell Freezes Over (Remaster 2018)", lengthMs = 203_000)
             assertEquals("$store", 2, found(store, remastered, own.copy(album = "Hell Freezes Over (Remastered) [Live]", seconds = 203)))
@@ -348,7 +363,7 @@ class LiveAlbumOnStoresTest {
     /** Deezer has "Live in Harmony" only on an album of other songs. */
     @Test
     fun aSingleNamedAfterItsSongIsNoLiveAlbum() {
-        for (title in listOf("Live in Harmony", "Live at Last", "Live from Within")) {
+        for (title in listOf("Live in Harmony", "Live at Last", "Live from Within", "Ao Vivo em Mim")) {
             for (album in listOf(title, "$title - Single", "$title - EP", "$title (feat. Other) - Single")) {
                 val link = MusicMetadata(title, "Band", album = album)
                 assertEquals(album, everywhere(1), opened(link, Kept(1, title, "Best")))
@@ -401,10 +416,24 @@ class LiveAlbumOnStoresTest {
         assertEquals("https://www.deezer.com/track/1", matcher.find(MusicService.DEEZER, studio))
         assertEquals("https://www.deezer.com/track/2", matcher.find(MusicService.DEEZER, live))
         val asked = fake.requestedUrls.size
-        // One answer does for the song on any other album.
-        assertEquals("https://www.deezer.com/track/1", matcher.find(MusicService.DEEZER, studio.copy(album = "Best")))
+        assertEquals("https://www.deezer.com/track/1", matcher.find(MusicService.DEEZER, studio))
         assertEquals("https://www.deezer.com/track/2", matcher.find(MusicService.DEEZER, live))
         assertEquals(asked, fake.requestedUrls.size)
+        // On another album it's looked for again.
+        assertEquals("https://www.deezer.com/track/1", matcher.find(MusicService.DEEZER, studio.copy(album = "Best")))
+        assertTrue(fake.requestedUrls.size > asked)
+    }
+
+    /** Only the store says the concert's album is live, so its song is found by the album's name, and kept by it. */
+    @Test
+    fun aConcertsSongIsNotKeptForTheStudios() = runBlocking {
+        val lookups = listOf("Último Concierto" to "https://www.deezer.com/track/2", "Signos" to null)
+        for (order in listOf(lookups, lookups.reversed())) {
+            val matcher = matcher(Kept(2, album = "Ultimo Concierto (En Vivo)", seconds = 425), cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
+            for ((album, opened) in order) {
+                assertEquals("$order: $album", opened, matcher.find(MusicService.DEEZER, studio.copy(album = album, lengthMs = 425_000)))
+            }
+        }
     }
 
     /** Without the link's album, a live album's song may be the one. It's never a studio album's, whichever is asked for first. */

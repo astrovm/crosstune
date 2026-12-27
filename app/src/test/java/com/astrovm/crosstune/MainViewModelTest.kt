@@ -9619,6 +9619,36 @@ class MainViewModelTest {
         assertEquals("An unrelated name", model.uiState.linkText)
     }
 
+    /** The first link to music is what the text is about, however it's written, and not the first address in it. */
+    @Test
+    fun theFirstMusicLinkOfAPastedTextIsLookedUp() {
+        val looked = CountDownLatch(1)
+        fake.handler = { request ->
+            looked.await(10, TimeUnit.SECONDS)
+            FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987"))
+        }
+        val song = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
+        for ((text, link) in listOf(
+            "spotify:track:4cOdK2wGLETKBW3PvgPWqT\nhttps://www.deezer.com/track/1" to song,
+            "https://example.com/a\nspotify:track:4cOdK2wGLETKBW3PvgPWqT" to song,
+            "https://example.com/a and https://spotify.link/abc" to "https://spotify.link/abc"
+        )) {
+            val model = model()
+            model.pasteLink(text)
+            assertEquals(text, link, model.uiState.linkText)
+            assertNull(text, model.uiState.error)
+            until("asked for it") { fake.requestedUrls.any { it.startsWith(link) } }
+            assertTrue(text, fake.requestedUrls.none { "deezer" in it || "example" in it })
+            fake.requestedUrls.clear()
+        }
+        looked.countDown()
+        // One that's no music's is shown, and why it doesn't open.
+        val model = model()
+        model.pasteLink("See https://example.com/a")
+        assertEquals("https://example.com/a", model.uiState.linkText)
+        assertEquals(AppError.INVALID_URL, model.uiState.error)
+    }
+
     private val ytMusic = MusicService.YOUTUBE_MUSIC.packageName
     private val morpheMusic = "app.morphe.android.apps.youtube.music"
     private val ytLink = "https://music.youtube.com/watch?v=sPmul8b17AU"

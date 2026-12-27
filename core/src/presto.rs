@@ -209,7 +209,7 @@ pub(crate) fn tracks(answer: &Value, album: &Song) -> Vec<Song> {
         let credited = work.objects("artistData").take(MOST_MUSICIANS);
         let named = credited.filter_map(|artist| artist.filled("artistName")).map(|name| trim(name).to_string());
         let mut musicians: Vec<String> = named.collect();
-        musicians.sort_by_key(|name| Reverse(same(name, &album.artist)));
+        musicians.sort_by_key(|name| Reverse(could_name(&album.artist) && same(name, &album.artist)));
         work.objects("tracks").filter_map(move |track| {
             let title = track.filled("singleFieldTrackTitle").or_else(|| track.filled("trackTitle"))?;
             let length_ms = track.filled("duration").and_then(clock_ms);
@@ -217,4 +217,20 @@ pub(crate) fn tracks(answer: &Value, album: &Song) -> Vec<Song> {
         })
     });
     list_of(songs.take(MAX_TRACKS))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_leader_with_a_longer_name_than_anyones_isnt_looked_for() {
+        for (letters, leads) in [(200, true), (201, false)] {
+            let leader = "é".repeat(letters);
+            let work = json!({"artistData": [{"artistName": "Someone Else"}, {"artistName": leader}], "tracks": [{"trackTitle": "Song"}]});
+            let songs = tracks(&json!({"payload": {"works": [work]}}), &Song::of(ItemType::Album, "Record", &leader));
+            assert_eq!(songs[0].artist == leader, leads, "{letters}");
+        }
+    }
 }

@@ -112,6 +112,16 @@ class PrestoTest {
     }
 
     @Test
+    fun aLeaderWithALongerNameThanAnyonesIsNotLookedFor() {
+        for ((letters, leads) in listOf(200 to true, 201 to false)) {
+            val leader = "é".repeat(letters)
+            val answer = """{"payload":{"works":[{"artistData":[{"artistName":"Someone Else"},{"artistName":"$leader"}],"tracks":[{"trackTitle":"Song"}]}]}}"""
+            val songs = Presto.tracks(JSONObject(answer), MusicMetadata("Record", leader, ItemType.ALBUM))
+            assertEquals("$letters", listOf(if (leads) leader else "Someone Else"), songs.map { it.artist })
+        }
+    }
+
+    @Test
     fun aWorkLosesItsComposerAndIsByItsFirstMusician() {
         val orchestra = listOf("Wiener Philharmoniker", "Carlos Kleiber")
         assertEquals(

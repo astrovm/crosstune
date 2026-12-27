@@ -87,7 +87,7 @@ class SyncedLyricsTest {
         assertTrue(SyncedLyrics.couldBeSung("Mr. Big. www"))
         assertFalse(SyncedLyrics.isSitesAd("lyrics.example"))
         // Nor notes alone.
-        for (marks in listOf("♪", "♪♪\n♫ Music ♫", "♪\nhttps://lyrics.example\n ", "(x2)", "(Repeat chorus)\n[Fade out]")) {
+        for (marks in listOf("♪", "♪ (x2)", "♪♪\n♫ Music ♫", "♪\nhttps://lyrics.example\n ", "(x2)", "(Repeat chorus)\n[Fade out]")) {
             assertFalse(marks, SyncedLyrics.couldBeSung(marks))
             assertFalse(marks, TimingEvidence.usable(marks.lines().mapIndexed { at, line -> LyricLine(at.toLong(), line) }))
         }

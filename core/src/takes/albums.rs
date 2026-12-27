@@ -19,6 +19,8 @@ const TRANSLATED: Kinds = &[(Take::Acoustic, "acustico acustica")];
 /// a release often starts with the song itself.
 const OF_EVERY_SONG: Kinds =
     &[(Take::Instrumental, "instrumentals"), (Take::Demo, "demos"), (Take::ACappella, "acapellas acappellas cappellas")];
+/// What joins an album's songs and what else is on it: "Songs and Instrumentals".
+const JOINS: [&str; 7] = ["and", "with", "plus", "y", "e", "et", "und"];
 /// What can join a new mix and its remaster, or end them, in an album's name: "Remix and Remaster Edition".
 const NEW_MIX_JOINS: [&str; 3] = ["and", "edition", "version"];
 /// What's written for an instrument in the first place, and is no arrangement of a song: "Piano Works", "Guitar Concertos".
@@ -108,6 +110,13 @@ pub fn names_only_live(name: &str) -> bool {
     LIVE_ALBUMS.contains(&normalize(name))
 }
 
+/// Whether an album says "en vivo", "ao vivo" or "en directo" anywhere in its name, which only a concert's does: "Hits- Ao Vivo Em
+/// Salvador".
+#[must_use]
+pub fn says_in_concert(album: &str) -> bool {
+    word_list(album).windows(2).any(|pair| LIVE_PAIRS.contains(&pair.concat().as_str()))
+}
+
 /// Whether an album's tags say a live take, as "(Live)" does, or start with how one was played, as "(Unplugged)" does: an
 /// album of either is the live take's. Not when the tag ends in another take, as "(Unplugged Remix)" does.
 #[must_use]
@@ -184,7 +193,17 @@ pub fn album_versions(album: &str) -> BTreeSet<Take> {
         is_unplugged(tag) || is_unplugged_show(tag) && !says_another_than_live(tag) || is_new_mix_and_master(tag) || names_works(tag)
     };
     let own = tags_of(&untagged).into_iter().filter(|tag| !is_no_take(tag));
-    own.flat_map(|tag| others_of(tag, &first_words, 0)).collect()
+    own.flat_map(|tag| others_of(tag, &first_words, 0)).chain(said_last(&bare_title(&untagged))).collect()
+}
+
+/// The take an album's last word says every song on it is: "Hits Instrumentals", as "Hits (Instrumentals)". An album can be named
+/// by that word alone, and "Songs & Instrumentals" has other songs too.
+fn said_last(title: &str) -> Option<Take> {
+    let last_word = |text: &str| text.rsplit(is_blank).next().unwrap_or_default().to_string();
+    let title = trim(title);
+    let last = last_word(title);
+    let before = normalize(&last_word(title[..title.len() - last.len()].trim_end_matches(is_blank)));
+    take_of(OF_EVERY_SONG, &normalize(&last)).filter(|_| !before.is_empty() && !is(&before, &JOINS))
 }
 
 /// Whether a tag names an edition of the whole album, "2019 Remix & Remaster", and not remixes of its songs.

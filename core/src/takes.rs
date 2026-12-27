@@ -282,7 +282,17 @@ mod tests {
             ("Hits - Karaoke Music", vec![Take::Karaoke]),
             // It may start with the song itself.
             ("Hits (Remixes)", vec![]),
+            // As its last word says of all its songs.
+            ("Hits Instrumentals", vec![Take::Instrumental]),
+            ("The Demos (Deluxe Edition)", vec![Take::Demo]),
+            ("Hits\u{a0}Acapellas ", vec![Take::ACappella]),
+            ("Hits Instrumentals (Live)", vec![Take::Instrumental]),
+            // It can be its name, or be told of some of its songs, or of songs that never had words.
             ("Instrumentals", vec![]),
+            ("Songs and Instrumentals", vec![]),
+            ("Songs & Instrumentals", vec![]),
+            ("Best Instrumental Hits", vec![]),
+            ("Hits Instrumental", vec![]),
         ] {
             assert_eq!(album_versions(album).into_iter().collect::<Vec<_>>(), takes, "{album}");
         }

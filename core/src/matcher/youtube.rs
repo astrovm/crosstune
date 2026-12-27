@@ -3,7 +3,7 @@
 use super::Answer;
 use super::apple::{AppleSearch, Failed, explicitness};
 use super::judge::{Asked, Judge, Names};
-use super::recordings::{Disco, adds_a_version_to_a_live_link, album_in_a_songs_words, as_the_store_calls_it, part_said};
+use super::recordings::{Disco, adds_a_version_to_a_live_link, album_in_a_songs_words, as_the_store_has_it, part_said};
 use super::rows::{BETWEEN, Row, all_show_the_same, grouped, of_edition};
 use super::same::{
     SAME_LENGTH_MS, album_key, as_long_first, is_by_the_artist, is_same_recording_length, is_titled, matches, matches_loosely,
@@ -120,9 +120,13 @@ impl Search {
     /// The song by what YouTube's search for it found, and its videos.
     async fn song_among(&self, items: Vec<Value>, target: Service, song: &Song, loosely: bool) -> Result<Answer, Trouble> {
         let watch = watch_url(target);
+        let read = |item: &Value| {
+            let row = Row::of(item);
+            Song { album: Some(row.album().to_string()), length_ms: row.length, ..Song::new(&row.name, row.artist()) }
+        };
+        let (song, items) = as_the_store_has_it(song, items, read);
+        let song = &*song;
         let rows: Vec<Row> = items.iter().map(Row::of).collect();
-        let read = |row: &Row| Song { album: Some(row.album().to_string()), length_ms: row.length, ..Song::new(&row.name, row.artist()) };
-        let song = &*as_the_store_calls_it(song, rows.iter().map(read));
         let asked = Asked::of(song, self.guide.as_ref());
         let unnamed = Names::default();
         let by_length = Judge { asked: &asked, names: &unnamed };

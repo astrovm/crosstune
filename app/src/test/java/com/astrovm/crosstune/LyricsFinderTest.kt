@@ -1066,6 +1066,22 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aMarkForTheMusicIsNoWords() {
+        val song = MusicMetadata("Song", "Band")
+        fun timed(ms: Long, text: String) = LyricLine(ms, text, listOf(TimedWord(ms, text)))
+        for (mark in listOf("♪", "♫ Music ♫", "♪ (x2)")) {
+            val lines = listOf(timed(1_000, "One"), timed(5_000, mark), timed(60_000, "Two"))
+            val found = Lyrics.Found("One\n$mark\nTwo ♪", lines)
+            val clean = LyricsFinder.cleaned(found, song)
+            assertEquals(mark, "One\nTwo ♪", clean.words)
+            // Where it's timed it's a pause.
+            assertEquals(mark, listOf(lines[0], LyricLine(5_000, ""), lines[2]), clean.lines)
+            // Even when only the timed lines have it.
+            assertEquals(mark, LyricLine(5_000, ""), LyricsFinder.cleaned(found.copy(words = "One\nTwo"), song).lines[1])
+        }
+    }
+
+    @Test
     fun aCreditInRareCharactersIsLeftOut() {
         val song = MusicMetadata("Hatsukoi", "Hiroko Mita")
         val sung = listOf("五月雨は緑色", "悲しくさせたよ")
@@ -1543,6 +1559,24 @@ class LyricsFinderTest {
         assertEquals("Own words", (runBlocking { kept.lyricsOf(MusicMetadata("Song", "Band", lengthMs = 205_000)) } as Lyrics.Found).words)
     }
 
+    /** Versions before kept a mark alone as words. */
+    @Test
+    fun aKeptSheetWithNothingSungIsLookedForAgain() {
+        val cache = LookupCache(File.createTempFile("lyrics", ".json").apply { delete(); deleteOnExit() }, Dispatchers.Unconfined)
+        val finder = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = cache)
+        respond("""[${answer("Song", "Band", "First\nSecond")}]""")
+        for ((kept, shown) in listOf("♪" to "First\nSecond", "(x2)" to "First\nSecond", "" to "First\nSecond", "♪ La la" to "♪ La la")) {
+            runBlocking { cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(song)}", """{"words":"$kept","lines":[[1000,"$kept"]]}""") }
+            assertEquals(kept, shown, (runBlocking { finder.firstLook(song) }.lyrics as Lyrics.Found).words)
+        }
+        // Offline, a recording with words lends them, though one with none is nearer and newer.
+        fake.handler = { throw IOException("offline") }
+        for ((lengthMs, kept) in listOf(200_000L to "Third", 201_000L to "♪")) {
+            runBlocking { cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(song.copy(lengthMs = lengthMs))}", """{"words":"$kept","lines":[]}""") }
+        }
+        assertEquals("Third", (runBlocking { finder.firstLook(song.copy(lengthMs = 201_500)) }.lyrics as Lyrics.Found).words)
+    }
+
     @Test
     fun whatsLeftOutOfNetEasesWordsNowIsLeftOutOfOnesKeptBefore() {
         val file = File.createTempFile("lyrics", ".json").apply { delete(); deleteOnExit() }
@@ -1767,6 +1801,26 @@ class LyricsFinderTest {
     fun wordsNetEaseAnswersWithNullAreNoWords() {
         onNetEase("""{"lrc":{"lyric":null},"yrc":{"lyric":null}}""") { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""") }
         assertNull(words(song))
+    }
+
+    @Test
+    fun aNetEaseSheetWithNothingSungGivesWayToTheOther() {
+        fun read(yrc: String, lrc: String): Lyrics {
+            onNetEase("""{"yrc":{"lyric":${quote(yrc)}},"lrc":{"lyric":${quote(lrc)}}}""") { request ->
+                FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")
+            }
+            return found(song)
+        }
+        fun words(yrc: String, lrc: String) = (read(yrc, lrc) as Lyrics.Found).words
+        val note = "[1000,900](1000,900,0)(x2)"
+        val sung = "[1000,900](1000,900,0)Fly high"
+        assertEquals("Fly on", words(note, "[00:01.00]Fly on"))
+        assertEquals("Fly high", words(sung, "[00:01.00]Fly on"))
+        assertEquals("Fly high", words(sung, "[00:01.00](x2)"))
+        // With words in neither, there are none, and only a sheet that's all a mark says no one sings.
+        assertEquals(Lyrics.None, read(note, "[00:01.00](x2)"))
+        assertEquals(Lyrics.None, read(note, "[00:01.00][Instrumental]"))
+        assertEquals(Lyrics.Instrumental, read("", "[00:01.00][Instrumental]"))
     }
 
     @Test
@@ -4543,6 +4597,39 @@ class LyricsFinderTest {
         // Each sung line gets a time, and the blank one is no line.
         assertEquals(sung, better.lines.map { it.text })
         assertEquals("${LyricsFinder.NETEASE}, timed by ${LyricsFinder.LRCLIB}", better.source)
+    }
+
+    @Test
+    fun wordsTakeNoTimesFromACopyOfAnotherLength() {
+        val sung = "First line of it\nSecond line of it"
+        val timed = "[00:10.00] First line of it\n[00:15.00] Second line of it"
+        fun copy(duration: String) = answer("Song", "Band", "", synced = timed).dropLast(1) + duration + "}"
+        fun retimed(song: MusicMetadata, ofWordsMs: Long?, vararg copies: String): Lyrics.Found {
+            fake.handler = { request ->
+                FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[${copies.joinToString(",")}]" else """{"results":[]}""")
+            }
+            return runBlocking { finder().retimed(song, Lyrics.Found(sung, lengthMs = ofWordsMs, source = LyricsFinder.NETEASE)) } as Lyrics.Found
+        }
+        val song = MusicMetadata("Song", "Band")
+        for ((playing, ofWordsMs, isTimed) in listOf(
+            Triple(song.copy(lengthMs = 203_000), null, true),
+            Triple(song.copy(lengthMs = 204_000), null, false),
+            Triple(song.copy(heardLengthMs = 260_000), null, false),
+            Triple(song, 197_000L, true),
+            Triple(song, 196_000L, false),
+            Triple(song.copy(lengthMs = 200_000), 260_000L, false),
+            Triple(song, null, true)
+        )) {
+            val found = retimed(playing, ofWordsMs, copy(""","duration":200.0"""))
+            assertEquals("$playing $ofWordsMs", isTimed, found.lines.isNotEmpty())
+            // They're then of a recording as long as the copy's.
+            assertEquals("$playing $ofWordsMs", if (isTimed) 200_000L else ofWordsMs, found.lengthMs)
+        }
+        // Past one of another length there may be one as long, and one that doesn't say may be.
+        assertEquals(203_000L, retimed(song.copy(lengthMs = 204_000), null, copy(""","duration":200.0"""), copy(""","duration":203.0""")).lengthMs)
+        val unsaid = retimed(song.copy(lengthMs = 204_000), null, copy(""))
+        assertTrue(unsaid.lines.isNotEmpty())
+        assertNull(unsaid.lengthMs)
     }
 
     @Test

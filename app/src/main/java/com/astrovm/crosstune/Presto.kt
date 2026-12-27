@@ -184,7 +184,7 @@ internal object Presto {
     fun tracks(json: JSONObject, album: MusicMetadata): List<MusicMetadata> =
         json.optJSONObject("payload")?.optJSONArray("works").objects().flatMap { work ->
             val musicians = work.optJSONArray("artistData").objects().take(MOST_MUSICIANS).mapNotNull { it.nonBlankString("artistName")?.trim() }
-                .sortedByDescending { SongNames.same(it, album.artist) }
+                .sortedByDescending { couldName(album.artist) && SongNames.same(it, album.artist) }
             val composer = work.nonBlankString("composerName")
             work.optJSONArray("tracks").objects().mapNotNull { track ->
                 val title = track.nonBlankString("singleFieldTrackTitle") ?: track.nonBlankString("trackTitle") ?: return@mapNotNull null

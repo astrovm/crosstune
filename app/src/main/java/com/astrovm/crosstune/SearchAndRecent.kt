@@ -353,14 +353,18 @@ internal class SearchAndRecent(
     /** Clipboard text pasted with the field's Paste button: looked up, but only opened on request. */
     fun pasteLink(text: String?) {
         if (text.isNullOrBlank()) return showError(AppError.CLIPBOARD_EMPTY)
-        val recognized = MusicLinks.parse(text) as? LinkInput.RecognizedSong
-        uiState = uiState.copy(linkText = recognized?.text ?: MusicLinks.extractFirstUrl(text) ?: text.trim(), error = null)
-        // The box shows only the song's name, so the song itself is looked up, not the name.
-        if (recognized != null) {
-            uiState = uiState.copy(handlingIncomingLink = false, handingOff = false)
-            return resolve(recognized, openWhenReady = false)
+        val input = MusicLinks.parse(text)
+        val shown = when (input) {
+            is LinkInput.RecognizedSong -> input.text
+            is LinkInput.Link -> input.link.url
+            is LinkInput.ShortLink -> input.url
+            else -> MusicLinks.extractFirstUrl(text) ?: text.trim()
         }
-        resolveTypedInput()
+        uiState = uiState.copy(linkText = shown, error = null)
+        if (input == null) return resolveTypedInput()
+        // What the text is about is looked up, not what the box shows: a song's name alone, or the first of many links.
+        uiState = uiState.copy(handlingIncomingLink = false, handingOff = false)
+        resolve(input, openWhenReady = false)
     }
 
     /** Clipboard text from the Quick Settings tile or a launcher shortcut, which may name the app to open it in. */

@@ -86,7 +86,8 @@ fn read_line(kept: &Value) -> Option<Line> {
     Some(Line { ms: kept[0].as_i64()?, text: kept[1].as_str()?.to_string(), words, end_ms })
 }
 
-/// Words kept, and whether they're still to be timed better. "None", as earlier versions kept, isn't words, so it's asked again.
+/// Words kept, and whether they're still to be timed better. "None", as earlier versions kept, isn't words, nor is a mark alone, "♪",
+/// so they're asked again.
 fn read(kept: &str) -> Option<(Found, bool)> {
     let kept = json::read(kept)?;
     let source = kept["source"].as_str().filter(|source| !source.is_empty()).map(str::to_string);
@@ -197,23 +198,23 @@ fn under_name(song: &Song, entries: &[(&str, &str)]) -> Option<Found> {
     let (name, recording) = (name_key(song), recording_key(song));
     let is_named = |of: &str| of.strip_prefix(name.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('\0'));
     let is_kept = |version: &str| versions::KEPT.clone().any(|kept| kept.to_string() == version);
-    let kept: Vec<(&str, &str)> = entries
+    let kept: Vec<(&str, Found)> = entries
         .iter()
         .filter_map(|(key, words)| key.split_once('\0').filter(|(version, _)| is_kept(version)).map(|(_, of)| (of, *words)))
         .filter(|(of, _)| is_named(of) && has_same_instrumental_album(of, song))
+        .filter_map(|(of, words)| Some((of, read(words)?.0)))
         .collect();
-    let gap = |(of, words): &(&str, &str)| {
-        let length = read(words).and_then(|(words, _)| words.length_ms).or_else(|| length_in(of));
+    let gap = |(of, words): &(&str, Found)| {
+        let length = words.length_ms.or_else(|| length_in(of));
         length.zip(song.length_ms).map(|(one, other)| one.abs_diff(other)).filter(|gap| *gap <= SAME_LENGTH_MS)
     };
     // The newest of those as near.
     let nearest = || kept.iter().rev().filter_map(|entry| Some((gap(entry)?, entry))).min_by_key(|(gap, _)| *gap).map(|(_, entry)| entry);
     let its_own = kept.iter().rfind(|(of, _)| *of == recording);
-    let (of, words) = its_own.or_else(nearest).or(kept.last())?;
-    let (words, _) = read(words)?;
+    let (of, words) = its_own.or_else(nearest).or(kept.last())?.clone();
     // A different recording can lend its words. Its instrumental votes apply to that recording, unless both are on the one
     // instrumental album: then the mark is the album's, whatever each app says the length is.
-    let is_its_own = *of == recording;
+    let is_its_own = of == recording;
     let is_marked = is_its_own || song.instrumental_album().is_some() || says_instrumental(&song.title, &song.artist);
     // Nor do its times, unless it's as long: where the words don't say how long theirs is, its app did, and with no telling
     // they're only read.

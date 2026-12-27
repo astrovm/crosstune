@@ -451,27 +451,25 @@ internal class ExactMatcher(
     }
 
     /**
-     * The [link] separates items named alike. The length, and the album on YouTube or where it says a take the song's name
-     * doesn't, separate recordings as they're learned, and so does that it says none.
+     * The [link] separates items named alike. The length and the album separate recordings as they're learned: a concert's
+     * album that only the store calls live is told by its name.
      * TIDAL's [tidalAlbumEdition] separates albums whose editions and barcodes differ.
      */
     private fun cacheKey(kind: String, target: MusicService?, metadata: MusicMetadata, link: MusicLink? = null): String {
         val edition = if (metadata.requestsDisco()) "/disco" else ""
         val version = matchVersion(target, metadata.type, link)
         val store = link?.takeIf { it.checksAppleAlbum(target) }?.let { "store=${it.region ?: "us"}/${metadata.explicit}" }
-        val album = if (target == null) null else albumKeyPart(target, metadata, edition.isNotEmpty())
+        val album = metadata.album?.takeIf { target != null }?.let { albumKeyPart(it, metadata, edition.isNotEmpty()) }
         return (listOf("$kind@$version$edition", target?.name.orEmpty(), metadata.type.name, keyPart(metadata.title), keyPart(metadata.artist), metadata.url.orEmpty()) +
             listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey), album, store) + editionKey(target, metadata)).joinToString("|")
     }
 
-    private fun albumKeyPart(target: MusicService, metadata: MusicMetadata, disco: Boolean): String? {
-        val album = metadata.album ?: return null
-        val takes = takesByItsAlbum(metadata)
-        if (target != MusicService.YOUTUBE_MUSIC && target != MusicService.YOUTUBE && takes.isEmpty()) return "studio".takeIf { onStudioAlbum(metadata) }
-        // A disco request already says so in the key, so each way of writing the album's disco note shares one answer.
-        // "A (Live)" and "Alive" are one name without their signs, and only one of them is live.
-        return (listOf("album=${albumKey(album, disco)}") + takes.sorted().map { take -> "take=$take" }).joinToString("|")
-    }
+    /**
+     * A disco request already says so in the key, so each way of writing the [album]'s disco note shares one answer.
+     * "A (Live)" and "Alive" are one name without their signs, and only one of them is live.
+     */
+    private fun albumKeyPart(album: String, metadata: MusicMetadata, disco: Boolean): String =
+        (listOf("album=${albumKey(album, disco)}") + takesByItsAlbum(metadata).sorted().map { take -> "take=$take" }).joinToString("|")
 
     /** A [name] as a part of a cache key, any bar in it told from those between the parts. */
     private fun keyPart(name: String) = name.replace("\\", "\\\\").replace("|", "\\|")
@@ -703,8 +701,8 @@ internal class ExactMatcher(
             result.optString(nameKey).removeSuffix(" - Single").removeSuffix(" - EP"), result.optString("artistName"),
             album = result.nonBlankString("collectionName"), lengthMs = result.positiveLong("trackTimeMillis")
         )
-        val song = asTheStoreCallsIt(metadata, results.map(::read))
-        val named = byWholeCredit(metadata, results.filter { result ->
+        val (song, there) = asTheStoreHasIt(metadata, results, ::read)
+        val named = byWholeCredit(metadata, there.filter { result ->
             val found = read(result)
             if (radio) RadioGarden.sameTitle(metadata.title, found.title) && byTheArtist(metadata, found.artist, found.lengthMs)
             else matchesSong(song, found)
@@ -719,8 +717,8 @@ internal class ExactMatcher(
 
     private suspend fun findOnDeezer(metadata: MusicMetadata, apple: MusicLink?): String? {
         val search = searchDeezer(metadata)
-        val song = asDeezerCallsIt(metadata, search)
-        val named = byWholeCredit(metadata, thoseOnDeezer(song, search) { matchesSong(song, it) }, opens = {
+        val (song, there) = asDeezerHasIt(metadata, search)
+        val named = byWholeCredit(metadata, thoseOnDeezer(song, there) { matchesSong(song, it) }, opens = {
             asLong(metadata, it, ::durationMs) && it.optString("link").linkTo(MusicService.DEEZER) != null
         }) { readOnDeezer(it).artist }
         // Rank only the releases we can check. A later row can still open if all three have been removed.
@@ -748,9 +746,9 @@ internal class ExactMatcher(
         return those + found.filter { onItsUnmarkedAlbum(metadata, readOnDeezer(it)) }
     }
 
-    /** What's asked for by the name Deezer has for its album, see [asTheStoreCallsIt]. */
-    private fun asDeezerCallsIt(metadata: MusicMetadata, found: List<JSONObject>): MusicMetadata =
-        asTheStoreCallsIt(metadata, found.map(::readOnDeezer))
+    /** What's asked for by the name Deezer has for its album, and which of what it found may be that, see [asTheStoreHasIt]. */
+    private fun asDeezerHasIt(metadata: MusicMetadata, found: List<JSONObject>): Pair<MusicMetadata, List<JSONObject>> =
+        asTheStoreHasIt(metadata, found, ::readOnDeezer)
 
     /** What Deezer says of a song, an album or an artist its search found. */
     private fun readOnDeezer(result: JSONObject): MusicMetadata {
@@ -1002,7 +1000,7 @@ internal class ExactMatcher(
     /**
      * Deezer's songs or albums by the link's name and artist: [named], as [byWholeCredit] has them, with the evidence of
      * those that open; [others], those it ruled out; and [whole], the credit as one name, where Deezer says it is. [song] is
-     * what's asked for, see [asDeezerCallsIt].
+     * what's asked for, see [asDeezerHasIt].
      */
     private class DeezerFound(val song: MusicMetadata, val search: List<JSONObject>, val named: List<JSONObject>, val others: List<JSONObject>, val whole: String?)
 
@@ -1015,8 +1013,8 @@ internal class ExactMatcher(
             val explicit = it.opt("explicit_lyrics") as? Boolean
             metadata.type == ItemType.TRACK && explicit != null && metadata.explicit != null && explicit != metadata.explicit
         }
-        val song = asDeezerCallsIt(metadata, ofTheEdition)
-        val found = thoseOnDeezer(song, ofTheEdition) { found ->
+        val (song, there) = asDeezerHasIt(metadata, ofTheEdition)
+        val found = thoseOnDeezer(song, there) { found ->
             matchesSong(song, found) ||
                 SongNames.wholeArtist(found.artist) in parts && titledOn(song, found.title, found.album.orEmpty(), found.artist)
         }
@@ -1477,8 +1475,8 @@ internal class ExactMatcher(
         metadata: MusicMetadata, lastCall: TimeMark, pages: SpotifyPages, artist: Deferred<Result<String?>>
     ): Answer {
         fun named(found: List<MusicMetadata>): List<MusicMetadata> {
-            val song = asTheStoreCallsIt(metadata, found)
-            return byWholeCredit(metadata, found.filter { matchesSong(song, it) }, opens = { asLong(metadata, it) { one -> one.lengthMs } && it.url != null }) { it.artist }
+            val (song, there) = asTheStoreHasIt(metadata, found) { it }
+            return byWholeCredit(metadata, there.filter { matchesSong(song, it) }, opens = { asLong(metadata, it) { one -> one.lengthMs } && it.url != null }) { it.artist }
         }
         // ListenBrainz learns of a song a while after it's out; a new one is among its artist's most played.
         val found = named(pages.songs).ifEmpty {
@@ -1596,8 +1594,8 @@ internal class ExactMatcher(
             }?.let(::soundCloudLink)
         }
         val rows = apis.soundCloudSearch(if (tracks) "tracks" else "albums", query).mapNotNull { soundCloudRow(metadata, it, tracks) }
-        val song = asTheStoreCallsIt(metadata, rows)
-        return byWholeCredit(metadata, rows.filter { matchesSong(song, it) }, { true }) { it.artist }.firstOrNull()?.url
+        val (song, there) = asTheStoreHasIt(metadata, rows) { it }
+        return byWholeCredit(metadata, there.filter { matchesSong(song, it) }, { true }) { it.artist }.firstOrNull()?.url
     }
 
     private fun soundCloudLink(result: JSONObject) = result.optString("permalink_url").linkTo(MusicService.SOUNDCLOUD)
@@ -1792,8 +1790,9 @@ internal class ExactMatcher(
         // Only songs can be opened in the YouTube app, and it would just be a search for the rest.
         if (!isSong && watchUrl == YOUTUBE_WATCH_URL) return Answer(null)
         val body = YouTubeMusicApi.body().put("query", searchQuery(metadata)).put("params", params)
-        val items = fetchJson(YouTubeMusicApi.SEARCH_URL, body).listItems()
-        val wanted = asTheStoreCallsIt(metadata, items.map(::row).map { MusicMetadata(it.name, it.details.first(), album = it.album, lengthMs = it.lengthMs) })
+        val (wanted, items) = asTheStoreHasIt(metadata, fetchJson(YouTubeMusicApi.SEARCH_URL, body).listItems()) { item ->
+            row(item).let { MusicMetadata(it.name, it.details.first(), album = it.album, lengthMs = it.lengthMs) }
+        }
         val disco = DiscoRequest(wanted)
         val recording = if (isSong) requestedRecording(wanted) else requestedRecording("")
         fun found(item: JSONObject, loose: Boolean, otherLabel: Boolean): String? {
@@ -1909,8 +1908,11 @@ internal class ExactMatcher(
         val localize = if (available.complete && disco.album == null) null else suspend {
             localizedSong(metadata, items, available, recording, disco)?.let { watchUrl + it }
         }
-        // Last, the songs, then the videos, are picked from, each metadata about apart.
-        val videoNamesAnotherRecording = listedVideos.any { namesVideoSource(it, available) && videoNamesDifferentRecording(it, available) }
+        // Last, the songs, then the videos, are picked from, each asked about apart.
+        // A video of another take or part of the song says how it's named here, so a song named nothing like it isn't the one.
+        val videoNamesAnotherRecording = listedVideos.any {
+            namesVideoSource(it, available) && (videoNamesDifferentRecording(it, available) || unexpectedPart(it.titles, available))
+        }
         val otherTakes = rows.filter { pickerNamesDifferentSongTake(it, available) }.toSet()
         val pickableSongs = rows.mapNotNull { row ->
             row.id?.takeIf { id -> id !in available.rejectedCandidates && fitsReleaseLength(row, sourceLength) &&
@@ -2821,8 +2823,8 @@ internal class ExactMatcher(
     private fun saysLive(text: String): Boolean = Takes.saysLive(text)
 
     /**
-     * [text], an album of [title] by [artist], says it's a live one: by a live note, "Live at ...", an unplugged concert's
-     * name, or a live word and nothing else, as "Live" and "En Vivo" are, which is almost always a live album. Not when
+     * [text], an album of [title] by [artist], says it's a live one: by a live note, "Live at ...", "Ao Vivo Em ...", an unplugged
+     * concert's name, or a live word and nothing else, as "Live" and "En Vivo" are, which is almost always a live album. Not when
      * that's [title]'s own name too: "Live" on "Live" is a single named after its song, in wide letters, "ＬＩＶＥ",
      * or with a sign, "Live™", too, as "Live in Harmony" on "Live in Harmony - Single" is.
      */
@@ -2830,7 +2832,7 @@ internal class ExactMatcher(
         val album = Takes.withoutAddedSongs(text.trim()).lowercase(Locale.ROOT)
         if (Takes.albumVersions(album).isNotEmpty()) return false
         return saysLive(album) || Takes.hasUnpluggedTag(album) || Takes.namesUnpluggedShow(album, artist) ||
-            (Takes.namesOnlyLive(album) || liveAlbumStarts.any(album::startsWith)) && !namedAfter(title, album)
+            (Takes.namesOnlyLive(album) || Takes.saysInConcert(album) || liveAlbumStarts.any(album::startsWith)) && !namedAfter(title, album)
     }
 
     /** Whether [album] is the release of the song [title], by its name, with what Apple Music adds to it, " - Single", or without. */
@@ -2997,9 +2999,6 @@ internal class ExactMatcher(
     /** The takes only [link]'s album says its song is, so a store may name another recording by the same name. */
     private fun takesByItsAlbum(link: MusicMetadata): Set<Takes.Take> =
         if (link.type == ItemType.TRACK) requestedRecording(link).onAlbum else emptySet()
-
-    /** Whether [link]'s album says its song is the studio's, so none of a live album is, as one may be when the album isn't known. */
-    private fun onStudioAlbum(link: MusicMetadata): Boolean = link.type == ItemType.TRACK && requestedRecording(link).studioAlbum
 
     /** Whether a row whose name can't be read against the link's says it's no other recording. */
     private fun mayBe(wanted: RequestedRecording, row: Row): Boolean =
@@ -4109,7 +4108,7 @@ internal class ExactMatcher(
     private fun onItsUnmarkedAlbum(link: MusicMetadata, found: MusicMetadata): Boolean {
         val album = found.album.orEmpty()
         return takesByItsAlbum(link) == setOf(Takes.Take.LIVE) && matches(link, found.title, found.artist, lengthMs = found.lengthMs) &&
-            asLongAsShown(link, found) && sameAlbumBut(link.album.orEmpty(), album) && saysNoMore(album, link.album.orEmpty()) &&
+            asLongAsShown(link, found) && onAnAlbumNamedSo(link, found) && saysNoMore(album, link.album.orEmpty()) &&
             takesOf(album, found.title, found.artist).isEmpty()
     }
 
@@ -4121,26 +4120,32 @@ internal class ExactMatcher(
         val own = link.album ?: return null
         val album = found.album ?: return null
         return link.copy(album = album).takeIf {
-            takesByItsAlbum(it) == setOf(Takes.Take.LIVE) && sameAlbumBut(own, album) && saysNoMore(own, album) &&
+            takesByItsAlbum(it) == setOf(Takes.Take.LIVE) && onAnAlbumNamedSo(link, found) && saysNoMore(own, album) &&
                 asLongAsShown(link, found) && matchesSong(it, found)
         }
     }
 
     /**
-     * What a store is asked for, [song], with its own name for the link's album when it finds the song only on that album and
-     * says it's live. A song as long as the link's that the link's own album allows comes first.
+     * What a store is asked for, [song], and which of what it [found] may be that. When it finds the song only on the link's album
+     * and says that one is live, it's asked for by its own name for the album, and is one of those, as another concert's may be as
+     * long. One the link's album allows comes first, when it may be the same recording by its length, or is on that album.
      */
-    private fun asTheStoreCallsIt(song: MusicMetadata, found: List<MusicMetadata>): MusicMetadata {
-        if (found.any { asLong(song, it) { one -> one.lengthMs } && matchesSong(song, it) }) return song
-        return found.firstNotNullOfOrNull { onItsLiveAlbum(song, it) } ?: song
+    private fun <T> asTheStoreHasIt(song: MusicMetadata, found: List<T>, read: (T) -> MusicMetadata): Pair<MusicMetadata, List<T>> {
+        val length = song.linkLengthMs ?: return song to found
+        fun isTheLinks(one: MusicMetadata) = matchesSong(song, one) &&
+            (sameRecordingLength(one.lengthMs, length) || asLong(song, one) { it.lengthMs } && onAnAlbumNamedSo(song, one))
+        val all = found.map(read)
+        val live = if (all.any(::isTheLinks)) null else all.firstNotNullOfOrNull { onItsLiveAlbum(song, it) }
+        return if (live == null) song to found else live to found.filterIndexed { at, _ -> onItsLiveAlbum(song, all[at]) != null }
     }
+
+    /** Whether two songs' albums go by one name but for their notes. */
+    private fun onAnAlbumNamedSo(song: MusicMetadata, found: MusicMetadata): Boolean =
+        song.album != null && found.album != null && sameAlbum(SongNames.bareTitle(song.album), SongNames.bareTitle(found.album))
 
     /** Whether a store's song is as long as the link's, to the second it's shown to. */
     private fun asLongAsShown(link: MusicMetadata, found: MusicMetadata): Boolean =
         link.linkLengthMs?.let { withinMs(found.lengthMs, it, SHOWN_LENGTH_MS) } == true
-
-    /** Whether two albums go by one name but for their notes. */
-    private fun sameAlbumBut(one: String, other: String): Boolean = sameAlbum(SongNames.bareTitle(one), SongNames.bareTitle(other))
 
     /**
      * Whether an album's tags, but for its edition, are all the [other]'s too: not "Hits (Studio Version)" for "Hits (Live)", nor

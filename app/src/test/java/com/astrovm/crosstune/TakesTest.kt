@@ -116,6 +116,15 @@ class TakesTest {
         assertEquals(setOf(Takes.Take.INSTRUMENTAL), Takes.albumVersions("Hits (Instrumentals)"))
         assertEquals(setOf(Takes.Take.DEMO), Takes.albumVersions("Hits [Demos]"))
         assertEquals(setOf(Takes.Take.A_CAPPELLA), Takes.albumVersions("Hits (Acapellas)"))
+        // As its last word says of all its songs.
+        for ((album, take) in listOf("Hits Instrumentals" to Takes.Take.INSTRUMENTAL, "The Demos (Deluxe Edition)" to Takes.Take.DEMO,
+            "Hits\u00a0Acapellas " to Takes.Take.A_CAPPELLA, "Hits Instrumentals (Live)" to Takes.Take.INSTRUMENTAL)) {
+            assertEquals(album, setOf(take), Takes.albumVersions(album))
+        }
+        // It can be its name, or be told of some of its songs, or of songs that never had words.
+        for (album in listOf("Instrumentals", "Songs and Instrumentals", "Songs & Instrumentals", "Best Instrumental Hits", "Hits Instrumental")) {
+            assertEquals(album, emptySet<Takes.Take>(), Takes.albumVersions(album))
+        }
         assertTrue(Takes.albumVersions("Hits (Remixes)").isEmpty() && Takes.looseTakes("Hits Instrumentals Demos").isEmpty())
         assertEquals(setOf(Takes.Take.ACOUSTIC), Takes.albumVersions("Hits (Live (Acústica))"))
         // What an edition adds says nothing of the songs the album had.
@@ -271,6 +280,8 @@ class TakesTest {
             "(Live) - 1899 Mix", "(Live) - 2100 Mix", "(Live) - 202 Mix", "(Live) - 2023 Mix (Club Mix)")) {
             assertTrue(take, Takes.saysAnotherVersionThanLive("Fake Song $take"))
         }
+        for (album in listOf("Hits- Ao Vivo Em Salvador", "En Vivo", "Lo Mejor En Directo 2019")) assertTrue(album, Takes.saysInConcert(album))
+        for (album in listOf("Vivo En Madrid", "Vivo", "Live in Paris", "Directo al Corazón", "")) assertFalse(album, Takes.saysInConcert(album))
     }
 
     @Test

@@ -510,6 +510,13 @@ class MatcherCasesTest {
     }
 
     @Test
+    fun withholdingAVideoOfAnotherPartDoesNotOfferASongWithNeitherName() {
+        val case = fuzzed()[2709].modes[2]
+        assertEquals("video0", find(case))
+        assertEquals("song0", find(case.copy(songs = listOf(row("Brain", length = "1:34")))))
+    }
+
+    @Test
     fun thePickerDoesNotSubstituteAnotherUnprovedTakeForARejectedVideo() {
         val search = Case("other takes", null, songs = listOf(row("偽の歌", "Live at Budokan"), row("別の歌 (Karaoke)")),
             videos = listOf(video("Fake Song (English Version)"), video("別の歌")))

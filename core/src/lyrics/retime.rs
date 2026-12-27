@@ -5,7 +5,7 @@ use super::copies::Copy;
 use super::recording::initials_of_file;
 use super::scripts::{Script, script_of};
 use super::timed::{independent, lines_of, rushed, sung_at, usable};
-use super::{Finder, Found, LRCLIB, Line, TIMED_BY, Timing, YOUTUBE_MUSIC, distinct_by};
+use super::{Finder, Found, LRCLIB, Line, TIMED_BY, Timing, YOUTUBE_MUSIC, distinct_by, is_same_length};
 use crate::Song;
 use crate::hangul::romaja;
 use crate::names::bare_title;
@@ -24,10 +24,10 @@ fn is_sung(line: &Line) -> bool {
     !line.is_blank()
 }
 
-/// `found`'s words with LRCLIB's timing for them.
-fn borrowing(found: &Found, lines: Vec<Line>) -> Found {
+/// `found`'s words with LRCLIB's timing for them, a recording's of this length when it's to be held to it.
+fn borrowing(found: &Found, lines: Vec<Line>, length_ms: Option<u64>) -> Found {
     let source = format!("{}{TIMED_BY}{LRCLIB}", found.source.as_deref().unwrap_or_default());
-    Found { words: found.words.clone(), lines, times_borrowed: true, ..Found::from(&source) }
+    Found { words: found.words.clone(), lines, length_ms, times_borrowed: true, ..Found::from(&source) }
 }
 
 fn with_matching_times(plain: &Found, timed: Option<Found>, playing_ms: u64) -> Option<Found> {
@@ -50,7 +50,7 @@ impl Finder {
     /// `found` timed as a well-timed copy of the song on LRCLIB times the same words, which may be written otherwise there, e.g. in
     /// romaji; none when there's none, or it needs none.
     ///
-    /// A copy under the song's own name is the song, and times words timed badly or not at all. A song named with more, "Song (2018
+    /// A copy under the song's own name and as long is the song, and times words timed badly or not at all. A song named with more, "Song (2018
     /// Remix) (2024 Remaster)", is often only there under its bare name, where a copy may be another take of it, so such copies count
     /// only when about as long as the song. They time badly timed words they agree with roughly, and they even retime words that seem
     /// well timed when two of them agree with each other and not with those: such words, from a place that names recordings loosely,
@@ -75,18 +75,23 @@ impl Finder {
             }
             retimed(&lines, &sounds, &other, &self.sounds_of(&other.iter().map(|line| line.text.as_str()).collect::<Vec<&str>>()))
         };
-        if !is_well_timed && let Some(lines) = self.copies_named(song, &song.title).await.iter().find_map(timed_as) {
-            return Some(borrowing(found, lines));
+        if !is_well_timed {
+            let lengths = [song.length_ms.or(song.heard_length_ms), found.length_ms];
+            let copies = self.copies_named(song, &song.title).await;
+            let mut as_long = copies.iter().filter(|copy| lengths.iter().all(|length| is_same_length(*length, copy.length_ms())));
+            if let Some((copy, lines)) = as_long.find_map(|copy| Some((copy, timed_as(copy)?))) {
+                return Some(borrowing(found, lines, copy.length_ms()));
+            }
         }
         let bare = bare.filter(|_| !rough.is_empty())?;
         let timings = independent(self.takes_named(song, &bare).await.iter().filter_map(timed_as).collect());
         if !is_well_timed {
-            return timings.into_iter().find(|timing| agrees(&rough, timing, AGREE_MS)).map(|lines| borrowing(found, lines));
+            return timings.into_iter().find(|timing| agrees(&rough, timing, AGREE_MS)).map(|lines| borrowing(found, lines, None));
         }
         // Well timed, the words are kept unless two copies agree with each other, and neither with them.
         let is_agreed = |one: &&Vec<Line>| timings.iter().filter(|other| agrees(one, other, CLOSE_MS)).count() >= 2;
         let agreed = timings.iter().find(is_agreed)?;
-        (!agrees(&rough, agreed, CLOSE_MS * 2)).then(|| borrowing(found, agreed.clone()))
+        (!agrees(&rough, agreed, CLOSE_MS * 2)).then(|| borrowing(found, agreed.clone(), None))
     }
 
     /// LRCLIB's copies of the song under its bare name that may be the same take: about as long as the song, where it or else a store

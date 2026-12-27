@@ -49,95 +49,6 @@ private val closingFiller = phoneRegex("""(?:the\s+)?end\.?|music\s*(?:\.{2,}|�
 /** A note under a heading, not sung: wholly in brackets, "（Some Writer / Another）", or who it's by, "BY SOMEONE". */
 private val headingNote = phoneRegex("""^(?:[（(\[].*[）)\]]|by\s+\S.*)""", RegexOption.IGNORE_CASE)
 
-/** A bracketed stretch, in any of the brackets lyrics are written with: "（repeat and fade）", "(x2)", "[fade out]", "【2x】". */
-private val bracketed = phoneRegex("""[（(\[【][^（()）\[\]【】]*[）)\]】]""")
-
-/** What a note on how a song is played says besides its direction: "repeat and fade", "fade out", "repeat chorus 2 times". */
-private val noteFiller = setOf("and", "to", "in", "out", "the", "then", "till", "until", "chorus", "verse", "bridge", "intro", "outro", "last", "final", "times")
-
-/** What makes a note a direction to the band: repeating, fading or a count, "x2", "2x", "×4". */
-private val noteDirection = phoneRegex("""repeat(?:s|ed|ing)?|fad(?:e|es|ed|ing)|x\d+|\d+x""")
-
-/** A count alone, "x2" or "2x", which no one sings. */
-private val noteCount = phoneRegex("""x\d+|\d+x""")
-
-/** What splits a note into its words. */
-private val noteWordBreak = phoneRegex("""[^\p{L}\p{N}]+""")
-
-/**
- * Whether what's in a bracket is a note on how the song is played, not sung: only words of such a
- * note, with a direction among them, and more than one word, or a count alone. "repeat" or "fade"
- * alone, or with a sung word, "fade away", could be an echo or a backing line, so it stays.
- */
-private fun isPerformanceNote(inside: String): Boolean {
-    val words = Normalizer.normalize(inside, Normalizer.Form.NFKC).lowercase().replace('×', 'x')
-        .split(noteWordBreak).filter { it.isNotEmpty() }.toSet()
-    val counted = "times" in words && words.any { word -> word.all(Char::isDigit) }
-    val onlyNote = words.all { it in noteFiller || noteDirection.matches(it) || it.all(Char::isDigit) }
-    return onlyNote && (counted || words.any(noteDirection::matches)) && (words.size >= 2 || noteCount.matches(words.first()))
-}
-
-/** Which characters of [text] are performance notes, with the space before each; null when it has none. A note that starts the line leaves a space to trim. */
-private fun noteMask(text: String): BooleanArray? {
-    val notes = bracketed.matchesIn(text).filter { isPerformanceNote(it.value.substring(1, it.value.length - 1)) }.toList()
-    if (notes.isEmpty()) return null
-    val cut = BooleanArray(text.length)
-    for (note in notes) {
-        var start = note.range.first
-        while (start > 0 && text[start - 1].isWhitespace()) start--
-        cut.fill(true, start, note.range.last + 1)
-    }
-    return cut
-}
-
-private fun String.without(cut: BooleanArray, from: Int = 0) = filterIndexed { at, _ -> !cut[from + at] }
-
-/** [line] without its performance notes; the same when it has none. */
-internal fun withoutPerformanceNotes(line: String): String = noteMask(line)?.let { line.without(it).trim() } ?: line
-
-/**
- * [line] without its performance notes, the words timed one by one cut the same way, each keeping
- * its own time; null when a note was all there is. A note that ends the line, timed apart from its
- * words, takes its time off the line's end: a card to practice it would play the silence too.
- */
-private fun withoutPerformanceNotes(line: LyricLine): LyricLine? {
-    val joined = line.words.joinToString("") { it.text }
-    val cut = noteMask(joined)
-    val cutWords = cut?.let { mask -> cutFrom(line.words, mask) } ?: line.words
-    val words = if (cut == null) line.words else cutWords.withoutBlankWords().trimmedAtTheEnds()
-    // Both read the same where the words make up the line, as timed ones do.
-    val text = if (joined == line.text) words.joinToString("") { it.text } else withoutPerformanceNotes(line.text)
-    if (text.isBlank() && line.text.isNotBlank()) return null
-    return line.copy(text = text, words = words, endMs = if (cut == null) line.endMs else endBeforeNote(line, cutWords))
-}
-
-/** [words], each without the characters [cut] marks, over all of them joined. A word may be left with nothing, or a space. */
-private fun cutFrom(words: List<TimedWord>, cut: BooleanArray): List<TimedWord> {
-    var from = 0
-    return words.map { word -> word.copy(text = word.text.without(cut, from)).also { from += word.text.length } }
-}
-
-/** The words without those left with no more than a space, which goes to the word before it, as timed words keep their spaces. */
-private fun List<TimedWord>.withoutBlankWords(): List<TimedWord> = buildList {
-    for (word in this@withoutBlankWords) {
-        if (word.text.isNotBlank()) add(word) else removeLastOrNull()?.let { add(it.copy(text = it.text + word.text)) }
-    }
-}
-
-private fun List<TimedWord>.trimmedAtTheEnds(): List<TimedWord> =
-    mapIndexed { at, word -> word.copy(text = word.text.let { if (at == 0) it.trimStart() else it }.let { if (at == lastIndex) it.trimEnd() else it }) }
-
-/**
- * When [line] ends once its notes are cut, [cutWords] being its words so: where the first word of a
- * note that ends it begins. Where the note was on a word with others, there's no telling, and it ends as it did.
- */
-private fun endBeforeNote(line: LyricLine, cutWords: List<TimedWord>): Long? {
-    val last = cutWords.indexOfLast { it.text.isNotBlank() }
-    val noteStart = line.words.getOrNull(last + 1)?.timeMs ?: return line.endMs
-    val whole = last >= 0 && cutWords[last].text.trimEnd() == line.words[last].text.trimEnd()
-    return line.endMs?.let { if (whole) minOf(it, noteStart) else it }
-}
-
 /** A year, as after the artist under a heading: "The Band（1972）". */
 private val year = phoneRegex("""(?:19|20)\d\d""")
 
@@ -855,14 +766,13 @@ internal class LyricsFinder(
         val names = cachedNames(metadata)
         val candidates = cache?.entries().orEmpty().filter { (key) ->
             key.isCachedUnder(names) && RecordingKey.sameInstrumentalAlbum(key, metadata)
-        }
+        }.mapNotNull { (key, kept) -> fromCache(kept)?.let { (words) -> key to words } }
         // The very recording's own words come first, kept under an older cache version or not, and then those of the nearest to its
         // length of any as long, the newest of those as near, which another app may name otherwise.
         val recording = RecordingKey.ofWords(metadata)
-        val (key, kept) = candidates.lastOrNull { (key) -> key.substringAfter('\u0000') == recording }
+        val (key, words) = candidates.lastOrNull { (key) -> key.substringAfter('\u0000') == recording }
             ?: candidates.asReversed().mapNotNull { entry -> gapToKept(metadata, entry.first, entry.second)?.let { it to entry } }.minByOrNull { it.first }?.second
             ?: candidates.lastOrNull() ?: return null
-        val words = fromCache(kept)?.first ?: return null
         if (key.substringAfter('\u0000') == recording) return words
         // A different recording can lend its words. Its instrumental votes apply to that recording, unless both are
         // on the one instrumental album: then the mark is the album's, whatever each app says the length is.
@@ -876,9 +786,9 @@ internal class LyricsFinder(
         )
     }
 
-    /** How far words [kept] under [key] say their recording is from being as long as [song]'s, or null when they're another's or don't say. */
-    private fun gapToKept(song: MusicMetadata, key: String, kept: String): Long? {
-        val length = fromCache(kept)?.first?.lengthMs ?: RecordingKey.lengthIn(key) ?: return null
+    /** How far [words] kept under [key] say their recording is from being as long as [song]'s, or null when they're another's or don't say. */
+    private fun gapToKept(song: MusicMetadata, key: String, words: Lyrics.Found): Long? {
+        val length = words.lengthMs ?: RecordingKey.lengthIn(key) ?: return null
         return song.lengthMs?.let { abs(length - it) }?.takeIf { it <= SAME_LENGTH_MS }
     }
 
@@ -898,8 +808,11 @@ internal class LyricsFinder(
     private fun cachedLengthFits(words: Lyrics.Found, key: String, wanted: Long?): Boolean {
         // A card keeps the lyric sheet's length when it has one, not the app's length in the key.
         val kept = words.lengthMs ?: RecordingKey.lengthIn(key)
-        return wanted == null || kept == null || abs(kept - wanted) <= SAME_RECORDING_LENGTH_MS
+        return sameLength(wanted, kept)
     }
+
+    /** Whether two lengths can be one recording's: they are when either is unknown. */
+    private fun sameLength(one: Long?, other: Long?) = one == null || other == null || abs(one - other) <= SAME_RECORDING_LENGTH_MS
 
     private fun cachedNames(
         metadata: MusicMetadata,
@@ -981,7 +894,7 @@ internal class LyricsFinder(
      * [found] timed as a well-timed copy of the song on LRCLIB times the same words, which may be
      * written otherwise there, e.g. in romaji; nothing when there's none, or it needs none.
      *
-     * A copy under the song's own name is the song, and times words timed badly or not at all. A
+     * A copy under the song's own name and as long is the song, and times words timed badly or not at all. A
      * song named with more, "Song (2018 Remix) (2024 Remaster)", is often only there under its bare
      * name, where a copy may be another take of it, so such copies count only when about as long as
      * the song. They time badly timed words they agree with roughly, and they even retime words
@@ -1002,14 +915,25 @@ internal class LyricsFinder(
             return BorrowedTimings.retime(lines, sounds, other, soundsOf(other.map { it.text }))
         }
         if (!wellTimed) {
-            copiesNamed(metadata, metadata.title, timeoutMs).firstNotNullOfOrNull { timedAs(it) }?.let { return borrowing(found, it) }
+            copiesAsLong(metadata, found, timeoutMs).firstNotNullOfOrNull { copy -> timedAs(copy)?.let { borrowing(found, it, copy.lengthMs()) } }?.let { return it }
         }
         if (bare == null || rough.isEmpty()) return null
         val timings = TimingEvidence.independent(takesNamed(metadata, bare, timeoutMs).mapNotNull { timedAs(it) })
-        if (!wellTimed) return timings.firstOrNull { BorrowedTimings.agrees(rough, it) }?.let { borrowing(found, it) }
+        return betterTiming(rough, wellTimed, timings)?.let { borrowing(found, it) }
+    }
+
+    /** Which of [timings], other takes' of the same words, times [rough] better than it's timed; none when none does. */
+    private fun betterTiming(rough: List<LyricLine>, wellTimed: Boolean, timings: List<List<LyricLine>>): List<LyricLine>? {
+        if (!wellTimed) return timings.firstOrNull { BorrowedTimings.agrees(rough, it) }
         // Well timed, the words are kept unless two copies agree with each other, and neither with them.
-        val agreed = timings.firstOrNull { one -> timings.count { BorrowedTimings.agrees(one, it, CLOSE_MS) } >= 2 } ?: return null
-        return if (BorrowedTimings.agrees(rough, agreed, CLOSE_MS * 2)) null else borrowing(found, agreed)
+        val agreed = timings.firstOrNull { one -> timings.count { BorrowedTimings.agrees(one, it, CLOSE_MS) } >= 2 }
+        return agreed?.takeUnless { BorrowedTimings.agrees(rough, it, CLOSE_MS * 2) }
+    }
+
+    /** LRCLIB's copies of [metadata]'s song under its own name that are as long as it and as the recording [found] is of, where each says. */
+    private suspend fun copiesAsLong(metadata: MusicMetadata, found: Lyrics.Found, timeoutMs: Long): List<Answer> {
+        val lengths = listOf(metadata.lengthMs ?: metadata.heardLengthMs, found.lengthMs)
+        return copiesNamed(metadata, metadata.title, timeoutMs).filter { copy -> lengths.all { sameLength(it, copy.lengthMs()) } }
     }
 
     /**
@@ -1023,8 +947,9 @@ internal class LyricsFinder(
             .distinctBy { copy -> copy.synced().filter { it.text.isNotBlank() }.map { it.timeMs } }
     }
 
-    /** [found]'s words with [lines], LRCLIB's timing for them. */
-    private fun borrowing(found: Lyrics.Found, lines: List<LyricLine>) = Lyrics.Found(found.words, lines, source = "${found.source}$TIMED_BY$LRCLIB", timesBorrowed = true)
+    /** [found]'s words with [lines], LRCLIB's timing for them, a recording's of [lengthMs] when it's to be held to it. */
+    private fun borrowing(found: Lyrics.Found, lines: List<LyricLine>, lengthMs: Long? = null) =
+        Lyrics.Found(found.words, lines, lengthMs, "${found.source}$TIMED_BY$LRCLIB", timesBorrowed = true)
 
     /** LRCLIB's copies of [metadata]'s song under [title]; none when it won't answer. */
     private suspend fun copiesNamed(metadata: MusicMetadata, title: String, timeoutMs: Long): List<Answer> {
@@ -1432,15 +1357,15 @@ internal class LyricsFinder(
 
     /** Words kept, and whether they're still to be timed better. */
     private fun fromCache(kept: String): Pair<Lyrics.Found, Boolean>? {
-        // "None", as earlier versions kept, isn't words, so it's asked again.
+        // "None", as earlier versions kept, isn't words, nor is a mark alone, "♪", so they're asked again.
         return try {
             val json = JSONObject(kept)
             val lines = json.getJSONArray("lines").let { list ->
                 (0 until list.length()).map { index -> lineFromCache(list.getJSONArray(index)) }
             }
             val source = json.optString("source").ifEmpty { null }
-            Lyrics.Found(json.getString("words"), lines, json.positiveLong("length"), source, json.optBoolean("marked"), keptBorrowed(json, source)) to
-                json.optBoolean("provisional")
+            val words = json.getString("words").takeIf(SyncedLyrics::couldBeSung) ?: return null
+            Lyrics.Found(words, lines, json.positiveLong("length"), source, json.optBoolean("marked"), keptBorrowed(json, source)) to json.optBoolean("provisional")
         } catch (_: JSONException) {
             null
         }
@@ -2141,7 +2066,7 @@ internal class LyricsFinder(
             ?.optJSONObject("componentType")?.optJSONObject("model")?.optJSONObject("timedLyricsModel")?.optJSONObject("lyricsData")
             ?.optJSONArray("timedLyricsData") ?: return null
         val all = data.objects()
-        val texts = all.map { line -> line.nonBlankString("lyricLine").orEmpty().trim().takeUnless { it == "♪" }.orEmpty() }
+        val texts = all.map { line -> line.nonBlankString("lyricLine").orEmpty().trim().takeUnless(SyncedLyrics::isMusicMark).orEmpty() }
         val words = texts.filter { it.isNotEmpty() }.joinToString("\n")
         if (!SyncedLyrics.couldBeSung(words)) return null
         val starts = all.mapNotNull { it.optJSONObject("cueRange")?.optString("startTimeMilliseconds").orEmpty().let(SyncedLyrics::millis) }
@@ -2163,11 +2088,12 @@ internal class LyricsFinder(
      * keeps garbled are none, so another site's are looked for, even when a mark is among them.
      */
     private fun netEaseRead(lrc: String, yrc: String, song: MusicMetadata, recordingMs: Long?): Lyrics {
-        val words = netEaseWordByWord(yrc, lrc, song) ?: netEaseWords(lrc, song)
+        val sheets = listOfNotNull(netEaseWordByWord(yrc, lrc, song), netEaseWords(lrc, song))
+        // More words than any song has are no song's.
+        val words = sheets.firstOrNull { !readAsGbk(it.words) && SyncedLyrics.couldBeSung(it.words) }
         return when {
-            // More words than any song has are no song's.
-            words != null && !readAsGbk(words.words) && SyncedLyrics.couldBeSung(words.words) -> words.copy(lengthMs = recordingMs)
-            words == null && hasInstrumentalMark(lrc, yrc) -> Lyrics.Instrumental
+            words != null -> words.copy(lengthMs = recordingMs)
+            sheets.isEmpty() && hasInstrumentalMark(lrc, yrc) -> Lyrics.Instrumental
             else -> Lyrics.None
         }
     }
@@ -2768,9 +2694,9 @@ internal class LyricsFinder(
         private const val FIRST_SUNG_LYRICS_CACHE = 6
 
         /**
-         * [found] without what's since learned to be left out: a site's ad, and a note on how the song is played, "（repeat and fade）", from any site, and what
-         * NetEase's contributors add; a song a site keeps in capitals, in sentence case. Words kept from before get each fix too, with no need to look
-         * them up again.
+         * [found] without what's since learned to be left out: a site's ad, a mark where nothing is sung, "♪", and a note on how the song is played,
+         * "（repeat and fade）", from any site, and what NetEase's contributors add; a song a site keeps in capitals, in sentence case. Words kept from before
+         * get each fix too, with no need to look them up again.
          */
         fun cleaned(found: Lyrics.Found, song: MusicMetadata, copies: List<Lyrics.Found> = emptyList()): Lyrics.Found {
             val spacing = LyricSpacing(copies.map { it.words } + found.words)
@@ -2785,14 +2711,22 @@ internal class LyricsFinder(
             val commas = netEase && "\\'" in spaced.words
             fun mend(text: String) = mended(if (commas) text.replace(apostropheForComma, ",") else text)
             fun <T> List<T>.clean(text: (T) -> String) = filterNot { SyncedLyrics.isSitesAd(text(it)) }.let { if (netEase) it.withoutNetEaseExtras(song, text) else it }
-            val words = spaced.words.lines().map(::mend).mapNotNull { line -> withoutPerformanceNotes(line).takeUnless { it.isBlank() && line.isNotBlank() } }
+            val words = spaced.words.lines().map(::mend).mapNotNull(::withoutNotesOrMarks)
                 .clean { it }.joinToString("\n").trim()
             val lines = spaced.lines.map { line -> line.copy(text = mend(line.text), words = line.words.map { it.copy(text = mend(it.text)) }) }
-                .mapNotNull { withoutPerformanceNotes(it) }
+                .mapNotNull(::withoutNotesOrMarks)
                 .clean { it.text }
             val kept = spaced.copy(words = words, lines = SyncedLyrics.withPauses(lines))
             return if (shouting) restoredCase(inSentenceCase(kept), (copies.map { it.words } + spaced.words).map(::caseEvidence)) else kept
         }
+
+        /** [line] without its performance notes; null when they, or a mark for the music, are all there is. */
+        private fun withoutNotesOrMarks(line: String): String? =
+            withoutPerformanceNotes(line).takeUnless { it.isBlank() && line.isNotBlank() || SyncedLyrics.isMusicMark(it) }
+
+        /** The same for a timed [line], where a mark for the music leaves a blank one, as a pause is. */
+        private fun withoutNotesOrMarks(line: LyricLine): LyricLine? =
+            withoutPerformanceNotes(line)?.let { if (SyncedLyrics.isMusicMark(it.text)) LyricLine(it.timeMs, "") else it }
 
         /** Names' capitals from [copies] of the words, in the words and each timed line alike. */
         private fun restoredCase(found: Lyrics.Found, copies: List<String>): Lyrics.Found {
@@ -2804,7 +2738,9 @@ internal class LyricsFinder(
             })
         }
 
-        private fun hasAdOrBreak(found: Lyrics.Found) = (found.words.lines() + found.lines.map { it.text }).any { SyncedLyrics.isSitesAd(it) || mended(it) != it || withoutPerformanceNotes(it) != it }
+        private fun hasAdOrBreak(found: Lyrics.Found) = (found.words.lines() + found.lines.map { it.text }).any {
+            SyncedLyrics.isSitesAd(it) || SyncedLyrics.isMusicMark(it) || mended(it) != it || withoutPerformanceNotes(it) != it
+        }
 
         private fun inSentenceCase(found: Lyrics.Found): Lyrics.Found {
             val whole = inCapitals(found.words)

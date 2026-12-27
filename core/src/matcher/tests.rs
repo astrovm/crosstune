@@ -135,12 +135,17 @@ fn whats_remembered_is_kept_apart_by_what_tells_items_apart() {
     let [live, named_live, live_album] = [song("Song"), song("Song (Live)"), Song::of(ItemType::Album, "Song", "Band")].map(on_hits);
     for (target, song, link, expected) in [
         (Some(Service::YoutubeMusic), &track, None, "find@40|YOUTUBE_MUSIC|TRACK|Song|Band|https://x|1000|album=thealbum"),
-        (Some(Service::Qobuz), &track, None, "find@40|QOBUZ|TRACK|Song|Band|https://x|1000|studio"),
-        (Some(Service::Spotify), &track, None, "find@40|SPOTIFY|TRACK|Song|Band|https://x|1000|studio|edition|false|CODE|The Album"),
-        (Some(Service::Tidal), &track, None, "find@40|TIDAL|TRACK|Song|Band|https://x|1000|studio|edition|false|CODE"),
+        (Some(Service::Qobuz), &track, None, "find@40|QOBUZ|TRACK|Song|Band|https://x|1000|album=thealbum"),
+        (
+            Some(Service::Spotify),
+            &track,
+            None,
+            "find@40|SPOTIFY|TRACK|Song|Band|https://x|1000|album=thealbum|edition|false|CODE|The Album",
+        ),
+        (Some(Service::Tidal), &track, None, "find@40|TIDAL|TRACK|Song|Band|https://x|1000|album=thealbum|edition|false|CODE"),
         (Some(Service::Qobuz), &live, None, "find@40|QOBUZ|TRACK|Song|Band||album=hitslive|take=Live"),
-        (Some(Service::Qobuz), &named_live, None, "find@40|QOBUZ|TRACK|Song (Live)|Band|"),
-        (Some(Service::Qobuz), &live_album, None, "find@32|QOBUZ|ALBUM|Song|Band|"),
+        (Some(Service::Qobuz), &named_live, None, "find@40|QOBUZ|TRACK|Song (Live)|Band||album=hitslive"),
+        (Some(Service::Qobuz), &live_album, None, "find@32|QOBUZ|ALBUM|Song|Band||album=hitslive"),
         (None, &live, None, "find@32||TRACK|Song|Band|"),
         (Some(Service::Tidal), &album, None, "find@35|TIDAL|ALBUM|Album|Band||edition|null|7|kind=EP"),
         (Some(Service::Deezer), &album, None, "find@32|DEEZER|ALBUM|Album|Band||edition|null|EP"),
@@ -171,9 +176,9 @@ fn whats_remembered_is_kept_apart_by_what_tells_items_apart() {
     // Nor is one album another whose name has the same letters, when only one of them says its songs are live.
     let by_album = |album: &str| key("find", Some(Service::Qobuz), &Song { album: Some(album.to_string()), ..song("Song") }, None);
     assert_eq!(by_album("A (Live)"), "find@40|QOBUZ|TRACK|Song|Band||album=alive|take=Live");
-    assert_eq!(by_album("Alive"), "find@40|QOBUZ|TRACK|Song|Band||studio");
+    assert_eq!(by_album("Alive"), "find@40|QOBUZ|TRACK|Song|Band||album=alive");
     // An album nothing says is no studio's: a live album's song may be the one.
-    assert_eq!(by_album(" "), "find@40|QOBUZ|TRACK|Song|Band|");
+    assert_eq!(by_album(" "), "find@40|QOBUZ|TRACK|Song|Band||album=:");
     let on_youtube = |album: &str| key("find", Some(Service::YoutubeMusic), &Song { album: Some(album.to_string()), ..song("Song") }, None);
     assert_eq!(on_youtube("Alive"), "find@40|YOUTUBE_MUSIC|TRACK|Song|Band||album=alive");
     assert_eq!(on_youtube("A (Live)"), "find@40|YOUTUBE_MUSIC|TRACK|Song|Band||album=alive|take=Live");
@@ -194,6 +199,25 @@ fn whats_found_before_an_album_is_known_isnt_its_songs() {
             let looked = web.run(matcher.lookup(Service::Deezer, &on(album), None, None)).found;
             assert_eq!(looked == found("https://www.deezer.com/track/1"), is_there, "{album:?}: {looked:?}");
         }
+    }
+}
+
+/// Only the store says the concert's album is live, so its song is found by the album's name, and kept by it.
+#[test]
+fn a_concerts_song_isnt_kept_for_the_studios() {
+    let web = Replay::answering(0, |_| {
+        json(&json!({"data": [{"title": "Song", "artist": {"name": "Band"}, "album": {"title": "Ultimo Concierto (En Vivo)"},
+            "duration": 425, "link": "https://www.deezer.com/track/2"}]}))
+    });
+    let on = |album: &str| Song { album: Some(album.to_string()), length_ms: Some(425_000), ..song("Song") };
+    let mut lookups = [("Último Concierto", true), ("Signos", false)];
+    for _ in 0..lookups.len() {
+        let matcher = matcher(&web).remembering(Some(Arc::new(Paper::default())), 60_000);
+        for (album, is_there) in lookups {
+            let looked = web.run(matcher.lookup(Service::Deezer, &on(album), None, None)).found;
+            assert_eq!(looked == found("https://www.deezer.com/track/2"), is_there, "{lookups:?}: {album}: {looked:?}");
+        }
+        lookups.reverse();
     }
 }
 

@@ -122,8 +122,15 @@ impl Searcher {
                 let artist = said(&row["artist"], "name").filter(|_| !title.is_empty())?;
                 let name = normalize(&format!("{title} {artist}"));
                 let count = words.iter().filter(|word| name.contains(word.as_str())).count();
-                // Its own link, so a song picked from here opens as itself in its app.
-                let song = Song { url: said(row, "link"), artwork: said(&row["album"], "cover_big"), ..Song::new(&title, &artist) };
+                let album = &row["album"];
+                let song = Song {
+                    // Its own link, so a song picked from here opens as itself in its app, and as the same recording in another.
+                    url: said(row, "link"),
+                    artwork: said(album, "cover_big"),
+                    album: said(album, "title"),
+                    length_ms: row.seconds("duration"),
+                    ..Song::new(&title, &artist)
+                };
                 Some((count, row.whole("rank").unwrap_or_default(), song))
             })
             .collect();
@@ -141,7 +148,8 @@ impl Searcher {
         let answer = self.answer(asking("https://itunes.apple.com/search", &asked)).await?;
         let song = |row: &Value| {
             let song = Song::new(&said(row, "trackName")?, &said(row, "artistName")?);
-            Some(Song { url: said(row, "trackViewUrl"), artwork: said(row, "artworkUrl100"), ..song })
+            let (album, length_ms) = (said(row, "collectionName"), row.positive("trackTimeMillis"));
+            Some(Song { url: said(row, "trackViewUrl"), artwork: said(row, "artworkUrl100"), album, length_ms, ..song })
         };
         Ok(Self::rows(&answer, "results")?.filter_map(song).collect())
     }

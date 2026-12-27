@@ -11,12 +11,12 @@ use crate::notes::word_list;
 use crate::services::ItemType;
 use crate::takes::{
     Take, album_versions, has_unplugged_tag, in_tags, in_tags_by, is_live_tag, live_at_end, loose, names_disco, names_only_live,
-    names_unplugged_show, notes_apart, requests_disco, says_another, says_another_besides_live, says_another_than_live, says_live,
-    says_live_on_album, tags_of, without_added_songs,
+    names_unplugged_show, notes_apart, requests_disco, says_another, says_another_besides_live, says_another_than_live, says_in_concert,
+    says_live, says_live_on_album, tags_of, without_added_songs,
 };
 use crate::text::delimiters::{CLOSES, DASHES, OPENS};
 use crate::text::{is_blank, is_digit, is_letter, letter_at, letter_before, narrow, normalize, trim};
-use std::borrow::{Borrow, Cow};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
@@ -43,8 +43,8 @@ const SAID_OF_A_SONG: [(Take, &str); 4] = [
     (Take::ACappella, " Acapella Acappella"),
 ];
 
-/// Whether an album of `title` by `artist` says it's a live one: by a live note, "Live at ...", an unplugged concert's name,
-/// or a live word and nothing else, as "En Vivo" is. Not when that's the title's own name too: "Live" on "Live" is a single
+/// Whether an album of `title` by `artist` says it's a live one: by a live note, "Live at ...", "Ao Vivo Em ...", an unplugged
+/// concert's name, or a live word and nothing else, as "En Vivo" is. Not when that's the title's own name too: "Live" on "Live" is a single
 /// named after its song, in wide letters or with a sign, "Live™", too, as "Live in Harmony" on "Live in Harmony - Single" is.
 pub(super) fn is_live_album(album: &str, title: &str, artist: &str) -> bool {
     let album = without_added_songs(trim(album)).to_lowercase();
@@ -57,7 +57,7 @@ pub(super) fn is_live_album(album: &str, title: &str, artist: &str) -> bool {
     says_live(&album)
         || has_unplugged_tag(&album)
         || names_unplugged_show(&album, artist)
-        || (names_only_live(&album) || starts_live()) && !is_the_title()
+        || (names_only_live(&album) || says_in_concert(&album) || starts_live()) && !is_the_title()
 }
 
 /// A live album as a link names it, with its edition: "Hits (Live) (2019 Remaster)".
@@ -336,11 +336,6 @@ pub(super) fn takes_by_its_album(song: &Song) -> BTreeSet<Take> {
     if song.item == ItemType::Track { Recording::of_link(song).on_album } else { BTreeSet::new() }
 }
 
-/// Whether a link's album says its song is the studio's, so none of a live album is, as one may be when the album isn't known.
-pub(super) fn is_on_a_studio_album(song: &Song) -> bool {
-    song.item == ItemType::Track && Recording::of_link(song).is_the_studios
-}
-
 /// The same, by one of its artists.
 pub(super) fn matches_on(song: &Song, name: &str, album: &str, artist: &str, length: Option<u64>) -> bool {
     is_titled_on(song, name, album, artist) && is_by_the_artist(song, artist, length)
@@ -364,7 +359,8 @@ pub(super) fn is_on_its_unmarked_album(song: &Song, found: &Song) -> bool {
         && is_titled(song, name, "")
         && is_by_the_artist(song, artist, found.length_ms)
         && link_length(song).is_some_and(|wanted| within(found.length_ms, wanted, SHOWN_MS))
-        && song.album.as_deref().is_some_and(|own| is_same_album(&bare_title(own), &bare_title(album)) && says_no_more(album, own))
+        && is_on_an_album_named_so(song, found)
+        && song.album.as_deref().is_some_and(|own| says_no_more(album, own))
         && takes_of_album(album, name, artist).is_empty()
 }
 
@@ -374,25 +370,33 @@ pub(super) fn on_its_live_album(song: &Song, found: &Song) -> Option<Song> {
     let (own, album) = (song.album.as_deref()?, found.album.as_deref()?);
     let there = Song { album: Some(album.to_string()), ..song.clone() };
     let is_it = takes_by_its_album(&there) == BTreeSet::from([Take::Live])
-        && is_same_album(&bare_title(own), &bare_title(album))
+        && is_on_an_album_named_so(song, found)
         && says_no_more(own, album)
         && link_length(song).is_some_and(|wanted| within(found.length_ms, wanted, SHOWN_MS))
         && is_named(&there, found);
     is_it.then_some(there)
 }
 
-/// What a store is asked for, with its own name for the link's album when it finds the song only on that album and says it's live.
-/// A song as long as the link's that the link's own album allows comes first.
-pub(super) fn as_the_store_calls_it<'s>(song: &'s Song, found: impl IntoIterator<Item = impl Borrow<Song>>) -> Cow<'s, Song> {
-    let mut live = None;
-    for found in found {
-        let found = found.borrow();
-        if is_as_long(song, found.length_ms) && is_named(song, found) {
-            return Cow::Borrowed(song);
-        }
-        live = live.or_else(|| on_its_live_album(song, found));
-    }
-    live.map_or(Cow::Borrowed(song), Cow::Owned)
+/// What a store is asked for, and which of what it found may be that. When it finds the song only on the link's album and says that
+/// one is live, it's asked for by its own name for the album, and is one of those, as another concert's may be as long. One the
+/// link's album allows comes first, when it may be the same recording by its length, or is on that album.
+pub(super) fn as_the_store_has_it<F>(song: &Song, mut found: Vec<F>, read: impl Fn(&F) -> Song) -> (Cow<'_, Song>, Vec<F>) {
+    let Some(wanted) = link_length(song) else { return (Cow::Borrowed(song), found) };
+    let is_the_links = |found: &Song| {
+        is_named(song, found)
+            && (is_same_recording_length(found.length_ms, wanted)
+                || is_as_long(song, found.length_ms) && is_on_an_album_named_so(song, found))
+    };
+    let all: Vec<Song> = found.iter().map(&read).collect();
+    let live = if all.iter().any(is_the_links) { None } else { all.iter().find_map(|found| on_its_live_album(song, found)) };
+    let Some(live) = live else { return (Cow::Borrowed(song), found) };
+    found.retain(|found| on_its_live_album(song, &read(found)).is_some());
+    (Cow::Owned(live), found)
+}
+
+/// Whether two songs' albums go by one name but for their notes.
+fn is_on_an_album_named_so(song: &Song, found: &Song) -> bool {
+    song.album.as_deref().zip(found.album.as_deref()).is_some_and(|(own, album)| is_same_album(&bare_title(own), &bare_title(album)))
 }
 
 /// Whether an album's tags, but for its edition, are all the `other`'s too: not "Hits (Studio Version)" for "Hits (Live)", nor
@@ -611,7 +615,11 @@ mod tests {
         };
         let link = on("Último Concierto", 425);
         let own = on("Ultimo Concierto (En Vivo)", 425);
-        let album = |song: &Song, found: &[Song]| as_the_store_calls_it(song, found).album.clone().unwrap_or_default();
+        let asked = |song: &Song, found: &[Song]| {
+            let (song, found) = as_the_store_has_it(song, found.to_vec(), Song::clone);
+            (song.album.clone().unwrap_or_default(), found)
+        };
+        let album = |song: &Song, found: &[Song]| asked(song, found).0;
         for found in [
             vec![own.clone()],
             vec![on("Signos", 366), own.clone()],
@@ -622,9 +630,22 @@ mod tests {
             assert_eq!(album(&link, &found), "Ultimo Concierto (En Vivo)", "{found:?}");
         }
         assert_eq!(album(&on("Hits (Remaster 2018)", 425), &[on("Hits (Remastered) [Live]", 425)]), "Hits (Remastered) [Live]");
+        // Another concert's song may be as long, and so may the studio's be nearly.
+        let others = [on("Paris (Live)", 425), Song { title: "Song (Live)".to_string(), ..on("Paris (Live)", 432) }, on("Signos", 418)];
+        for (at, seconds) in [(0, 425), (1, 424), (3, 426)] {
+            let mut found = others.to_vec();
+            found.insert(at, on("Ultimo Concierto (En Vivo)", seconds));
+            assert_eq!(asked(&link, &found), ("Ultimo Concierto (En Vivo)".to_string(), vec![found[at].clone()]), "{at}");
+        }
+        assert_eq!(asked(&link, &others), ("Último Concierto".to_string(), others.to_vec()));
         for found in [
             // One as long that the link's album allows is the link's, on whichever album.
             vec![own.clone(), on("Signos", 425)],
+            vec![own.clone(), on("Signos", 422)],
+            vec![on("Signos", 428), own.clone()],
+            // On the link's own album, it's as long as another release may be.
+            vec![own.clone(), on("Ultimo Concierto", 417)],
+            vec![on("Último Concierto (Remastered)", 433), own.clone()],
             vec![on("Ultimo Concierto (En Vivo)", 423)],
             vec![on("Ultimo Concierto (En Vivo)", 0)],
             vec![on("Otro Concierto (En Vivo)", 425)],
@@ -640,7 +661,7 @@ mod tests {
         let sessions = on("Último Concierto (Studio Sessions)", 425);
         assert_eq!(album(&sessions, std::slice::from_ref(&own)), "Último Concierto (Studio Sessions)");
         for unknown in [Song { length_ms: None, ..link.clone() }, Song { album: None, ..link }] {
-            assert_eq!(*as_the_store_calls_it(&unknown, [&own]), unknown);
+            assert_eq!(*as_the_store_has_it(&unknown, vec![own.clone()], Song::clone).0, unknown);
         }
     }
 
@@ -860,10 +881,17 @@ mod tests {
             ("Hits (Unplugged Remix)", false),
             ("Hits (Live Sessions Bonus Disc)", false),
             ("Live at Wembley (Bonus Tracks)", true),
+            ("Hits- Ao Vivo Em Salvador", true),
+            ("En Vivo Desde Madrid", true),
+            ("Lo Mejor En Directo 2019", true),
+            ("Ao Vivo (Remix)", false),
+            ("Vivo En Madrid", false),
             ("Hits", false),
         ] {
             assert_eq!(is_live_album(album, "Song", "Band"), is_live, "{album}");
         }
+        // It's also a single's name.
+        assert!(!is_live_album("Ao Vivo Em Mim - Single", "Ao Vivo Em Mim", "Band"));
     }
 
     #[test]

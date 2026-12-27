@@ -7,7 +7,7 @@ use super::recordings::{album_of, is_named, is_titled_on, matches_on};
 use super::same::{as_long_first, is_as_long, matches, of_whole_credit, opening_first, whole_credit};
 use super::search::{Search, distinct, is_deezer_busy, or_gone};
 use super::songs::only;
-use super::stores::{as_deezer_calls_it, link_to, those_on_deezer};
+use super::stores::{as_deezer_has_it, link_to, those_on_deezer};
 use crate::Song;
 use crate::apis::tidal_track;
 use crate::json::Json;
@@ -331,7 +331,8 @@ impl Search {
                 && found["explicit_lyrics"].as_bool().zip(song.explicit).is_some_and(|(said, wanted)| said != wanted)
         };
         let offered: Vec<&Value> = search.iter().filter(|found| !is_other_edition(found)).collect();
-        let song = as_deezer_calls_it(song, offered.iter().copied()).into_owned();
+        let (song, offered) = as_deezer_has_it(song, offered);
+        let song = song.into_owned();
         let is_it = |found: &Song| {
             let is_titled = || is_titled_on(&song, &found.title, album_of(found), &found.artist);
             is_named(&song, found) || parts.contains(&whole_artist(&found.artist)) && is_titled()

@@ -6254,11 +6254,12 @@ class ExactMatcherTest {
             assertEquals("https://www.youtube.com/watch?v=studio00000", matcher.find(MusicService.YOUTUBE, song.copy(album = "Studio")))
             namesAndTabs(songs = listOf(named))
             assertEquals("https://www.youtube.com/watch?v=letter00000", matcher.find(MusicService.YOUTUBE, song.copy(album = "Studiodiscomix")))
-            // Elsewhere, as on Deezer, the cache key says that the album is known, and not which, so any reuses the cached answer.
-            cache.put("find@${matchVersion(MusicService.DEEZER, ItemType.TRACK)}|DEEZER|TRACK|Song|Band||studio", "https://www.deezer.com/track/1")
+            // Elsewhere, as on Deezer, too: only the store may say that one of them is a concert's.
+            for ((id, album) in listOf("studio", "livealbum").withIndex())
+                cache.put("find@${matchVersion(MusicService.DEEZER, ItemType.TRACK)}|DEEZER|TRACK|Song|Band||album=$album", "https://www.deezer.com/track/$id")
             fake.handler = { error("Deezer should reuse the cached answer") }
-            for (album in listOf("Studio", "Live Album"))
-                assertEquals(album, "https://www.deezer.com/track/1", matcher.find(MusicService.DEEZER, song.copy(album = album)))
+            for ((id, album) in listOf("Studio", "Live Album").withIndex())
+                assertEquals(album, "https://www.deezer.com/track/$id", matcher.find(MusicService.DEEZER, song.copy(album = album)))
         } finally {
             directory.deleteRecursively()
         }

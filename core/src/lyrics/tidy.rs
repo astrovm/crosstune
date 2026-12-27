@@ -4,7 +4,7 @@
 use super::letter_case::{Casing, SentenceCase, case_evidence, needs_sentence_case, with_texts_from};
 use super::netease::without_extras;
 use super::spacing::Spacing;
-use super::timed::{is_ad, lines_of, trim_ends, with_pauses};
+use super::timed::{is_ad, is_music_mark, lines_of, trim_ends, with_pauses};
 use super::{Found, Line, NETEASE, Word};
 use crate::Song;
 use crate::pattern::{Pattern, SPACES_START, pattern};
@@ -93,6 +93,11 @@ fn without_notes(line: Line) -> Option<Line> {
     (!cut.is_blank() || line.is_blank()).then_some(cut)
 }
 
+/// A timed line that only marks music is blank, as a pause is.
+fn or_a_pause(line: Line) -> Line {
+    if is_music_mark(&line.text) { Line::new(line.ms, "") } else { line }
+}
+
 /// A line's words without the letters `mask` marks over all of them, and when the line then ends.
 fn cut_words(line: &Line, mask: Vec<bool>) -> (Vec<Word>, Option<i64>) {
     let mut mask = mask.into_iter();
@@ -149,8 +154,8 @@ fn windows_1252(text: &str) -> Option<Vec<u8>> {
     text.chars().map(byte).collect()
 }
 
-/// `found` without what's since learned to be left out: a site's ad and a note on how the song is played, "（repeat and fade）",
-/// from any site, and what NetEase's contributors add; a song a site keeps in capitals, in sentence case, with its names from
+/// `found` without what's since learned to be left out: a site's ad, a mark where nothing is sung, "♪", and a note on how the song
+/// is played, "（repeat and fade）", from any site, and what NetEase's contributors add; a song a site keeps in capitals, in sentence case, with its names from
 /// `copies` of the words. Words kept from before get each fix too, with no need to look them up again.
 pub(super) fn cleaned(found: &Found, song: &Song, copies: &[Found]) -> Found {
     let copies: Vec<&str> = copies.iter().map(|copy| copy.words.as_str()).collect();
@@ -168,13 +173,13 @@ pub(super) fn cleaned(found: &Found, song: &Song, copies: &[Found]) -> Found {
     let has_commas = netease && spaced.words.contains("\\'");
     let mend = |text: &str| if has_commas { mended(&APOSTROPHE_FOR_COMMA.replaced(text, ",")) } else { mended(text) };
     let words = lines_of(&spaced.words).map(mend).map(|line| cut_notes(&line).map_or((line, false), |cut| (cut, true)));
-    let words = words.filter(|(line, was_cut)| !(*was_cut && line.is_empty())).map(|(line, _)| line);
+    let words = words.filter(|(line, was_cut)| !(*was_cut && line.is_empty() || is_music_mark(line))).map(|(line, _)| line);
     let words = trim(&joined(clean(words.collect(), song, netease).iter().map(String::as_str))).to_string();
     let lines = spaced.lines.iter().map(|line| {
         let words = line.words.iter().map(|word| Word { ms: word.ms, text: mend(&word.text) }).collect();
         Line { ms: line.ms, text: mend(&line.text), words, end_ms: line.end_ms }
     });
-    let lines = with_pauses(clean(lines.filter_map(without_notes).collect(), song, netease));
+    let lines = with_pauses(clean(lines.filter_map(without_notes).map(or_a_pause).collect(), song, netease));
     if !is_shouted {
         return Found { words, lines, ..spaced };
     }
@@ -199,7 +204,7 @@ fn spaced(found: &Found, copies: &[&str]) -> Found {
 
 fn has_ad_or_break(found: &Found) -> bool {
     let mut lines = lines_of(&found.words).chain(found.lines.iter().map(|line| line.text.as_str()));
-    lines.any(|line| is_ad(line) || mended(line) != line || cut_notes(line).is_some_and(|cut| cut != line))
+    lines.any(|line| is_ad(line) || is_music_mark(line) || mended(line) != line || cut_notes(line).is_some_and(|cut| cut != line))
 }
 
 fn clean<T: AsRef<str>>(mut lines: Vec<T>, song: &Song, netease: bool) -> Vec<T> {
@@ -240,6 +245,23 @@ mod tests {
         assert_eq!(clean(&format!("Sung{}", " (x2)".repeat(50_000))), "Sung");
         let hyphens = "a-".repeat(200_000);
         assert_eq!(clean(&hyphens), hyphens);
+    }
+
+    #[test]
+    fn a_mark_for_the_music_is_no_words() {
+        let song = Song::new("Song", "Band");
+        let timed = |ms: i64, text: &str| Line { words: vec![Word { ms, text: text.to_string() }], ..Line::new(ms, text) };
+        for mark in ["♪", "♫ Music ♫", "♪ (x2)"] {
+            let lines = vec![timed(1_000, "One"), timed(5_000, mark), timed(60_000, "Two")];
+            let found = Found { words: format!("One\n{mark}\nTwo ♪"), lines: lines.clone(), ..Found::default() };
+            let clean = cleaned(&found, &song, &[]);
+            assert_eq!(clean.words, "One\nTwo ♪", "{mark}");
+            // Where it's timed it's a pause.
+            assert_eq!(clean.lines, [lines[0].clone(), Line::new(5_000, ""), lines[2].clone()], "{mark}");
+            // Even when only the timed lines have it.
+            let clean = cleaned(&Found { words: "One\nTwo".to_string(), ..found }, &song, &[]);
+            assert_eq!(clean.lines[1], Line::new(5_000, ""), "{mark}");
+        }
     }
 
     #[test]

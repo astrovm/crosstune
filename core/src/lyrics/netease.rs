@@ -83,13 +83,15 @@ pub(super) fn read(answer: &Value, song: &Song, length_ms: Option<u64>) -> Lyric
     if answer.is("pureMusic") || lrc.contains(INSTRUMENTAL) {
         return Lyrics::Instrumental;
     }
-    match word_by_word(by_word, lrc, song).or_else(|| line_by_line(lrc, song)) {
-        // More words than any song has are no song's.
-        Some(found) if !is_misread(&found.words) && could_be_sung(&found.words) => Lyrics::Found(Found { length_ms, ..found }),
+    let mut sheets = [word_by_word(by_word, lrc, song), line_by_line(lrc, song)].into_iter().flatten().peekable();
+    let has_none = sheets.peek().is_none();
+    // More words than any song has are no song's.
+    match sheets.find(|found| !is_misread(&found.words) && could_be_sung(&found.words)) {
+        Some(found) => Lyrics::Found(Found { length_ms, ..found }),
         // A mark such as "[Instrumental]" and nothing sung is an instrumental. Words it keeps garbled are none, so another site's are
         // looked for, even when a mark is among them.
-        None if has_instrumental_mark(lrc, by_word) => Lyrics::Instrumental,
-        _ => Lyrics::None,
+        None if has_none && has_instrumental_mark(lrc, by_word) => Lyrics::Instrumental,
+        None => Lyrics::None,
     }
 }
 
@@ -350,6 +352,24 @@ mod tests {
         }
         // Nor is a line sung that often, whose times aren't words either.
         assert_eq!(read("lrc", &format!("{}Fly on", "[00:01.00]".repeat(10_001))), Lyrics::None);
+    }
+
+    #[test]
+    fn a_sheet_with_nothing_sung_gives_way_to_the_other() {
+        let song = Song::new("Kite", "Lake Choir");
+        let of = |yrc: &str, lrc: &str| read(&json!({"yrc": {"lyric": yrc}, "lrc": {"lyric": lrc}}), &song, None);
+        let words = |yrc: &str, lrc: &str| match of(yrc, lrc) {
+            Lyrics::Found(found) => found.words,
+            _ => String::new(),
+        };
+        let (note, sung) = ("[1000,900](1000,900,0)(x2)", "[1000,900](1000,900,0)Fly high");
+        assert_eq!(words(note, "[00:01.00]Fly on"), "Fly on");
+        assert_eq!(words(sung, "[00:01.00]Fly on"), "Fly high");
+        assert_eq!(words(sung, "[00:01.00](x2)"), "Fly high");
+        // With words in neither, there are none, and only a sheet that's all a mark says no one sings.
+        assert_eq!(of(note, "[00:01.00](x2)"), Lyrics::None);
+        assert_eq!(of(note, "[00:01.00][Instrumental]"), Lyrics::None);
+        assert_eq!(of("", "[00:01.00][Instrumental]"), Lyrics::Instrumental);
     }
 
     #[test]

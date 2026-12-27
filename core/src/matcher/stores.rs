@@ -2,7 +2,7 @@
 
 use super::Matcher;
 use super::apple::{deezer_artist, deezer_length, kind_of};
-use super::recordings::{as_the_store_calls_it, is_named, is_on_its_unmarked_album, matches_on};
+use super::recordings::{as_the_store_has_it, is_named, is_on_its_unmarked_album, matches_on};
 use super::same::{as_long_first, by_whole_credit, is_as_long, is_by_the_artist, is_one_of_the_artists, matches};
 use super::search::Search;
 use crate::apis::soundcloud_track;
@@ -124,9 +124,9 @@ fn read_on_deezer(found: &Value) -> Song {
     Song { album: Some(found["album"].text("title")), length_ms: deezer_length(found), ..Song::new(&name, &artist) }
 }
 
-/// What's asked for, by the name Deezer has for its album.
-pub(super) fn as_deezer_calls_it<'s, 'f>(song: &'s Song, found: impl IntoIterator<Item = &'f Value>) -> Cow<'s, Song> {
-    as_the_store_calls_it(song, found.into_iter().map(read_on_deezer))
+/// What's asked for, by the name Deezer has for its album, and which of what it found may be that.
+pub(super) fn as_deezer_has_it<'s, 'f>(song: &'s Song, found: Vec<&'f Value>) -> (Cow<'s, Song>, Vec<&'f Value>) {
+    as_the_store_has_it(song, found, |found| read_on_deezer(found))
 }
 
 /// What `is_it` says is the song, of what Deezer found. When none is as long, also the song on the link's live album that Deezer
@@ -158,8 +158,9 @@ impl Search {
             let (album, length_ms) = (Some(found.text("collectionName")), found.positive("trackTimeMillis"));
             Song { album, length_ms, ..Song::new(name, &found.text("artistName")) }
         };
-        let mut found = self.search_apple(&search_query(song), entity, self.country.as_deref()).await?;
-        let song = &*as_the_store_calls_it(song, found.iter().map(read));
+        let found = self.search_apple(&search_query(song), entity, self.country.as_deref()).await?;
+        let (song, mut found) = as_the_store_has_it(song, found, read);
+        let song = &*song;
         found.retain(|found| {
             let found = read(found);
             if is_on_radio {
@@ -179,10 +180,11 @@ impl Search {
     pub(super) async fn on_deezer(&self, song: &Song, apple: Option<&Link>) -> Result<Option<String>, Trouble> {
         let link = |found: &Value| link_to(found.text("link"), Service::Deezer);
         let found = self.search_deezer(kind_of(song.item, ["track", "album", "artist"]), &search_query(song)).await?;
-        let song = &*as_deezer_calls_it(song, &found);
+        let (song, there) = as_deezer_has_it(song, found.iter().collect());
+        let song = &*song;
         let named = by_whole_credit(
             song,
-            those_on_deezer(song, found.iter().collect(), |found| is_named(song, found)),
+            those_on_deezer(song, there, |found| is_named(song, found)),
             |found| is_as_long(song, deezer_length(found)) && link(found).is_some(),
             |found| read_on_deezer(found).artist,
         );
@@ -236,8 +238,8 @@ impl Search {
             let read = if is_track { soundcloud_track(found)? } else { Song::new(&found.text("title"), &uploader) };
             Some(Song { album: Some(found["publisher_metadata"].text("album_title")), length_ms: length, url: Some(link(found)?), ..read })
         };
-        let mut found: Vec<Song> = found.iter().filter_map(read).collect();
-        let song = &*as_the_store_calls_it(song, &found);
+        let (song, mut found) = as_the_store_has_it(song, found.iter().filter_map(read).collect(), Song::clone);
+        let song = &*song;
         found.retain(|found| is_named(song, found));
         Ok(by_whole_credit(song, found, |_| true, |found| found.artist.clone()).into_iter().next().and_then(|found| found.url))
     }

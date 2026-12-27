@@ -619,7 +619,7 @@ class LyricsFinderShapesTest {
             """{"contents":{"elementRenderer":{"newElement":{"type":{"componentType":{"model":{"timedLyricsModel":{}}}}}}}}""",
             """{"contents":{"elementRenderer":{"newElement":{"type":{"componentType":{"model":{"timedLyricsModel":{"lyricsData":{}}}}}}}}}""",
             """{"contents":{"elementRenderer":{"newElement":{"type":{"componentType":{"model":{"timedLyricsModel":{"lyricsData":{"timedLyricsData":[]}}}}}}}}}""",
-            """{"contents":{"elementRenderer":{"newElement":{"type":{"componentType":{"model":{"timedLyricsModel":{"lyricsData":{"timedLyricsData":[{"lyricLine":"♪"},{"lyricLine":" "},3]}}}}}}}}}"""
+            """{"contents":{"elementRenderer":{"newElement":{"type":{"componentType":{"model":{"timedLyricsModel":{"lyricsData":{"timedLyricsData":[{"lyricLine":"♪"},{"lyricLine":"♫ Music ♫"},{"lyricLine":" "},3]}}}}}}}}}"""
         )) {
             route(next = page, browse = browse)
             assertEquals(Lyrics.None, lookUp(finder = finder))
@@ -635,9 +635,9 @@ class LyricsFinderShapesTest {
         assertEquals(Lyrics.Found("One\nTwo", source = LyricsFinder.YOUTUBE_MUSIC), lookUp(finder = finder))
         route(next = next, browse = page("""{"lyricLine":"One","cueRange":{"startTimeMilliseconds":"soon"}},{"lyricLine":"Two","cueRange":{}}"""))
         assertEquals(Lyrics.Found("One\nTwo", source = LyricsFinder.YOUTUBE_MUSIC), lookUp(finder = finder))
-        route(next = next, browse = page("""{"lyricLine":"Late","cueRange":{"startTimeMilliseconds":"9000"}},{"lyricLine":"♪","cueRange":{"startTimeMilliseconds":"500"}},{"lyricLine":"Early","cueRange":{"startTimeMilliseconds":"1000"}}"""))
+        route(next = next, browse = page("""{"lyricLine":"Late","cueRange":{"startTimeMilliseconds":"9000"}},{"lyricLine":"♫ Music ♫","cueRange":{"startTimeMilliseconds":"500"}},{"lyricLine":"Early","cueRange":{"startTimeMilliseconds":"1000"}}"""))
         val timed = lookUp(finder = finder) as Lyrics.Found
         assertEquals("Late\nEarly", timed.words)
-        assertEquals(listOf("Early", "Late"), timed.lines.map { it.text }.filter { it != "♪" })
+        assertEquals(listOf("Early", "Late"), timed.lines.map { it.text })
     }
 }
