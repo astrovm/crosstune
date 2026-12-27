@@ -206,10 +206,20 @@ test("a link goes where the settings say, once, and never against whoever browse
   opens("https://www.deezer.com/track/2", { tabId: 37 });
   moves({ frameId: 0, tabId: 37, url: OTHER });
   opens("https://www.deezer.com/track/2", { tabId: 37 });
+  // YouTube Music can write an album's address its other way, which doesn't say it's the same album. A playlist is another item.
+  const MUSIC = "https://music.youtube.com";
+  const [BROWSE, OF_ALBUM, OF_SOMEONE] = [`${MUSIC}/browse/MPREb_1234567890a`, `${MUSIC}/playlist?list=OLAK5uy_1234567890`, `${MUSIC}/playlist?list=PL1234567890`];
+  const same: [string, string][] = [[BROWSE, OF_ALBUM], [OF_ALBUM, BROWSE]];
+  const others: [string, string][] = [[BROWSE, OF_SOMEONE], [OF_SOMEONE, BROWSE], [OF_SOMEONE, OF_ALBUM], [BROWSE, `${BROWSE}b`], [VIDEO, OF_ALBUM]];
+  for (const [at, [page, then]] of [...same, ...others].entries()) {
+    opens("https://www.deezer.com/track/2", { tabId: 40 + at });
+    arrives({ ...elsewhere, url: page, tabId: 40 + at, transitionQualifiers: ["server_redirect"] });
+    moves({ frameId: 0, tabId: 40 + at, url: then });
+  }
   await goes();
   answer(Response.json({ ...track, id: 2 }));
-  await goes(...Array<string>(10).fill(FOUND));
-  assert.deepEqual([12, 15, 16, 22, 23, 24, 33, 34, 35, 37].map((tab) => tabs[tab]), Array(10).fill(FOUND));
+  await goes(...Array<string>(12).fill(FOUND));
+  assert.deepEqual([12, 15, 16, 22, 23, 24, 33, 34, 35, 37, 40, 41].map((tab) => tabs[tab]), Array(12).fill(FOUND));
   // Only a tab that was sent away counts as such.
   assert.deepEqual(kept["sent:8"], [SONG]);
   // Going Back from there lands on the page a short link came to: Chrome names the address that wrote itself last, Firefox its first.

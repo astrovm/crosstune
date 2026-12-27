@@ -100,6 +100,14 @@ chrome.webNavigation.onBeforeNavigate.addListener(({ frameId, tabId, url }) => {
   if (frameId === 0 && !isWatched(url)) letGo(tabId);
 });
 
+type Item = NonNullable<ReturnType<typeof linkOf>>;
+
+/** Whether both can be one item. YouTube Music has two addresses for an album, and neither says which album the other is. */
+function isSame(one: Item, other: Item): boolean {
+  if (one.type === other.type) return one.id === other.id;
+  return [one, other].some(({ type }) => type === "album") && [one, other].some(({ id }) => id.startsWith("OLAK5uy_"));
+}
+
 /**
  * Lets a tab be when its site goes to another item without loading a page. A page that's no item says nothing: a site can ask who
  * it is before it opens the link, or write the same link its own way.
@@ -114,7 +122,7 @@ async function onMoved(tabId: number, url: string): Promise<void> {
     if (page === undefined || latest.get(tabId) !== mine) return;
     const link = linkOf(seen.page ?? seen.url) ?? linkOf(seen.url);
     if (link === undefined) seen.page = url;
-    else if (link.type !== page.type || link.id !== page.id) letGo(tabId);
+    else if (!isSame(link, page)) letGo(tabId);
   } catch {
     // Without the core, no tab is sent anywhere.
   }

@@ -19,9 +19,9 @@ test("the permissions are the narrow ones, each with a reason in the store's REA
   assert.deepEqual(firefox["permissions"], ["webNavigation", "storage", "declarativeNetRequestWithHostAccess", "scripting"]);
 });
 
-test("pages run only the package's own code, the core's module with it", () => {
+test("pages run only the package's own code, the core's module with it, and ask over HTTPS", () => {
   for (const manifest of [chrome, firefox]) {
-    assert.deepEqual(manifest["content_security_policy"], { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" });
+    assert.deepEqual(manifest["content_security_policy"], { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; upgrade-insecure-requests" });
   }
 });
 
