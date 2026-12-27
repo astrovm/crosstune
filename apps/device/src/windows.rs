@@ -1,6 +1,7 @@
 //! Asks Windows' media sessions, which are what its volume flyout shows. What they say is read in smtc.rs.
 
 use crate::error::failed;
+use crate::missed::Missed;
 use crate::session::{Can, is_browser};
 use crate::smtc::{self, Ids, Timeline};
 use crate::wait::{BUTTON_PATIENCE, PATIENCE, apart, within};
@@ -8,7 +9,7 @@ use crate::{Action, Error, Session};
 use futures_util::future::join_all;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Once, PoisonError};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Player,
     GlobalSystemMediaTransportControlsSessionManager as Manager,
@@ -19,7 +20,7 @@ use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName, SIGDN_N
 use windows::core::HSTRING;
 
 /// The players on this computer.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Players {
     /// Windows' list of them, kept as getting it takes longer than reading it.
     manager: Arc<Mutex<Option<Manager>>>,
@@ -27,6 +28,21 @@ pub struct Players {
     names: Arc<Mutex<HashMap<String, String>>>,
     /// Each player as it was last read, by its session's id.
     read: Arc<Mutex<Ids<Player>>>,
+    /// What each player said last.
+    missed: Arc<Mutex<Missed>>,
+    started: Instant,
+}
+
+impl Default for Players {
+    fn default() -> Self {
+        Players {
+            manager: Arc::default(),
+            names: Arc::default(),
+            read: Arc::default(),
+            missed: Arc::default(),
+            started: Instant::now(),
+        }
+    }
 }
 
 impl Players {
@@ -50,25 +66,24 @@ impl Players {
     async fn read(&self) -> Result<Vec<Session>, Error> {
         let players = self.players().await?;
         let players = lock(&self.read).tell(players);
-        let sessions = join_all(
-            players
-                .iter()
-                .map(|(id, app, player)| self.session(id, app, player)),
-        )
+        let answers = join_all(players.iter().map(|(id, app, player)| async move {
+            let answer = self.session(id, app, player).await;
+            // One with nothing on plays nothing.
+            let answer =
+                answer.map(|session| Some(session).filter(|session| !session.title.is_empty()));
+            (id.clone(), answer)
+        }))
         .await;
-        // One that ended or failed since is left out, as is one with nothing on.
-        Ok(sessions
-            .into_iter()
-            .flatten()
-            .filter(|session| !session.title.is_empty())
-            .collect())
+        let answers = lock(&self.missed).fill(answers, self.started.elapsed());
+        Ok(answers.into_iter().flatten().flatten().collect())
     }
 
     async fn press(&self, session: &Session, action: Action) -> Result<(), Error> {
         let id = session.id.as_str();
         let player = lock(&self.read).player(id);
         let Some(player) = player else {
-            return Err(Error::Failed(format!("{id} isn't a player")));
+            let app = smtc::name_in(id);
+            return Err(Error::Failed(format!("{app} isn't a player")));
         };
         let pressed = match action {
             Action::Toggle => {
@@ -101,7 +116,9 @@ impl Players {
         if done {
             Ok(())
         } else {
-            Err(Error::Failed(format!("{id} didn't do it")))
+            // Its app's name alone, as an id can be the path to it, in someone's own folder.
+            let app = smtc::name_in(id);
+            Err(Error::Failed(format!("{app} didn't do it")))
         }
     }
 

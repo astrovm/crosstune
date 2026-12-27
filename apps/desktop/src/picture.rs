@@ -19,11 +19,10 @@ pub fn drawn(bytes: &[u8]) -> ImageResult<Vec<u8>> {
     let turned = decoder.orientation()?;
     let mut picture = DynamicImage::from_decoder(decoder)?;
     picture.apply_orientation(turned);
-    if picture.width().max(picture.height()) > DRAWN {
-        picture = picture.thumbnail(DRAWN, DRAWN);
-    }
+    // A small one stays as it is: this would make it bigger too.
+    let side = picture.width().max(picture.height()).min(DRAWN);
     let mut drawn = Cursor::new(Vec::new());
-    picture.write_to(&mut drawn, ImageFormat::Png)?;
+    picture.thumbnail(side, side).write_to(&mut drawn, ImageFormat::Png)?;
     Ok(drawn.into_inner())
 }
 

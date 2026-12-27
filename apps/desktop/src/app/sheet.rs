@@ -104,6 +104,8 @@ pub(super) struct Shown {
 pub(super) struct Sheet {
     finder: Arc<Finder>,
     song: Song,
+    /// How long the song was said to be when its words were looked for.
+    asked_ms: Option<u64>,
     reading: Reading,
     /// None while they're looked for.
     lyrics: Option<Lyrics>,
@@ -133,6 +135,7 @@ impl Sheet {
     pub(super) fn new(finder: Arc<Finder>, song: Song, reading: Reading, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             finder,
+            asked_ms: song.length_ms,
             song,
             reading,
             lyrics: None,
@@ -155,9 +158,12 @@ impl Sheet {
         this
     }
 
-    /// Looks for the words, showing the first found while better timed ones are looked for.
+    /// Looks for the words, showing the first found while better timed ones are looked for. Any already shown stay meanwhile.
     fn look(&mut self, cx: &mut Context<Self>) {
-        self.lyrics = None;
+        if !matches!(self.lyrics, Some(Lyrics::Found(_))) {
+            self.lyrics = None;
+        }
+        self.asked_ms = self.song.length_ms;
         let (finder, song) = (self.finder.clone(), self.song.clone());
         self.looking = Some(cx.spawn(async move |this, cx| {
             let first = cx.background_spawn({
@@ -166,23 +172,54 @@ impl Sheet {
             });
             let first = first.await;
             let _ = this.update(cx, |this, cx| this.found(first.lyrics.clone(), cx));
-            if first.is_final {
-                return;
+            if !first.is_final {
+                let better = cx.background_spawn(async move { finder.lyrics.retimed(&song, first.lyrics).await }).await;
+                let _ = this.update(cx, |this, cx| this.found(better, cx));
             }
-            let better = cx.background_spawn(async move { finder.lyrics.retimed(&song, first.lyrics).await }).await;
-            let _ = this.update(cx, |this, cx| this.found(better, cx));
+            let _ = this.update(cx, |this, cx| this.look_if_outdated(cx));
         }));
         cx.notify();
+    }
+
+    /// The player says how long the song is, to another second or once it knows better. The words follow a song this long.
+    pub(super) fn lasts(&mut self, length_ms: Option<u64>, cx: &mut Context<Self>) {
+        if length_ms.is_none() || length_ms == self.song.length_ms {
+            return;
+        }
+        self.song.length_ms = length_ms;
+        if let Some(lyrics) = &self.lyrics {
+            self.sheet = self.sheet_of(lyrics);
+            self.lit = None;
+            self.light(cx);
+            self.look_if_outdated(cx);
+        }
+    }
+
+    /// Looks again for words that may not be the nearest for a song as long as this one is now said to be.
+    fn look_if_outdated(&mut self, cx: &mut Context<Self>) {
+        if self.lyrics.as_ref().is_some_and(|lyrics| lyrics.is_outdated(self.asked_ms, self.song.length_ms)) {
+            self.look(cx);
+        }
+    }
+
+    fn sheet_of(&self, lyrics: &Lyrics) -> Lines {
+        match lyrics {
+            Lyrics::Found(found) => Lines::of(found, self.song.length_ms),
+            _ => Lines::default(),
+        }
     }
 
     fn found(&mut self, lyrics: Lyrics, cx: &mut Context<Self>) {
         if self.lyrics.as_ref() == Some(&lyrics) {
             return;
         }
-        let sheet = match &lyrics {
-            Lyrics::Found(found) => Lines::of(found, self.song.length_ms),
-            _ => Lines::default(),
-        };
+        let sheet = self.sheet_of(&lyrics);
+        // Looked for again, the words shown give way only to others, and to untimed ones only when they can't follow the song.
+        if matches!(self.lyrics, Some(Lyrics::Found(_)))
+            && (!matches!(lyrics, Lyrics::Found(_)) || self.sheet.is_timed() && !sheet.is_timed())
+        {
+            return;
+        }
         let has_same_words = self.sheet.has_same_words(&sheet);
         (self.sheet, self.lyrics) = (sheet, Some(lyrics));
         if !has_same_words {

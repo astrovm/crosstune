@@ -597,7 +597,7 @@ fn emptying_the_field_goes_back_to_the_words(cx: &mut TestAppContext) {
 fn the_slider_moves_only_the_song_its_held_in(cx: &mut TestAppContext) {
     let app = App::open("slider", "", cx);
     let slides = |event: SliderEvent, cx: &mut TestAppContext| {
-        app.app.update(cx, |this, cx| this.slider.update(cx, |_, cx| cx.emit(event)));
+        app.app.update(cx, |this, cx| this.slider.0.update(cx, |_, cx| cx.emit(event)));
         app.settle(cx);
     };
     let to = |far: f32| SliderValue::Single(far);
@@ -660,13 +660,64 @@ fn the_slider_moves_only_the_song_its_held_in(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_slider_that_goes_away_while_its_held_lets_go(cx: &mut TestAppContext) {
+    let app = App::open("held", "", cx);
+    let ad = Session { ad: true, ..session(true) };
+    let stuck = Session { can: Can::default(), ..session(true) };
+    let timeless = Session { duration_ms: None, ..session(true) };
+    for gone in [vec![], vec![ad], vec![stuck], vec![timeless]] {
+        app.desk.plays(vec![session(true)]);
+        app.look(cx);
+        let held = app.app.read_with(cx, |this, _| this.slider.0.clone());
+        let far = |cx: &mut TestAppContext| app.app.read_with(cx, |this, cx| this.slider.0.read(cx).value());
+        held.update(cx, |_, cx| cx.emit(SliderEvent::Change(SliderValue::Single(0.75))));
+        app.look(cx);
+        assert_eq!(app.app.read_with(cx, |this, _| this.slider.0.clone()), held);
+        app.desk.plays(gone);
+        app.look(cx);
+        // Let go of where no one can see it, it says so only at the next click.
+        app.desk.plays(vec![session(true)]);
+        app.look(cx);
+        assert_eq!(far(cx), SliderValue::Single(0.25));
+        held.update(cx, |_, cx| cx.emit(SliderEvent::Release(SliderValue::Single(0.75))));
+        app.settle(cx);
+        assert_eq!(app.desk.pressed(), []);
+    }
+}
+
+#[gpui_kit::test]
+fn what_plays_goes_on_when_a_look_fails(cx: &mut TestAppContext) {
+    let app = App::open("fails", "", cx);
+    app.desk.plays(vec![session(true)]);
+    app.look(cx);
+    let words = |cx: &mut TestAppContext| app.app.read_with(cx, |this, _| this.sheet.clone());
+    let shown = words(cx);
+    assert!(shown.is_some());
+    // Twice in a row, and again once it has answered.
+    for _ in 0..2 {
+        app.desk.fails(2);
+        for _ in 0..3 {
+            app.look(cx);
+            assert_eq!(words(cx), shown);
+        }
+    }
+    // It hangs.
+    app.desk.fails(3);
+    app.look(cx);
+    app.look(cx);
+    assert_eq!(app.says("playing", cx).as_deref(), Some("Tune, Singer"));
+    app.look(cx);
+    assert_eq!(app.says("playing", cx), None);
+}
+
+#[gpui_kit::test]
 fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
     let app = App::open("plays", r#"{"service":"DEEZER"}"#, cx);
     assert_eq!(app.says("playing", cx), None);
     app.desk.plays(vec![session(true)]);
     app.look(cx);
     assert_eq!(app.says("playing", cx).as_deref(), Some("Tune, Singer"));
-    assert_eq!(app.app.read_with(cx, |this, cx| this.slider.read(cx).value()), SliderValue::Single(0.25));
+    assert_eq!(app.app.read_with(cx, |this, cx| this.slider.0.read(cx).value()), SliderValue::Single(0.25));
     assert_eq!(app.says("play", cx).as_deref(), Some("Pause"));
     app.click("play", cx);
     // It shows before the player says so.
@@ -675,13 +726,17 @@ fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
     // One that can't go back has a button that does nothing.
     app.click("previous", cx);
     assert_eq!(app.desk.pressed(), [Action::Toggle, Action::Next]);
+    app.desk.plays(vec![Session { can: Can { previous: true, ..session(true).can }, ..session(true) }]);
+    app.look(cx);
+    app.click("previous", cx);
+    assert_eq!(app.desk.pressed(), [Action::Toggle, Action::Next, Action::Previous]);
     app.app.update(cx, |this, cx| {
-        this.slider.update(cx, |_, cx| cx.emit(SliderEvent::Change(SliderValue::Single(0.5))));
+        this.slider.0.update(cx, |_, cx| cx.emit(SliderEvent::Change(SliderValue::Single(0.5))));
     });
     app.settle(cx);
     assert!(app.app.read_with(cx, |this, _| this.slides.is_some()));
     app.app.update(cx, |this, cx| {
-        this.slider.update(cx, |_, cx| cx.emit(SliderEvent::Release(SliderValue::Single(0.5))));
+        this.slider.0.update(cx, |_, cx| cx.emit(SliderEvent::Release(SliderValue::Single(0.5))));
     });
     app.settle(cx);
     assert_eq!(app.desk.pressed().last(), Some(&Action::Seek(100_000)));
@@ -705,7 +760,7 @@ fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
     app.desk.plays(vec![Session { can: Can::default(), duration_ms: Some(0), ..session(false) }]);
     app.look(cx);
     assert_eq!(far(&app, cx), None);
-    assert_eq!(app.app.read_with(cx, |this, cx| this.slider.read(cx).value()), SliderValue::Single(0.25));
+    assert_eq!(app.app.read_with(cx, |this, cx| this.slider.0.read(cx).value()), SliderValue::Single(0.25));
     app.desk.plays(Vec::new());
     app.look(cx);
     assert_eq!(app.says("playing", cx), None);
@@ -883,6 +938,60 @@ fn the_words_follow_what_plays(cx: &mut TestAppContext) {
     app.click(("line", 18_usize), cx);
     assert_eq!(app.desk.pressed(), [Action::Seek(76_000)]);
     assert_eq!(app.lit(cx), Some(18));
+}
+
+/// Copies of the song's words, by how long each says its recording is, with a line from the 48th second on.
+fn copies(of: &[(Option<u32>, &str)]) -> String {
+    let copy = |(seconds, line): &(Option<u32>, &str)| {
+        let length = seconds.map_or("null".to_string(), |seconds| seconds.to_string());
+        let timed = format!("[00:48.00] {line}\\n[00:52.00] Next\\n[00:56.00] Last");
+        format!(r#"{{"trackName":"Tune","artistName":"Singer","duration":{length},"syncedLyrics":"{timed}"}}"#)
+    };
+    format!("[{}]", of.iter().map(copy).collect::<Vec<_>>().join(","))
+}
+
+#[gpui_kit::test]
+fn a_length_said_better_gets_the_words_that_follow_it(cx: &mut TestAppContext) {
+    const LRCLIB: &str = "lrclib.net/api/search?track_name=Tune";
+    let app = App::open("lengths", "", cx);
+    app.web.answer(LRCLIB, 200, &copies(&[(Some(197), "Shorter"), (Some(204), "Longer")]));
+    let lasts = |ms: u64, cx: &mut TestAppContext| {
+        app.desk.plays(vec![Session { duration_ms: Some(ms), ..session(false) }]);
+        app.look(cx);
+        (app.line(0, cx).map(|(line, _)| line), app.lit(cx))
+    };
+    assert_eq!(lasts(200_000, cx), (Some("Shorter".to_string()), Some(0)));
+    let asked = app.web.asked_for(LRCLIB);
+    // Still as long as the copy that's shown.
+    assert_eq!(lasts(198_000, cx), (Some("Shorter".to_string()), Some(0)));
+    assert_eq!(app.web.asked_for(LRCLIB), asked);
+    // Nearer the other, which is shown in its place.
+    assert_eq!(lasts(202_500, cx), (Some("Longer".to_string()), Some(0)));
+    // No longer saying, it's the same song.
+    app.desk.plays(vec![Session { duration_ms: None, ..session(false) }]);
+    app.look(cx);
+    assert_eq!(app.line(0, cx).map(|(line, _)| line).as_deref(), Some("Longer"));
+}
+
+#[gpui_kit::test]
+fn words_shown_stay_until_nearer_ones_are_found(cx: &mut TestAppContext) {
+    const LRCLIB: &str = "lrclib.net/api/search?track_name=Tune";
+    // What a second look finds, and what's shown after it: other words, and whether they follow the song.
+    for (name, second, shown) in
+        [("length-none", "[]".to_string(), ("Shorter", false)), ("length-other", copies(&[(None, "Another")]), ("Another", true))]
+    {
+        let app = App::open(name, "", cx);
+        app.web.answer(LRCLIB, 200, &copies(&[(Some(197), "Shorter")]));
+        app.desk.plays(vec![session(false)]);
+        app.look(cx);
+        assert_eq!(app.lit(cx), Some(0), "{name}");
+        app.web.answer(LRCLIB, 200, &second);
+        app.desk.plays(vec![Session { duration_ms: Some(202_000), ..session(false) }]);
+        app.look(cx);
+        assert_eq!(app.line(0, cx).map(|(line, _)| line).as_deref(), Some(shown.0), "{name}");
+        // Those of a shorter recording can't follow this one, so they're only read.
+        assert_eq!(app.lit(cx).is_some(), shown.1, "{name}");
+    }
 }
 
 #[gpui_kit::test]

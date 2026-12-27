@@ -28,7 +28,7 @@ use crosstune_core::resolver::Resolved;
 use crosstune_core::services::{ItemType, Service};
 use crosstune_core::shazam::{Heard, Listen, Outcome, SAMPLE_RATE};
 use crosstune_core::web_access::Outside;
-use crosstune_device::{Action, Error};
+use crosstune_device::{Action, Error, HUNG};
 use futures_util::future::{Either, select};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -140,8 +140,8 @@ pub struct Crosstune {
     settings: Settings,
     page: Page,
     input: Entity<InputState>,
-    /// How far into the song it is, from 0 to 1.
-    slider: Entity<SliderState>,
+    /// How far into the song it is, from 0 to 1, and what follows it.
+    slider: (Entity<SliderState>, Subscription),
     /// What the slider is held in, for as long as it is: it stays under the pointer, and moves no other song or player.
     slides: Option<Playing>,
     /// What's shown last, with what it goes back to before it.
@@ -167,17 +167,6 @@ impl Crosstune {
         let settings = Settings::read(&*tools.settings);
         look::show(&settings, window, cx);
         let input = cx.new(|cx| InputState::new(window, cx));
-        let slider = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.001));
-        let slid = cx.subscribe(&slider, |this, _, event, cx| match event {
-            SliderEvent::Change(_) => {
-                this.slides = this.slides.take().or(this.playing.clone());
-            }
-            SliderEvent::Release(to) => {
-                let (Some(slid), Some(playing)) = (this.slides.take(), &this.playing) else { return };
-                let Some(length) = playing.session.duration_ms.filter(|_| playing.session.is_still(&slid.session)) else { return };
-                this.press(Action::Seek((f64::from(to.start()) * length as f64) as u64), cx);
-            }
-        });
         let typed = cx.subscribe(&input, |this, input, event, cx| {
             let typed = input.read(cx).value().to_string();
             match event {
@@ -189,9 +178,11 @@ impl Crosstune {
         let system = cx.observe_window_appearance(window, |this, window, cx| look::show(&this.settings, window, cx));
         let computer = tools.computer.clone();
         let looks = cx.spawn_in(window, async move |this, cx| {
+            let mut failed = 0;
             loop {
                 let computer = computer.clone();
                 let sessions = cx.background_spawn(async move { computer.sessions().await }).await;
+                failed = if matches!(sessions, Err(Error::Failed(_))) { failed + 1 } else { 0 };
                 let now = cx.background_executor().now();
                 let shown = this.update_in(cx, |this, window, cx| {
                     let is_refused = sessions == Err(Error::MusicDenied);
@@ -199,8 +190,14 @@ impl Crosstune {
                         this.is_refused = is_refused;
                         cx.notify();
                     }
-                    // One that can't be read plays nothing that can be shown.
-                    this.plays(Playing::among(sessions.unwrap_or_default(), this.playing.as_ref(), now), window, cx);
+                    // A look can fail when the computer is busy, and what plays goes on.
+                    let playing = if (1..HUNG).contains(&failed) {
+                        this.playing.clone()
+                    } else {
+                        // Players that can't be read play nothing that can be shown.
+                        Playing::among(sessions.unwrap_or_default(), this.playing.as_ref(), now)
+                    };
+                    this.plays(playing, window, cx);
                 });
                 if shown.is_err() {
                     return;
@@ -223,7 +220,7 @@ impl Crosstune {
             settings,
             page: Page::Songs,
             input,
-            slider,
+            slider: Self::slider(cx),
             slides: None,
             shown: Vec::new(),
             playing: None,
@@ -233,11 +230,27 @@ impl Crosstune {
             said: None,
             newer: None,
             waits: Waits::default(),
-            _follows: vec![typed, slid, system],
+            _follows: vec![typed, system],
             _looks: looks,
         };
         this.say_in_input(window, cx);
         this
+    }
+
+    /// A slider that takes the player to where it's let go.
+    fn slider(cx: &mut Context<Self>) -> (Entity<SliderState>, Subscription) {
+        let slider = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.001));
+        let slid = cx.subscribe(&slider, |this, _, event, cx| match event {
+            SliderEvent::Change(_) => {
+                this.slides = this.slides.take().or(this.playing.clone());
+            }
+            SliderEvent::Release(to) => {
+                let (Some(slid), Some(playing)) = (this.slides.take(), &this.playing) else { return };
+                let Some(length) = playing.session.duration_ms.filter(|_| playing.session.is_still(&slid.session)) else { return };
+                this.press(Action::Seek((f64::from(to.start()) * length as f64) as u64), cx);
+            }
+        });
+        (slider, slid)
     }
 
     /// The language chosen, or the closest there is to the system's.
@@ -539,8 +552,13 @@ impl Crosstune {
             let length = playing.session.duration_ms.filter(|length| *length > 0)?;
             Some(playing.position_ms(cx.background_executor().now())? as f32 / length as f32)
         });
+        // A slider that's held as it goes away can't say it was let go, so another takes its place.
+        let can_slide = place.is_some() && playing.as_ref().is_some_and(|playing| playing.session.can.seek);
+        if !can_slide && self.slides.take().is_some() {
+            self.slider = Self::slider(cx);
+        }
         if let Some(place) = place.filter(|_| self.slides.is_none()) {
-            self.slider.update(cx, |slider, cx| slider.set_value(SliderValue::Single(place), window, cx));
+            self.slider.0.update(cx, |slider, cx| slider.set_value(SliderValue::Single(place), window, cx));
         }
         if playing == self.playing {
             return;
@@ -562,6 +580,10 @@ impl Crosstune {
                     });
                 })
             });
+        }
+        let length_ms = playing.as_ref().and_then(|playing| playing.session.duration_ms);
+        if let Some(sheet) = &self.sheet {
+            sheet.update(cx, |sheet, cx| sheet.lasts(length_ms, cx));
         }
         self.playing = playing;
         self.follow(cx);

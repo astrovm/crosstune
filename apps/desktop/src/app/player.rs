@@ -80,7 +80,7 @@ impl Crosstune {
         div().h(px(if playing.session.can.seek { 16. } else { 3. })).flex().items_center().when_some(known, |row, (position, length)| {
             let says = playing.song.title.clone();
             if playing.session.can.seek {
-                row.px_3().child(Slider::new(&self.slider).accessibility_label(says))
+                row.px_3().child(Slider::new(&self.slider.0).accessibility_label(says))
             } else {
                 row.child(
                     Progress::new("progress").with_size(px(3.)).value(position as f32 * 100. / length as f32).accessibility_label(says),

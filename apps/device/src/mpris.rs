@@ -2,7 +2,7 @@
 //! Nothing here asks them; linux.rs does.
 
 use crate::clock::{Clock, Said};
-use crate::session::{Can, Session, is_browser, is_spotify_ad};
+use crate::session::{Can, HUNG, Session, is_browser, is_spotify_ad};
 use std::collections::HashMap;
 use std::time::Duration;
 use zbus::wire::{OwnedObjectPath, OwnedVariant, Variant};
@@ -15,8 +15,9 @@ const PLASMA: &str = "org.mpris.MediaPlayer2.plasma-browser-integration";
 /// The track of a player that has none.
 const NO_TRACK: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
 
-/// A player that leaves this many questions in a row unanswered is hung.
-const HUNG: u32 = 3;
+/// Two lengths this many milliseconds apart are one song's, said by two.
+const SAME_LENGTH_MS: u64 = 2_000;
+
 /// A hung player is asked once in this many times, as each waits for as long as a player gets.
 const HUNG_ASKED_EVERY: u32 = 10;
 
@@ -132,16 +133,11 @@ impl Memory {
             .filter(|known| known.missed < HUNG)
             .filter_map(|known| {
                 let (playback, at) = known.last.as_ref()?;
-                let mut playback = playback.clone();
-                let session = &mut playback.session;
-                if session.playing {
-                    let gone = now.saturating_sub(*at).as_millis() as f64;
-                    let gone = (gone * session.speed.unwrap_or(1.0)) as u64;
-                    session.position_ms = session
-                        .position_ms
-                        .map(|position| position.saturating_add(gone));
-                }
-                (!session.title.is_empty() || session.url.is_some()).then_some(playback)
+                let session = playback.session.gone_on(now.saturating_sub(*at));
+                (!session.title.is_empty() || session.url.is_some()).then_some(Playback {
+                    session,
+                    ..playback.clone()
+                })
             });
         let mut sessions: Vec<Session> = without_doubles(playing.collect())
             .into_iter()
@@ -187,16 +183,19 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
 /// Whether [extension], Plasma's, says what the browser [own] says itself.
 fn same_playback(extension: &Playback, own: &Playback) -> bool {
     let (theirs, its) = (&extension.session, &own.session);
-    // Two links are two tabs.
+    let plays_alike = theirs.playing == its.playing;
+    // Two links are two tabs, and so are two lengths of which only one plays.
     let is_another = theirs.url.is_some() && its.url.is_some() && theirs.url != its.url;
-    if !its.browser || is_another {
+    let lengths = theirs.duration_ms.zip(its.duration_ms);
+    let is_as_long = lengths.is_none_or(|(one, other)| one.abs_diff(other) <= SAME_LENGTH_MS);
+    if !its.browser || is_another || !plays_alike && !is_as_long {
         return false;
     }
     if own.pid.is_some() && own.pid == extension.speaks_for {
         // One of the two can have the page's title in it, or none yet. Two tabs' songs can have such names too, "Home" and "Home Again",
         // and only one of them plays.
         let is_in = theirs.title.contains(&its.title) || its.title.contains(&theirs.title);
-        let is_named = theirs.title == its.title || is_in && theirs.playing == its.playing;
+        let is_named = theirs.title == its.title || is_in && plays_alike;
         let is_anyones = theirs.artist.is_empty() || its.artist.is_empty();
         return is_named && (is_anyones || theirs.artist == its.artist);
     }
@@ -972,6 +971,42 @@ pub mod tests {
                 left(own("Home", None, "Playing"), plasma(link, "Paused")),
                 both[1..]
             );
+        }
+    }
+
+    #[test]
+    fn a_paused_tab_with_another_recording_of_the_song_that_plays_is_another() {
+        let tab = |link: Option<&'static str>,
+                   speaks_for: Option<i32>,
+                   seconds: u64,
+                   plays: &'static str| {
+            move || {
+                let mut song = HashMap::from([
+                    ("xesam:title", Variant::from("Home")),
+                    ("xesam:artist", "Artist".into()),
+                    ("mpris:length", (seconds * 1_000_000).into()),
+                ]);
+                song.extend(link.map(|link| ("xesam:url", link.into())));
+                song.extend(speaks_for.map(|pid| ("kde:pid", pid.into())));
+                let says = [("Metadata", song.into()), ("PlaybackStatus", plays.into())];
+                Answer {
+                    pid: Some(if speaks_for.is_some() { 8 } else { 7 }),
+                    ..answer("Firefox", with(spotify(), says))
+                }
+            }
+        };
+        let both = ["firefox.instance_1", "plasma-browser-integration"];
+        let own = |plays| tab(None, None, 180, plays);
+        // By its process, and in a sandbox, by its song.
+        for pid in [7, 9] {
+            let plasma = |seconds, plays| tab(PAGE, Some(pid), seconds, plays);
+            assert_eq!(left(own("Playing"), plasma(240, "Paused")), both);
+            assert_eq!(left(own("Paused"), plasma(240, "Playing")), both);
+            assert_eq!(left(own("Playing"), plasma(183, "Paused")), both);
+            // One of the two says a moment later that it's paused, or how long the page's next song is.
+            assert_eq!(left(own("Playing"), plasma(182, "Paused")), both[1..]);
+            assert_eq!(left(own("Playing"), plasma(178, "Paused")), both[1..]);
+            assert_eq!(left(own("Playing"), plasma(240, "Playing")), both[1..]);
         }
     }
 

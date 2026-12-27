@@ -3,20 +3,21 @@
 //! macOS asks the person once for each of the two whether this app may. MediaRemote, which knows every player, is
 //! Apple's own, and closed to other apps since macOS 15.4.
 
+use crate::missed::Missed;
 use crate::scripted::{self, PLAYERS, Scripted, Told, code};
 use crate::wait::{BUTTON_PATIENCE, PATIENCE, apart, within};
 use crate::{Action, Error, Session};
-use block2::RcBlock;
+use block2::{DynBlock, RcBlock};
 use futures_util::future::join_all;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::Bool;
 use objc2_app_kit::NSRunningApplication;
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 use objc2_foundation::{NSAppleEventDescriptor as Descriptor, NSAppleEventSendOptions, NSString};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Let Apple events number the answers themselves (kAutoGenerateReturnID), and be of no transaction (kAnyTransactionID).
 const ANY_RETURN: i16 = -1;
@@ -30,6 +31,11 @@ pub struct Players {
     /// Whether each is still busy with the question before, such as while the person is asked to allow it.
     busy: [Arc<AtomicBool>; PLAYERS.len()],
     find: Find,
+    /// How long each gets to say what it plays.
+    patience: Duration,
+    /// What each said last.
+    missed: Mutex<Missed>,
+    started: Instant,
 }
 
 impl Default for Players {
@@ -37,6 +43,9 @@ impl Default for Players {
         Players {
             busy: Default::default(),
             find: running,
+            patience: PATIENCE,
+            missed: Mutex::default(),
+            started: Instant::now(),
         }
     }
 }
@@ -46,8 +55,13 @@ impl Players {
     /// Made to be asked once a second: it takes about a tenth of a second, and never more than a third.
     pub async fn sessions(&self) -> Result<Vec<Session>, Error> {
         let looks = PLAYERS.iter().zip(&self.busy);
-        let answers = join_all(looks.map(|(player, busy)| look(player, busy, self.find))).await;
-        scripted::sessions(answers)
+        let answers = looks.map(|(player, busy)| async move {
+            let answer = within(self.patience, look(player, busy, self.find)).await;
+            (player.id.to_string(), answer.and_then(|answer| answer))
+        });
+        let answers = join_all(answers).await;
+        let mut missed = self.missed.lock().unwrap_or_else(PoisonError::into_inner);
+        scripted::sessions(missed.fill(answers, self.started.elapsed()))
     }
 
     /// Presses a button of the player of [session]. A place is one in its song, so a player that's at another by now is left where
@@ -74,14 +88,14 @@ impl Players {
     }
 }
 
-/// What [player] plays, none while it's [busy] with the question before.
+/// What [player] plays. It fails while it's [busy] with the question before.
 async fn look(
     player: &'static Scripted,
     busy: &Arc<AtomicBool>,
     find: Find,
 ) -> Result<Option<Session>, Error> {
     if busy.swap(true, Ordering::AcqRel) {
-        return Ok(None);
+        return Err(Error::Failed(format!("{} is busy", player.app)));
     }
     let busy = Free(Arc::clone(busy));
     // Each waits on a thread of its own, so one that hangs holds back nothing but itself.
@@ -92,7 +106,7 @@ async fn look(
             None => Ok(None),
         })
     });
-    within(PATIENCE, read).await??
+    read.await?
 }
 
 /// Frees a player for the next question, also when the one before panicked.
@@ -215,22 +229,33 @@ pub fn allow_microphone() -> Result<(), Error> {
     // SAFETY: a name of the system's own, which never changes.
     let audio = unsafe { AVMediaTypeAudio }.ok_or(Error::MicrophoneUnavailable)?;
     // SAFETY: audio is one of the two kinds this takes.
-    let allowed = match unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) } {
+    let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) };
+    allowed(status, |answered| {
+        // SAFETY: as above, and the block can be called from any thread.
+        unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, answered) }
+    })
+}
+
+/// Whether the microphone is allowed, by what macOS says of it, or by what the person says once [ask] asks them.
+fn allowed(
+    status: AVAuthorizationStatus,
+    ask: impl FnOnce(&DynBlock<dyn Fn(Bool)>),
+) -> Result<(), Error> {
+    let is_allowed = match status {
         AVAuthorizationStatus::Authorized => true,
         AVAuthorizationStatus::NotDetermined => {
             let (tell, told) = channel();
             let answered = RcBlock::new(move |allowed: Bool| {
                 let _ = tell.send(allowed.as_bool());
             });
-            // SAFETY: as above, and the block can be called from any thread.
-            unsafe {
-                AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &answered)
-            };
+            ask(&answered);
+            // macOS has one of its own. If it lets go of it with no answer, there won't be one.
+            drop(answered);
             told.recv().unwrap_or(false)
         }
         _ => false,
     };
-    if allowed {
+    if is_allowed {
         Ok(())
     } else {
         Err(Error::MicrophoneDenied)
@@ -398,12 +423,36 @@ mod tests {
                 }
             }
             std::mem::forget(answers);
+            // Of the first two events a process sends, macOS can lose one when they go at once: it says that one timed out, right
+            // away. In the app that's one look, and there's another a second later. Here nothing is asked again.
+            let app = Descriptor::currentProcessDescriptor();
+            send(&event(&app, MUSIC.suite, b"PlPs"), PATIENCE).unwrap();
         });
         *lock() = Some(Player {
             says: says.to_vec(),
             ..Player::default()
         });
         turn
+    }
+
+    #[test]
+    fn the_microphone_is_asked_for_once_and_opens_only_when_allowed() {
+        let not_asked =
+            |status| allowed(status, |_| panic!("the person already said, or can't say"));
+        assert_eq!(not_asked(AVAuthorizationStatus::Authorized), Ok(()));
+        let denied = Err(Error::MicrophoneDenied);
+        assert_eq!(not_asked(AVAuthorizationStatus::Denied), denied);
+        assert_eq!(not_asked(AVAuthorizationStatus::Restricted), denied);
+        let asked = |answer: Option<bool>| {
+            allowed(AVAuthorizationStatus::NotDetermined, |tell| {
+                if let Some(answer) = answer {
+                    tell.call((Bool::new(answer),));
+                }
+            })
+        };
+        assert_eq!(asked(Some(true)), Ok(()));
+        assert_eq!(asked(Some(false)), denied);
+        assert_eq!(asked(None), denied);
     }
 
     const SONG: [(&str, Value); 7] = [
@@ -493,14 +542,20 @@ mod tests {
         assert_eq!(denied, Err(Error::MusicDenied));
     }
 
+    /// Players that get all the time a computer busy with other tests needs.
+    fn patient(find: Find) -> Players {
+        Players {
+            find,
+            patience: Duration::from_secs(20),
+            ..Players::default()
+        }
+    }
+
     #[test]
     fn asks_and_presses_the_players_that_run() {
         let turn = player(&SONG);
         // Both are the tests' own.
-        let players = Players {
-            find: |_| Some(Descriptor::currentProcessDescriptor()),
-            ..Players::default()
-        };
+        let players = patient(|_| Some(Descriptor::currentProcessDescriptor()));
         for _ in 0..2 {
             let sessions = block_on(players.sessions()).unwrap();
             let told: Vec<_> = sessions
@@ -530,16 +585,18 @@ mod tests {
     #[test]
     fn a_place_is_one_in_the_song_it_was_picked_in() {
         let turn = player(&SONG);
-        let players = Players {
-            find: |_| Some(Descriptor::currentProcessDescriptor()),
-            ..Players::default()
-        };
+        let players = patient(|_| Some(Descriptor::currentProcessDescriptor()));
         let sessions = block_on(players.sessions()).unwrap();
         let seek = |session: &Session| block_on(players.control(session, Action::Seek(60_500)));
         // One that's asked what it plays meanwhile is moved all the same.
         for busy in &players.busy {
             busy.store(true, Ordering::Release);
         }
+        // Until then it's taken to go on as it was.
+        let still = block_on(players.sessions()).unwrap();
+        assert_eq!(still.len(), sessions.len());
+        let mut both = still.iter().zip(&sessions);
+        assert!(both.all(|(now, before)| now.is_still(before)));
         for session in &sessions {
             assert_eq!(seek(session), Ok(()));
             assert_eq!(turn.told(), ["set pPos to 60.5"]);
@@ -568,10 +625,7 @@ mod tests {
     #[test]
     fn a_player_that_isnt_running_is_left_alone() {
         assert!(running(NONE).is_none());
-        let players = Players {
-            find: |_| None,
-            ..Players::default()
-        };
+        let players = patient(|_| None);
         assert_eq!(block_on(players.sessions()), Ok(Vec::new()));
         let music = Session {
             id: "apple-music".into(),

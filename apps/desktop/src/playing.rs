@@ -54,7 +54,7 @@ impl Playing {
         let song = before.filter(is_shown).map(|before| before.song.clone()).unwrap_or(song);
         let said = session.position_ms.map(|position| (position, now));
         let going = before
-            .filter(|before| is_before(&session) && before.session.playing && session.playing && before.song == song)
+            .filter(|before| is_before(&session) && before.session.playing == session.playing && before.song == song)
             .filter(|before| before.session.speed == session.speed)
             .filter(|before| {
                 let (Some(going), Some((said, _))) = (before.position_ms(now), said) else { return false };
@@ -271,6 +271,8 @@ mod tests {
         assert_eq!(position(&looked(None, true, playing.as_ref(), at(start, 1000)), at(start, 1000)), None);
         // One that was paused goes on from where the player says.
         let paused = looked(Some(10_000), false, None, start);
+        // Until then nothing changes, so nothing is drawn again.
+        assert_eq!(looked(Some(10_000), false, paused.as_ref(), at(start, 1000)), paused);
         let on = looked(Some(10_300), true, paused.as_ref(), at(start, 1000));
         assert_eq!(position(&on, at(start, 1000)), Some(10_300));
     }

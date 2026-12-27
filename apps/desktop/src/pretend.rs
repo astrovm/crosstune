@@ -26,6 +26,8 @@ pub struct Pretend {
     /// Each with its status.
     answers: Mutex<Vec<(String, u16, String)>>,
     offline: Mutex<bool>,
+    /// What it was asked for.
+    asked: Mutex<Vec<String>>,
     /// Whose clock it waits by.
     clock: BackgroundExecutor,
 }
@@ -33,12 +35,17 @@ pub struct Pretend {
 impl Pretend {
     pub fn answering(clock: BackgroundExecutor, answers: &[(&str, &str)]) -> Self {
         let answers = answers.iter().map(|(at, answer)| (at.to_string(), 200, answer.to_string())).collect();
-        Self { answers: Mutex::new(answers), offline: Mutex::default(), clock }
+        Self { answers: Mutex::new(answers), offline: Mutex::default(), asked: Mutex::default(), clock }
     }
 
     /// Answers this from now on, whatever it did before.
     pub fn answer(&self, at: &str, status: u16, body: &str) {
         lock(&self.answers).insert(0, (at.to_string(), status, body.to_string()));
+    }
+
+    /// How often it was asked for an address with this in it.
+    pub fn asked_for(&self, at: &str) -> usize {
+        lock(&self.asked).iter().filter(|url| url.contains(at)).count()
     }
 
     pub fn go_offline(&self, offline: bool) {
@@ -48,6 +55,7 @@ impl Pretend {
 
 impl Outside for Pretend {
     fn send(&self, request: Request) -> Waiting<'_, Result<Answer, Trouble>> {
+        lock(&self.asked).push(request.url.clone());
         let answers = lock(&self.answers);
         let found = answers.iter().find(|(at, ..)| request.url.contains(at));
         let (status, body) = found.map_or((404, String::new()), |(_, status, answer)| (*status, answer.clone()));
@@ -97,6 +105,8 @@ pub struct Desk {
     pub sessions: Mutex<Vec<Session>>,
     /// Whether the person said no to asking the players.
     pub is_refused: Mutex<bool>,
+    /// How many looks are still to fail.
+    pub fails: Mutex<usize>,
     pub pressed: Mutex<Vec<(String, Action)>>,
     /// What the microphone hears, or why it can't.
     pub sound: Mutex<Option<Result<Vec<i16>, Error>>>,
@@ -117,6 +127,11 @@ impl Desk {
 
     pub fn refuses(&self, is_refused: bool) {
         *lock(&self.is_refused) = is_refused;
+    }
+
+    /// Has the next looks fail, as on a computer that's too busy to answer.
+    pub fn fails(&self, looks: usize) {
+        *lock(&self.fails) = looks;
     }
 
     /// Lets what plays play on.
@@ -156,7 +171,15 @@ impl Desk {
 impl Computer for Desk {
     fn sessions(&self) -> Waiting<'_, Result<Vec<Session>, Error>> {
         *lock(&self.looks) += 1;
-        let sessions = if *lock(&self.is_refused) { Err(Error::MusicDenied) } else { Ok(lock(&self.sessions).clone()) };
+        let mut fails = lock(&self.fails);
+        let sessions = if *lock(&self.is_refused) {
+            Err(Error::MusicDenied)
+        } else if *fails > 0 {
+            *fails -= 1;
+            Err(Error::Failed("it took too long".to_string()))
+        } else {
+            Ok(lock(&self.sessions).clone())
+        };
         Box::pin(std::future::ready(sessions))
     }
 

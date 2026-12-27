@@ -33,6 +33,8 @@ mod windows;
 use windows as system;
 
 // What the two make of a player's answers needs neither, so it's tested on every system.
+#[cfg(any(not(target_os = "linux"), test))]
+mod missed;
 #[cfg(any(target_os = "macos", test))]
 mod scripted;
 #[cfg(any(windows, test))]
@@ -41,5 +43,5 @@ mod smtc;
 pub use error::Error;
 pub use language::{Detected, Share, detect_language};
 pub use microphone::{Microphone, SAMPLE_RATE};
-pub use session::{Action, Can, Session};
+pub use session::{Action, Can, HUNG, Session};
 pub use system::Players;

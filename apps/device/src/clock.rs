@@ -29,7 +29,8 @@ pub struct Clock {
     asked: Duration,
     /// How far it went since it first said this position, at the speeds it had, None when that was before the first look at it.
     gone: Option<f64>,
-    /// Whether its position was ever seen to move with time. One that then stands still is waiting for the network.
+    /// Whether its position was seen to move with time in this song. One that then stands still is waiting for the network. In a
+    /// browser, the next song's page may only say where it was at the last seek.
     live: bool,
 }
 
@@ -40,11 +41,12 @@ impl Clock {
     /// A player can say nothing, or 0 while it plays: Firefox and Chrome do when the page doesn't tell them. Others say
     /// where they were at the last pause or seek, so the time since is added.
     pub fn tell(before: Option<&Clock>, said: Said, now: Duration) -> (Option<u64>, Clock) {
+        let live = before.is_some_and(|before| before.live && before.said.track == said.track);
         let mut clock = Clock {
             said,
             asked: now,
             gone: before.map(|_| 0.0),
-            live: before.is_some_and(|before| before.live),
+            live,
         };
         let position = clock.position(before);
         (position.map(|position| position as u64), clock)
@@ -215,6 +217,30 @@ mod tests {
                 (2000, fast(12_010.0))
             ]),
             [Some(10_010), Some(12_010), Some(12_010)]
+        );
+    }
+
+    #[test]
+    fn the_next_songs_page_may_only_say_where_it_was_at_a_seek() {
+        let next = || Said {
+            track: "next".into(),
+            ..at(20_010.0)
+        };
+        assert_eq!(
+            told([
+                (0, at(10_010.0)),
+                (1000, at(11_010.0)),
+                (2000, next()),
+                (3000, next()),
+                (12_000, next())
+            ]),
+            [
+                Some(10_010),
+                Some(11_010),
+                Some(20_010),
+                Some(21_010),
+                Some(30_010)
+            ]
         );
     }
 

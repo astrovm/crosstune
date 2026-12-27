@@ -1,6 +1,7 @@
 //! What a player says it plays, and what every desktop system's players have in common.
 
 use crate::Error;
+use std::time::Duration;
 
 /// Something a player on this computer says it plays, as it says it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -29,6 +30,9 @@ pub struct Session {
     pub can: Can,
 }
 
+/// A player that leaves this many looks in a row unanswered is hung. A busy one can miss one or two, and is taken to go on as it was.
+pub const HUNG: u32 = 3;
+
 /// How much a player can take off or add to a length by saying it in whole seconds at one time and not at another.
 const ROUNDED_MS: u64 = 1_000;
 
@@ -52,6 +56,22 @@ impl Session {
             && can_be_same(self.track.as_ref(), before.track.as_ref())
             && can_be_same(self.url.as_ref(), before.url.as_ref())
             && lengths.is_none_or(|(now, before)| now.abs_diff(before) <= ROUNDED_MS)
+    }
+
+    /// This, [gone] later: where it is by then, if it plays.
+    pub(crate) fn gone_on(&self, gone: Duration) -> Session {
+        let gone = if self.playing {
+            gone.as_millis() as f64 * self.speed.unwrap_or(1.0)
+        } else {
+            0.0
+        };
+        let position_ms = self
+            .position_ms
+            .map(|position| position.saturating_add(gone as u64));
+        Session {
+            position_ms,
+            ..self.clone()
+        }
     }
 
     /// An error unless this, what its player says now, is of the song it said [before], as a place in one song is no other's.
