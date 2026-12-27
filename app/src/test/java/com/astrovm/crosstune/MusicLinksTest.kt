@@ -328,7 +328,7 @@ class MusicLinksTest {
         listOf("\"$spotify\"", "'$spotify'", "<$spotify>", "「$spotify」", "Listen: $spotify。")
             .forEach { assertEquals(it, spotify, link(it)?.url) }
         // What closes one address opens the next one's words.
-        assertEquals(spotify, link("https://example.com/a<open.spotify.com/track/11dFghVXANMlKmJXsNCbNl>")?.url)
+        assertEquals(spotify, link("https://example.com/a'(open.spotify.com/track/11dFghVXANMlKmJXsNCbNl)")?.url)
     }
 
     @Test

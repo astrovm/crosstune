@@ -437,6 +437,8 @@ class MatcherEditionsTest {
             Triple("Song", "Band - Song (Part 1, 2 & 3)", true),
             Triple("Song", "Band - Song (Part 1, 2, 3 and Pt. 4 of 4)", true),
             Triple("Song", "Band - Song (Pt. 1-99)", true),
+            Triple("Song", "Band - Song (Pt. 01-03)", true),
+            Triple("Song", "Band - Song (Pt. 1-9)", true),
             // Two of more are still not all of it.
             Triple("Song", "Band - Song (Part 1 & 2 of 3)", false),
             Triple("Song", "Band - Song (Pt. 2 & Pt. 3 of 4)", false),
@@ -446,6 +448,7 @@ class MatcherEditionsTest {
             Triple("Song", "Band - Song (Part 1-3 of 4)", false),
             // What's said of one part.
             Triple("Song", "Band - Song (Part 1, 2024)", false),
+            Triple("Song", "Band - Song (Part 1, 1 & 2)", false),
             Triple("Song", "Band - Song (Part 1, HD)", false),
             Triple("Song", "Band - Song (Part 1 - Two Hearts)", false),
             Triple("Song", "Band - Song (Part 1 - 100)", false),

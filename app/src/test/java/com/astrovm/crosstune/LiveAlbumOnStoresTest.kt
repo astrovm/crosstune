@@ -256,6 +256,8 @@ class LiveAlbumOnStoresTest {
             Triple("Song (Live)", "Song (Live) [Acoustic]", false),
             // A song's short edit is the song.
             Triple("Song", "Song (Short Version)", true),
+            // Signs before an edition tell albums apart, and no songs.
+            Triple("Deluxe", "÷ (Deluxe)", true),
         )) assertEquals("$title: $name", if (isIt) 1 else null, opened(MusicMetadata(title, "Band"), Kept(1, name))[MusicService.DEEZER])
     }
 

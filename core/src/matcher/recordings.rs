@@ -1006,6 +1006,7 @@ mod tests {
             "Song (Part 1-3 of 4)",
             // What's said of one part.
             "Song (Part 1, 2024)",
+            "Song (Part 1, 1 & 2)",
             "Song (Part 1, Live)",
             "Song Part 1 - Two Hearts",
             "Song (Part 1 - 100)",
@@ -1044,6 +1045,8 @@ mod tests {
             "Song (Part 1, 2 & 3)",
             "Song (Part 1, 2, 3 and Pt. 4 of 4)",
             "Song Pt. 1-99",
+            "Song (Pt. 01-03)",
+            "Song (Pt. 1-9)",
             // The part of something else the song is from.
             "Song (From Film Part 2 Soundtrack)",
             "Song Part II of the Night",
