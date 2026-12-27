@@ -62,7 +62,12 @@ try {
     // The options page as the browser shows it: its words in [locale], its settings as they start.
     await context.addInitScript(([messages, song, lengthMs]) => {
       globalThis.chrome = {
-        i18n: { getMessage: (key) => messages[key]?.message ?? "", getUILanguage: () => document.documentElement.lang },
+        i18n: {
+          getMessage: (key) => messages[key]?.message ?? "",
+          getUILanguage: () => document.documentElement.lang,
+          // The song is in English.
+          detectLanguage: async () => ({ isReliable: true, languages: [{ language: "en", percentage: 100 }] }),
+        },
         storage: {
           local: { get: async (defaults) => ({ ...defaults }), set: async () => {} },
           session: { get: async () => ({ "tab:1": { ...song, tabId: 1, playing: true, at: 1 } }), set: async () => {} },

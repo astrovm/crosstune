@@ -114,12 +114,23 @@ test("a link goes where the settings say, once, and never against whoever browse
   const elsewhere = { frameId: 0, url: "https://example.com/", timeStamp: 0 };
   opens("https://www.deezer.com/track/2", { tabId: 13 });
   arrives({ ...elsewhere, tabId: 13, transitionQualifiers: ["forward_back"] });
+  // That page can be music's too.
+  opens("https://www.deezer.com/track/2", { tabId: 14 });
+  arrives({ ...elsewhere, url: "https://open.spotify.com/", tabId: 14, transitionQualifiers: ["forward_back"] });
   // Only a tab still at the link goes where it says: a page inside it that goes elsewhere, or a consent it sends to first, is no matter.
   opens("https://www.deezer.com/track/2", { tabId: 12 });
   opens("https://example.com/", { tabId: 12, frameId: 3 });
   arrives({ ...elsewhere, tabId: 12, transitionQualifiers: ["server_redirect"] });
+  // Going Back to the link itself is told of twice, and its lookup goes on.
+  opens("https://www.deezer.com/track/2", { tabId: 15 });
+  arrives({ ...elsewhere, url: "https://www.deezer.com/track/2", tabId: 15, transitionQualifiers: ["forward_back"] });
+  arrives({ ...elsewhere, tabId: 15, frameId: 3, transitionQualifiers: ["forward_back"] });
+  // One that leaves and comes back at once opens the link anew.
+  opens("https://www.deezer.com/track/2", { tabId: 16 });
+  opens("https://example.com/", { tabId: 16, after: 10 });
+  opens("https://www.deezer.com/track/2", { tabId: 16, after: 20 });
   answer(Response.json({ ...track, id: 2 }));
-  await goes(FOUND);
-  assert.equal(tabs[12], FOUND);
+  await goes(FOUND, FOUND, FOUND);
+  assert.deepEqual([tabs[12], tabs[15], tabs[16]], [FOUND, FOUND, FOUND]);
   assert.ok(known.asked.length > 0);
 });
