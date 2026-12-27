@@ -89,3 +89,13 @@ fn main() {
         .detach_and_log_err(cx);
     });
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_app_keeps_its_files_in_a_folder_of_its_own() {
+        let folder = super::folder();
+        let is_its_own = folder.is_some_and(|at| at.is_absolute() && at.to_string_lossy().to_lowercase().contains("crosstune"));
+        assert!(is_its_own);
+    }
+}
