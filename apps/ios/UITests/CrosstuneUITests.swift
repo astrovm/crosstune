@@ -287,6 +287,19 @@ final class CrosstuneUITests: XCTestCase {
     waitUntil("the line tapped is lit") { lines[1].isSelected }
   }
 
+  /// The lines are made again with each word sung. What's over them isn't, or a tap just then would be lost.
+  func testEachTapCountsWhileASongIsSung() throws {
+    try start(plays: true)
+    see("line-1")
+    let translate = element("translate")
+    waitUntil("it can be tapped") { translate.isHittable }
+    let spot = translate.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    for time in 1...20 {
+      spot.tap()
+      waitUntil("tap \(time) counts") { translate.isSelected == !time.isMultiple(of: 2) }
+    }
+  }
+
   func testTheBarsButtonsMoveThePlayer() throws {
     try start(plays: true)
     see("play", says: "Pause")

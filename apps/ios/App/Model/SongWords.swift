@@ -32,6 +32,15 @@ final class SongWords: ObservableObject {
     var before: Int
   }
 
+  /// What changes with each word sung and each time the player is looked at. It's apart from the rest, so that only the lines
+  /// are made again for it: a button that is just as it's touched can lose the touch.
+  @MainActor
+  final class Sung: ObservableObject {
+    @Published fileprivate(set) var following: Following?
+    @Published fileprivate(set) var lit: Lit?
+    @Published fileprivate(set) var brought: Brought?
+  }
+
   private(set) var song: Song
   /// None while they're looked for.
   @Published private(set) var lyrics: Lyrics?
@@ -39,11 +48,9 @@ final class SongWords: ObservableObject {
   /// Each line in Latin letters, if the song isn't in them.
   @Published private(set) var latin: [String?]?
   @Published private(set) var layer = Layer.none
-  @Published private(set) var following: Following?
-  @Published private(set) var lit: Lit?
-  @Published private(set) var brought: Brought?
   /// Whether they can follow the song.
   @Published private(set) var isTimed = false
+  let sung = Sung()
 
   private let core: Crosstune
   private let clock: any AppClock
@@ -64,7 +71,7 @@ final class SongWords: ObservableObject {
   /// `seek` plays the song, as it's known by then, from another place in it, for one that can be moved from here.
   init(song: Song, tools: Tools, following: Following?, seek: @escaping (UInt64, Song) -> Void) {
     self.song = song
-    self.following = following
+    sung.following = following
     self.seek = seek
     core = tools.core
     clock = tools.clock
@@ -74,6 +81,10 @@ final class SongWords: ObservableObject {
     sheet = showing.sheet()
     look()
   }
+
+  var following: Following? { sung.following }
+  var lit: Lit? { sung.lit }
+  var brought: Brought? { sung.brought }
 
   /// Whether the lit line is told apart from the rest.
   var isFollowing: Bool { following != nil && isTimed }
@@ -132,14 +143,14 @@ final class SongWords: ObservableObject {
     sheet = showing.sheet()
     lines = sheet.lines()
     isTimed = sheet.isTimed()
-    lit = nil
+    sung.lit = nil
     light()
   }
 
   /// Follows the song from this place in it, or none to be only read.
   func follow(_ following: Following?) {
     guard self.following != following else { return }
-    self.following = following
+    sung.following = following
     light()
   }
 
@@ -151,7 +162,7 @@ final class SongWords: ObservableObject {
     let lit = place.flatMap { sheet.lit(place: $0, nowMs: now) }
     if self.lit != lit {
       if let lit, lit.line != self.lit?.line { isOff = true }
-      self.lit = lit
+      sung.lit = lit
       bring()
     }
     guard let place, let wait = sheet.untilNext(place: place, nowMs: now) else { return }
@@ -165,7 +176,7 @@ final class SongWords: ObservableObject {
   private func bring() {
     guard isOff, let lit, clock.nowMs >= readUntilMs else { return }
     isOff = false
-    brought = Brought(line: Int(lit.line), before: brought.map { $0.before + 1 } ?? 0)
+    sung.brought = Brought(line: Int(lit.line), before: brought.map { $0.before + 1 } ?? 0)
   }
 
   /// Someone moved the words: they stay there for a while.

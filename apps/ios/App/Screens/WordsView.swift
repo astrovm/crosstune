@@ -2,15 +2,10 @@ import SwiftUI
 
 /// A song's words, the line being sung kept in sight.
 struct WordsView: View {
-  /// How far down the line being sung is, as part of the height.
-  private static let sungAt = UnitPoint(x: 0.5, y: 0.35)
-
   @ObservedObject var words: SongWords
   @ObservedObject var choices: Choices
   let choose: ((inout Settings) -> Void) -> Void
   @Environment(\.verticalSizeClass) private var height
-  @Environment(\.accessibilityReduceMotion) private var isStill
-  @Environment(\.accessibilityVoiceOverEnabled) private var isHeard
 
   var body: some View {
     switch words.lyrics {
@@ -21,23 +16,45 @@ struct WordsView: View {
       StateView(icon: "exclamationmark.circle", says: Phrase.errorServiceUnavailable.text) {
         Button(Phrase.retryButton.text, action: words.look).buttonStyle(MainButton()).accessibilityIdentifier("retry")
       }
-    case .found: sheet
+    case .found:
+      LinesView(words: words, sung: words.sung, choices: choices)
+        .safeAreaInset(edge: .top, spacing: 0) { if height != .compact { tools.background(Shade.ground.color.opacity(0.94)) } }
+        // There's more room beside the words than over them.
+        .overlay(alignment: .topTrailing) { if height == .compact { tools } }
     }
   }
 
-  private var sheet: some View {
+  private var tools: some View {
+    WordsTools(
+      choices: choices.now, hasLatin: words.latin != nil, translation: WordsTools.Translation(words.layer), choose: choose,
+      translate: words.translate
+    )
+    .equatable()
+  }
+}
+
+/// The lines, made again with each word sung, which what's over them isn't.
+private struct LinesView: View {
+  /// How far down the line being sung is, as part of the height.
+  private static let sungAt = UnitPoint(x: 0.5, y: 0.35)
+
+  @ObservedObject var words: SongWords
+  @ObservedObject var sung: SongWords.Sung
+  @ObservedObject var choices: Choices
+  @Environment(\.verticalSizeClass) private var height
+  @Environment(\.accessibilityReduceMotion) private var isStill
+  @Environment(\.accessibilityVoiceOverEnabled) private var isHeard
+
+  var body: some View {
     ScrollViewReader { scroll in
       ScrollView {
         lines.background(ScrollWatcher(moved: words.readElsewhere))
       }
       .accessibilityIdentifier("lines")
-      .onAppear { bring(words.brought, with: scroll, glides: false) }
-      .onChange(of: words.brought) { bring($0, with: scroll, glides: !isStill) }
+      .onAppear { bring(sung.brought, with: scroll, glides: false) }
+      .onChange(of: sung.brought) { bring($0, with: scroll, glides: !isStill) }
     }
-    .safeAreaInset(edge: .top, spacing: 0) { if height != .compact { tools.background(Shade.ground.color.opacity(0.94)) } }
-    // There's more room beside the words than over them.
-    .overlay(alignment: .topTrailing) { if height == .compact { tools } }
-    .modifier(KeepsAwake(isOn: words.isFollowing && words.following?.place.playing == true))
+    .modifier(KeepsAwake(isOn: words.isFollowing && sung.following?.place.playing == true))
   }
 
   private func bring(_ brought: SongWords.Brought?, with scroll: ScrollViewProxy, glides: Bool) {
@@ -50,7 +67,7 @@ struct WordsView: View {
     VStack(alignment: .leading, spacing: 14) {
       ForEach(Array(words.lines.enumerated()), id: \.offset) { at, line in
         LineView(
-          line: line, layers: layers(at), lit: words.lit.flatMap { $0.line == at ? $0 : nil }, isFollowing: words.isFollowing,
+          line: line, layers: layers(at), lit: sung.lit.flatMap { $0.line == at ? $0 : nil }, isFollowing: words.isFollowing,
           scale: choices.now.wordsScale, play: words.canPlay(from: line) ? { words.play(from: line) } : nil
         )
         .accessibilityIdentifier("line-\(at)")
@@ -71,14 +88,6 @@ struct WordsView: View {
     if choices.now.showsLatin, let latin = words.latin { layers.append(latin[at]) }
     if choices.now.showsTranslation, case .lines(let lines) = words.layer { layers.append(lines[at]) }
     return layers.compactMap { $0 }
-  }
-
-  private var tools: some View {
-    WordsTools(
-      choices: choices.now, hasLatin: words.latin != nil, translation: WordsTools.Translation(words.layer), choose: choose,
-      translate: words.translate
-    )
-    .equatable()
   }
 }
 
