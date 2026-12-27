@@ -44,9 +44,9 @@ final class BundleFilesTests: XCTestCase {
   }
 
   func testThePrivacyManifestsSayNothingIsTrackedNorCollected() throws {
-    // The core asks for the size of the files it keeps.
-    let read = ["NSPrivacyAccessedAPICategoryFileTimestamp": ["C617.1"]]
-    for (bundle, reads) in [(Bundle.main, read), (try extensionsBundle(), [:])] {
+    // The core asks for the size of the files it keeps, and both hold it.
+    let reads = ["NSPrivacyAccessedAPICategoryFileTimestamp": ["C617.1"]]
+    for bundle in [Bundle.main, try extensionsBundle()] {
       let data = try Data(contentsOf: XCTUnwrap(bundle.url(forResource: "PrivacyInfo", withExtension: "xcprivacy")))
       let manifest = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
       XCTAssertEqual(manifest["NSPrivacyTracking"] as? Bool, false)

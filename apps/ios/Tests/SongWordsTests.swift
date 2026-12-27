@@ -142,6 +142,23 @@ final class SongWordsTests: XCTestCase {
     XCTAssertEqual(words.layer, .asking)
   }
 
+  func testATranslationThatComesLateLeavesTheOneAskedForSince() async {
+    world.phone.reads("ru")
+    let words = words()
+    await found(words)
+    world.phone.slowDown("tl=en", byMs: 5_000)
+    world.tools.choices.change { $0.showsTranslation = true }
+    words.readAsChosen()
+    await until("it's asked for") { world.phone.wasAsked("tl=en") }
+    // The words are in this one already.
+    world.tools.choices.change { $0.translateInto = "ru" }
+    words.readAsChosen()
+    await until("it needs none") { words.layer == .notNeeded }
+    await world.clock.pass(5_000)
+    await settle()
+    XCTAssertEqual(words.layer, .notNeeded)
+  }
+
   func testATranslationThatFailsIsAskedForAgain() async {
     let words = words()
     await found(words)
