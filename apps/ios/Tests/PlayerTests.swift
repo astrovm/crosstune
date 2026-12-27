@@ -74,6 +74,8 @@ final class PlayerTests: XCTestCase {
       world.player.isPlaying = false
       let player = world.app.player
       player.look()
+      // It's told of too, whenever it comes.
+      await until("a cover") { player.cover != nil }
       var told = 0
       let listening = player.objectWillChange.sink { told += 1 }
       await world.clock.pass(1_000)

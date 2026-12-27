@@ -52,7 +52,7 @@ final class SharedItemsTests: XCTestCase {
   func testLeavesFilesOut() async throws {
     let file = try XCTUnwrap(NSURL(string: "file:///tmp/song.mp3"))
     let shared = await SharedLink.inItems([
-      item([NSItemProvider(object: file), provider("file:///tmp/a.txt" as NSString, .url), provider(link as NSString, .plainText)])
+      item([NSItemProvider(object: file), provider("FILE:///tmp/a.txt" as NSString, .url), provider(link as NSString, .plainText)])
     ])
     XCTAssertEqual(shared, link)
   }

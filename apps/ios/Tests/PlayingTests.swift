@@ -31,6 +31,28 @@ final class PlayingTests: XCTestCase {
     XCTAssertEqual(track.song.lengthMs, 200_000)
   }
 
+  func testPlaysASongAsLongAsItsPlayerSaysNow() throws {
+    let song = { (lengthMs: UInt64?) in
+      var song = songNamed(title: "Tune", artist: "Singer")
+      song.lengthMs = lengthMs
+      return song
+    }
+    var corrected = session()
+    corrected.lengthMs = 202_000
+    let first = try playing(session())
+    let now = try playing(corrected, after: first)
+    XCTAssertTrue(first.plays(song(198_000)))
+    // The song shown is still the first said, and not what it's told by.
+    XCTAssertEqual(now.song.lengthMs, 200_000)
+    XCTAssertTrue(now.plays(song(204_000)))
+    XCTAssertFalse(now.plays(song(198_000)))
+    XCTAssertTrue(now.plays(song(nil)))
+    XCTAssertFalse(now.plays(songNamed(title: "Other", artist: "Singer")))
+    // Once it says none, the one it said counts.
+    corrected.lengthMs = nil
+    XCTAssertFalse(try playing(corrected, after: first).plays(song(300_000)))
+  }
+
   func testMovesOnByTheClock() throws {
     let tune = try playing(session(), at: 1_000)
     XCTAssertEqual(tune.positionMs(nowMs: 3_000), 52_000)

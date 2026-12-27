@@ -32,7 +32,7 @@ final class SongWords: ObservableObject {
     var before: Int
   }
 
-  let song: Song
+  private(set) var song: Song
   /// None while they're looked for.
   @Published private(set) var lyrics: Lyrics?
   @Published private(set) var lines: [Line] = []
@@ -87,6 +87,16 @@ final class SongWords: ObservableObject {
       guard !Task.isCancelled else { return }
       take(better)
     }
+  }
+
+  /// The player says how long the song is, which nobody knew. There can be other words for one that long.
+  func lasts(_ lengthMs: UInt64?) {
+    var lasting = song
+    lasting.lengthMs = lengthMs
+    guard lengthMs != nil, song.lengthMs == nil || !isSameRecording(one: song, other: lasting) else { return }
+    song = lasting
+    looking?.cancel()
+    look()
   }
 
   /// Ends all it waits for, once nobody sees it any more.

@@ -94,8 +94,8 @@ struct Home: View {
     }
     ToolbarItemGroup(placement: .navigationBarTrailing) {
       // Its own button of iOS's, so it doesn't ask each time.
-      PasteButton(payloadType: String.self) { copied in
-        guard let text = copied.first else { return }
+      PasteButton(payloadType: Copied.self) { copied in
+        guard let text = copied.first?.text else { return }
         Task { @MainActor in app.paste(text) }
       }
       .labelStyle(.iconOnly)
@@ -168,5 +168,15 @@ private struct PassingWord: View {
       .transition(.opacity)
       .accessibilityIdentifier("said")
       .onAppear { UIAccessibility.post(notification: .announcement, argument: says) }
+  }
+}
+
+/// What was copied: a text, or an address that an app copied as nothing else.
+private struct Copied: Transferable {
+  let text: String
+
+  static var transferRepresentation: some TransferRepresentation {
+    ProxyRepresentation(importing: { (text: String) in Copied(text: text) })
+    ProxyRepresentation(importing: { (address: URL) in Copied(text: address.absoluteString) })
   }
 }

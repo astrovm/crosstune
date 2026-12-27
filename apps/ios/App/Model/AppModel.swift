@@ -153,9 +153,9 @@ final class AppModel: ObservableObject {
 
   // MARK: Cards
 
-  private func show(_ item: Resolved, heard: Place? = nil, opens: Bool = false) {
+  private func show(_ item: Resolved, isHeard: Bool = false, heard: Place? = nil, opens: Bool = false) {
     if case .card(let under) = pages.last { under.stay() }
-    pages.append(.card(Card(item: item, heard: heard, opens: opens, tools: tools)))
+    pages.append(.card(Card(item: item, isHeard: isHeard, heard: heard, opens: opens, tools: tools)))
   }
 
   func show(_ song: Song) {
@@ -184,8 +184,8 @@ final class AppModel: ObservableObject {
 
   /// Whether it's a card's song that the player plays. One heard while the player is paused plays on something else.
   private func isPlaying(_ card: Card) -> Bool {
-    guard let playing = player.playing, isSameRecording(one: playing.song, other: card.item.song) else { return false }
-    return card.heard == nil || playing.session.isPlaying
+    guard let playing = player.playing, playing.plays(card.item.song) else { return false }
+    return !card.isHeard || playing.session.isPlaying
   }
 
   /// What a card's words follow: the player once it plays their song, and until then where the song was heard. What that plays on
@@ -196,6 +196,8 @@ final class AppModel: ObservableObject {
 
   private func followShown() {
     guard case .words(let words) = pages.last, case .card(let card) = pages.dropLast().last else { return }
+    // One that came without its length is as long as the player says.
+    if card.item.song.lengthMs == nil, isPlaying(card) { words.lasts(player.playing?.session.lengthMs) }
     words.follow(following(card))
   }
 
@@ -230,7 +232,7 @@ final class AppModel: ObservableObject {
       switch named {
       case .song(let song, let place):
         finding = .nothing
-        show(itemOf(song: song), heard: place)
+        show(itemOf(song: song), isHeard: true, heard: place)
       case .none(let why, let way):
         finding = .problem(why, way)
       }
@@ -256,18 +258,22 @@ final class AppModel: ObservableObject {
   private func name(by listening: Listening) async -> Named {
     var heard = Data()
     var startedMs: Int64 = 0
+    var naming: Naming?
     do {
       for try await sound in tools.microphone.listen(seconds: secondsToHear()) {
         if heard.isEmpty { startedMs = tools.clock.nowMs - Recording.lastsMs(sound) }
         heard = sound
-        if let naming = await listening.hear(sound: sound, isOver: false) { return await named(naming, startedMs: startedMs) }
+        naming = await listening.hear(sound: sound, isOver: false)
+        if naming != nil { break }
       }
     } catch Microphone.Trouble.refused {
       return .none(.errorMicrophone, .openSettings)
     } catch {
       return .none(.errorRecognitionUnavailable, .listen)
     }
-    return await named(listening.hear(sound: heard, isOver: true), startedMs: startedMs)
+    // The microphone is closed by now, however long the rest takes.
+    if naming == nil { naming = await listening.hear(sound: heard, isOver: true) }
+    return await named(naming, startedMs: startedMs)
   }
 
   private func named(_ naming: Naming?, startedMs: Int64) async -> Named {

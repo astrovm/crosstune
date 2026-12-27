@@ -85,7 +85,7 @@ final class Player: ObservableObject {
   /// little later.
   func seek(toMs position: UInt64, in song: Song) {
     look()
-    if let playing, isSameRecording(one: playing.song, other: song) { press(.seek(toMs: position)) }
+    if let playing, playing.plays(song) { press(.seek(toMs: position)) }
   }
 
   /// Where in the song it is now.

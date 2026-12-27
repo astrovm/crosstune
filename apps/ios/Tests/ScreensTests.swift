@@ -85,4 +85,22 @@ final class ScreensTests: XCTestCase {
     shown.dismiss(animated: false)
     await until("it may go off, with no words on it") { !UIApplication.shared.isIdleTimerDisabled }
   }
+
+  func testTheScreenStaysOnFromOnePageOfWordsToTheNext() async throws {
+    let world = World(track: .tune)
+    let player = world.app.player
+    player.look()
+    let words = try XCTUnwrap(player.words)
+    await until("its words") { !words.lines.isEmpty }
+    let page = { (id: Int) in AnyView(WordsView(words: words, choices: world.app.choices, choose: { _ in }).id(id)) }
+    let screen = UIHostingController(rootView: page(1))
+    let shown = try XCTUnwrap(window().rootViewController)
+    shown.present(screen, animated: false)
+    await until("it stays on") { UIApplication.shared.isIdleTimerDisabled }
+    screen.rootView = page(2)
+    try await Task.sleep(for: .milliseconds(300))
+    XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled)
+    shown.dismiss(animated: false)
+    await until("it may go off") { !UIApplication.shared.isIdleTimerDisabled }
+  }
 }

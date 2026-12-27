@@ -5,12 +5,15 @@ import Foundation
 enum SharedLink {
   /// The most that's handed over, in bytes. A link has a few hundred.
   static let most = 4_000
+  /// The most that's read of a text, in bytes: more than a book has. An extension that takes more memory than iOS gives it is ended.
+  static let mostRead = 2_000_000
   /// The most a line that names a song has, in bytes.
   static let mostOfAName = 500
 
-  /// `text`, or only its addresses when it's too long.
+  /// `text`, or only its addresses when it's too long to hand over, and nothing when it's too long to read.
   static func inText(_ text: String) -> [String] {
     if text.utf8.count < most { return [text] }
+    guard text.utf8.count <= mostRead else { return [] }
     let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     let links = lines.flatMap(links(in:))
     // A phone that names what it hears shares the song on a line, and a search for it on the next, at the end of the text: neither

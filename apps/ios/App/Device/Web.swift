@@ -10,7 +10,11 @@ final class Web: Sendable {
     configuration.httpShouldSetCookies = false
     configuration.urlCache = nil
     configuration.timeoutIntervalForResource = patience
-    configuration.httpAdditionalHeaders = ["User-Agent": "Crosstune/\(version) (https://github.com/astrovm/crosstune)"]
+    configuration.httpAdditionalHeaders = [
+      "User-Agent": "Crosstune/\(version) (https://github.com/astrovm/crosstune)",
+      // iOS asks for pages in the phone's own language, and what they say is read in English.
+      "Accept-Language": "en",
+    ]
     session = URLSession(configuration: configuration)
   }
 

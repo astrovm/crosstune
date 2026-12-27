@@ -20,6 +20,13 @@ final class SharedLinkTests: XCTestCase {
     XCTAssertEqual(SharedLink.inText(story(most)), links)
   }
 
+  func testReadsNoMoreThanABook() {
+    let link = "https://example.com/a"
+    let book = { (length: Int) in link + String(repeating: "\n", count: length - link.utf8.count) }
+    XCTAssertEqual(SharedLink.inText(book(SharedLink.mostRead)), [link])
+    XCTAssertEqual(SharedLink.inText(book(SharedLink.mostRead + 1)), [])
+  }
+
   func testHandsOverTheLinksOnLinesOfTheirOwnInALongText() {
     let links = ["spotify:track:4uLU6hMCjMI75M1A2tKUQC", "open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC", "https://example.com/a"]
     let words = String(repeating: "a word: and/or another\nword\n\n", count: SharedLink.most / 20)

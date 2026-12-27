@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import XCTest
 
 /// The app as a person uses it, from outside. Its web, player and microphone are made up (App/Pretend), so nothing is asked of
@@ -190,12 +191,16 @@ final class CrosstuneUITests: XCTestCase {
   }
 
   func testALinkIsPasted() throws {
-    UIPasteboard.general.string = "https://www.deezer.com/track/3135556"
-    try start()
-    tap("paste")
-    // It asks as nobody's finger was on iOS's own button.
-    answer(springboard.buttons["Allow Paste"]) { element("title").exists }
-    see("title", says: "Song")
+    let link = "https://www.deezer.com/track/3135556"
+    // Some apps copy an address as only that.
+    for copied in [UTType.plainText.identifier: link, UTType.url.identifier: URL(string: link) as Any] {
+      UIPasteboard.general.setItems([[copied.key: copied.value]])
+      try start()
+      tap("paste")
+      // It asks as nobody's finger was on iOS's own button.
+      answer(springboard.buttons["Allow Paste"]) { element("title").exists }
+      see("title", says: "Song")
+    }
   }
 
   func testASearchThatFindsNothingSaysSo() throws {
@@ -291,6 +296,14 @@ final class CrosstuneUITests: XCTestCase {
     shot("player")
     tap("words")
     see("line-0")
+  }
+
+  func testATrackWithNoArtistHasOnlyItsNameAndButtons() throws {
+    try start(with: ["PRETEND_PLAYS": "nameless"])
+    see("state", says: "No lyrics found for this song.")
+    see("playing", says: "Track 01")
+    tap("play")
+    did("pause")
   }
 
   func testTheWordsOfASongAreAskedForAgain() throws {

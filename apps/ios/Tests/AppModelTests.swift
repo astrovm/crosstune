@@ -318,7 +318,7 @@ final class AppModelTests: XCTestCase {
     let card = try XCTUnwrap(world.card)
     XCTAssertTrue(card.opens)
     // As long as another takes to be found.
-    let stays = Card(item: card.item, heard: nil, opens: false, tools: world.tools)
+    let stays = Card(item: card.item, opens: false, tools: world.tools)
     world.app.pages = []
     while stays.opening == nil {
       await world.clock.pass(1_000)
@@ -446,6 +446,63 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.app.pages, [])
   }
 
+  func testASongHeardWithNoPlaceIsNotTheOneThePlayerHasPaused() async throws {
+    let unplaced = ("amp.shazam.com", #"{"matches":[{"id":"1"}],"track":{"title":"Heard","subtitle":"Singer"}}"#)
+    let world = World(track: Track(title: "Heard", artist: "Singer", album: "Record", duration: 200), answers: [unplaced] + PretendWeb.answers)
+    world.player.isPlaying = false
+    world.app.player.look()
+    world.microphone.hears = [PretendMicrophone.tone]
+    world.app.listen()
+    await until("a card") { world.card != nil }
+    let card = try XCTUnwrap(world.card)
+    XCTAssertTrue(card.isHeard)
+    XCTAssertNil(card.heard)
+    // Nobody knows where what was heard is, so its words are only there to read until the player goes on with it.
+    world.app.showWords(of: card)
+    XCTAssertEqual(world.words?.song.title, "Heard")
+    XCTAssertNil(world.words?.following)
+    world.player.isPlaying = true
+    world.app.player.look()
+    XCTAssertNotNil(world.words?.following)
+    XCTAssertEqual(world.words?.following, world.app.player.following)
+  }
+
+  func testACardWithNoLengthIsAsLongAsThePlayerSays() async throws {
+    let copy = { (length: Int, says: String) in
+      #"{"trackName":"Tune","artistName":"Singer","duration":\#(length),"syncedLyrics":"[00:10.00] \#(says)\n[00:20.00] More"}"#
+    }
+    let copies = "[\(copy(300, "The long one")),\(copy(200, "The short one"))]"
+    let world = World(answers: [("lrclib.net/api/search?track_name=Tune", copies)] + PretendWeb.answers)
+    let tune = { (duration: TimeInterval) in Track(title: "Tune", artist: "Singer", album: "Record", duration: duration) }
+    world.app.show(songNamed(title: "Tune", artist: "Singer"))
+    world.app.showWords(of: try XCTUnwrap(world.card))
+    let words = try XCTUnwrap(world.words)
+    for (seconds, says) in [(200, "The short one"), (300, "The long one")] {
+      world.player.track = tune(TimeInterval(seconds))
+      world.app.player.look()
+      XCTAssertEqual(words.song.lengthMs, UInt64(seconds) * 1000)
+      await until("those of \(seconds) seconds") { words.lines.first?.text == says && words.isFollowing }
+    }
+    // The player says it a little otherwise, and then nothing of it: the words are still its.
+    for track in [tune(302), Track(title: "Tune", artist: "Singer", album: "Record", duration: 0), .init(title: "Else", artist: "Singer", album: "", duration: 90)] {
+      world.player.track = track
+      world.app.player.look()
+      XCTAssertEqual(words.song.lengthMs, 300_000)
+      XCTAssertNotNil(words.lyrics)
+    }
+    // One that has its own keeps it.
+    var known = songNamed(title: "Tune", artist: "Singer")
+    known.lengthMs = 200_000
+    world.player.track = nil
+    world.app.player.look()
+    world.app.show(known)
+    world.app.showWords(of: try XCTUnwrap(world.card))
+    world.player.track = tune(202)
+    world.app.player.look()
+    XCTAssertNotNil(world.words?.following)
+    XCTAssertEqual(world.words?.song.lengthMs, 200_000)
+  }
+
   func testTheWordsOfAnotherRecordingAreItsOwn() async throws {
     let world = World()
     await world.find(PretendWeb.link)
@@ -481,7 +538,12 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.app.finding, .listening)
     await until("it's open") { world.microphone.hear != nil }
     await world.clock.pass(20_000)
+    // Its cover is looked for with the microphone closed.
+    world.phone.slowDown("search/track?q=Heard", byMs: 5_000)
     world.microphone.hear?(PretendMicrophone.tone)
+    await until("it's closed") { world.microphone.did == ["open", "close"] }
+    XCTAssertNil(world.card)
+    await world.clock.pass(5_000)
     await until("a card") { world.card != nil }
     XCTAssertEqual(world.app.finding, .nothing)
     let card = try XCTUnwrap(world.card)

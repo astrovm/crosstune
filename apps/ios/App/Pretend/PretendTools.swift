@@ -16,7 +16,7 @@ extension Tools {
     let clock = SystemClock()
 
     let player = PretendPlayer(
-      access: access(said["PRETEND_ACCESS"]), track: said["PRETEND_PLAYS"] == "nothing" ? nil : .tune, clock: clock)
+      access: access(said["PRETEND_ACCESS"]), track: track(said["PRETEND_PLAYS"]), clock: clock)
     player.answer = access(said["PRETEND_ANSWER"])
     player.tell = tell
 
@@ -33,6 +33,14 @@ extension Tools {
         folder: folder.appending(path: "found").path(percentEncoded: false), country: "US", version: "1.0"),
       clock: clock, music: AppleMusic(player: player), microphone: Microphone(input: microphone),
       choices: Choices(shelf: FileShelf(file: folder.appending(path: "settings.json")), reader: Reader.language()), hands: hands)
+  }
+
+  private static func track(_ said: String?) -> Track? {
+    switch said {
+    case "nothing": nil
+    case "nameless": Track(title: "Track 01", artist: "", album: "", duration: 200)
+    default: .tune
+    }
   }
 
   private static func access(_ said: String?) -> AppleMusic.Access {

@@ -11,7 +11,7 @@ extension SharedLink {
     for type in [UTType.url, .plainText] {
       for attachment in attachments where attachment.hasItemConformingToTypeIdentifier(type.identifier) {
         // A file has no song Crosstune knows.
-        guard let text = await text(of: attachment, as: type), URL(string: text)?.isFileURL != true else { continue }
+        guard let text = await text(of: attachment, as: type), text.prefix(5).lowercased() != "file:" else { continue }
         parts += inText(text)
       }
     }

@@ -38,6 +38,13 @@ final class WebPhoneTests: XCTestCase {
     XCTAssertEqual(asked.value(forHTTPHeaderField: "User-Agent"), "Crosstune/1.2 (https://github.com/astrovm/crosstune)")
   }
 
+  func testAPageIsAskedForInEnglishUnlessItsWantedInAnother() async throws {
+    MadeUpWeb.answer([page: .init(body: Data("a".utf8))])
+    _ = try await phone().send(request: request(page))
+    _ = try await phone().send(request: request(page, headers: [Header(name: "Accept-Language", value: "ja")]))
+    XCTAssertEqual(MadeUpWeb.asked.map { $0.value(forHTTPHeaderField: "Accept-Language") }, ["en", "ja"])
+  }
+
   func testABodyIsPosted() async throws {
     MadeUpWeb.answer([page: .init(body: Data("{}".utf8))])
     _ = try await phone().send(request: request(page, body: "q=ñ"))

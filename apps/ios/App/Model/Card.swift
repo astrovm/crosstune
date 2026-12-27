@@ -5,7 +5,9 @@ import Foundation
 @MainActor
 final class Card: ObservableObject {
   let item: Resolved
-  /// Where the song was when it was named by its sound.
+  /// Whether it was named by its sound.
+  let isHeard: Bool
+  /// Where the song was then, when that's known.
   let heard: Place?
   /// The one it's opened in, none until one is chosen.
   @Published private(set) var service: Service?
@@ -17,8 +19,9 @@ final class Card: ObservableObject {
   private let tools: Tools
   private var looking: Task<Void, Never>?
 
-  init(item: Resolved, heard: Place?, opens: Bool, tools: Tools) {
+  init(item: Resolved, isHeard: Bool = false, heard: Place? = nil, opens: Bool, tools: Tools) {
     self.item = item
+    self.isHeard = isHeard
     self.heard = heard
     self.opens = opens
     self.tools = tools

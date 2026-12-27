@@ -53,6 +53,13 @@ struct Playing: Equatable {
     return title.isEmpty ? nil : songNamed(title: title, artist: session.artist)
   }
 
+  /// Whether it's this song, as long as the player now says it is.
+  func plays(_ other: Song) -> Bool {
+    var now = song
+    now.lengthMs = session.lengthMs ?? now.lengthMs
+    return isSameRecording(one: now, other: other)
+  }
+
   var canSeek: Bool { session.lengthMs != nil }
 
   func positionMs(nowMs: Int64) -> Int64? {

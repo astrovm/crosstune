@@ -199,12 +199,28 @@ private struct LineView: View {
 
 /// Keeps the screen on while someone reads what's sung, without touching it.
 private struct KeepsAwake: ViewModifier {
+  /// Those that keep it on. One page can come before the one it covers is gone.
+  @MainActor private static var all: Set<UUID> = []
+
   let isOn: Bool
+  @State private var id = UUID()
+  @State private var isShown = false
 
   func body(content: Content) -> some View {
     content
-      .onAppear { UIApplication.shared.isIdleTimerDisabled = isOn }
-      .onChange(of: isOn) { UIApplication.shared.isIdleTimerDisabled = $0 }
-      .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+      .onAppear {
+        isShown = true
+        keep(isOn)
+      }
+      .onChange(of: isOn) { keep($0 && isShown) }
+      .onDisappear {
+        isShown = false
+        keep(false)
+      }
+  }
+
+  private func keep(_ isOn: Bool) {
+    if isOn { Self.all.insert(id) } else { Self.all.remove(id) }
+    UIApplication.shared.isIdleTimerDisabled = !Self.all.isEmpty
   }
 }
