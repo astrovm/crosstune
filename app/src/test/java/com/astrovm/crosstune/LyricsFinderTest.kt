@@ -3893,6 +3893,29 @@ class LyricsFinderTest {
         assertEquals("$title (Loop y Extendido)", asked.first())
     }
 
+    /** Under one of a title's names there can be the words of another recording, which go on past this one's end. */
+    @Test
+    fun wordsThatFitUnderOneNameBeatAnotherRecordingsUnderTheOther() {
+        val song = MusicMetadata("ミステリー・ガール - Mystery Girl", "I Re'in For Re'in", lengthMs = 20_000)
+        val native = "風の中で夢を見た\n君を待っている"
+        val romaji = "kimi wa boku no sora ni\nanata wo matte iru yo"
+        fun timed(title: String, words: String, last: Int) =
+            answer(title, song.artist, words, words.lines().let { (one, two) -> "[00:01.00] $one\n[00:$last.00] $two" })
+        fun found(vararg copies: Pair<String, Int>?): String? {
+            val byName = listOf(song.title, "ミステリー・ガール", "Mystery Girl").zip(copies).toMap()
+            fake.handler = { request ->
+                val title = request.url.queryParameter("track_name").orEmpty()
+                val copy = byName[title]?.let { (words, last) -> timed(title, words, last) }.orEmpty()
+                FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[$copy]" else """{"results":[]}""")
+            }
+            return words(song)
+        }
+        val others = romaji.replace("kimi", "watashi")
+        assertEquals(romaji, found(null, others to 40, romaji to 10))
+        assertEquals(romaji, found(null, romaji to 10, native to 40))
+        assertEquals(romaji, found(romaji to 10, native to 40, others to 10))
+    }
+
     @Test
     fun aTitleThatsTwoNamesIsLookedUpUnderEach() {
         fake.handler = { request ->

@@ -414,12 +414,15 @@ class MatcherEditionsTest {
             Triple("Song", "Band - Song (Part Two) [HD]", false),
             Triple("Song", "Band - Song (Part 2 of 3, HD)", false),
             Triple("Song", "Band - Song (Official Video Part 2 of 3)", false),
+            Triple("Song", "Band - Song (Official Video Part 9 of 10)", false),
+            Triple("Song", "Band - Song (Official Video Part 10 of 10)", false),
             Triple("Song", "Band - Song (Official Video, Part 2 of 3)", false),
             Triple("Song", "Band - Song (Part 1/2) [HD]", false),
             Triple("Song", "Band - Song (Part ２)", false),
             Triple("Song", "Band - Song, Pt. II", false),
             Triple("Song", "Band - Song Part 2 of 3", false),
             Triple("Song", "Band - Song Part 1/2", false),
+            Triple("Song", "BAND - SONG (VISUALIZER PART 2 OF 3)", false),
             // One with both is the whole song, and either way of naming a part is the same.
             Triple("Song", "Band - Song (Pt. 1 & 2)", true),
             Triple("Song", "Band - Song (Part 1 And 2) (Official Audio)", true),
@@ -429,10 +432,15 @@ class MatcherEditionsTest {
             Triple("Song (Part 2)", "Band - Song (Part 2)", true),
             // The word alone numbers none, and the song's own name can start with it.
             Triple("Song", "Band - Song (Part) [HD]", true),
+            Triple("Song", "Band - Song (Part:) [HD]", true),
             Triple("Part of Me", "Band - Part Of Me (Official Video)", true),
             Triple("Part-Time Lover", "Band - Part-Time Lover", true),
             Triple("Part of Me", "Band - Part Of Me (Part 2) [HD]", false),
+            // The part of something else the song is from.
+            Triple("Song", "Band - Song (From Film Part 2 Soundtrack)", true),
         )) assertEquals("$link: $video", expected, opensVideo(link, "Band", video))
+        // An artist's name can be written as a part's.
+        for (artist in listOf("Part Two Hearts", "Part Two Young Hearts", "Part One of the Band")) assertEquals(artist, true, opensVideo("Song", artist, "$artist - Song (Official Video)"))
     }
 
     /** A concert's album says it's one, and the song's own name can too, in words that name no take: "(MTV Unplugged)". */

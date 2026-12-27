@@ -244,7 +244,7 @@ class SongListenerTest {
         // Where the words are guessed to be by one hearing is where the next hears them.
         clocks.zipWithNext().forEach { (one, next) -> assertEquals(next.positionMs.toDouble(), one.positionAt(next.atMs).toDouble(), 100.0) }
         // Saying nothing of it, or not as a number, it plays as fast as the recording matched.
-        for (badSpeed in listOf("fast", "Infinity", "-Infinity")) {
+        for (badSpeed in listOf("fast", "Infinity", "-Infinity", "-1", "-2")) {
             answer("""{"matches":[{"id":"1","offset":12.5,"timeskew":"$badSpeed"}],"track":{"title":"Demo"}}""")
             assertEquals(1f, (heard() as Heard.Song).speed)
         }

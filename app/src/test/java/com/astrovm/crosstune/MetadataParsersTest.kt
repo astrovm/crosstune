@@ -1307,6 +1307,13 @@ class MetadataParsersTest {
     }
 
     @Test
+    fun anAlbumNamesTheSongsThatFit() {
+        // Each song's own two letters and the album's name are a sixteenth of what's kept of a list.
+        val album = MusicMetadata("a".repeat(2 * 1024 * 1024 - 2), "Band", ItemType.ALBUM, tracks = List(17) { MusicMetadata("S", "B") })
+        assertEquals(16, album.withItsNameOnSongs().tracks.size)
+    }
+
+    @Test
     fun withoutFileNumberStripsPaddedTrackDashOnlyWhenSpaced() {
         assertEquals("Song", MetadataParsers.withoutFileNumber("01 - Song"))
         assertEquals("Song", MetadataParsers.withoutFileNumber("01  -  Song"))

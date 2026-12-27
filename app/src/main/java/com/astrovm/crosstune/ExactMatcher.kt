@@ -2108,7 +2108,7 @@ internal class ExactMatcher(
         val pieces = mutableListOf<String>()
         var inWord = false
         for (letter in Normalizer.normalize(title, Normalizer.Form.NFKC)) {
-            val goesOn = letter in 'a'..'z' || letter in 'A'..'Z' || letter in '0'..'9'
+            val goesOn = letter in WORD_LETTERS
             when {
                 goesOn && inWord -> pieces[pieces.lastIndex] += letter.lowercase()
                 !letter.isWhitespace() -> pieces += letter.lowercase()
@@ -2143,7 +2143,7 @@ internal class ExactMatcher(
      * Part 2 Soundtrack)".
      */
     private fun isOnePart(tag: String): Boolean =
-        aroundAPart(pieces(tag))?.first?.all { it in VIDEO_TAGS || it[0] !in 'a'..'z' && it[0] !in '0'..'9' } == true
+        aroundAPart(pieces(tag))?.let { (before) -> before.all { it in VIDEO_TAGS || it[0] !in WORD_LETTERS } } ?: false
 
     /** Whether [name] ends with a part's: "Song, Pt. II", "Song Part 2 of 3". A song's own can start with the word: "Part of Me". */
     private fun endsAsOnePart(name: String): Boolean {
@@ -4607,6 +4607,9 @@ internal class ExactMatcher(
 
         /** How far from the link's own album is what's on none of its name. */
         private const val ELSEWHERE = Int.MAX_VALUE
+
+        /** What the words that name a part of a song are written with. */
+        private val WORD_LETTERS = (('a'..'z') + ('A'..'Z') + ('0'..'9')).toSet()
 
         /** What a tag that names a part of a song starts with: "(Pt. 2)", "(Part II)". */
         private val PART_LABELS = setOf("part", "pt")

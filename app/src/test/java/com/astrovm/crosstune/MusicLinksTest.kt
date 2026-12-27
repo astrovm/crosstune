@@ -331,6 +331,7 @@ class MusicLinksTest {
         assertEquals("https://www.youtube.com/watch?v=4NRXx6U8ABQ", link("www.youtube.com/watch?v=4NRXx6U8ABQ")?.url)
         assertEquals(LinkInput.ShortLink("https://spotify.link/AbCdEf"), MusicLinks.parse("spotify.link/AbCdEf"))
         assertNull(MusicLinks.parse("example.com/track/11dFghVXANMlKmJXsNCbNl"))
+        assertNull(MusicLinks.parse("g.co/kgs/AbC123"))
         assertNull(MusicLinks.parse("just some words"))
     }
 
