@@ -578,7 +578,7 @@ final class AppModelTests: XCTestCase {
     await until("a card") { world.card != nil }
     let card = try XCTUnwrap(world.card)
     let heard = try XCTUnwrap(card.heard)
-    let endMs = card.item.song.lengthMs.map(Int64.init) ?? AppModel.longestHeardMs
+    let endMs = card.item.song.lengthMs.map(Int64.init) ?? heard.positionMs + AppModel.longestHeardMs
     world.app.showWords(of: card)
     let left = endMs - heard.positionMs - (world.clock.nowMs - heard.atMs)
     await world.clock.pass(left - 1)
