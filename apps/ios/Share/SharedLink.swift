@@ -5,17 +5,27 @@ import Foundation
 enum SharedLink {
   /// The most that's handed over, in bytes. A link has a few hundred.
   static let most = 4_000
+  /// The most a line that names a song has, in bytes.
+  static let mostOfAName = 500
 
   /// `text`, or only its addresses when it's too long.
   static func inText(_ text: String) -> [String] {
     if text.utf8.count < most { return [text] }
-    return text.split(whereSeparator: \.isNewline).flatMap { line in
-      let onTheWeb = line.matches(of: #/https?://\S+/#.ignoresCase()).map { String($0.output) }
-      guard onTheWeb.isEmpty else { return onTheWeb }
-      // "spotify:track:…", or one without its "https://", is one only when it's all of its line.
-      let whole = line.trimmingCharacters(in: .whitespaces)
-      return whole.contains { ":/".contains($0) } && !whole.contains(where: \.isWhitespace) ? [whole] : []
-    }
+    let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    let links = lines.flatMap(links(in:))
+    // A phone that names what it hears shares the song on a line, and a search for it on the next, at the end of the text: neither
+    // says the song to the core alone.
+    guard let last = lines.last, links.last == last, let song = lines.dropLast().last, self.links(in: song).isEmpty,
+      song.utf8.count < mostOfAName
+    else { return links }
+    return links.dropLast() + ["\(song)\n\(last)"]
+  }
+
+  private static func links(in line: String) -> [String] {
+    let onTheWeb = line.matches(of: #/https?://\S+/#.ignoresCase()).map { String($0.output) }
+    guard onTheWeb.isEmpty else { return onTheWeb }
+    // "spotify:track:…", or one without its "https://", is one only when it's all of its line.
+    return line.contains { ":/".contains($0) } && !line.contains(where: \.isWhitespace) ? [line] : []
   }
 
   /// A text of the first of the parts that fit, each once, whole and on lines of its own: part of a link would lead elsewhere.

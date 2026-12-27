@@ -1,5 +1,7 @@
 import XCTest
 
+@testable import CrosstuneApp
+
 final class OwnFolderTests: XCTestCase {
   func testWhatIsKeptIsLeftOutOfBackups() throws {
     let place = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)

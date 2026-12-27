@@ -37,6 +37,24 @@ final class PlayerTests: XCTestCase {
     XCTAssertNil(player.playing)
   }
 
+  func testATrackWithNoArtistHasItsButtonsAndNothingLookedFor() async {
+    let world = World(track: Track(title: "Track 01", artist: "", album: "", duration: 200))
+    let player = world.app.player
+    player.look()
+    XCTAssertEqual(player.playing?.song.title, "Track 01")
+    XCTAssertNil(player.words)
+    player.press(.toggle)
+    XCTAssertEqual(player.playing?.session.isPlaying, false)
+    player.seek(toMs: 90_000, in: songNamed(title: "Track 01", artist: ""))
+    XCTAssertEqual(world.player.pressed, ["pause", "seek 90.0"])
+    await settle()
+    XCTAssertEqual(world.phone.asked, 0)
+    XCTAssertNil(player.cover)
+    world.player.track = .tune
+    player.look()
+    XCTAssertNotNil(player.words)
+  }
+
   func testHasACoverOnceThereIsOne() async {
     let world = World(track: .tune, answers: [("api.deezer.com/search", Self.covered)])
     world.app.player.look()
@@ -51,13 +69,14 @@ final class PlayerTests: XCTestCase {
 
   #if canImport(UIKit)
     /// What's on the screen is made again each time something is told, and a menu that's open with it.
-    func testTellsOnlyOfWhatChanged() {
+    func testTellsOnlyOfWhatChanged() async {
       let world = World(track: .tune)
       world.player.isPlaying = false
       let player = world.app.player
       player.look()
       var told = 0
       let listening = player.objectWillChange.sink { told += 1 }
+      await world.clock.pass(1_000)
       player.look()
       XCTAssertEqual(told, 0)
       world.player.track = nil

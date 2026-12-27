@@ -18,9 +18,17 @@ final class PlayingTests: XCTestCase {
     var single = session()
     single.album = ""
     XCTAssertNil(try playing(single).song.album)
-    var nothing = session("")
+    XCTAssertTrue(tune.isASong)
+    var nothing = session(" ")
     nothing.artist = ""
     XCTAssertNil(Playing(nothing, after: tune, nowMs: 0))
+    // One without an artist can't be looked for, but it plays, so it has its name and its buttons.
+    var nameless = session(" Track 01 ")
+    nameless.artist = ""
+    let track = try playing(nameless)
+    XCTAssertFalse(track.isASong)
+    XCTAssertEqual([track.song.title, track.song.artist, track.song.album], ["Track 01", "", "Record"])
+    XCTAssertEqual(track.song.lengthMs, 200_000)
   }
 
   func testMovesOnByTheClock() throws {
@@ -56,6 +64,35 @@ final class PlayingTests: XCTestCase {
     XCTAssertEqual(paused.place, Place(positionMs: 51_001, atMs: 1_000, speed: 1, playing: false))
     XCTAssertEqual(try playing(session(at: 51_002), after: paused, at: 1_000).place?.positionMs, 51_002)
     XCTAssertNil(try playing(session(at: nil), after: before, at: 1_000).place)
+  }
+
+  func testAPausedSongStaysWhereItIs() throws {
+    let paused = try playing(session(isPlaying: false))
+    XCTAssertEqual(try playing(session(isPlaying: false), after: paused, at: 1_000), paused)
+    let moved = try playing(session(at: 60_000, isPlaying: false), after: paused, at: 1_000)
+    XCTAssertEqual(moved.place, Place(positionMs: 60_000, atMs: 1_000, speed: 1, playing: false))
+  }
+
+  func testASongWhoseLengthIsCorrectedIsStillTheSame() throws {
+    let before = try playing(session())
+    func after(_ change: (inout Session) -> Void) throws -> Playing {
+      var session = session(at: 51_000)
+      change(&session)
+      return try playing(session, after: before, at: 1_000)
+    }
+    let corrected = try after { $0.lengthMs = 200_400 }
+    XCTAssertEqual(corrected.song, before.song)
+    XCTAssertEqual(corrected.place, before.place)
+    XCTAssertEqual(corrected.session.lengthMs, 200_400)
+    XCTAssertEqual(try after { $0.lengthMs = nil }.song, before.song)
+    // Another edition of it, or another song.
+    XCTAssertEqual(try after { $0.lengthMs = 260_000 }.song.lengthMs, 260_000)
+    XCTAssertEqual(try after { $0.album = "Hits" }.song.album, "Hits")
+    XCTAssertEqual(try after { $0.title = "Other" }.song.title, "Other")
+    // Words found without a length may not be the right ones.
+    var unknown = session()
+    unknown.lengthMs = nil
+    XCTAssertEqual(try playing(session(), after: try playing(unknown)).song.lengthMs, 200_000)
   }
 
   func testShowsAButtonPressed() throws {

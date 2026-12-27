@@ -27,6 +27,24 @@ final class SharedLinkTests: XCTestCase {
     XCTAssertEqual(SharedLink.inText("\(words) \(links[0])\t\r\n\(links[1])\nsee \(links[2])\n\(words)"), links)
   }
 
+  func testHandsOverTheSongNamedBeforeALongTextsLastLink() {
+    let search = "https://www.google.com/search?q=Song+by+Band"
+    let story = String(repeating: "word\n", count: SharedLink.most / 5)
+    XCTAssertEqual(SharedLink.inText("\(story)see https://a and\n Song by Band \n\n\(search)\n"), ["https://a", "Song by Band\n\(search)"])
+    let name = String(repeating: "é", count: SharedLink.mostOfAName / 2 - 1)
+    for (before, handed) in [
+      ("\(name)a", ["\(name)a\n\(search)"]),
+      // Longer than any song's name, or a link of its own.
+      ("\(name)é", [search]), ("https://a", ["https://a", search]),
+    ] {
+      XCTAssertEqual(SharedLink.inText("\(story)\(before)\n\(search)"), handed, before)
+    }
+    // Only at the end, on a line of its own.
+    XCTAssertEqual(SharedLink.inText("Song by Band\n\(search)\n\(story)"), [search])
+    XCTAssertEqual(SharedLink.inText("\(story)Song by Band\nat \(search)"), [search])
+    XCTAssertEqual(SharedLink.inText(search + String(repeating: "a", count: SharedLink.most)).count, 1)
+  }
+
   func testHandsOverEachPartOnce() {
     XCTAssertNil(SharedLink.together([]))
     XCTAssertNil(SharedLink.together(["", " \n"]))

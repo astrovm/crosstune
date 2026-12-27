@@ -29,7 +29,7 @@ struct PlayerBar: View {
     return parts {
       if let lengthMs = playing.session.lengthMs { slider(playing.song, lengthMs).frame(maxWidth: isFlat ? 220 : .infinity) }
       HStack(spacing: 4) {
-        name(of: playing.song)
+        name(of: playing.song).disabled(!playing.isASong)
         // The keys the Music app has for them.
         button(.lyricsPreviousSong, "backward.fill", .previous)
           .keyboardShortcut(.leftArrow)
@@ -61,7 +61,7 @@ struct PlayerBar: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityLabel("\(song.title), \(song.artist)")
+    .accessibilityLabel(song.artist.isEmpty ? song.title : "\(song.title), \(song.artist)")
     .accessibilityIdentifier("playing")
   }
 

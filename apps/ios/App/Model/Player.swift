@@ -8,7 +8,7 @@ final class Player: ObservableObject {
   static let lookEveryMs: UInt64 = 1_000
 
   @Published private(set) var playing: Playing?
-  /// The words of what plays.
+  /// The words of what plays, when it's a song.
   @Published private(set) var words: SongWords?
   /// The address of its cover, once there's one.
   @Published private(set) var cover: String?
@@ -52,6 +52,7 @@ final class Player: ObservableObject {
     covering?.cancel()
     cover = nil
     words?.close()
+    let now = now.flatMap { $0.isASong ? $0 : nil }
     words = now.map { now in
       SongWords(song: now.song, tools: tools, following: nil) { [weak self] position in self?.seek(toMs: position, in: now.song) }
     }

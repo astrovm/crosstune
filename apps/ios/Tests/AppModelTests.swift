@@ -163,6 +163,18 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.app.finding, .nothing)
   }
 
+  func testWhatIsTypedWhileALinkIsLookedForStays() async throws {
+    let world = World(settings: deezer)
+    world.app.open(try XCTUnwrap(OpenLink.address(for: "https://www.deezer.com/track/9")))
+    world.app.typed = "new words"
+    await until("it's told") { world.app.finding == .problem(.errorNotFound, nil) }
+    XCTAssertEqual(world.app.typed, "new words")
+    world.app.find("https://www.deezer.com/track/9")
+    world.app.typed = "newer words"
+    await until("it's told again") { world.app.finding == .problem(.errorNotFound, nil) }
+    XCTAssertEqual(world.app.typed, "newer words")
+  }
+
   func testALinkFromOutsideThatIsntFoundIsThereToClear() async throws {
     let world = World(settings: deezer)
     let link = "https://www.deezer.com/track/9"
@@ -348,6 +360,17 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(playing.item.song.title, "Tune")
     world.app.showWords(of: playing)
     XCTAssertEqual(world.app.pages, [])
+  }
+
+  func testATrackWithNoArtistHasNoCard() async {
+    let world = World(track: Track(title: "Track 01", artist: "", album: "", duration: 200))
+    world.app.player.look()
+    world.app.showPlaying()
+    XCTAssertEqual(world.app.pages, [])
+    world.player.track = .tune
+    world.app.player.look()
+    world.app.showPlaying()
+    XCTAssertEqual(world.card?.item.song.title, "Tune")
   }
 
   func testACardsWordsFollowThePlayerOnceItPlaysTheirSong() async throws {

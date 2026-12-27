@@ -129,7 +129,13 @@ private struct WhatPlays: View {
       WordsView(words: words, choices: app.choices, choose: app.choose).id(ObjectIdentifier(words))
     } else {
       switch player.access {
-      case .allowed: StateView(icon: "music.note", says: Phrase.askFollowGets.text)
+      case .allowed:
+        if player.playing == nil {
+          StateView(icon: "music.note", says: Phrase.askFollowGets.text)
+        } else {
+          // What plays names no song.
+          StateView(icon: "text.magnifyingglass", says: Phrase.lyricsNone.text)
+        }
       case .notAsked:
         StateView(icon: "music.note", title: Phrase.followHelpTitle.text, says: Phrase.playerFollowAllow.text) {
           Button(Phrase.followTurnOn.text) { Task { await player.turnOn() } }
