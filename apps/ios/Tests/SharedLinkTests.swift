@@ -12,12 +12,23 @@ final class SharedLinkTests: XCTestCase {
   }
 
   func testHandsOverOnlyTheLinksOfALongText() {
-    // What a quote or a sentence leaves on one is for the core to cut.
-    let links = ["https://example.com/a),", "HTTP://b", "https://例え.jp/曲\">"]
-    let story = { (length: Int) in "see (\(links[0]) then\n\(links[1])\t\(links[2]) " + String(repeating: "x", count: length) }
+    // What a sentence leaves on one is for the core to cut.
+    let links = ["https://example.com/a),", "HTTP://b", "https://例え.jp/曲"]
+    let story = { (length: Int) in "see (\(links[0]) then\n\(links[1])\t\(links[2])\"> " + String(repeating: "x", count: length) }
     let most = SharedLink.most - story(0).utf8.count
     XCTAssertEqual(SharedLink.inText(story(most - 1)), [story(most - 1)])
     XCTAssertEqual(SharedLink.inText(story(most)), links)
+  }
+
+  /// Were it handed over with all that follows it, it would be too long, and the next link would open.
+  func testALinkEndsWhereTheCoreEndsIt() {
+    let story = String(repeating: "x", count: SharedLink.most)
+    for around in [("<", ">"), ("\"", "\""), ("「", "」"), ("『", "』"), ("（", "）"), ("【", "】")] {
+      for (before, after) in [around, (around.1, around.0)] {
+        let shared = "\(before)https://a/1\(after)\(story)\nhttps://a/2"
+        XCTAssertEqual(SharedLink.together(SharedLink.inText(shared)), "https://a/1\nhttps://a/2", after)
+      }
+    }
   }
 
   func testReadsNoMoreThanABook() {

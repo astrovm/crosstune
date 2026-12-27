@@ -48,7 +48,7 @@ final class SongWords: ObservableObject {
   private let core: Crosstune
   private let clock: any AppClock
   private let choices: Choices
-  private let seek: (UInt64) -> Void
+  private let seek: (UInt64, Song) -> Void
   private var sheet: Sheet?
   /// The language they're translated into.
   private var into: String
@@ -60,8 +60,8 @@ final class SongWords: ObservableObject {
   private var translating: Task<Void, Never>?
   private var waiting: Task<Void, Never>?
 
-  /// `seek` plays the song from another place in it, for one that can be moved from here.
-  init(song: Song, tools: Tools, following: Following?, seek: @escaping (UInt64) -> Void) {
+  /// `seek` plays the song, as it's known by then, from another place in it, for one that can be moved from here.
+  init(song: Song, tools: Tools, following: Following?, seek: @escaping (UInt64, Song) -> Void) {
     self.song = song
     self.following = following
     self.seek = seek
@@ -168,7 +168,7 @@ final class SongWords: ObservableObject {
 
   /// Plays the song from a line, if it's known when it's sung.
   func play(from line: Line) {
-    if canPlay(from: line) { seek(UInt64(line.ms)) }
+    if canPlay(from: line) { seek(UInt64(line.ms), song) }
   }
 
   func canPlay(from line: Line) -> Bool {

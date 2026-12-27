@@ -111,13 +111,6 @@ struct Home: View {
   }
 }
 
-/// Leaves the buttons at the top while the field is used. Where iOS hides them, an iPad has no other way back to them.
-private struct ToolsStay: ViewModifier {
-  func body(content: Content) -> some View {
-    if #available(iOS 17.1, *) { content.searchPresentationToolbarBehavior(.avoidHidingContent) } else { content }
-  }
-}
-
 /// The words of what plays, or how to have them. It's apart from the rest, which isn't made again each time the player is
 /// looked at: a menu that's open would lose a touch.
 private struct WhatPlays: View {

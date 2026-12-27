@@ -5,7 +5,7 @@
   python3 scripts/ios/coverage.py lines.json [another.json ...]
 
 A line that ran in any of the files given counts. ONLY_IOS names the files that only call iOS for what no test can do or
-see: the microphone, the Music app, other apps and the clipboard. NO_LINES names those with nothing to run, as types alone.
+see: the microphone, the Music app, other apps, the clipboard and an iOS older than the simulators'. NO_LINES names those with nothing to run, as types alone.
 Any other file of the app has to be in the reports.
 """
 
@@ -20,7 +20,8 @@ OURS = ("App/", "Share/", "Shared/")
 # What stands in for iOS in tests.
 NOT_THE_APP = "App/Pretend/"
 ONLY_IOS = {
-    "App/Device/DeviceMicrophone.swift", "App/Device/SystemHands.swift", "App/Device/SystemMusicPlayer.swift", "Share/SystemHandover.swift",
+    "App/Device/DeviceMicrophone.swift", "App/Device/SystemHands.swift", "App/Device/SystemMusicPlayer.swift", "App/Device/ToolsStay.swift",
+    "Share/SystemHandover.swift",
 }
 NO_LINES: set[str] = set()
 # What a view starts with. The compiler counts it in a function of its own that nothing calls, so it's always 0.

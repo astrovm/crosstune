@@ -13,7 +13,7 @@ final class SongWordsTests: XCTestCase {
     let following = positionMs.map {
       SongWords.Following(place: Place(positionMs: $0, atMs: world.clock.nowMs, speed: 1, playing: playing), canSeek: true)
     }
-    return SongWords(song: song, tools: world.tools, following: following) { _ in }
+    return SongWords(song: song, tools: world.tools, following: following) { _, _ in }
   }
 
   private func found(_ words: SongWords) async {
@@ -158,7 +158,7 @@ final class SongWordsTests: XCTestCase {
     let world = World(answers: [("lrclib.net/api/search", Self.english)])
     world.phone.reads("en")
     world.tools.choices.change { $0.showsTranslation = true }
-    let words = SongWords(song: songNamed(title: "Tune", artist: "Singer"), tools: world.tools, following: nil) { _ in }
+    let words = SongWords(song: songNamed(title: "Tune", artist: "Singer"), tools: world.tools, following: nil) { _, _ in }
     await until("its words") { !words.lines.isEmpty }
     XCTAssertNil(words.latin)
     await until("it's over") { words.layer != .none && words.layer != .asking }

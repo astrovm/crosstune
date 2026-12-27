@@ -10,8 +10,8 @@ extension SharedLink {
     // Addresses first, as the text beside one can have others.
     for type in [UTType.url, .plainText] {
       for attachment in attachments where attachment.hasItemConformingToTypeIdentifier(type.identifier) {
-        // A file has no song Crosstune knows.
-        guard let text = await text(of: attachment, as: type), text.prefix(5).lowercased() != "file:" else { continue }
+        // A file has no song Crosstune knows. Its address has a "/", as words that start with "File:" don't.
+        guard let text = await text(of: attachment, as: type), text.prefix(6).lowercased() != "file:/" else { continue }
         parts += inText(text)
       }
     }

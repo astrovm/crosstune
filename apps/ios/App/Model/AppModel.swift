@@ -177,8 +177,7 @@ final class AppModel: ObservableObject {
     // To read them is to stay here.
     card.stay()
     if isPlaying(card) { return showNothing() }
-    let song = card.item.song
-    let words = SongWords(song: song, tools: tools, following: following(card)) { [weak player] in player?.seek(toMs: $0, in: song) }
+    let words = SongWords(song: card.item.song, tools: tools, following: following(card)) { [weak player] in player?.seek(toMs: $0, in: $1) }
     pages.append(.words(words))
   }
 

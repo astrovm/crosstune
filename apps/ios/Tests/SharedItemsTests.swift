@@ -55,6 +55,9 @@ final class SharedItemsTests: XCTestCase {
       item([NSItemProvider(object: file), provider("FILE:///tmp/a.txt" as NSString, .url), provider(link as NSString, .plainText)])
     ])
     XCTAssertEqual(shared, link)
+    // Words that only start like one are no file.
+    let notes = await SharedLink.inItems([item([provider("File: concert notes\n\(link)" as NSString, .plainText)])])
+    XCTAssertEqual(notes, "File: concert notes\n\(link)")
   }
 
   func testReadsTheTextAroundTheAttachments() async {

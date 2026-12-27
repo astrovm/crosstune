@@ -5,8 +5,8 @@ import Foundation
 enum SharedLink {
   /// The most that's handed over, in bytes. A link has a few hundred.
   static let most = 4_000
-  /// The most that's read of a text, in bytes: more than a book has. An extension that takes more memory than iOS gives it is ended.
-  static let mostRead = 2_000_000
+  /// The most that's read of a text, in bytes: as many as a book has. An extension that takes more memory than iOS gives it is ended.
+  static let mostRead = 500_000
   /// The most a line that names a song has, in bytes.
   static let mostOfAName = 500
 
@@ -25,7 +25,8 @@ enum SharedLink {
   }
 
   private static func links(in line: String) -> [String] {
-    let onTheWeb = line.matches(of: #/https?://\S+/#.ignoresCase()).map { String($0.output) }
+    // Up to what the core ends one at, so what follows it doesn't make it too long to hand over.
+    let onTheWeb = line.matches(of: #/https?://[^\s"<>「」『』（）【】]+/#.ignoresCase()).map { String($0.output) }
     guard onTheWeb.isEmpty else { return onTheWeb }
     // "spotify:track:…", or one without its "https://", is one only when it's all of its line.
     return line.contains { ":/".contains($0) } && !line.contains(where: \.isWhitespace) ? [line] : []

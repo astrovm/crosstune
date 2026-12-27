@@ -54,7 +54,7 @@ final class Player: ObservableObject {
     words?.close()
     let now = now.flatMap { $0.isASong ? $0 : nil }
     words = now.map { now in
-      SongWords(song: now.song, tools: tools, following: nil) { [weak self] position in self?.seek(toMs: position, in: now.song) }
+      SongWords(song: now.song, tools: tools, following: nil) { [weak self] in self?.seek(toMs: $0, in: $1) }
     }
     guard let song = now?.song else { return }
     covering = Task {

@@ -503,6 +503,26 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.words?.song.lengthMs, 200_000)
   }
 
+  func testALineOfOneRecordingMovesNoOther() async throws {
+    let copies = #"[{"trackName":"Tune","artistName":"Singer","duration":200,"syncedLyrics":"[00:10.00] One\n[00:20.00] More"}]"#
+    let world = World(answers: [("lrclib.net/api/search?track_name=Tune", copies)] + PretendWeb.answers)
+    let tune = { (duration: TimeInterval) in Track(title: "Tune", artist: "Singer", album: "Record", duration: duration) }
+    world.player.track = tune(200)
+    world.app.show(songNamed(title: "Tune", artist: "Singer"))
+    world.app.showWords(of: try XCTUnwrap(world.card))
+    let words = try XCTUnwrap(world.words)
+    world.app.player.look()
+    await until("the words") { words.lines.count == 2 && words.isFollowing }
+    // The player went to the other since it was last looked at.
+    world.player.track = tune(300)
+    words.play(from: words.lines[0])
+    XCTAssertEqual(world.player.pressed, [])
+    world.player.track = tune(200)
+    world.app.player.look()
+    words.play(from: words.lines[0])
+    XCTAssertEqual(world.player.pressed, ["seek 10.0"])
+  }
+
   func testTheWordsOfAnotherRecordingAreItsOwn() async throws {
     let world = World()
     await world.find(PretendWeb.link)
