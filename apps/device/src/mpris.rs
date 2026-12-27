@@ -1454,6 +1454,18 @@ pub mod tests {
             assert_eq!((one.position_ms, one.speed), place);
             assert_eq!(one.url.as_deref(), PAGE);
         }
+        // One that's moved by its track alone has as many buttons, and its place is the other's.
+        let mut theirs = at(PAGE, true, false, None);
+        let song = track([
+            ("xesam:title", "Home".into()),
+            ("xesam:artist", "Artist".into()),
+            ("mpris:trackid", "/track/1".into()),
+            ("kde:pid", 7.into()),
+        ]);
+        theirs.player = with(theirs.player, [("Metadata", song)]);
+        let one = one_of(at(None, false, true, Some(1.5)), theirs);
+        assert_eq!(one.id, "org.mpris.MediaPlayer2.plasma-browser-integration");
+        assert_eq!((one.position_ms, one.speed), (Some(12_345), Some(1.5)));
     }
 
     #[test]
