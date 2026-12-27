@@ -49,7 +49,7 @@ use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use store::ArtistTie;
 use tidy::cleaned;
-use timed::{lines_of, rushed};
+use timed::{end_in, lines_of, rushed};
 
 pub use follow::{
     Clock, Playing, Point, adjusted, changes, fingerprint, line_at, next_after, time_of, with_point, without_slips, words_sung_by,
@@ -178,13 +178,11 @@ impl Found {
     }
 
     /// Whether they're timed for a recording as long as this, or there's no telling they aren't. Where their own length isn't known, as
-    /// YouTube Music's never is, a last line past the recording's end says they're another's, as a whole song's are for the half minute
+    /// YouTube Music's never is, words sung past the recording's end say they're another's, as a whole song's are for the half minute
     /// of it a site plays.
     #[must_use]
     pub fn is_timed_for(&self, length_ms: Option<u64>) -> bool {
-        let last = self.lines.iter().rfind(|line| line.is_timed() && !line.is_blank()).map_or(0, |line| line.ms);
-        let ends_by = |length: u64| i64::try_from(length.saturating_add(SAME_LENGTH_MS)).unwrap_or(i64::MAX);
-        is_same_length(self.length_ms, length_ms) && length_ms.is_none_or(|length| last <= ends_by(length))
+        is_same_length(self.length_ms, length_ms) && end_in(&self.lines, length_ms)
     }
 
     /// Whether they're the words of the song a cover covers, it having none of its own.
@@ -505,7 +503,7 @@ impl Finder {
 }
 
 /// `found` as it would be shown now. A sheet kept when a mark such as "[Instrumental]" was still taken for words, and that mark is all
-/// it holds, is an instrumental: looking it up again can't say more, and a blank sheet would show nothing. Nor are only credits words.
+/// it holds, is an instrumental: looking it up again can't say more, and a blank sheet would show nothing. One with only credits has none.
 fn as_kept(found: &Found, song: &Song) -> Lyrics {
     let clean = cleaned(found, song, &[]).written_for_japan();
     let is_empty = clean.words.chars().all(is_blank) && clean.lines.iter().all(Line::is_blank);

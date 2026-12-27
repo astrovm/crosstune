@@ -491,7 +491,9 @@ fn unsettled(
 ) -> Unsettled {
     let judge = Judge { asked, names: &names };
     let ambiguous = asked.indistinguishable(&songs);
-    let needs_a_name = videos.iter().any(|video| judge.is_a_video_of_the_song(video) && judge.is_a_different_recording(video));
+    // A video of another take or part of the song says how it's named here, so a song named nothing like it isn't the one.
+    let is_another = |video: &Row| judge.is_a_different_recording(video) || judge.has_an_unexpected_part(video.titles());
+    let needs_a_name = videos.iter().any(|video| judge.is_a_video_of_the_song(video) && is_another(video));
     let could_be = |row: &&Row| {
         !names.is_rejected(row)
             && asked.fits_a_release(row)

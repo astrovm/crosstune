@@ -182,6 +182,26 @@ fn a_soundtracks_song_is_read_only_from_a_labels_own_title() {
 }
 
 #[test]
+fn a_soundtracks_words_are_for_a_recording_as_long_as_its_own() {
+    let looked = |seconds: u64, length_ms: Option<u64>| {
+        let timed = "[00:01.00]First\n[03:20.00]<03:20.00>Very <03:24.00>last";
+        let words = json!([{"trackName": "Kite", "artistName": "Lake Choir", "duration": seconds, "syncedLyrics": timed}]);
+        let web = web_with([
+            ("itunes search Kite", results(&[in_store(3, "Kite", "Lake Choir")])),
+            ("lrclib track_name=Kite& artist_name=Lake%20Choir", words),
+        ]);
+        let song = Song { length_ms, ..Song::new("Kite Song With Telugu Lyrics | Film | One, Two | Label", "Label") };
+        web.run(finder(&web).verified_credit(&song, &Look::default())).is_some()
+    };
+    // The soundtrack's lasts 200 s, and the words are sung until the 204th.
+    assert!(looked(203, None));
+    assert!(!looked(204, None));
+    // Of the one playing, they're not sung past its end.
+    assert!(looked(203, Some(201_000)));
+    assert!(!looked(203, Some(200_000)));
+}
+
+#[test]
 fn a_master_is_known_by_its_title_in_two_stores() {
     const US: &str = "Kite (1984 Master)";
     const JAPAN: &str = "たこ (1984 Master)";

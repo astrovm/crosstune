@@ -318,8 +318,7 @@ internal class SearchAndRecent(
             effectChannel.trySend(Effect.Open(incoming, service.packageName, finishAfterOpen = true))
             return
         }
-        if (input is LinkInput.Link) uiState = uiState.copy(linkText = input.link.url)
-        if (input is LinkInput.RecognizedSong) uiState = uiState.copy(linkText = input.text)
+        uiState = uiState.copy(linkText = input.text)
         resolve(input, openWhenReady = !show && !here, destination, here = here, keepsWords = keepsWords)
     }
 
@@ -354,13 +353,7 @@ internal class SearchAndRecent(
     fun pasteLink(text: String?) {
         if (text.isNullOrBlank()) return showError(AppError.CLIPBOARD_EMPTY)
         val input = MusicLinks.parse(text)
-        val shown = when (input) {
-            is LinkInput.RecognizedSong -> input.text
-            is LinkInput.Link -> input.link.url
-            is LinkInput.ShortLink -> input.url
-            else -> MusicLinks.extractFirstUrl(text) ?: text.trim()
-        }
-        uiState = uiState.copy(linkText = shown, error = null)
+        uiState = uiState.copy(linkText = input?.text ?: MusicLinks.extractFirstUrl(text) ?: text.trim(), error = null)
         if (input == null) return resolveTypedInput()
         // What the text is about is looked up, not what the box shows: a song's name alone, or the first of many links.
         uiState = uiState.copy(handlingIncomingLink = false, handingOff = false)

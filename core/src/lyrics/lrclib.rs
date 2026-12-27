@@ -2,6 +2,7 @@
 
 use super::copies::{Copy, names_take};
 use super::look::{Look, Marks};
+use super::timed::end_in;
 use super::{Finder, Found, LRCLIB, Lyrics, SAME_LENGTH_MS, Timing, is_same_length};
 use crate::Song;
 use crate::names::{artists, lead_artist};
@@ -30,11 +31,16 @@ fn no_one_sings(copies: &[Copy], song: &Song) -> bool {
     is_enough && marked.len() * 2 > copies.len()
 }
 
-/// The song's copies: those of exactly its names, or else those near enough. Under the lead artist alone even a close match must name
-/// the same take.
+/// Whether a copy has any words, or says the song has none: one someone sent with only a note, "(x2)", doesn't.
+fn says_something(copy: &Copy) -> bool {
+    copy.words().is_some() || !copy.lines().is_empty() || copy.is_instrumental()
+}
+
+/// The song's copies: those of exactly its names that say something, or else those near enough. Under the lead artist alone even a
+/// close match must name the same take.
 fn named<'c>(copies: &'c [Copy], song: &Song, is_lead: bool) -> Vec<&'c Copy> {
     let copies: Vec<&Copy> = copies.iter().filter(|copy| !is_lead || copy.is_same_take(song)).collect();
-    let exact: Vec<&Copy> = copies.iter().copied().filter(|copy| copy.is_exact(song)).collect();
+    let exact: Vec<&Copy> = copies.iter().copied().filter(|copy| copy.is_exact(song) && says_something(copy)).collect();
     if exact.is_empty() { copies.into_iter().filter(|copy| copy.belongs_to(song)).collect() } else { exact }
 }
 
@@ -47,10 +53,7 @@ fn are_takes(copies: &[&Copy]) -> bool {
 /// Whether a copy is timed for a recording as long as this: words timed past its end are another's, whether LRCLIB says how long that
 /// one is or not.
 fn can_follow(copy: &Copy, length_ms: Option<u64>) -> bool {
-    // The last line is sung: a pause no line follows isn't kept.
-    let last = copy.lines().last().and_then(|line| u64::try_from(line.ms).ok());
-    let ends_in_time = last.zip(length_ms).is_none_or(|(last, length)| last <= length.saturating_add(SAME_LENGTH_MS));
-    ends_in_time && is_same_length(copy.length_ms(), length_ms)
+    is_same_length(copy.length_ms(), length_ms) && end_in(copy.lines(), length_ms)
 }
 
 /// The words of the first timed of a song's copies that can follow it, or of the first with any, or that it's an instrumental; the
@@ -234,6 +237,27 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_that_says_nothing_gives_way_to_one_near_enough() {
+        let song = Song::new("Song", "Band");
+        let near = json!({"trackName": "Song (Remastered)", "artistName": "Band", "syncedLyrics": "[00:01.00]Sung"});
+        let taken = |exact: Value| {
+            let copies: Vec<Copy> = [&exact, &near].into_iter().filter_map(Copy::of).collect();
+            words_in(named(&copies, &song, false), None)
+        };
+        let exact = |plain: &str, timed: &str, instrumental: bool| json!({"trackName": "Song", "artistName": "Band", "plainLyrics": plain, "syncedLyrics": timed, "instrumental": instrumental});
+        for (plain, timed, instrumental, wanted) in [
+            ("(x2)", "", false, "Sung"),
+            ("", "[00:01.00](x2)", false, "Sung"),
+            ("Own", "", false, "Own"),
+            ("", "[00:01.00]Own", false, "Own"),
+        ] {
+            let Some(Lyrics::Found(found)) = taken(exact(plain, timed, instrumental)) else { panic!("{plain} {timed} has words") };
+            assert_eq!(found.words, wanted);
+        }
+        assert_eq!(taken(exact("", "", true)), Some(Lyrics::Instrumental));
+    }
+
+    #[test]
     fn words_are_timed_for_a_recording_as_long_as_the_song() {
         const LONG: Option<u64> = Some(200_000);
         let shown = |copies: &[(Value, &str)], length| {
@@ -251,6 +275,9 @@ mod tests {
             (vec![(json!(200), late), (json!(201), "[03:20.00]In time")], "In time"),
             // What's timed with nothing sung ends no song.
             (vec![(Value::Null, blank), (Value::Null, in_time)], "Early"),
+            // Nor does a note on how it's sung, but the last word of a line timed word by word does.
+            (vec![(Value::Null, "[00:01.00]Early\n[03:10.00]Last\n[03:35.00](x2)"), (Value::Null, "[00:01.00]Other")], "(x2)"),
+            (vec![(Value::Null, "[03:10.00]<03:10.00>Too <03:35.00>late"), (Value::Null, in_time)], "In time"),
             // With none that can, the first timed stays: its words are the song's.
             (vec![(Value::Null, late), (json!(260), in_time)], "Late"),
             (vec![(json!(200), ""), (Value::Null, late)], "Late"),

@@ -100,6 +100,18 @@ fn a_recording_the_store_has_no_id_for_isnt_found() {
 }
 
 #[test]
+fn an_artist_in_another_script_is_the_one_playing_unless_the_song_is_as_long_as_another() {
+    let in_store = |length_ms: Option<u64>, said: Value| {
+        let web = web_with([("search Kite%20Lake%20Choir", results(&[but(song("Kite", "湖の合唱団", 1), "trackTimeMillis", said)]))]);
+        web.run(finder(&web).in_store(&Song { length_ms, ..Song::new("Kite", "Lake Choir") }, None)).map(|recording| recording.names.artist)
+    };
+    for (length_ms, is_theirs) in [(Some(203_000), true), (Some(203_001), false), (Some(260_000), false), (None, true)] {
+        assert_eq!(in_store(length_ms, json!(200_000)).as_deref(), is_theirs.then_some("湖の合唱団"), "{length_ms:?}");
+    }
+    assert!(in_store(Some(200_000), Value::Null).is_some());
+}
+
+#[test]
 fn another_title_is_the_songs_only_when_its_own_store_has_it_so() {
     let playing = Song { length_ms: Some(200_000), ..Song::new("체포하겠어", "사운드베리 시어터") };
     let here = results(&[song("You're Under Arrest", "Soundberry Theater", 1)]);

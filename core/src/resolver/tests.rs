@@ -77,6 +77,21 @@ fn an_album_says_its_artist_its_songs_and_whether_it_is_the_clean_one() {
     assert_eq!(explicit(100, Some(true)), Ok(Some(true)));
 }
 
+/// Picked from its album, "Song" on "Hits (Live)" isn't the studio's, though the page says so only once.
+#[test]
+fn an_albums_songs_are_on_it() {
+    let track = |title: &str, album: Option<&str>| Song { album: album.map(str::to_string), ..Song::new(title, "Band") };
+    let list = [track("One", None), track("Two", Some(" ")), track("Three", Some("Hits"))];
+    let album = with_its_album(Song { tracks: list.to_vec(), ..Song::of(ItemType::Album, "Hits (Live)", "Band") });
+    let albums: Vec<Option<&str>> = album.tracks.iter().map(|song| song.album.as_deref()).collect();
+    assert_eq!(albums, [Some("Hits (Live)"), Some("Hits (Live)"), Some("Hits")]);
+
+    let page = embed(&json!({"name": "Hits (Live)", "trackList": [{"title": "Song", "subtitle": "Band"}]}));
+    let on = |link: &str| read(link, page.clone()).0.map(|list| list.tracks);
+    assert_eq!(on(ALBUM), Ok(vec![track("Song", Some("Hits (Live)"))]));
+    assert_eq!(on(PLAYLIST), Ok(vec![track("Song", None)]));
+}
+
 #[test]
 fn an_embed_page_that_names_nothing_is_no_item() {
     let nothing = embed(&json!({"name": " "}));

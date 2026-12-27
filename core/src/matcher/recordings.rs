@@ -381,6 +381,7 @@ pub(super) fn on_its_live_album(song: &Song, found: &Song) -> Option<Song> {
 /// one is live, it's asked for by its own name for the album, and is one of those, as another concert's may be as long. One the
 /// link's album allows comes first, when it may be the same recording by its length, or is on that album.
 pub(super) fn as_the_store_has_it<F>(song: &Song, mut found: Vec<F>, read: impl Fn(&F) -> Song) -> (Cow<'_, Song>, Vec<F>) {
+    found = its_take_first(song, found, |found| read(found).album);
     let Some(wanted) = link_length(song) else { return (Cow::Borrowed(song), found) };
     let is_the_links = |found: &Song| {
         is_named(song, found)
@@ -396,7 +397,22 @@ pub(super) fn as_the_store_has_it<F>(song: &Song, mut found: Vec<F>, read: impl 
 
 /// Whether two songs' albums go by one name but for their notes.
 fn is_on_an_album_named_so(song: &Song, found: &Song) -> bool {
-    song.album.as_deref().zip(found.album.as_deref()).is_some_and(|(own, album)| is_same_album(&bare_title(own), &bare_title(album)))
+    let bare = |song: &Song| song.album.as_deref().map(bare_title);
+    bare(song).zip(bare(found)).is_some_and(|(own, album)| is_same_album(&own, &album))
+}
+
+/// Which of what a store found is on the link's own album, by its name, when the link is to a take, as a concert's. Another
+/// concert's song goes by the same name and can last about as long, so only its album tells the two apart.
+pub(super) fn its_own_take<'s, F>(song: &'s Song, album: impl Fn(&F) -> Option<String> + 's) -> impl Fn(&F) -> bool + 's {
+    let is_a_take = song.album.is_some() && (says_a_take(&song.title) || !takes_by_its_album(song).is_empty());
+    move |found| is_a_take && is_on_an_album_named_so(song, &Song { album: album(found), ..Song::default() })
+}
+
+/// What a store found with those first, each in the order found.
+pub(super) fn its_take_first<'s, F>(song: &'s Song, found: Vec<F>, album: impl Fn(&F) -> Option<String> + 's) -> Vec<F> {
+    let (mut own, others): (Vec<F>, Vec<F>) = found.into_iter().partition(its_own_take(song, album));
+    own.extend(others);
+    own
 }
 
 /// Whether an album's tags, but for its edition, are all the `other`'s too: not "Hits (Studio Version)" for "Hits (Live)", nor
@@ -604,6 +620,23 @@ mod tests {
         assert!(adds("Song (Live) (feat. Little Mix)", "Song (Live) (Club Mix)"));
         assert!(!adds("Song (Live) (Club Mix)", "Song (Live) (Club Mix)"));
         assert!(!adds("Song", "Song (Club Mix)"));
+    }
+
+    #[test]
+    fn what_is_on_a_takes_own_album_comes_first() {
+        let first = |title: &str, album: Option<&str>| {
+            let link = Song { album: album.map(str::to_string), ..Song::new(title, "Band") };
+            let found =
+                vec![None, Some("Best"), Some("Hits"), Some("Live at Home"), Some("Hits (Live)"), Some("LIVE AT HOME (Remastered)")];
+            its_take_first(&link, found, |album| album.map(str::to_string)).into_iter().flatten().collect::<Vec<_>>()
+        };
+        let as_found = ["Best", "Hits", "Live at Home", "Hits (Live)", "LIVE AT HOME (Remastered)"];
+        assert_eq!(first("Song", Some("Live at Home")), ["Live at Home", "LIVE AT HOME (Remastered)", "Best", "Hits", "Hits (Live)"]);
+        assert_eq!(first("Song", Some("Hits (Live)")), ["Hits", "Hits (Live)", "Best", "Live at Home", "LIVE AT HOME (Remastered)"]);
+        assert_eq!(first("Song (Live)", Some("Hits")), ["Hits", "Hits (Live)", "Best", "Live at Home", "LIVE AT HOME (Remastered)"]);
+        for (title, album) in [("Song", Some("Hits")), ("Song", None), ("Song (Live)", None), ("Song (Live)", Some("Live at Work"))] {
+            assert_eq!(first(title, album), as_found, "{title} on {album:?}");
+        }
     }
 
     #[test]

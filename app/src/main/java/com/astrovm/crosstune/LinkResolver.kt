@@ -89,7 +89,17 @@ internal class LinkResolver(
         return Resolution.Resolved(MusicLink(null, ItemType.TRACK, recognized.url, recognized.url), metadata)
     }
 
-    private suspend fun resolveLink(link: MusicLink): Resolution = guarded(link) {
+    private suspend fun resolveLink(link: MusicLink): Resolution {
+        val resolution = lookUp(link)
+        if (resolution !is Resolution.Resolved || link.type != ItemType.ALBUM) return resolution
+        return resolution.copy(metadata = withItsAlbum(resolution.metadata))
+    }
+
+    /** An [album] with its name on each song its service says none of: picked from it, "Song" on "Hits (Live)" isn't the studio's. */
+    private fun withItsAlbum(album: MusicMetadata): MusicMetadata =
+        album.copy(tracks = album.tracks.map { if (it.album.isNullOrBlank()) it.copy(album = album.title) else it })
+
+    private suspend fun lookUp(link: MusicLink): Resolution = guarded(link) {
         if (link.isYouTubeMusicBrowse()) {
             return@guarded youTubeMusicPage(link)?.let { Resolution.Resolved(link, it) } ?: Resolution.Failed(AppError.METADATA_UNAVAILABLE, link)
         }

@@ -10,7 +10,7 @@ use super::recording::is_local_file;
 use super::scripts::{has_japanese, has_latin, romanized_script};
 use super::store::ArtistTie;
 use super::timed::lines_of;
-use super::{Finder, Found, Lyrics, Timing, distinct_by};
+use super::{Finder, Found, Lyrics, Timing, distinct_by, is_same_length};
 use crate::Song;
 use crate::json::Json;
 use crate::labels;
@@ -242,8 +242,10 @@ impl Finder {
             }
         };
         let Some(Ok(Some(track))) = self.in_time(verified).await else { return self.lyric_in_title(song).await };
-        let is_it =
-            |found: &Found| found.length_ms.is_some() && found.is_timed_for(Some(track.length_ms)) && found.is_timed_for(song.length_ms);
+        // Where its last line is sung is held against the recording playing alone, which can be the longer one.
+        let is_it = |found: &Found| {
+            found.length_ms.is_some() && is_same_length(found.length_ms, Some(track.length_ms)) && found.is_timed_for(song.length_ms)
+        };
         let mut best: Option<Found> = None;
         for credit in &track.songs {
             let Some(found) = self.verified_words(credit, is_it).await else { continue };

@@ -140,6 +140,7 @@ impl Resolver {
 
     async fn link(&self, link: &Link) -> Result<Resolved, Unresolved> {
         let song = self.read(link).await.map_err(|failure| Unresolved { failure, link: Some(link.clone()) })?;
+        let song = if link.item == ItemType::Album { with_its_album(song) } else { song };
         Ok(Resolved { link: Some(link.clone()), url: link.url.clone(), song })
     }
 
@@ -244,6 +245,14 @@ impl Resolver {
         song.track_count = song.track_count.filter(|count| *count > listed);
         song
     }
+}
+
+/// An album with its name on each song its service says none of: picked from it, "Song" on "Hits (Live)" isn't the studio's.
+fn with_its_album(mut album: Song) -> Song {
+    for song in album.tracks.iter_mut().filter(|song| song.album.as_ref().is_none_or(|name| name.chars().all(is_blank))) {
+        song.album = Some(album.title.clone());
+    }
+    album
 }
 
 fn by_name(url: String, song: Song) -> Resolved {

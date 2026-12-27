@@ -605,16 +605,25 @@ fn kept_words_that_are_no_songs_are_looked_for_again() {
         finder.keep(&song(), &Lyrics::Found(Found { words, ..Found::default() }));
         assert_eq!(finder.is_kept(&song()), is_kept);
     }
-    // One of NetEase's that's only credits would be a blank sheet, so there are no words.
-    let credits = Found { words: "作词 : Someone".to_string(), source: Some("netease".to_string()), ..Found::default() };
+    // One of NetEase's can be only credits. Another place's that reads the same is words, as it adds none.
+    let of_netease = |words: &str| Found { words: words.to_string(), ..Found::from("netease") };
+    for (kept, is_kept) in [
+        (of_netease("作词 : Someone"), false),
+        (of_netease("作词 : Someone\nSung"), true),
+        (of_netease("[Instrumental]"), true),
+        (Found { source: Some(LRCLIB.to_string()), ..of_netease("作词 : Someone") }, true),
+    ] {
+        let finder = finder(&web).remembering(Arc::new(Paper::default()));
+        finder.keep(&song(), &Lyrics::Found(kept.clone()));
+        assert_eq!(finder.is_kept(&song()), is_kept, "{kept:?}");
+        let look = web.run(finder.first_look(&song()));
+        assert_eq!((look.lyrics == Lyrics::Unavailable, look.is_fallback), (!is_kept, false), "{kept:?}");
+    }
+    // A recording with words lends them, though ones with none are nearer and newer.
     let finder = finder(&web).remembering(Arc::new(Paper::default()));
-    finder.keep(&song(), &Lyrics::Found(credits));
-    assert_eq!(web.run(finder.first_look(&song())).lyrics, Lyrics::None);
-    // A recording with words lends them, though one with none is nearer and newer.
-    let finder = self::finder(&web).remembering(Arc::new(Paper::default()));
     let of = |length_ms: u64| Song { length_ms: Some(length_ms), ..song() };
-    for (length_ms, words) in [(200_000, "Words"), (201_000, "♪")] {
-        finder.keep(&of(length_ms), &Lyrics::Found(Found { words: words.to_string(), ..Found::default() }));
+    for (length_ms, words) in [(200_000, "Words"), (201_000, "♪"), (201_100, "作词 : Someone")] {
+        finder.keep(&of(length_ms), &Lyrics::Found(of_netease(words)));
     }
     assert_eq!(words(&web.run(finder.first_look(&of(201_500))).lyrics), Some("Words"));
 }

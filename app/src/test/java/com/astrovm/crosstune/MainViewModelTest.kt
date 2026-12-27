@@ -9641,6 +9641,17 @@ class MainViewModelTest {
             assertTrue(text, fake.requestedUrls.none { "deezer" in it || "example" in it })
             fake.requestedUrls.clear()
         }
+        // The same for one another app shares, and for an older Shazam link, asked for by its key.
+        val short = "https://example.com/a and https://spotify.link/abc"
+        val shazam = "https://example.com/a\nhttps://www.shazam.com/track/20066955/kiss-the-rain"
+        for ((text, link) in listOf(short to "https://spotify.link/abc", shazam to "https://www.shazam.com/track/20066955")) {
+            val pasted = model()
+            pasted.pasteLink(text)
+            assertEquals(text, link, pasted.uiState.linkText)
+            val shared = model()
+            shared.resolveIncoming(text, null, show = true, after = AfterLookup.OPEN, keepWords = false)
+            assertEquals(text, link, shared.uiState.linkText)
+        }
         looked.countDown()
         // One that's no music's is shown, and why it doesn't open.
         val model = model()

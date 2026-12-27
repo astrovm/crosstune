@@ -3,11 +3,11 @@
 //! Not on Deezer, or under another code, it may still be on TIDAL, so none found is searched for there.
 
 use super::apple::{deezer_artist, deezer_length};
-use super::recordings::{album_of, is_named, is_titled_on, matches_on};
+use super::recordings::{album_of, is_named, is_titled_on, its_own_take, matches_on};
 use super::same::{as_long_first, is_as_long, matches, of_whole_credit, opening_first, whole_credit};
 use super::search::{Search, distinct, is_deezer_busy, or_gone};
 use super::songs::only;
-use super::stores::{as_deezer_has_it, link_to, those_on_deezer};
+use super::stores::{as_deezer_has_it, link_to, read_on_deezer, those_on_deezer};
 use crate::Song;
 use crate::apis::tidal_track;
 use crate::json::Json;
@@ -204,8 +204,8 @@ impl Search {
     pub(super) async fn on_tidal(&self, song: &Song, apple: Option<&Link>, last_call: u64) -> Result<Option<String>, Trouble> {
         let found = match song.item {
             ItemType::Track => self.song_on_tidal(song, last_call).await?.and_then(|copy| copy.positive("id")),
-            ItemType::Album => self.album_on_tidal(song, apple).await?.and_then(|album| album.positive("id")),
-            ItemType::Artist | ItemType::Playlist => self.artist_on_tidal(song).await?,
+            ItemType::Album => self.album_on_tidal(song, apple, last_call).await?.and_then(|album| album.positive("id")),
+            ItemType::Artist | ItemType::Playlist => self.artist_on_tidal(song, last_call).await?,
         };
         let kind = if matches!(song.item, ItemType::Playlist) { ItemType::Artist } else { song.item };
         Ok(found.map(|id| format!("https://tidal.com/browse/{}/{id}", kind.path())))
@@ -241,7 +241,8 @@ impl Search {
         failed: Option<Trouble>,
     ) -> Result<Option<Value>, Trouble> {
         let as_long = |copy: &Value| is_as_long(song, deezer_length(copy));
-        let deezer = self.deezer_by_name(song, lead, |found| as_long(found) && code(found, "isrc").is_some()).await?;
+        let deezer = self.deezer_by_name(song, lead, last_call, |found| as_long(found) && code(found, "isrc").is_some()).await;
+        let deezer = deezer.map_err(|trouble| failed.unwrap_or(trouble))?;
         let codes = |found: &[Value]| {
             let codes =
                 as_long_first(song, found.iter().collect(), |found| deezer_length(found)).into_iter().filter_map(|one| code(one, "isrc"));
@@ -275,7 +276,14 @@ impl Search {
         {
             return Err(trouble);
         }
-        Ok(as_long_first(song, most_played(copies), deezer_length).into_iter().next())
+        // Another concert's copy can be more played: the code of the one on the link's album tells them apart.
+        let is_its_take = its_own_take(song, |found| read_on_deezer(found).album);
+        let own: Vec<String> = deezer.named.iter().filter(|found| is_its_take(found)).filter_map(|found| code(found, "isrc")).collect();
+        let (mut copies, others): (Vec<Value>, Vec<Value>) = most_played(copies)
+            .into_iter()
+            .partition(|copy| code(copy, "isrc").is_some_and(|isrc| own.iter().any(|own| own.eq_ignore_ascii_case(&isrc))));
+        copies.extend(others);
+        Ok(as_long_first(song, copies, deezer_length).into_iter().next())
     }
 
     /// What's found under each of some codes, asked at once. Waits for the first match, then lets the others improve on it until the
@@ -320,12 +328,20 @@ impl Search {
         Ok(copies)
     }
 
-    async fn deezer_by_name(&self, song: &Song, lead: Option<String>, opens: impl Fn(&Value) -> bool) -> Result<OnDeezer, Trouble> {
+    /// What Deezer has by the name. TIDAL's search answers only who's signed in, so this is all that can lead there, and Deezer
+    /// failing says nothing of whether TIDAL has it.
+    async fn deezer_by_name(
+        &self,
+        song: &Song,
+        lead: Option<String>,
+        last_call: u64,
+        opens: impl Fn(&Value) -> bool,
+    ) -> Result<OnDeezer, Trouble> {
         // A solo listing can still supply the band's code. Only TIDAL can confirm it belongs to the band.
         let band = band_name(&song.artist).map(|band| narrow_name(&band)).unwrap_or_default();
         let parts: Vec<String> = band.split(['/', '&']).filter(|_| !band.is_empty()).map(|part| whole_artist(trim(part))).collect();
         let kind = if song.item == ItemType::Track { "track" } else { "album" };
-        let search = self.search_deezer(kind, &search_query(song)).await?;
+        let search = self.helped(last_call, self.search_deezer(kind, &search_query(song))).await?;
         let is_other_edition = |found: &&Value| {
             song.item == ItemType::Track
                 && found["explicit_lyrics"].as_bool().zip(song.explicit).is_some_and(|(said, wanted)| said != wanted)
@@ -349,7 +365,7 @@ impl Search {
     /// has nothing, fails or has only the other edition under it, by the name: a reissue may still be there. The other edition
     /// under the link's own barcode opens over the name's; the link's barcode failing counts as one more lookup that failed, so
     /// the name's other edition doesn't open after it.
-    async fn album_on_tidal(&self, song: &Song, apple: Option<&Link>) -> Result<Option<Value>, Trouble> {
+    async fn album_on_tidal(&self, song: &Song, apple: Option<&Link>, last_call: u64) -> Result<Option<Value>, Trouble> {
         let is_the_edition = |album: &Value| edition_rank(song, album) < IF_NONE_FAILED;
         let mut own = None;
         let mut failed = None;
@@ -362,7 +378,7 @@ impl Search {
         if own.as_ref().is_some_and(is_the_edition) {
             return Ok(own);
         }
-        let by_name = self.tidal_album_by_name(song, failed, apple).await?;
+        let by_name = self.tidal_album_by_name(song, failed, apple, last_call).await?;
         Ok(by_name.filter(|album| own.is_none() || is_the_edition(album)).or(own))
     }
 
@@ -374,9 +390,15 @@ impl Search {
     /// Deezer's albums by all of the credit come first, when Deezer credits all of it as one name, and that evidence holds for
     /// TIDAL's albums too; else TIDAL's own do. TIDAL may have nothing under the barcodes of those, and the album under
     /// another's, as Deezer credits an album to a part of it: those are asked then.
-    async fn tidal_album_by_name(&self, song: &Song, failed: Option<Trouble>, apple: Option<&Link>) -> Result<Option<Value>, Trouble> {
+    async fn tidal_album_by_name(
+        &self,
+        song: &Song,
+        failed: Option<Trouble>,
+        apple: Option<&Link>,
+        last_call: u64,
+    ) -> Result<Option<Value>, Trouble> {
         let lead = song.upc.as_ref().map(|_| without_guests(&song.artist));
-        let deezer = self.deezer_by_name(song, lead, |_| true).await?;
+        let deezer = self.deezer_by_name(song, lead, last_call, |_| true).await.map_err(|trouble| failed.unwrap_or(trouble))?;
         let edition = async |upc: String, title: Option<String>| {
             let wanted = title.map(|title| Song { title, ..song.clone() });
             let found = self.albums_on_tidal(wanted.as_ref().unwrap_or(song), &upc).await?;
@@ -392,7 +414,8 @@ impl Search {
             asked.entry(upc.to_string()).or_insert_with(|| (Box::pin(edition(upc.to_string(), title)) as Waiting<'_, _>).shared()).clone()
         };
         for albums in [&deezer.named, &deezer.others] {
-            let (mut candidates, codes, preferred) = self.releases_beside(song, albums.iter().collect(), &deezer.search, apple).await?;
+            let releases = self.releases_beside(song, albums.iter().collect(), &deezer.search, apple);
+            let (mut candidates, codes, preferred) = self.helped(last_call, releases).await?;
             candidates.truncate(CODES);
             if let Some((album, upc)) = &preferred {
                 let is_candidate = candidates.iter().any(|candidate| std::ptr::eq(*candidate, *album));
@@ -405,7 +428,7 @@ impl Search {
             let find = |id: u64| async move {
                 let upc = match codes.get(&id) {
                     Some(code) => code.clone().unwrap_or_default(),
-                    None => self.barcode(id).await?,
+                    None => self.helped(last_call, self.barcode(id)).await?,
                 };
                 if upc.is_empty() { Ok(None) } else { under(&upc, None).await }
             };
@@ -517,11 +540,11 @@ impl Search {
     /// enough; else the songs say, with TIDAL already asked, and the link only when they name no one. Deezer failing is no answer
     /// only when the link doesn't settle it either. The link's time counts from the lookup's start, not from Deezer's answer: a
     /// slow Deezer leaves the songs the rest of the lookup's time to say.
-    async fn artist_on_tidal(&self, song: &Song) -> Result<Option<u64>, Trouble> {
+    async fn artist_on_tidal(&self, song: &Song, last_call: u64) -> Result<Option<u64>, Trouble> {
         let link_first_until = self.now() + self.waits.search_ms * LINK_FIRST_FIFTHS / 5;
         let helped_until = self.now() + self.waits.help_ms.unwrap_or_default();
         let link = song.url.as_deref().and_then(link_for);
-        let deezer = or_gone(self.deezer_artist_codes(song, link.as_ref()).await);
+        let deezer = self.helped(last_call, async { or_gone(self.deezer_artist_codes(song, link.as_ref()).await) }).await;
         let is_unbacked = matches!(&deezer, Ok(Some(codes)) if !codes.is_backed);
         let linked = (Box::pin(self.linked_artist_on_tidal(song, link.as_ref(), helped_until)) as Waiting<'_, _>).shared();
         // One artist's songs: all of one shape and ranked alike, so the likeliest named on TIDAL wins.

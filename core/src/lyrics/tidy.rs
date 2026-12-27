@@ -80,7 +80,7 @@ pub(super) fn cut_notes(line: &str) -> Option<String> {
 /// A timed line without its performance notes, the words timed one by one cut the same way, each keeping its own time; none when a
 /// note was all there is. A note that ends the line, timed apart from its words, takes its time off the line's end: a card to
 /// practice it would play the silence too.
-fn without_notes(line: Line) -> Option<Line> {
+pub(super) fn without_notes(line: Line) -> Option<Line> {
     let joined = line.sung_words();
     let (words, end_ms) = match note_mask(&joined) {
         Some(mask) => cut_words(&line, mask),

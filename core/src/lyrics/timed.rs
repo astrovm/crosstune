@@ -1,7 +1,7 @@
 //! Timed words, as LRCLIB and most players write them, "[01:02.34] A line", and as NetEase times them word by word.
 
-use super::tidy::cut_notes;
-use super::{Line, Word};
+use super::tidy::{cut_notes, without_notes};
+use super::{Line, SAME_LENGTH_MS, Word};
 use crate::pattern::{Pattern, caseless, pattern};
 use crate::text::{anycase, digit_value, filled, is_blank, narrow, trim};
 use std::collections::HashSet;
@@ -252,6 +252,21 @@ pub(super) fn independent(copies: Vec<Vec<Line>>) -> Vec<Vec<Line>> {
     copies.into_iter().filter(|lines| seen.insert(sung_at(lines))).collect()
 }
 
+/// When the last of `lines` that's sung is, or its last word where they're timed too. A note on how it's sung that ends a sheet, "(x2)",
+/// is no line of it, nor is a site's ad. None when nothing is.
+fn last_sung_ms(lines: &[Line]) -> Option<i64> {
+    let is_heard = |line: &&Line| line.is_timed() && is_sung(&line.text);
+    let line = lines.iter().rev().filter(is_heard).find_map(|line| without_notes(line.clone()))?;
+    let word = line.words.iter().rfind(|word| is_sung(&word.text));
+    Some(word.map_or(line.ms, |word| word.ms.max(line.ms)))
+}
+
+/// Whether all that's sung of `lines` is in a recording this long, or there's no telling.
+pub(super) fn end_in(lines: &[Line], length_ms: Option<u64>) -> bool {
+    let end = length_ms.map(|length| i64::try_from(length.saturating_add(SAME_LENGTH_MS)).unwrap_or(i64::MAX));
+    end.zip(last_sung_ms(lines)).is_none_or(|(end, last)| last <= end)
+}
+
 /// When each line with words is sung.
 pub(super) fn sung_at(lines: &[Line]) -> Vec<i64> {
     lines.iter().filter(|line| !line.is_blank()).map(|line| line.ms).collect()
@@ -266,6 +281,31 @@ mod tests {
         let times = ["1500", "+7", "-20", "２０", "1000000000000", "-1000000000000"].map(millis);
         assert_eq!(times, [Some(1_500), Some(7), Some(-20), Some(20), Some(MAX_MS), Some(-MAX_MS)]);
         assert_eq!(["", "-", "1x", "1000000000001", "99999999999999999999"].map(millis), [None; 5]);
+    }
+
+    #[test]
+    fn a_song_is_last_sung_at_its_last_line_or_word() {
+        let last = |sheet: &str| last_sung_ms(&parse(&format!("[00:01.00]First\n{sheet}")));
+        for (sheet, ms) in [
+            ("", 1_000),
+            ("[03:10.00]Last", 190_000),
+            // A note, a pause, a mark or an ad that ends a sheet isn't sung.
+            ("[03:10.00]Last\n[03:35.00](x2)", 190_000),
+            ("[03:10.00]Last\n[03:35.00] ", 190_000),
+            ("[03:10.00]Last\n[03:35.00]♪\n[03:36.00]More at www.lyrics.example", 190_000),
+            ("[03:35.00]Last (x2)", 215_000),
+            // Its words say more than when it starts, but for a note timed as one, however many words it's timed as.
+            ("[03:10.00]<03:10.00>Very <03:35.00>last", 215_000),
+            ("[03:10.00]<03:10.00>Last <03:35.00>(x2)", 190_000),
+            ("[03:10.00]<03:10.00>Last <03:35.00>(repeat <03:36.00>2 times)", 190_000),
+            ("[03:10.00]<03:10.00>Last <03:35.00>♪", 190_000),
+            ("[03:10.00]<03:09.00>Last", 190_000),
+        ] {
+            assert_eq!(last(sheet), Some(ms), "{sheet}");
+        }
+        assert_eq!(last_sung_ms(&[Line::new(5, "Sung"), Line::new(Line::UNMATCHED, "Not placed")]), Some(5));
+        assert_eq!(last_sung_ms(&[Line::new(5, "(x2)")]), None);
+        assert_eq!(last_sung_ms(&[]), None);
     }
 
     #[test]

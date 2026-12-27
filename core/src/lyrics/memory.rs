@@ -2,7 +2,7 @@
 
 use super::recording::{has_same_instrumental_album, initials_of_file, length_in, name_key, recording_key};
 use super::timed::fit_a_song;
-use super::{Finder, Found, Line, Lyrics, NETEASE, SAME_LENGTH_MS, TIMED_BY, Timing, Word, YOUTUBE_MUSIC};
+use super::{Finder, Found, Line, Lyrics, NETEASE, SAME_LENGTH_MS, TIMED_BY, Timing, Word, YOUTUBE_MUSIC, as_kept};
 use crate::Song;
 use crate::json::{self, Json};
 use crate::kept::Answers;
@@ -104,6 +104,11 @@ fn read(kept: &str) -> Option<(Found, bool)> {
     fit_a_song(&found.words, &found.lines).then_some((found, kept["provisional"] == true))
 }
 
+/// The same for `song`, when they're still words, or a mark, once cleaned: a sheet of NetEase's can be nothing but credits.
+fn read_for(kept: &str, song: &Song) -> Option<(Found, bool)> {
+    read(kept).filter(|(found, _)| !found.is_from(NETEASE) || as_kept(found, song) != Lyrics::None)
+}
+
 impl Finder {
     pub(super) fn with_kept<T>(&self, does: impl FnOnce(&mut Answers) -> T) -> Option<T> {
         self.kept.as_ref().map(|kept| does(&mut kept.lock().unwrap_or_else(PoisonError::into_inner)))
@@ -152,6 +157,7 @@ impl Finder {
 
 /// What's kept for a song, `kept` giving what's under each version.
 fn saved(song: &Song, mut kept: impl FnMut(u32) -> Option<String>) -> Saved {
+    let read = |kept: &str| read_for(kept, song);
     let mut at = |version: u32| kept(version).as_deref().and_then(read);
     let version = version_of(song);
     let shown = |(words, is_provisional)| Saved::Shown { words, is_provisional };
@@ -202,7 +208,7 @@ fn under_name(song: &Song, entries: &[(&str, &str)]) -> Option<Found> {
         .iter()
         .filter_map(|(key, words)| key.split_once('\0').filter(|(version, _)| is_kept(version)).map(|(_, of)| (of, *words)))
         .filter(|(of, _)| is_named(of) && has_same_instrumental_album(of, song))
-        .filter_map(|(of, words)| Some((of, read(words)?.0)))
+        .filter_map(|(of, words)| Some((of, read_for(words, song)?.0)))
         .collect();
     let gap = |(of, words): &(&str, Found)| {
         let length = words.length_ms.or_else(|| length_in(of));

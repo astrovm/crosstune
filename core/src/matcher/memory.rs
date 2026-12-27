@@ -123,6 +123,13 @@ fn is_within(at: u64, now: u64, ms: u64) -> bool {
     now.checked_sub(at).is_some_and(|gone| gone < ms)
 }
 
+/// Room for one more of what's only held for a while. What's let go is asked for again.
+fn make_room<T>(held: &mut HashMap<String, T>) {
+    if held.len() >= MOST {
+        held.clear();
+    }
+}
+
 fn waiting(held_at: u64) -> Lookup {
     Lookup { found: Match::WaitingForNames, retry: Some(Retry { held_at_ms: Some(held_at) }) }
 }
@@ -235,6 +242,7 @@ impl Memory {
                 retry
             };
             let lookup = Lookup { found, retry };
+            make_room(&mut self.unsure);
             self.unsure.insert(key.to_string(), (now, lookup.clone()));
             return lookup;
         }
@@ -244,11 +252,13 @@ impl Memory {
         self.holds.remove(key);
         self.unsure.remove(key);
         if let Match::Found { url, .. } = &found {
+            self.missing.remove(key);
             self.save(key, saved.as_ref(), &Saved { url: Some(url.clone()), retry: None }, now);
         } else {
             if let Some(answers) = &mut self.answers {
                 answers.discard(key);
             }
+            make_room(&mut self.missing);
             self.missing.insert(key.to_string(), now);
         }
         found.into()
@@ -413,6 +423,29 @@ mod tests {
             Some(found("https://a.b/own", true).into())
         );
         assert_eq!(look(&mut forgetful, None, START, Some(Match::Missing.into())), Some(Match::Missing.into()));
+    }
+
+    #[test]
+    fn what_isnt_found_doesnt_fill_the_memory() {
+        let mut memory = Memory::default();
+        let mut look_for = |key: usize, looked: fn() -> Looked| {
+            let key = key.to_string();
+            if let Err(before) = memory.before(&key, None, HALF_AN_HOUR, START) {
+                memory.after(&key, before, looked(), START);
+            }
+            (memory.missing.len(), memory.unsure.len())
+        };
+        let missing: fn() -> Looked = || Match::Missing.into();
+        let down: fn() -> Looked = || unsure(Match::Missing);
+        assert_eq!((0..MOST).map(|key| look_for(key, missing)).last(), Some((MOST, 0)));
+        assert_eq!(look_for(MOST, missing), (1, 0));
+        assert_eq!((MOST + 1..=2 * MOST).map(|key| look_for(key, down)).last(), Some((1, MOST)));
+        assert_eq!(look_for(0, down), (1, 1));
+        // Nor is what's found since still missing.
+        assert_eq!(look_for(1, missing), (2, 1));
+        let Err(before) = memory.before("1", previous(retry(None), None), HALF_AN_HOUR, START) else { panic!("it's looked for") };
+        memory.after("1", before, found("https://a.b/own", true).into(), START);
+        assert_eq!(memory.missing.len(), 1);
     }
 
     #[test]

@@ -204,13 +204,17 @@ impl Finder {
         if let Some(tie) = tie {
             tie.check_rivals(songs.iter().copied());
         }
-        // None when the song's length isn't known.
-        let is_as_long =
-            |found: &Value| song.length_ms.map(|length| found.positive("trackTimeMillis").unwrap_or(0).abs_diff(length) <= SAME_LENGTH_MS);
+        // None when either's length isn't known.
+        let is_as_long = |found: &Value| {
+            let lengths = song.length_ms.zip(found.positive("trackTimeMillis"));
+            lengths.map(|(length, this)| this.abs_diff(length) <= SAME_LENGTH_MS)
+        };
         let is_it = |found: &&Value| {
             let Some(artist) = found.filled("artistName") else { return false };
-            let is_theirs =
-                same_artist(artist, &song.artist) || !has_latin(artist) || !has_latin(&song.artist) && is_as_long(found) == Some(true);
+            // An artist in another script can't be compared, so the length mustn't say it's another's song.
+            let is_theirs = same_artist(artist, &song.artist)
+                || !has_latin(artist) && is_as_long(found) != Some(false)
+                || !has_latin(&song.artist) && is_as_long(found) == Some(true);
             is_title(&found.text("trackName"), &song.title) && is_theirs
         };
         let mut named = songs.iter().copied().find(is_it);

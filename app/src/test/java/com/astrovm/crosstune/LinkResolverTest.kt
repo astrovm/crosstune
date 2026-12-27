@@ -159,6 +159,28 @@ class LinkResolverTest {
         )
     }
 
+    /** Picked from its album, "Song" on "Hits (Live)" isn't the studio's, though its page says so only once. */
+    @Test
+    fun anAlbumsSongsAreOnIt() {
+        val songs = { list: List<Pair<String, String?>> -> list.map { (title, album) -> MusicMetadata(title, "Band", album = album) } }
+        respond("""<meta property="og:title" content="Hits (Live), by Band"><script type="application/ld+json">
+            {"byArtist":{"name":"Band"},"track":{"itemListElement":[{"item":{"name":"Song"}},{"item":{"name":"Other"}}]}}</script>""")
+        val album = (resolve("https://band.bandcamp.com/album/hits-live") as Resolution.Resolved).metadata
+        assertEquals(songs(listOf("Song" to "Hits (Live)", "Other" to "Hits (Live)")), album.tracks)
+        // One that says its own keeps it, and a playlist is no album.
+        val results = """{"wrapperType":"collection","collectionName":"Hits","artistName":"Band"},
+            {"wrapperType":"track","trackName":"Song","artistName":"Band","collectionName":"Hits - Single"}"""
+        respond("""{"resultCount":2,"results":[$results]}""")
+        val apple = (resolve("https://music.apple.com/us/album/hits/1") as Resolution.Resolved).metadata
+        assertEquals("Hits", apple.title)
+        assertEquals(listOf<String?>("Hits - Single"), apple.tracks.map { it.album })
+        val embed = """{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[{"title":"Song","subtitle":"Band"}]}}}}}}"""
+        respond("""<meta property="og:title" content="Hits (Live)"/><script id="__NEXT_DATA__" type="application/json">$embed</script>""")
+        fun first(kind: String) = (resolve("https://open.spotify.com/$kind/2noRn2Aes5aoNVsU6iWThc") as Resolution.Resolved).metadata.tracks.single()
+        assertEquals(MusicMetadata("Song", "Band", album = "Hits (Live)"), first("album"))
+        assertEquals(MusicMetadata("Song", "Band"), first("playlist"))
+    }
+
     @Test
     fun unreadableJsonAndPrivateVideosFailWithTheLinkAttached() {
         respond("<html>not json</html>")
@@ -251,7 +273,7 @@ class LinkResolverTest {
             "contents":{"shelf":{"contents":[${song("真夜中のドア")},${song("Cross My Heart")}]}}}"""
         )
         assertEquals(
-            MusicMetadata("Pocket Park", "Miki Matsubara", ItemType.ALBUM, "https://yt3/big", listOf(MusicMetadata("真夜中のドア", "Miki Matsubara"), MusicMetadata("Cross My Heart", "Miki Matsubara"))),
+            MusicMetadata("Pocket Park", "Miki Matsubara", ItemType.ALBUM, "https://yt3/big", listOf(MusicMetadata("真夜中のドア", "Miki Matsubara", album = "Pocket Park"), MusicMetadata("Cross My Heart", "Miki Matsubara", album = "Pocket Park"))),
             (resolve("https://music.youtube.com/browse/MPREb_yB069tmn6yf") as Resolution.Resolved).metadata
         )
         assertTrue(fake.requestBodies.last().contains("\"browseId\":\"MPREb_yB069tmn6yf\""))
@@ -392,7 +414,7 @@ class LinkResolverTest {
         val set = resolve("https://soundcloud.com/friend/sets/party") as Resolution.Resolved
         assertEquals(listOf("Tune"), set.metadata.tracks.map { it.title })
         val album = resolve("https://audiomack.com/rapper/album/record") as Resolution.Resolved
-        assertEquals(listOf(MusicMetadata("Track", "Rapper", url = "https://audiomack.com/rapper/song/track")), album.metadata.tracks)
+        assertEquals(listOf(MusicMetadata("Track", "Rapper", url = "https://audiomack.com/rapper/song/track", album = "Party by Friend")), album.metadata.tracks)
 
         // A list whose songs can't be read still shows, without them: offline, or another answer than expected.
         fake.handler = { request ->
@@ -428,7 +450,7 @@ class LinkResolverTest {
         assertEquals(
             MusicMetadata(
                 "Kind Of Blue", "Miles Davis", ItemType.ALBUM, "https://img/m.jpg",
-                tracks = listOf(MusicMetadata("So What", "Miles Davis", artworkUrl = "https://img/m.jpg", lengthMs = 547_000))
+                tracks = listOf(MusicMetadata("So What", "Miles Davis", artworkUrl = "https://img/m.jpg", lengthMs = 547_000, album = "Kind Of Blue"))
             ),
             album.metadata
         )

@@ -22,18 +22,27 @@ internal data class MusicLink(
 
 /** What a pasted or shared piece of text points at. */
 internal sealed interface LinkInput {
-    data class Link(val link: MusicLink) : LinkInput
-    data class ShortLink(val url: String) : LinkInput
+    /** What the link field shows for it. */
+    val text: String
+
+    data class Link(val link: MusicLink) : LinkInput {
+        override val text get() = link.url
+    }
+    data class ShortLink(val url: String) : LinkInput {
+        override val text get() = url
+    }
     /** An older Shazam link, whose song is looked up by Shazam's own [key]. */
-    data class ShazamTrack(val key: String) : LinkInput
+    data class ShazamTrack(val key: String) : LinkInput {
+        override val text get() = "https://www.shazam.com/track/$key"
+    }
     /**
      * A song known by name rather than by a music service link: shared by Pixel Now Playing, the
      * song in words then a Google search for it, or Google's own song result, by its title only.
      * [saved] is the Recent entry it's opened again from, whose marks it keeps, and none for a song named anew.
      */
     data class RecognizedSong(val url: String, val metadata: MusicMetadata, val saved: HistoryEntry? = null) : LinkInput {
-        /** What the link field shows: the song's name, or its link when it has no artist. */
-        val text get() = if (metadata.artist.isBlank()) url else "${metadata.title} by ${metadata.artist}"
+        /** The song's name, or its link when it has no artist. */
+        override val text get() = if (metadata.artist.isBlank()) url else "${metadata.title} by ${metadata.artist}"
     }
 }
 
@@ -77,19 +86,33 @@ internal object MusicLinks {
     )
 
     fun parse(text: String): LinkInput? {
-        nowPlayingSong(text)?.let { return it }
         // A bare ID is taken for a Spotify track's, the most commonly shared item, but only as the whole text: a line of a
         // post can be a word as long.
         spotify(ItemType.TRACK, text.trim())?.let { return LinkInput.Link(it) }
         // Text with more than one link, e.g. a post sharing a song, is about the first that's music.
-        return text.lineSequence().firstNotNullOfOrNull(::parseLine)
+        return text.lineSequence().firstNotNullOfOrNull(::parseLine) ?: nowPlayingSong(text)
     }
 
-    /** What a line of a text links to. One of Spotify's own addresses, or one without its scheme, is all of its line. */
+    /**
+     * What a line of a text links to, by the first of its addresses that's music. One of Spotify's own, or one without its
+     * scheme, is a word of the line, or all of it.
+     */
     private fun parseLine(line: String): LinkInput? {
-        val urls = urlRegex.matchesIn(line).map { it.value.trimEnd(*URL_END) }.toList()
-        if (urls.isEmpty()) return parseOne(line.trim())
-        return urls.firstNotNullOfOrNull { parseOne(it.trim()) }
+        val urls = urlRegex.matchesIn(line).toList()
+        if (urls.isEmpty()) return parseOne(line.trim()) ?: parseWords(line)
+        var from = 0
+        for (url in urls) {
+            val words = line.substring(from, url.range.first)
+            (parseWords(words) ?: parseOne(url.value.trimEnd(*URL_END)))?.let { return it }
+            from = url.range.last + 1
+        }
+        return parseWords(line.substring(from))
+    }
+
+    /** What the first of some [words] that's a link is to. Each is without what a sentence puts around it. */
+    private fun parseWords(words: String): LinkInput? {
+        val apart = words.map { if (it.isWhitespace() || it in QUOTES) ' ' else it }.joinToString("").split(' ')
+        return apart.firstNotNullOfOrNull { word -> parseOne(word.trim(*WORD_ENDS)) }
     }
 
     private fun parseOne(value: String): LinkInput? {
@@ -112,7 +135,7 @@ internal object MusicLinks {
      * A song as Now Playing shares it: the song in the phone's language, then a Google search
      * for it. The search isn't encoded, only its spaces become "+", so it's compared as text.
      * Any other search, like one that happens to contain " by ", isn't a song. What an app shares beside it, as the search
-     * alone, comes on the lines before.
+     * alone, comes on the lines before, where a link to music is the first of the text.
      */
     private fun nowPlayingSong(text: String): LinkInput.RecognizedSong? {
         val start = text.lastIndexOf(NOW_PLAYING_SEARCH)
@@ -255,6 +278,12 @@ internal object MusicLinks {
 
     /** What ends a sentence around a link rather than the link. */
     private val URL_END = charArrayOf('.', ',', ';', ':', '!', '?', ')', ']', '}', '。', '、')
+
+    /** The same around a word, which can have its own start too. */
+    private val WORD_ENDS = URL_END + charArrayOf('(', '[', '{', '\'')
+
+    /** What share text wraps a link in, an apostrophe aside. */
+    private const val QUOTES = "\"<>「」『』（）【】"
 
     /** Short-link landing pages sometimes redirect with JavaScript; the target URL is still in the HTML. */
     fun fromPage(html: String): MusicLink? {

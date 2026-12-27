@@ -1059,6 +1059,9 @@ class LyricsFinderTest {
         assertEquals("As long", taken(200_000, copy("As long", 203, "00:05.00] Last"), inTime))
         // What's timed with nothing sung ends no song.
         assertEquals("Blank end", taken(200_000, copy("Blank end", null, "05:00.00] "), inTime))
+        // Nor does a note on how it's sung, but the last word of a line timed word by word does.
+        assertEquals("Note at its end", taken(200_000, copy("Note at its end", null, "03:35.00] (x2)"), inTime))
+        assertEquals("In time", taken(200_000, copy("Late", null, "03:10.00]<03:10.00>Very <03:35.00>last"), inTime))
         // With none that can, the first timed stays: its words are the song's.
         assertEquals("Late", taken(200_000, late, copy("Longer", 260, "00:05.00] Last")))
         // Not knowing how long the song is, the first timed is it.
@@ -2319,6 +2322,19 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aCopyThatSaysNothingGivesWayToOneNearEnough() {
+        val near = answer("Song (Remastered)", "Band", "", synced = "[00:01.00]Sung")
+        fun taken(exact: String): Lyrics {
+            fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[$exact,$near]" else "{}") }
+            return found(MusicMetadata("Song", "Band"))
+        }
+        for ((plain, synced, wanted) in listOf(
+            Triple("(x2)", "", "Sung"), Triple("", "[00:01.00](x2)", "Sung"), Triple("Own", "", "Own"), Triple("", "[00:01.00]Own", "Own")
+        )) assertEquals("$plain $synced", wanted, (taken(answer("Song", "Band", plain, synced)) as Lyrics.Found).words)
+        assertEquals(Lyrics.Instrumental, taken(instrumentalCopy()))
+    }
+
+    @Test
     fun anLrclibAnswerWithOnlyTheSongsNamesIsNoWords() {
         val header = "Artist: Hiroko Mita\nAlbum: First Album\nTitle: Hatsukoi"
         japaneseSong(lrclib = { title -> if (title == "Hatsukoi") """[${answer("Hatsukoi", "Hiroko Mita", header)}]""" else "[]" })
@@ -3230,6 +3246,23 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun anArtistInAnotherScriptIsTheOnePlayingUnlessTheSongIsAsLongAsAnother() {
+        // The US store has a Magnetic by 랜턴, 160 s long, and Japan's names it Magnetic by ランタン, as LRCLIB does.
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.host == "lrclib.net" -> FakeSpotify.html(request, if (url.queryParameter("artist_name") == "ランタン") "[${answer("Magnetic", "ランタン", "Baby")}]" else "[]")
+                url.encodedPath == "/search" -> FakeSpotify.html(request, """{"results":[{"trackId":42,"trackName":"Magnetic","artistName":"랜턴","trackTimeMillis":160000}]}""")
+                url.encodedPath == "/lookup" -> FakeSpotify.html(request, """{"results":[{"trackName":"Magnetic","artistName":"ランタン"}]}""")
+                else -> FakeSpotify.html(request, """{"result":{"songs":[]}}""")
+            }
+        }
+        for ((length, theirs) in listOf(163_000L to true, 163_001L to false, 200_000L to false, null to true)) {
+            assertEquals("$length", if (theirs) "Baby" else null, words(MusicMetadata("Magnetic", "Lantern", lengthMs = length)))
+        }
+    }
+
+    @Test
     fun aSongTheUsStoreTranslatesIsFoundWhenItsHomeStoreNamesItAsGiven() {
         // Korea's store has 체포하겠어 by 아일릿; the US store and LRCLIB, You're Under Arrest by ILLIT.
         fun illit(home: String) {
@@ -3424,9 +3457,16 @@ class LyricsFinderTest {
         fake.handler = { throw IOException("offline") }
         val finder = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = cache)
         assertEquals(Lyrics.Instrumental, runBlocking { finder.lyricsOf(song) })
-        // A credit and nothing sung is still none of the mark, so it isn't instrumental, nor words.
-        assertEquals(Lyrics.None, runBlocking { finder.lyricsOf(creditSong) })
         assertEquals(emptyList<String>(), fake.requestedUrls)
+        // A credit and nothing sung is none of the mark, nor words, so it's looked for again.
+        assertEquals(Lyrics.Unavailable, runBlocking { finder.lyricsOf(creditSong) })
+        // Another recording of it has words to lend, though it isn't as near.
+        fun lasting(seconds: Int) = creditSong.copy(lengthMs = seconds * 1_000L)
+        keep(lasting(202), "Sung")
+        keep(lasting(201), "作词 : Someone")
+        assertEquals("Sung", (runBlocking { finder.lyricsOf(lasting(200)) } as Lyrics.Found).words)
+        respond("[${answer("Quiet", "Band", "Found now")}]")
+        assertEquals("Found now", (runBlocking { finder.lyricsOf(creditSong) } as Lyrics.Found).words)
     }
 
     @Test

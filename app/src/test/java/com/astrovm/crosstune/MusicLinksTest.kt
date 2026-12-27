@@ -417,6 +417,42 @@ class MusicLinksTest {
     }
 
     @Test
+    fun theFirstLinkOfALineIsTheOneHoweverItsWritten() {
+        val id = "4cOdK2wGLETKBW3PvgPWqT"
+        val url = "https://open.spotify.com/track/$id"
+        val deezer = "https://www.deezer.com/track/1"
+        for (own in listOf("spotify:track:$id", "open.spotify.com/track/$id", "(Spotify:track:$id),", "'spotify:track:$id'", "「spotify:track:$id」", "\"[open.spotify.com/track/$id]\".")) {
+            for (text in listOf("$own $deezer", "Hear $own or $deezer", "https://example.com/a $own $deezer", "https://example.com/a or $own", "Hear $own now", "$own, $own")) {
+                assertLink(text, MusicService.SPOTIFY, ItemType.TRACK, id, url)
+            }
+            assertLink("$deezer $own", MusicService.DEEZER, ItemType.TRACK, "1", deezer)
+        }
+        // A word as long as an ID is still a word.
+        assertNull(link("Hear $id now"))
+    }
+
+    @Test
+    fun aLinkBeforeWhatNowPlayingSharesIsTheFirst() {
+        val id = "4cOdK2wGLETKBW3PvgPWqT"
+        for (before in listOf("https://open.spotify.com/track/$id", "Hear spotify:track:$id", "https://example.com/a\nopen.spotify.com/track/$id")) {
+            assertLink("$before\n${nowPlaying("Moon by Luna")}", MusicService.SPOTIFY, ItemType.TRACK, id, "https://open.spotify.com/track/$id")
+        }
+        assertEquals(MusicMetadata("Moon", "Luna"), recognized("https://example.com/a\n${nowPlaying("Moon by Luna")}"))
+    }
+
+    @Test
+    fun aLinkIsShownAsTheOneThatsLookedUp() {
+        for ((text, shown) in listOf(
+            "https://example.com/a https://www.deezer.com/en/track/1?utm=x" to "https://www.deezer.com/track/1",
+            "https://example.com/a http://spotify.link/abc" to "https://spotify.link/abc",
+            "https://example.com/a https://www.shazam.com/track/20066955/kiss-the-rain" to "https://www.shazam.com/track/20066955",
+            "https://example.com/a\n${nowPlaying("Moon by Luna")}" to "Moon by Luna"
+        )) {
+            assertEquals(text, shown, MusicLinks.parse(text)?.text)
+        }
+    }
+
+    @Test
     fun youtubeAndYouTubeMusicPlaylistsAndWhereEachOpensAsItself() {
         val list = "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"
         assertLink("https://www.youtube.com/playlist?list=$list", MusicService.YOUTUBE, ItemType.PLAYLIST, list, "https://www.youtube.com/playlist?list=$list")

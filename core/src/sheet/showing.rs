@@ -1,7 +1,7 @@
 //! The words a screen shows of a song, which stay there while nearer ones are looked for.
 
 use super::Sheet;
-use crate::lyrics::{Found, Lyrics, is_same_length};
+use crate::lyrics::{Found, Line, Lyrics, is_same_length};
 
 /// What the words found now change on the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,10 +67,15 @@ impl Showing {
         true
     }
 
-    /// Whether other words may be nearer for a song as long as this one is now said to be, once some look came to an end.
+    /// Whether other words may be nearer for a song as long as this one is now said to be, once some look came to an end. However
+    /// little that changed, a copy that can follow it is nearer than words that no longer do.
     #[must_use]
     pub fn is_outdated(&self) -> bool {
-        self.lyrics.as_ref().is_some_and(|lyrics| lyrics.is_outdated(self.asked_ms, self.length_ms))
+        let has_times = |found: &Found| found.lines.iter().any(Line::is_timed);
+        self.lyrics.as_ref().is_some_and(|lyrics| {
+            let cannot_follow = !self.sheet.is_timed() && matches!(lyrics, Lyrics::Found(found) if has_times(found));
+            lyrics.is_outdated(self.asked_ms, self.length_ms) || cannot_follow && self.asked_ms != self.length_ms
+        })
     }
 
     /// Shows what was found, unless what's there is better.
@@ -97,10 +102,11 @@ impl Showing {
     }
 
     /// Whether the words shown stay when `lyrics` are what's found now, with this `sheet`: looked for again, they give way only to others,
-    /// and to untimed ones only when they can't follow the song. Another recording's only stay while no one says anything of this one's.
+    /// and to untimed ones only when they can't follow the song. Another recording's, as those sung past the end of this one are, only
+    /// stay while no one says anything of this one's.
     fn stays(&self, lyrics: &Lyrics, sheet: &Sheet) -> bool {
         let Some(Lyrics::Found(shown)) = &self.lyrics else { return false };
-        if ![self.found_ms, shown.length_ms].iter().all(|length_ms| is_same_length(*length_ms, self.asked_ms)) {
+        if !is_same_length(self.found_ms, self.asked_ms) || !shown.is_timed_for(self.asked_ms) {
             return *lyrics == Lyrics::Unavailable;
         }
         !matches!(lyrics, Lyrics::Found(_)) || self.sheet.is_timed() && !sheet.is_timed()
@@ -110,7 +116,6 @@ impl Showing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lyrics::Line;
 
     /// Words of one line, sung from its second when they're `timed`, for a recording that says it's this long.
     fn words(line: &str, timed: bool, length_ms: Option<u64>) -> Lyrics {
@@ -174,6 +179,47 @@ mod tests {
         assert_eq!(showing.found(found.clone()), Changed::Words);
         showing.look();
         assert_eq!(showing.lyrics(), Some(&found));
+    }
+
+    #[test]
+    fn words_sung_past_the_end_are_of_another_recording() {
+        let until = |last_ms: i64| {
+            let lines = vec![Line::new(1_000, "One"), Line::new(last_ms, "Late")];
+            Lyrics::Found(Found { words: "One\nLate".to_string(), lines, ..Found::default() })
+        };
+        // Found before anyone said how long the song is.
+        for (length_ms, second, changed) in [
+            (100_000, Lyrics::Instrumental, Changed::Words),
+            (100_000, Lyrics::LikelyInstrumental, Changed::Words),
+            (100_000, Lyrics::Unavailable, Changed::Nothing),
+            (200_010, Lyrics::Instrumental, Changed::Nothing),
+        ] {
+            let mut showing = Showing::new(None);
+            showing.look();
+            showing.found(until(203_010));
+            showing.lasts(Some(length_ms));
+            assert!(showing.is_outdated(), "{length_ms}");
+            showing.look();
+            assert_eq!(showing.found(second.clone()), changed, "{length_ms} {second:?}");
+        }
+        // Said to another second, the song now ends too soon for them, and another copy may not be sung as late.
+        let mut showing = Showing::new(Some(201_000));
+        showing.look();
+        showing.found(until(203_010));
+        for (length_ms, is_outdated) in [(201_500, false), (200_009, true), (200_010, false)] {
+            showing.lasts(Some(length_ms));
+            assert_eq!(showing.is_outdated(), is_outdated, "{length_ms}");
+        }
+        showing.lasts(Some(200_000));
+        showing.look();
+        assert!(!showing.is_outdated());
+        assert_eq!((showing.found(until(203_000)), shown(&showing)), (Changed::Times, (Some("One"), true)));
+        // Words with no times are as good as they were.
+        let mut showing = Showing::new(Some(200_000));
+        showing.look();
+        showing.found(words("One", false, None));
+        showing.lasts(Some(200_500));
+        assert!(!showing.is_outdated());
     }
 
     #[test]

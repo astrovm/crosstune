@@ -31,6 +31,10 @@ internal const val LYRICS_BUSY_PAUSE_MS = 1_000L
 /** How far apart two recordings' lengths can be and still be the same one. */
 internal const val SAME_RECORDING_LENGTH_MS = 3_000L
 
+/** Whether all that's sung of [lines] is in a recording of [playingMs], or there's no telling. */
+internal fun endIn(lines: List<LyricLine>, playingMs: Long?): Boolean =
+    playingMs == null || (SyncedLyrics.lastSungMs(lines) ?: 0) <= playingMs + SAME_RECORDING_LENGTH_MS
+
 /**
  * A credit line: who wrote, composed, arranged, produced or published it, in Chinese, Japanese or English: "SP：…".
  * A Chinese label of two characters or more needs no colon: "编曲 Someone".
@@ -568,8 +572,7 @@ internal class LyricsFinder(
             val retryTiming: Boolean = false
         ) : Lyrics {
             /** Whether they're timed for a recording as long as [playingMs], or there's no telling they aren't: sung past its end, they're another's. */
-            fun timedFor(playingMs: Long?) = asLongAs(playingMs) != false &&
-                (playingMs == null || (lines.lastOrNull { it.heard && it.text.isNotBlank() }?.timeMs ?: 0) <= playingMs + SAME_LENGTH_MS)
+            fun timedFor(playingMs: Long?) = asLongAs(playingMs) != false && endIn(lines, playingMs)
 
             /** Whether they're timed for a recording as long as [ms]: null when either length is null. */
             fun asLongAs(ms: Long?): Boolean? = lengthMs?.let { timed -> ms?.let { abs(timed - it) <= SAME_LENGTH_MS } }
@@ -693,7 +696,7 @@ internal class LyricsFinder(
     private fun keptBeforeUpgrade(version: Int, words: Lyrics.Found, metadata: MusicMetadata): Boolean =
         if (version == LEAD_ARTIST_CACHE_VERSION) timing(words) >= WELL_TIMED && fits(words, metadata) else words.lines.isNotEmpty()
 
-    private suspend fun keptAt(metadata: MusicMetadata, version: Int) = cache?.get(cacheKey(metadata, version))?.let(::fromCache)
+    private suspend fun keptAt(metadata: MusicMetadata, version: Int) = cache?.get(cacheKey(metadata, version))?.let { fromCache(it, metadata) }
 
     /** The sheet v2.29.2 showed for this recording, only if the same lines have just gained their accents. */
     suspend fun beforeAccents(song: MusicMetadata, lines: List<LyricLine>): String? {
@@ -712,7 +715,7 @@ internal class LyricsFinder(
 
     /** The words kept for [metadata]'s recording under the newest version before this one that has them, and whether they're still to be timed. */
     private suspend fun keptEarlier(metadata: MusicMetadata) =
-        keptBefore(metadata).firstNotNullOfOrNull { version -> cache?.get(cacheKey(metadata, version)) }?.let(::fromCache)
+        keptBefore(metadata).firstNotNullOfOrNull { version -> cache?.get(cacheKey(metadata, version)) }?.let { fromCache(it, metadata) }
 
     /** Drops NetEase's words kept for [metadata]'s recording under every version still read; another site's stay. */
     private suspend fun discardNetEase(metadata: MusicMetadata) {
@@ -766,7 +769,7 @@ internal class LyricsFinder(
         val names = cachedNames(metadata)
         val candidates = cache?.entries().orEmpty().filter { (key) ->
             key.isCachedUnder(names) && RecordingKey.sameInstrumentalAlbum(key, metadata)
-        }.mapNotNull { (key, kept) -> fromCache(kept)?.let { (words) -> key to words } }
+        }.mapNotNull { (key, kept) -> fromCache(kept, metadata)?.let { (words) -> key to words } }
         // The very recording's own words come first, kept under an older cache version or not, and then those of the nearest to its
         // length of any as long, the newest of those as near, which another app may name otherwise.
         val recording = RecordingKey.ofWords(metadata)
@@ -856,7 +859,7 @@ internal class LyricsFinder(
     /**
      * [found] as it would be shown now. A sheet kept when a mark such as "[Instrumental]" was still
      * taken for words, and that mark is all it holds, is an instrumental: looking it up again can't
-     * say more, and a blank sheet would show nothing. Nor are only credits words.
+     * say more, and a blank sheet would show nothing. One with only credits has none.
      */
     private fun asKept(found: Lyrics.Found, song: MusicMetadata): Lyrics {
         val clean = asJapanWrites(cleaned(found, song))
@@ -1371,6 +1374,10 @@ internal class LyricsFinder(
         }
     }
 
+    /** The same for [song], when they're still words, or a mark, once cleaned: a sheet of NetEase's can be nothing but credits. */
+    private fun fromCache(kept: String, song: MusicMetadata): Pair<Lyrics.Found, Boolean>? =
+        fromCache(kept)?.takeIf { (found) -> found.source?.startsWith(NETEASE) != true || asKept(found, song) != Lyrics.None }
+
     /**
      * Under the title as given, then, for one that's two names joined by a dash, as YouTube Music
      * gives "ミステリー・ガール - Mystery Girl", under each of them, and last under its bare title: a
@@ -1722,10 +1729,10 @@ internal class LyricsFinder(
         return length
     }
 
-    /** Prefer exact names. Under the lead artist alone even a close match must name the same take. */
+    /** Prefer exact names, of a copy that says something: one someone sent with only a note, "(x2)", doesn't. Under the lead artist alone even a close match must name the same take. */
     private fun namedCopies(answers: List<Answer>, metadata: MusicMetadata, lead: Boolean): List<Answer> {
         val copies = if (lead) answers.filter { it.sameTake(metadata) } else answers
-        return copies.filter { it.isExact(metadata) }.ifEmpty { copies.filter { it.belongsTo(metadata) } }
+        return copies.filter { it.isExact(metadata) && it.saysSomething() }.ifEmpty { copies.filter { it.belongsTo(metadata) } }
     }
 
     /** The song's words among [answers], or that it's an instrumental; null for neither. [storeLength] is told its copies. */
@@ -1793,12 +1800,13 @@ internal class LyricsFinder(
         val songs = (parse(itunesSearchUrl("${metadata.title} ${metadata.artist}", entity = "song")) as? JSONObject)?.optJSONArray("results").objects()
         // A regional lookup can fail after the US search has already identified a rival.
         tie?.checkRivals(songs)
-        // Null when the song's length isn't known.
-        fun asLong(song: JSONObject) = metadata.lengthMs?.let { abs(song.optLong("trackTimeMillis") - it) <= SAME_RECORDING_LENGTH_MS }
+        // Null when either's length isn't known.
+        fun asLong(song: JSONObject) = metadata.lengthMs?.let { length -> song.positiveLong("trackTimeMillis")?.let { abs(it - length) <= SAME_RECORDING_LENGTH_MS } }
         val named = songs.firstOrNull { song ->
             val artist = song.nonBlankString("artistName") ?: return@firstOrNull false
             sameTitle(song.optString("trackName"), metadata.title) &&
-                (SongNames.sameArtist(artist, metadata.artist) || !artist.hasLatin() || (asLong(song) == true && !metadata.artist.hasLatin()))
+                // An artist in another script can't be compared, so the length mustn't say it's another's song.
+                (SongNames.sameArtist(artist, metadata.artist) || (!artist.hasLatin() && asLong(song) != false) || (asLong(song) == true && !metadata.artist.hasLatin()))
         } ?: songs.firstOrNull { asLong(it) != false }?.takeIf { namedAtHome(metadata, it.optLong("trackId")) }
         tie?.searched(metadata.title, songs, named != null)
         named?.let { song ->
@@ -2297,6 +2305,9 @@ internal class LyricsFinder(
         /** Whether it says the song has no words. */
         fun instrumental(): Boolean = json.optBoolean("instrumental")
 
+        /** Whether it has any words, or says the song has none. */
+        fun saysSomething(): Boolean = plain() != null || synced().isNotEmpty() || instrumental()
+
         /** How long the recording it's for lasts, when it says. */
         fun lengthMs(): Long? = (json.opt("duration") as? Number)?.toDouble()?.let { (it * 1000).toLong() }?.takeIf { it > 0 }
 
@@ -2313,8 +2324,7 @@ internal class LyricsFinder(
          * long that one is or not.
          */
         fun canFollow(playingMs: Long): Boolean =
-            // The last line is sung: a pause no line follows isn't kept.
-            synced().last().timeMs <= playingMs + SAME_LENGTH_MS && lengthMs().let { it == null || abs(it - playingMs) <= SAME_LENGTH_MS }
+            endIn(synced(), playingMs) && lengthMs().let { it == null || abs(it - playingMs) <= SAME_LENGTH_MS }
 
         /**
          * The very song asked about, name for name. A title compared without its edition tag would

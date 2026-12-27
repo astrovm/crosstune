@@ -959,7 +959,10 @@ internal class ExactMatcher(
         val copies = kept(answers).filter { metadata.isrc == null || asLong(it) }
         // None found after one failed is no answer, not "not there", as the one that failed may have been it.
         if (copies.isEmpty()) (failed ?: answers.firstNotNullOfOrNull { it.exceptionOrNull() })?.let { throw it }
-        return asLongAs(metadata, mostPlayed(copies), ::durationMs)
+        // Another concert's copy can be more played: the code of the one on the link's album tells them apart.
+        val own = deezer.named.filter(itsOwnTake(metadata) { readOnDeezer(it).album }).mapNotNull { it.code("isrc")?.lowercase() }
+        val (its, others) = mostPlayed(copies).partition { it.code("isrc")?.lowercase() in own }
+        return asLongAs(metadata, its + others, ::durationMs)
     }
 
     /**
@@ -1630,7 +1633,7 @@ internal class ExactMatcher(
                     !result.optBoolean("geo_restricted")
             }
         }
-        val found = byWholeCredit(metadata, rows, {
+        val found = byWholeCredit(metadata, itsTakeFirst(metadata, rows) { it.nonBlankString("album") }, {
             it.nonBlankString("url_slug") != null && it.optJSONObject("uploader")?.nonBlankString("url_slug") != null
         }) { it.optString("artist") }.firstOrNull() ?: return null
         val slug = found.textAt("url_slug").ifBlank { return null }
@@ -1710,7 +1713,8 @@ internal class ExactMatcher(
         val track = metadata.type == ItemType.TRACK
         fun id(song: QobuzSong) = if (track) song.track else song.album
         val named = songs.filter { id(it) != null && matchesOn(metadata, if (track) it.title else it.albumTitle, it.albumTitle, it.artist) }
-        val found = byWholeCredit(metadata, named.toList(), { true }, QobuzSong::artist).firstOrNull() ?: return null
+        val ordered = itsTakeFirst(metadata, named.toList(), QobuzSong::albumTitle)
+        val found = byWholeCredit(metadata, ordered, { true }, QobuzSong::artist).firstOrNull() ?: return null
         val kind = if (track) "track" else "album"
         return "https://play.qobuz.com/$kind/${id(found)}"
     }
@@ -1753,7 +1757,8 @@ internal class ExactMatcher(
         val named = results.objects().filter { result ->
             matchesOn(metadata, result.optString("name"), result.nonBlankString("album_name").orEmpty(), credit(result)) && isOnArtistsOwnPage(metadata, credit(result), result.optString("item_url_root"))
         }
-        return byWholeCredit(metadata, named, { link(it) != null }, ::credit).firstOrNull()?.let(::link)
+        val ordered = itsTakeFirst(metadata, named) { it.nonBlankString("album_name") }
+        return byWholeCredit(metadata, ordered, { link(it) != null }, ::credit).firstOrNull()?.let(::link)
     }
 
     /**
@@ -4108,7 +4113,7 @@ internal class ExactMatcher(
     private fun onItsUnmarkedAlbum(link: MusicMetadata, found: MusicMetadata): Boolean {
         val album = found.album.orEmpty()
         return takesByItsAlbum(link) == setOf(Takes.Take.LIVE) && matches(link, found.title, found.artist, lengthMs = found.lengthMs) &&
-            asLongAsShown(link, found) && onAnAlbumNamedSo(link, found) && saysNoMore(album, link.album.orEmpty()) &&
+            asLongAsShown(link, found) && onAnAlbumNamedSo(link, album) && saysNoMore(album, link.album.orEmpty()) &&
             takesOf(album, found.title, found.artist).isEmpty()
     }
 
@@ -4120,7 +4125,7 @@ internal class ExactMatcher(
         val own = link.album ?: return null
         val album = found.album ?: return null
         return link.copy(album = album).takeIf {
-            takesByItsAlbum(it) == setOf(Takes.Take.LIVE) && onAnAlbumNamedSo(link, found) && saysNoMore(own, album) &&
+            takesByItsAlbum(it) == setOf(Takes.Take.LIVE) && onAnAlbumNamedSo(link, album) && saysNoMore(own, album) &&
                 asLongAsShown(link, found) && matchesSong(it, found)
         }
     }
@@ -4131,17 +4136,33 @@ internal class ExactMatcher(
      * long. One the link's album allows comes first, when it may be the same recording by its length, or is on that album.
      */
     private fun <T> asTheStoreHasIt(song: MusicMetadata, found: List<T>, read: (T) -> MusicMetadata): Pair<MusicMetadata, List<T>> {
-        val length = song.linkLengthMs ?: return song to found
+        val ordered = itsTakeFirst(song, found) { read(it).album }
+        val length = song.linkLengthMs ?: return song to ordered
         fun isTheLinks(one: MusicMetadata) = matchesSong(song, one) &&
-            (sameRecordingLength(one.lengthMs, length) || asLong(song, one) { it.lengthMs } && onAnAlbumNamedSo(song, one))
-        val all = found.map(read)
+            (sameRecordingLength(one.lengthMs, length) || asLong(song, one) { it.lengthMs } && onAnAlbumNamedSo(song, one.album))
+        val all = ordered.map(read)
         val live = if (all.any(::isTheLinks)) null else all.firstNotNullOfOrNull { onItsLiveAlbum(song, it) }
-        return if (live == null) song to found else live to found.filterIndexed { at, _ -> onItsLiveAlbum(song, all[at]) != null }
+        return if (live == null) song to ordered else live to ordered.filterIndexed { at, _ -> onItsLiveAlbum(song, all[at]) != null }
+    }
+
+    /**
+     * Which of what a store found is on the link's own album, by its name, when [link] is to a take, as a concert's. Another
+     * concert's song goes by the same name and can last about as long, so only its album tells the two apart.
+     */
+    private fun <T> itsOwnTake(link: MusicMetadata, album: (T) -> String?): (T) -> Boolean {
+        val take = link.album != null && (saysATake(link.title) || takesByItsAlbum(link).isNotEmpty())
+        return { found -> take && onAnAlbumNamedSo(link, album(found)) }
+    }
+
+    /** What a store [found] with those first, each in the order found. */
+    private fun <T> itsTakeFirst(link: MusicMetadata, found: List<T>, album: (T) -> String?): List<T> {
+        val (own, others) = found.partition(itsOwnTake(link, album))
+        return own + others
     }
 
     /** Whether two songs' albums go by one name but for their notes. */
-    private fun onAnAlbumNamedSo(song: MusicMetadata, found: MusicMetadata): Boolean =
-        song.album != null && found.album != null && sameAlbum(SongNames.bareTitle(song.album), SongNames.bareTitle(found.album))
+    private fun onAnAlbumNamedSo(song: MusicMetadata, album: String?): Boolean =
+        song.album != null && album != null && sameAlbum(SongNames.bareTitle(song.album), SongNames.bareTitle(album))
 
     /** Whether a store's song is as long as the link's, to the second it's shown to. */
     private fun asLongAsShown(link: MusicMetadata, found: MusicMetadata): Boolean =

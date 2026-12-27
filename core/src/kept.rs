@@ -95,14 +95,21 @@ impl Answers {
     }
 
     /// Drops what's older than the newest, but for the most used of it. Only as many again are kept that way, the least used of
-    /// them going first.
+    /// them going first. However few they are, the longest unused go when they take more than a shelf keeps.
     fn trim(&mut self) {
         let past = self.entries.len().saturating_sub(self.most);
-        if past == 0 {
+        let mut bytes: usize = self.entries.iter().map(|(key, entry)| key.len() + entry.value.len()).sum();
+        if past == 0 && bytes <= MOST_BYTES {
             return;
         }
         let mut oldest: Vec<(u64, u64, String)> = self.entries.iter().map(|(key, entry)| (entry.used, entry.days, key.clone())).collect();
         oldest.sort_unstable();
+        for (_, _, key) in &oldest {
+            if bytes <= MOST_BYTES {
+                break;
+            }
+            bytes -= self.entries.remove(key).map_or(0, |entry| key.len() + entry.value.len());
+        }
         oldest.truncate(past);
         let (mut often, rarely): (Vec<_>, Vec<_>) = oldest.into_iter().partition(|(_, days, _)| *days >= OFTEN);
         often.sort_by_key(|(_, days, _)| *days);
@@ -272,6 +279,25 @@ pub(crate) mod tests {
             // Until the app closes, the rest is still there.
             assert_eq!(answers.get("a", 7), Some("x"));
         }
+    }
+
+    #[test]
+    fn a_few_that_take_too_much_go_too() {
+        let mut answers = Answers::on(Arc::new(Paper::default()), 9, 7);
+        // Each with its key's byte.
+        let half = "x".repeat(MOST_BYTES / 2 - 1);
+        for key in ["a", "b"] {
+            answers.put(key, half.clone(), 7);
+        }
+        assert_eq!(keys(&answers), ["a", "b"]);
+        assert!(answers.get("a", 7).is_some());
+        answers.put("", "x".to_string(), 7);
+        assert_eq!(keys(&answers), ["a", ""]);
+        answers.put("c", "x".repeat(MOST_BYTES - 2), 7);
+        assert_eq!(keys(&answers), ["", "c"]);
+        // One that's too much alone isn't kept.
+        answers.put("d", "x".repeat(MOST_BYTES), 7);
+        assert_eq!(keys(&answers), [""; 0]);
     }
 
     #[test]

@@ -398,9 +398,9 @@ fn a_lookup_can_do_without_musicbrainz() {
         let web = Replay::answering(0, nothing);
         assert_eq!(look(&web, &directory, Waits::default(), target), (Match::Failed, gives_up));
         assert_eq!(look(&web, &directory, helped, target), (Match::Missing, goes_on));
-        // A service that's down still can't be told from one that hasn't got it.
+        // A service that's down still can't be told from one that hasn't got it, but TIDAL is only asked by what Deezer says.
         let down = Replay::answering(0, |_| answer(503, "", &[]));
-        assert_eq!(look(&down, &directory, helped, target).0, Match::Failed);
+        assert_eq!(look(&down, &directory, helped, target).0, if target == Service::Tidal { Match::Missing } else { Match::Failed });
     }
     // It isn't taken for a miss for as long as one.
     let web = Replay::answering(0, nothing);
@@ -561,8 +561,21 @@ fn a_guide_reads_kana_with_no_dictionary() {
     assert_eq!(NoOne.japanese("さくら"), "sakura");
 }
 
+/// Whoever picks takes the first there is.
+struct First;
+
+impl Guide for First {
+    fn pick<'a>(&'a self, _: &'a Song, _: &'a [String], _: bool) -> Waiting<'a, Option<usize>> {
+        soon(Some(0))
+    }
+}
+
 /// Which of these songs, each a name on an album, or else which video a link opens on YouTube Music, by its place in its list.
 fn opened_on_youtube(link: &Song, songs: &[(&str, &str)], videos: &[(&str, &str)]) -> Option<String> {
+    opened_with(Arc::new(NoOne), link, songs, videos)
+}
+
+fn opened_with(guide: Arc<dyn Guide>, link: &Song, songs: &[(&str, &str)], videos: &[(&str, &str)]) -> Option<String> {
     let songs = youtube_list("song", songs, &|album| format!("Band • {album} • 4:00"));
     let videos = youtube_list("video", videos, &|channel| format!("{channel} • 1M views • 4:00"));
     let web = Replay::answering(0, move |request| match &request.url {
@@ -572,7 +585,8 @@ fn opened_on_youtube(link: &Song, songs: &[(&str, &str)], videos: &[(&str, &str)
         url if url.contains("itunes.apple.com") => json(&json!({"results": []})),
         _ => json(&json!({"data": []})),
     });
-    match web.run(matcher(&web).lookup(Service::YoutubeMusic, link, None, None)).found {
+    let matcher = Matcher::new(web.clone(), guide, Arc::new(NoOne), "US");
+    match web.run(matcher.lookup(Service::YoutubeMusic, link, None, None)).found {
         Match::Found { url, .. } => Some(url.trim_start_matches("https://music.youtube.com/watch?v=").to_string()),
         _ => None,
     }
@@ -611,6 +625,67 @@ fn a_live_link_opens_no_studio_song_with_live_in_its_name() {
     }
 }
 
+/// Another concert's song goes by the same name, and can be found first, last about as long and be played more.
+#[test]
+fn a_concerts_song_opens_over_another_concerts() {
+    let row = |id: u64, title: &str, album: &str, seconds: u64| {
+        json!({"id": id, "title": title, "artist": {"name": "Band"}, "artists": [{"name": "Band"}], "album": {"title": album}, "duration": seconds,
+            "isrc": format!("X{id}"), "popularity": 100 - id, "link": format!("https://www.deezer.com/track/{id}")})
+    };
+    let opened = |album: &str, rows: &[Value]| {
+        let rows = rows.to_vec();
+        let web = Replay::answering(0, move |request| {
+            let is_asked = |row: &&Value| row["isrc"].as_str().is_some_and(|isrc| request.url.contains(&format!("isrc={isrc}&")));
+            let copies: Vec<&Value> = rows.iter().filter(is_asked).collect();
+            json(&if request.url.contains("tidal.com") { json!({"items": copies}) } else { json!({"data": rows}) })
+        });
+        let link = Song { album: Some(album.to_string()), length_ms: Some(240_000), ..song("Song") };
+        [Service::Deezer, Service::Tidal].map(|service| match web.run(matcher(&web).lookup(service, &link, None, None)).found {
+            Match::Found { url, .. } => url.rsplit('/').next().map(str::to_string),
+            _ => None,
+        })
+    };
+    let everywhere = |id: &str| [Some(id.to_string()), Some(id.to_string())];
+    let paris = row(1, "Song (Live)", "Live at Paris", 247);
+    let wembley = |seconds: u64| row(2, "Song", "Live at Wembley", seconds);
+    assert_eq!(opened("Live at Wembley", &[paris.clone(), wembley(240)]), everywhere("2"));
+    // With none on the link's album, or only one of another length, the first is as good a guess as before.
+    assert_eq!(opened("Live at Rome", &[paris.clone(), wembley(240)]), everywhere("1"));
+    assert_eq!(opened("Live at Wembley", &[paris, wembley(400)]), everywhere("1"));
+    // A studio song is on many albums, and any of them has it.
+    assert_eq!(opened("Hits", &[row(1, "Song", "Best", 240), row(2, "Song", "Hits", 240)]), everywhere("1"));
+}
+
+/// TIDAL is only asked by the codes Deezer gives, so Deezer failing says nothing of whether TIDAL has it.
+#[test]
+fn a_browser_can_search_tidal_when_deezer_is_down() {
+    let helped = Waits { help_ms: Some(3_000), ..Waits::default() };
+    let no_one = Knows { artist: Some(Ok(None)), album: Some(Ok(None)), linked: Some(Ok(None)) };
+    let look = |song: &Song, waits: Waits, deezer: Option<Said>, tidal: u16| {
+        let web = Replay::answering_after(0, move |request| {
+            if request.url.contains("tidal.com") {
+                Some((0, answer(tidal, "{\"items\": []}", &[])))
+            } else {
+                deezer.clone().map(|said| (0, said))
+            }
+        });
+        let matcher = Matcher::new(web.clone(), Arc::new(NoOne), Arc::new(no_one.clone()), "US").waiting(waits);
+        (web.run(matcher.lookup(Service::Tidal, song, None, None)).found, web.now_ms())
+    };
+    let coded = Song { isrc: Some("X1".to_string()), upc: Some("1".to_string()), ..song("Song") };
+    for item in [ItemType::Track, ItemType::Album, ItemType::Artist] {
+        let named = Song { item, ..song("Song") };
+        for (deezer, gives_up, goes_on) in [(Some(answer(503, "", &[])), 0, 0), (None, 5_000, 4_500)] {
+            assert_eq!(look(&named, Waits::default(), deezer.clone(), 200), (Match::Failed, gives_up), "{item:?}");
+            assert_eq!(look(&named, helped, deezer, 200), (Match::Missing, goes_on), "{item:?}");
+        }
+        // TIDAL's own trouble, asked by the link's code, is still that.
+        if item != ItemType::Artist {
+            assert_eq!(look(&Song { item, ..coded.clone() }, helped, Some(answer(503, "", &[])), 503).0, Match::Failed, "{item:?}");
+        }
+    }
+}
+
 /// A guest whose name has "Mix" in it makes no mix the song's.
 #[test]
 fn a_guests_name_makes_no_mix_the_songs_video() {
@@ -640,6 +715,18 @@ fn a_video_of_a_part_isnt_the_whole_song() {
     ] {
         let link = Song { length_ms: Some(240_000), ..song(title) };
         assert_eq!(opened_on_youtube(&link, &[], &[(video, "Band")]).is_some(), expected, "{title}: {video}");
+    }
+}
+
+/// A video of another part says the song goes by its name here, so whoever picks isn't offered one named nothing like it.
+#[test]
+fn a_song_known_here_by_its_name_is_no_song_of_another() {
+    let link = Song { length_ms: Some(240_000), ..song("Song") };
+    let picked = |name: &str, video: &str| opened_with(Arc::new(First), &link, &[(name, "Album")], &[(video, "Band")]);
+    assert_eq!(picked("歌", "Band - Another"), Some("song 0".to_string()));
+    for video in ["Band - Song (Part 2)", "Band - Song [Pt. II]"] {
+        assert_eq!(picked("歌", video), None, "{video}");
+        assert_eq!(picked("Song", video), Some("song 0".to_string()), "{video}");
     }
 }
 

@@ -292,6 +292,19 @@ mod tests {
     }
 
     #[test]
+    fn albums_named_by_signs_alone_are_told_apart_by_them() {
+        let album = |title: &str| Song { item: ItemType::Album, ..Song::new(title, "Ann") };
+        assert!(matches(&album("÷ (Deluxe)"), "÷ (Deluxe)", "Ann", None));
+        assert!(!matches(&album("÷ (Deluxe)"), "+ (Deluxe)", "Ann", None));
+        // Its edition is no name: "Deluxe" is another album.
+        assert!(!matches(&album("Deluxe"), "÷ (Deluxe)", "Ann", None));
+        assert!(!matches(&album("÷ (Deluxe)"), "Deluxe", "Ann", None));
+        // Letters name the rest, whatever signs go with them.
+        assert!(matches(&album("Hits ★ (Deluxe)"), "Hits (Deluxe)", "Ann", None));
+        assert!(matches(&Song::new("Deluxe", "Ann"), "÷ (Deluxe)", "Ann", None));
+    }
+
+    #[test]
     fn a_loose_match_is_by_a_lead_or_by_an_artist_credited_alone() {
         let is_it = |credit: &str, found: &str| matches_loosely(&Song::new("Song", credit), "Song", found, None);
         assert!(is_it("Randy Nota Loca", "Randy"));

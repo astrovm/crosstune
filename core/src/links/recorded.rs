@@ -69,3 +69,31 @@ fn a_now_playing_song_can_be_named_like_a_place_in_its_wording() {
         assert!(song.title == title && song.artist == artist, "{artist:.10}");
     }
 }
+
+#[test]
+fn a_text_is_about_its_first_link_to_music() {
+    let url = |text: &str| match parse(text) {
+        Some(Input::Link(link)) => link.url,
+        other => format!("{other:?}"),
+    };
+    let id = "4cOdK2wGLETKBW3PvgPWqT";
+    let (spotify, deezer) = (format!("https://open.spotify.com/track/{id}"), "https://www.deezer.com/track/1");
+    let now_playing = "Moon by Luna\nhttps://www.google.com/search?q=Moon+by+Luna";
+    let written = [format!("spotify:track:{id}"), format!("(open.spotify.com/track/{id}),"), format!("「'Spotify:track:{id}'」")];
+    for own in &written {
+        let texts = [
+            format!("{own} {deezer}"),
+            format!("Hear {own} or {deezer}"),
+            format!("https://example.com/a {own} {deezer}"),
+            format!("https://example.com/a or {own}"),
+            format!("Hear {own} now"),
+            format!("Hear {own}\n{now_playing}"),
+        ];
+        for text in &texts {
+            assert_eq!(url(text), spotify, "{text}");
+        }
+        assert_eq!(url(&format!("{deezer} {own}")), deezer);
+    }
+    assert!(matches!(parse(&format!("https://example.com/a\n{now_playing}")), Some(Input::Song { song, .. }) if song.title == "Moon"));
+    assert!(parse(&format!("Hear {id} now")).is_none());
+}

@@ -26,7 +26,7 @@ class LiveAlbumOnStoresTest {
     private val studio = MusicMetadata("Song", "Band", album = "Hits")
 
     /** The number of a song in a store, its name, its album, blank or null when the store doesn't say, and its length where stores say it. */
-    private data class Kept(val id: Int, val name: String = "Song", val album: String? = "", val seconds: Int = 0, val artist: String = "Band") {
+    private data class Kept(val id: Int, val name: String = "Song", val album: String? = "", val seconds: Int = 0, val artist: String = "Band", val plays: Int = 0) {
         val albumJson = album?.let { "\"$it\"" }
     }
 
@@ -45,7 +45,7 @@ class LiveAlbumOnStoresTest {
                 """{"title":"${it.name}","artist":{"name":"${it.artist}"},"album":{"title":${it.albumJson}},"duration":${it.seconds},"isrc":"X${it.id}","link":"https://www.deezer.com/track/${it.id}"}"""
             }}]}"""
             "api.tidal.com" -> songs.filter { "X${it.id}" == request.url.queryParameter("isrc") }.joinToString(",", """{"items":[""", "]}") {
-                """{"id":${it.id},"title":"${it.name}","artists":[{"name":"Band"}],"album":{"title":"Best"}}"""
+                """{"id":${it.id},"title":"${it.name}","artists":[{"name":"Band"}],"album":{"title":"Best"},"isrc":"x${it.id}","duration":${it.seconds},"popularity":${it.plays}}"""
             }
             "labs.api.listenbrainz.org" -> """[{"spotify_track_ids":[${each { "\"${it.id}\"" }}]}]"""
             "open.spotify.com" -> songs.single { it.id.toString() == request.url.pathSegments.last() }.let {
@@ -95,6 +95,27 @@ class LiveAlbumOnStoresTest {
         assertEquals(everywhere(2), opened(live, Kept(1, album = "Hits"), Kept(2, album = "Hits (Live)")))
         assertEquals(everywhere(2), opened(live, Kept(1, album = "Hits"), Kept(2, album = "Live at the Hall")))
         assertEquals(everywhere(1), opened(studio, Kept(1, album = "Hits"), Kept(2, album = "Hits (Live)")))
+    }
+
+    /** Another concert's song goes by the same name, and can be found first, last about as long and be played more. */
+    @Test
+    fun theSongOfTheLinksConcertOpensOverAnotherConcerts() {
+        fun on(album: String, title: String = "Song") = MusicMetadata(title, "Band", album = album, lengthMs = 240_000)
+        val paris = Kept(1, "Song (Live)", "Live at Paris", 247, plays = 90)
+        val wembley = Kept(2, album = "Live at Wembley", seconds = 240, plays = 10)
+        val named = wembley.copy(name = "Song (Live)", album = "Live At Wembley (Remastered)")
+        assertEquals(everywhere(2), opened(on("Live at Wembley"), paris, wembley))
+        assertEquals(everywhere(2), opened(on("Live at Wembley"), paris, named))
+        assertEquals(everywhere(2), opened(on("Live at Wembley", "Song (Live)"), paris, named))
+        assertEquals(everywhere(2), opened(on("Live at Wembley").copy(lengthMs = null), paris, wembley))
+        assertEquals(everywhere(2), opened(on("Hits (Acoustic)"), Kept(1, "Song (Acoustic)", "Best", 247, plays = 90), Kept(2, album = "Hits (Acoustic)", seconds = 240)))
+        // With none on the link's album, the first is as good a guess as before.
+        assertEquals(everywhere(1), opened(on("Live at Rome"), paris, named))
+        // A studio song is on many albums, and any of them has it.
+        assertEquals(everywhere(1), opened(on("Hits"), Kept(1, album = "Best", seconds = 240, plays = 90), Kept(2, album = "Hits", seconds = 240)))
+        // One of another length on that album is another take of the concert's, where a store says how long it is.
+        val untold = setOf(MusicService.AUDIOMACK, MusicService.QOBUZ, MusicService.BANDCAMP)
+        assertEquals(stores.associateWith { if (it in untold) 2 else 1 }, opened(on("Live at Wembley"), paris, wembley.copy(seconds = 400)))
     }
 
     @Test

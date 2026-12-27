@@ -307,6 +307,36 @@ class SyncedLyricsTest {
     }
 
     @Test
+    fun aSongIsLastSungAtItsLastLineOrWord() {
+        fun last(sheet: String) = SyncedLyrics.lastSungMs(SyncedLyrics.parse("[00:01.00]First\n$sheet"))
+        for ((sheet, ms) in listOf(
+            "" to 1_000L,
+            "[03:10.00]Last" to 190_000L,
+            // A note, a pause, a mark or an ad that ends a sheet isn't sung.
+            "[03:10.00]Last\n[03:35.00](x2)" to 190_000L,
+            "[03:10.00]Last\n[03:35.00] " to 190_000L,
+            "[03:10.00]Last\n[03:35.00]♪\n[03:36.00]More at www.lyrics.example" to 190_000L,
+            "[03:35.00]Last (x2)" to 215_000L,
+            // Its words say more than when it starts, but for a note timed as one, however many words it's timed as.
+            "[03:10.00]<03:10.00>Very <03:35.00>last" to 215_000L,
+            "[03:10.00]<03:10.00>Last <03:35.00>(x2)" to 190_000L,
+            "[03:10.00]<03:10.00>Last <03:35.00>(repeat <03:36.00>2 times)" to 190_000L,
+            "[03:10.00]<03:10.00>Last <03:35.00>♪" to 190_000L,
+            "[03:10.00]<03:09.00>Last" to 190_000L
+        )) assertEquals(sheet, ms, last(sheet))
+        assertEquals(5L, SyncedLyrics.lastSungMs(listOf(LyricLine(5, "Sung"), LyricLine(LyricLine.UNMATCHED_CUE, "Not placed"))))
+        assertEquals(null, SyncedLyrics.lastSungMs(listOf(LyricLine(5, "(x2)"))))
+        assertEquals(null, SyncedLyrics.lastSungMs(emptyList()))
+    }
+
+    @Test
+    fun wordsSungAfterARecordingEndsAreAnothers() {
+        val sung = listOf(LyricLine(1_000, "Sung"), LyricLine(203_000, "Last"))
+        for ((playingMs, theyEnd) in listOf(200_000L to true, 199_999L to false, null to true)) assertEquals("$playingMs", theyEnd, endIn(sung, playingMs))
+        assertTrue(endIn(emptyList(), 0))
+    }
+
+    @Test
     fun aSongWaitsUntilItsNextChange() {
         val clock = PlaybackClock(positionMs = 1_000, atMs = 50_000)
         // 2 s into the song, a change at 5 s is 3 s away.

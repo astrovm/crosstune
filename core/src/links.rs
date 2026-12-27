@@ -69,6 +69,8 @@ const NOW_PLAYING_SEARCH: &str = "https://www.google.com/search?q=";
 const GOOGLE_SEARCH: &str = "https://www.google.com/search";
 /// What ends a sentence around a link rather than the link.
 const URL_END: [char; 11] = ['.', ',', ';', ':', '!', '?', ')', ']', '}', '。', '、'];
+/// What share text wraps a link in, an apostrophe aside.
+const QUOTES: [char; 11] = ['"', '<', '>', '「', '」', '『', '』', '（', '）', '【', '】'];
 const SHORT_HOSTS: [&str; 6] =
     ["spotify.link", "link.deezer.com", "deezer.page.link", "dzr.page.link", "on.soundcloud.com", "share.google"];
 const INVIDIOUS: [&str; 6] =
@@ -126,17 +128,31 @@ fn is_number(id: &str) -> bool {
 pub fn parse(text: &str) -> Option<Input> {
     // A bare ID is taken for a Spotify track's, the most commonly shared item, but only as the whole text: a line of a post can
     // be a word as long.
-    let by_id = || spotify(ItemType::Track, trim(text)).map(Input::Link);
-    now_playing_song(text).or_else(by_id).or_else(|| text.split(['\n', '\r']).find_map(parse_line))
+    let by_id = spotify(ItemType::Track, trim(text)).map(Input::Link);
+    by_id.or_else(|| text.split(['\n', '\r']).find_map(parse_line)).or_else(|| now_playing_song(text))
 }
 
-/// What a line of a text links to. One of Spotify's own addresses, or one without its scheme, is all of its line.
+/// What a line of a text links to, by the first of its addresses that's music. One of Spotify's own, or one without its scheme, is
+/// a word of the line, or all of it.
 fn parse_line(line: &str) -> Option<Input> {
     let urls = URL.all_in(line);
     if urls.is_empty() {
-        return parse_address(trim(line));
+        return parse_address(trim(line)).or_else(|| parse_words(line));
     }
-    urls.into_iter().find_map(|url| parse_address(line[url].trim_end_matches(URL_END)))
+    let mut from = 0;
+    for url in urls {
+        let words = &line[std::mem::replace(&mut from, url.end)..url.start];
+        if let Some(input) = parse_words(words).or_else(|| parse_address(line[url].trim_end_matches(URL_END))) {
+            return Some(input);
+        }
+    }
+    parse_words(&line[from..])
+}
+
+/// What the first of some words that's a link is to. Each is without what a sentence puts around it.
+fn parse_words(words: &str) -> Option<Input> {
+    let around = |letter: char| URL_END.contains(&letter) || matches!(letter, '(' | '[' | '{' | '\'');
+    words.split(|letter| is_blank(letter) || QUOTES.contains(&letter)).find_map(|word| parse_address(word.trim_matches(around)))
 }
 
 /// What an address alone is a link to. With nothing around it, as a browser says where it goes, a quote in it is its own.
@@ -159,7 +175,7 @@ pub(crate) fn parse_address(value: &str) -> Option<Input> {
 
 /// A song as Now Playing shares it: the song in the phone's language, then a Google search for it. The search isn't encoded,
 /// only its spaces become "+", so it's compared as text. Any other search isn't a song. What an app shares beside it, as the
-/// search alone, comes on the lines before.
+/// search alone, comes on the lines before, where a link to music is the first of the text.
 fn now_playing_song(text: &str) -> Option<Input> {
     let (before, search) = text.rsplit_once(NOW_PLAYING_SEARCH)?;
     let (song, search) = (trim(before).rsplit(is_line_break).next().map(trim)?, trim(search));
