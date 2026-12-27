@@ -165,19 +165,32 @@ fn now_playing_song(text: &str) -> Option<Input> {
     let (song, search) = (trim(before).rsplit(is_line_break).next().map(trim)?, trim(search));
     NOW_PLAYING.iter().find_map(|(shared, searched)| {
         let (title, artist) = said_as(shared, song)?;
-        let asked = searched.replace("{title}", title).replace("{artist}", artist).replace(' ', "+");
+        let asked = said(searched, title, artist)?.replace(' ', "+");
         let is_name = |name: &str| !name.chars().all(is_blank);
         (is_name(title) && is_name(artist) && search == asked).then(|| song_by_name(&Song::new(title, artist), None))
     })
 }
 
-/// The title and the artist in `song`, worded as `wording`: the first name runs to the last words between that leave the
-/// second a letter.
-fn said_as<'t>(wording: &str, song: &'t str) -> Option<(&'t str, &'t str)> {
+/// The words before, between and after the names in `wording`, and whether the artist's comes first.
+fn worded(wording: &str) -> Option<([&str; 3], bool)> {
     let artist_first = wording.split_once("{title}").is_some_and(|(before, _)| before.contains("{artist}"));
     let (one, other) = if artist_first { ("{artist}", "{title}") } else { ("{title}", "{artist}") };
     let (before, rest) = wording.split_once(one)?;
     let (between, after) = rest.split_once(other)?;
+    Some(([before, between, after], artist_first))
+}
+
+/// `wording` with a song's names in it, whatever they are: "{artist}" can be a title.
+fn said(wording: &str, title: &str, artist: &str) -> Option<String> {
+    let ([before, between, after], artist_first) = worded(wording)?;
+    let (first, second) = if artist_first { (artist, title) } else { (title, artist) };
+    Some([before, first, between, second, after].concat())
+}
+
+/// The title and the artist in `song`, worded as `wording`: the first name runs to the last words between that leave the
+/// second a letter.
+fn said_as<'t>(wording: &str, song: &'t str) -> Option<(&'t str, &'t str)> {
+    let ([before, between, after], artist_first) = worded(wording)?;
     let names = song.strip_prefix(before)?.strip_suffix(after)?;
     let (last, _) = names.char_indices().next_back()?;
     let (first, second) =

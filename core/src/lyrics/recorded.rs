@@ -5,7 +5,7 @@ use super::borrowed::{AGREE_MS, agrees, matching_lines, sound};
 use super::boxes::{genius_boxes, letras_original, without_ads, without_not_words};
 use super::follow::{Playing, Point, adjusted, changes, fingerprint, line_at, next_after, with_point, words_sung_by};
 use super::gbk_mistake::is_misread;
-use super::letter_case::{Casing, as_a_sentence, case_evidence, is_in_capitals, needs_sentence_case};
+use super::letter_case::{Casing, as_a_sentence, case_evidence, has_dotless_i, is_in_capitals, needs_sentence_case};
 use super::memory::key;
 use super::recording::{is_local_file, is_same_album, recording_key, youtube_id};
 use super::scripts::{as_japan_writes, romanized_script, script_of};
@@ -257,7 +257,7 @@ fn sheets(text: &str, next: &str) -> Vec<String> {
         own(&by_line(text, as_japan_writes)),
         own(&sound(text)),
         own(&by_line(text, mended)),
-        own(&by_line(text, |line| as_a_sentence(line).into_iter().collect())),
+        own(&by_line(text, |line| as_a_sentence(line, has_dotless_i(text)).into_iter().collect())),
         own(&case_evidence(text)),
         own(&Casing::new(&[text.to_string(), next.to_string()]).applied(&text.chars().map(lower).collect::<String>())),
         own(&Spacing::new([text, &copy, &spaceless]).applied(&spaceless)),

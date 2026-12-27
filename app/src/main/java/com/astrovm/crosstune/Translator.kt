@@ -46,7 +46,8 @@ internal class Translator(
     /**
      * Into [found], each of [words] not there yet, as kept under [key] or else from [service].
      * Each batch translated is kept as it comes, so one failing later doesn't lose those, and
-     * asking again only asks for the rest. Whether they all were.
+     * asking again only asks for the rest. More than a song's translation is none, and isn't kept.
+     * Whether they all were.
      */
     private suspend fun translated(
         words: List<String>,
@@ -57,8 +58,11 @@ internal class Translator(
         // One kept blank, as Google's answer to it once was, is asked again.
         words.filter { it !in found }.forEach { line -> cache.get(key(line))?.takeIf(String::isNotBlank)?.let { found[line] = it } }
         val missing = words.filter { it !in found }
+        var bytes = found.values.sumOf(String::utf8Size)
         return answeredOr(false) {
             missing.isEmpty() || service(missing) { line, translation ->
+                bytes += translation.utf8Size()
+                if (bytes > MOST_BYTES) throw IOException("more than a song's translation")
                 found[line] = translation
                 cache.put(key(line), translation)
             }
@@ -229,7 +233,7 @@ internal class Translator(
         const val GOOGLE_URL = "https://clients5.google.com/translate_a/t"
         const val MYMEMORY_URL = "https://api.mymemory.translated.net/get"
         const val WIKTIONARY_URL = "https://en.wiktionary.org/api/rest_v1/page/definition"
-        /** More than any song's translation takes, repeats included. */
+        /** The most a song's translation takes, each time a line is sung. */
         private const val MOST_BYTES = 4L * 1024 * 1024
         /** What MyMemory says, as a 403, for words already in the language asked for. */
         private const val SAME_LANGUAGE = "DISTINCT LANGUAGES"

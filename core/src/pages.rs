@@ -6,6 +6,7 @@ use crate::json::{self, Json};
 use crate::page_parts::PageParts;
 use crate::pattern::{Pattern, caseless, pattern};
 use crate::services::ItemType;
+use crate::song::list_of;
 use crate::text::{filled, is_blank, number, short_digit_value, trim};
 use crate::videos::video;
 use base64::Engine;
@@ -364,14 +365,16 @@ pub(crate) fn youtube_music_page(answer: &Value, item: ItemType) -> Option<Song>
     let cover = header.search(&mut |value| value["thumbnails"].as_array().and_then(|sizes| sizes.last()));
     let mut album = Song::of(ItemType::Album, title, artist);
     album.artwork = cover.and_then(|cover| filled(cover.text("url")));
+    let mut names = Vec::new();
     each_object(answer, &mut |value| {
         let row = &value["musicResponsiveListItemRenderer"];
         let name = row["flexColumns"][0]["musicResponsiveListItemFlexColumnRenderer"].runs("text");
         if !trim(&name).is_empty() {
-            album.tracks.push(Song::new(trim(&name), artist));
+            names.push(name);
         }
         row.is_object()
     });
+    album.tracks = list_of(names.iter().map(|name| Song::new(trim(name), artist)));
     Some(album)
 }
 
@@ -442,7 +445,7 @@ pub fn apple_music(answer: &Value, item: ItemType) -> Option<Song> {
     });
     Some(Song {
         artwork,
-        tracks: tracks.collect(),
+        tracks: list_of(tracks),
         explicit: apple_explicitness(&result.text("collectionExplicitness")),
         release_type: Some(kind.to_string()),
         ..Song::of(item, &filled(title.to_string())?, &artist)
@@ -508,7 +511,7 @@ pub fn deezer(answer: &Value, item: ItemType) -> Option<Song> {
     let album = &answer["album"];
     let covers = [answer.text("cover_big"), answer.text("picture_big"), album.text("cover_big")];
     let album_name = is_album.then_some(title.as_str());
-    let tracks: Vec<Song> = answer["tracks"].objects("data").filter_map(|track| deezer_track(track, album_name)).collect();
+    let tracks = list_of(answer["tracks"].objects("data").filter_map(|track| deezer_track(track, album_name)));
     let listed = u64::try_from(tracks.len()).unwrap_or(u64::MAX);
     let mut found = Song::of(item, &title, "");
     found.artwork = covers.into_iter().find(|cover| !cover.is_empty()).and_then(filled);
@@ -615,7 +618,7 @@ pub fn bandcamp(html: &str, item: ItemType) -> Option<Song> {
         let album = BANDCAMP_DATA.first_in(html).and_then(json::read).unwrap_or_default();
         let artist = album["byArtist"].text("name");
         let names = album["track"].objects("itemListElement").filter_map(|song| filled(song["item"].text("name")));
-        named.tracks = names.map(|name| Song::new(&name, &artist)).collect();
+        named.tracks = list_of(names.map(|name| Song::new(&name, &artist)));
     }
     Some(named)
 }

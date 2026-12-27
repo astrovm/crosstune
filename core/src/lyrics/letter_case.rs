@@ -3,7 +3,7 @@
 use super::Word;
 use super::timed::lines_of;
 use crate::pattern::{Pattern, pattern};
-use crate::text::{is_blank, is_letter, is_space, lower, upper};
+use crate::text::{is_blank, is_letter, is_space, length, lower, upper};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -15,8 +15,8 @@ static LYRIC_WORD: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[\p{L}\p{M}]+(
 
 /// How long a word is for each letter another copy may spell otherwise and it still be the same name.
 const LETTERS_PER_MISSPELLING: usize = 4;
-/// More letters than any name has. Longer ones aren't compared, which would take a while.
-const MOST_LETTERS: usize = 100;
+/// More letters than any word has. Longer ones aren't compared, which would take a while.
+pub(super) const MOST_LETTERS: usize = 100;
 /// Letters with a case a song needs to count as written in capitals.
 const MIN_CASED_LETTERS: usize = 20;
 
@@ -125,11 +125,13 @@ impl Casing {
 
 /// A name another copy, between the same words, spells a little otherwise: only its first letter says anything here.
 fn respelled(word: &str, other: &str) -> Option<String> {
+    if [word, other].into_iter().any(|word| length(word) > MOST_LETTERS) {
+        return None;
+    }
     let letters = |word: &str| plain(word).chars().collect::<Vec<char>>();
     let (one, two) = (letters(word), letters(other));
     let longest = one.len().max(two.len());
-    let could_be_same = one.first() == two.first() && longest <= MOST_LETTERS;
-    let is_same = could_be_same && letters_apart(&one, &two) <= longest / LETTERS_PER_MISSPELLING;
+    let is_same = one.first() == two.first() && letters_apart(&one, &two) <= longest / LETTERS_PER_MISSPELLING;
     is_same.then(|| other.chars().take(1).collect())
 }
 
@@ -155,29 +157,46 @@ pub(super) fn is_in_capitals(words: &str) -> bool {
 
 /// `line`, written in capitals, as a sentence is written: a capital to start it and each sentence in it, and I. Letter for
 /// letter, so words timed one by one can be cut from it again.
-pub(super) fn as_a_sentence(line: &str) -> Vec<char> {
-    let mut letters: Vec<char> = line.chars().map(lower).collect();
+pub(super) fn as_a_sentence(line: &str, has_dotless_i: bool) -> Vec<char> {
+    let small_i = if has_dotless_i { 'ı' } else { 'i' };
+    let mut letters: Vec<char> = line.chars().map(|letter| if letter == 'I' { small_i } else { lower(letter) }).collect();
     let mut starts = true;
     for at in 0..letters.len() {
         let letter = letters[at];
         let is_letter_at = |at: Option<usize>| at.and_then(|at| letters.get(at)).is_some_and(|&letter| is_letter(letter));
-        let is_alone = !is_letter_at(at.checked_sub(1)) && !is_letter_at(Some(at + 1));
+        let (is_first, is_last) = (!is_letter_at(at.checked_sub(1)), !is_letter_at(Some(at + 1)));
         if matches!(letter, '.' | '!' | '?') {
             starts = true;
-        } else if is_letter(letter) && (starts || letter == 'i' && is_alone) {
-            letters[at] = upper(letter);
+        } else if is_letter(letter) && starts {
+            letters[at] = if has_dotless_i && letter == 'i' { 'İ' } else { upper(letter) };
             starts = false;
+        } else if letter == small_i && is_first && is_last {
+            letters[at] = 'I';
+        } else if letter == 'σ' && !is_first && is_last {
+            letters[at] = 'ς';
         }
     }
     letters
 }
 
-/// Consecutive capital words are a phrase; spelled-out letters such as Y M C A aren't words.
+/// Whether "I" is the capital of "ı" in `words`, and not of "i", as in Turkish: they have at least half as many of its own letters
+/// as "I"s, more than the one "İstanbul" of a song in English.
+pub(super) fn has_dotless_i(words: &str) -> bool {
+    let own = words.chars().filter(|letter| matches!(letter, 'İ' | 'ı' | 'Ğ' | 'ğ' | 'Ş' | 'ş')).count();
+    own > 0 && own * 2 >= words.matches('I').count()
+}
+
 fn is_capital_word(word: &[char]) -> bool {
     word.iter().any(|letter| letter.is_uppercase()) && !word.iter().any(|letter| letter.is_lowercase())
 }
 
-/// Which letters of a line are in its capital phrases.
+/// Whether a capital word is more than letters said one by one, as "I", "B-I-G" and "U.S.A." are.
+fn is_said_whole(word: &[char]) -> bool {
+    word.split(|sign| matches!(sign, '-' | '.')).any(|part| part.iter().filter(|&&letter| is_letter(letter)).count() > 1)
+}
+
+/// Which letters of a line are in its capital phrases: consecutive capital words, two of them more than letters. One alone can be a
+/// name, as in "in LA I", and so can those of a list in a line, as in "the FBI, CIA and others".
 fn capital_letters(line: &[char]) -> Vec<bool> {
     let mut words: Vec<Range<usize>> = Vec::new();
     let mut at = 0;
@@ -188,10 +207,12 @@ fn capital_letters(line: &[char]) -> Vec<bool> {
         at += word.len() + 1;
     }
     let mut capital = vec![false; line.len()];
-    for pair in words.windows(2) {
-        let of = |word: &Range<usize>| &line[word.clone()];
-        let are_words = pair.iter().any(|word| of(word).iter().filter(|&&letter| is_letter(letter)).count() > 1);
-        if are_words && pair.iter().all(|word| is_capital_word(of(word))) {
+    let of = |word: &Range<usize>| &line[word.clone()];
+    for run in words.chunk_by(|word, next| is_capital_word(of(word)) && is_capital_word(of(next))) {
+        let whole: Vec<&[char]> = run.iter().map(of).filter(|word| is_said_whole(word)).collect();
+        let is_list = run.len() < words.len() && whole.iter().rev().skip(1).all(|word| word.ends_with(&[',']));
+        let is_phrase = whole.len() > 1 && !is_list;
+        for pair in run.windows(2).filter(|pair| is_phrase && pair.iter().any(|word| is_said_whole(of(word)))) {
             pair.iter().for_each(|word| capital[word.clone()].fill(true));
         }
     }
@@ -209,11 +230,12 @@ pub(super) fn needs_sentence_case(words: &str) -> bool {
 /// `words` with what's in capitals in it as sentences are written: all of it when nearly all is, or else its capital phrases.
 pub(super) struct SentenceCase {
     whole: bool,
+    has_dotless_i: bool,
 }
 
 impl SentenceCase {
     pub(super) fn of(words: &str) -> Self {
-        Self { whole: is_in_capitals(words) }
+        Self { whole: is_in_capitals(words), has_dotless_i: has_dotless_i(words) }
     }
 
     /// Whether a line has something to write otherwise.
@@ -222,7 +244,7 @@ impl SentenceCase {
     }
 
     pub(super) fn applied(&self, line: &str) -> String {
-        let sentence = as_a_sentence(line);
+        let sentence = as_a_sentence(line, self.has_dotless_i);
         if self.whole {
             return sentence.into_iter().collect();
         }

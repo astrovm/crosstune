@@ -1,6 +1,7 @@
 //! What NetEase says of a song, and what its contributors add to the words: credits, a heading, notes, parts' names.
 
 use super::gbk_mistake::is_misread;
+use super::scripts::has_latin;
 use super::spelling::{TOO_MANY_MARKS, with_letters_of};
 use super::timed::{could_be_sung, is_timed, lines_of, parse, parse_word_by_word, with_pauses};
 use super::{Found, Line, Lyrics, NETEASE};
@@ -246,16 +247,17 @@ fn before_closing_heading(lines: &[&str], song: &Song) -> usize {
 
 /// Whether a line is only the song's name and its artist's, as a heading, with what contributors write around them: their names in
 /// Chinese, guests, "lyrics" and "Explicit", spaced or not, brackets closed or not. "Leif Erikson （夫·埃里克森）-Interpol （国际刑警
-/// 乐队）", "Kanye West - Flashing Lights lyrics", "MeAcostumbre（feat.BadBunny（我习惯了（Explicit-Arcangel/BadBunny（坏痞兔".
+/// 乐队）", "Kanye West - Flashing Lights lyrics", "MeAcostumbre（feat.BadBunny（我习惯了（Explicit-Arcangel/BadBunny（坏痞兔", "晴天 -
+/// 周杰伦 (Jay Chou)".
 fn is_heading(line: &str, song: &Song) -> bool {
     let title = bare_key(song);
     let artists = artists(&song.artist);
-    let mut rest = name_key(line);
+    let mut said = vec![title.clone()];
+    said.extend(artists.iter().cloned());
+    let mut rest = name_key(&without_latin_names(line, &said));
     if title.is_empty() || !rest.contains(&title) || !artists.iter().any(|artist| rest.contains(artist)) {
         return false;
     }
-    let mut said = vec![title];
-    said.extend(artists);
     said.extend(narrow_name(&song.title).split(' ').map(normalize));
     said.extend(HEADING_WORDS.map(str::to_string));
     // Longest first, so a name doesn't break up a longer one holding it.
@@ -264,6 +266,24 @@ fn is_heading(line: &str, song: &Song) -> bool {
         rest = rest.replace(&name, "");
     }
     rest.chars().all(|letter| HAN.contains(letter))
+}
+
+/// `line` without what brackets after one of `names` in another script say in Latin letters: the same name in them, as "周杰伦 (Jay
+/// Chou)".
+fn without_latin_names(line: &str, names: &[String]) -> String {
+    let others: Vec<&String> = names.iter().filter(|name| !has_latin(name)).collect();
+    let line = narrow_name(line);
+    let parts: Vec<&str> = line.split('(').collect();
+    let mut kept = parts[..1].concat();
+    for (before, part) in parts.iter().zip(&parts[1..]) {
+        let said = part.split(')').next().unwrap_or(part);
+        let before = name_key(before);
+        let is_same_name =
+            name_key(said).chars().all(|letter| letter.is_ascii_lowercase()) && others.iter().any(|name| before.ends_with(*name));
+        kept.push(' ');
+        kept.push_str(if is_same_name { &part[said.len()..] } else { part });
+    }
+    kept
 }
 
 /// Where the lines end before the credits that close some songs: at least two, with nothing sung after them up to the end, where the
@@ -357,6 +377,28 @@ mod tests {
         }
         // Everything has the name of an artist with none.
         assert_eq!(heading_lines(&["Kite", "Summer of 1972", "Fly on"], &Song::new("Kite", "!!!")), 0);
+    }
+
+    #[test]
+    fn a_heading_can_say_a_name_in_latin_letters_too() {
+        let is = |line: &str| is_heading(line, &Song::new("晴天", "周杰伦"));
+        for line in
+            ["晴天 - 周杰伦 (Jay Chou)", "晴天（Sunny Day）-周杰伦（Jay Chou", "周杰伦 (Jay Chou) - 晴天 (Explicit)", "晴天 - 周杰伦"]
+        {
+            assert!(is(line), "{line}");
+        }
+        // Not without the brackets, after anything else, or with more in them than a name has.
+        for line in [
+            "晴天 周杰伦 Jay Chou",
+            "(Jay Chou) 晴天 - 周杰伦",
+            "晴天 - 周杰伦 sings (Jay Chou)",
+            "晴天 - 周杰伦 (ジェイ)",
+            "晴天 - 周杰伦 (1979)",
+        ] {
+            assert!(!is(line), "{line}");
+        }
+        // A name in Latin letters has no other in them.
+        assert!(!is_heading("Kite - Lake Choir (Oh yeah)", &Song::new("Kite", "Lake Choir")));
     }
 
     #[test]

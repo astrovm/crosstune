@@ -326,6 +326,18 @@ class LiveAlbumOnStoresTest {
         assertEquals(asked, fake.requestedUrls.size)
     }
 
+    /** Without the link's album, a live album's song may be the one. It's never a studio album's, whichever is asked for first. */
+    @Test
+    fun whatsFoundBeforeAnAlbumIsKnownIsntItsSongs() = runBlocking {
+        for (albums in listOf(listOf(null, "Hits"), listOf("Hits", null))) {
+            val matcher = matcher(Kept(1, album = "Hits (Live)"), cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
+            for (album in albums) {
+                val wanted = "https://www.deezer.com/track/1".takeIf { album == null }
+                assertEquals("$album of $albums", wanted, matcher.find(MusicService.DEEZER, studio.copy(album = album)))
+            }
+        }
+    }
+
     /** "A (Live)" and "Alive" are one name without their signs, and only one of them says its songs are live. */
     @Test
     fun anAlbumOfTheSameLettersIsRememberedApart() = runBlocking {

@@ -294,7 +294,7 @@ impl Matcher {
         let start = search.now();
         let answer = match search.within(ms, search.find_on(target, song, how, last_call)).await? {
             Ok(answer) => answer,
-            // The service has nothing under what's known, but MusicBrainz may know more in a while.
+            // The service has nothing under what's known, but MusicBrainz or another store may know more in a while.
             Err(Trouble::Unhelped) => return Some(Looked { is_unsure: true, ..Match::Missing.into() }),
             // A queue must leave a rate-limited service alone, even when there's time to try again.
             Err(trouble) => return is_rate_limited(trouble).then(|| Match::Failed.into()),
@@ -317,7 +317,8 @@ impl Matcher {
             }
         };
         if found == Match::Missing && answer.is_unsure {
-            return Some(Looked { is_unsure: true, ..Match::Failed.into() });
+            let without_help = if search.waits.help_ms.is_some() { Match::Missing } else { Match::Failed };
+            return Some(Looked { is_unsure: true, ..without_help.into() });
         }
         Some(Looked {
             found,
@@ -368,7 +369,7 @@ impl Search {
             Service::Audiomack => self.on_audiomack(song).await?,
             Service::PrestoMusic => self.on_presto(song).await?,
             Service::Qobuz => self.on_qobuz(song).await?,
-            Service::YoutubeMusic | Service::Youtube => return self.on_youtube(target, song, how.loosely).await,
+            Service::YoutubeMusic | Service::Youtube => return self.on_youtube(target, song, how.loosely, last_call).await,
             Service::AmazonMusic => None,
         };
         Ok(Answer::of(url))

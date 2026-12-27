@@ -276,12 +276,15 @@ fn an_artists_other_names_need_one_artist_who_goes_by_the_name() {
         }
         assert_eq!(web.asked().len(), 1, "{asked}");
     }
-    let web = Replay::answering(DAY, first_then(vec![Err(Trouble::Network)], move |_| json(&json!({"artists": [kenshi]}))));
+    let untold = vec![Err(Trouble::Network), json(&json!({}))];
+    let web = Replay::answering(DAY, first_then(untold, move |_| json(&json!({"artists": [kenshi]}))));
     let asker = asker(&web);
     assert_eq!(web.run(asker.artist_aliases("&")), none);
     assert_eq!(web.asked(), []);
-    // No answer isn't kept: it's asked again.
-    assert_eq!(web.run(asker.artist_aliases("米津玄師")), None);
+    // No answer isn't kept, nor one without its list: it's asked again.
+    for _ in 0..2 {
+        assert_eq!(web.run(asker.artist_aliases("米津玄師")), None);
+    }
     assert_eq!(web.run(asker.artist_aliases("米津玄師")), names);
 }
 

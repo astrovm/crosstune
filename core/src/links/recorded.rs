@@ -56,3 +56,16 @@ fn parts(link: &Link) -> String {
 fn every_link_reads_as_the_android_app_reads_it() -> std::io::Result<()> {
     compare("links", answers)
 }
+
+#[test]
+fn a_now_playing_song_can_be_named_like_a_place_in_its_wording() {
+    let shared = |title: &str, artist: &str| {
+        let song = format!("{title} by {artist}");
+        parse(&format!("{song}\nhttps://www.google.com/search?q={}", song.replace(' ', "+")))
+    };
+    // Each place filled with the artist's name would be a gigabyte.
+    for (title, artist) in [("{artist}", "Band"), ("Song", "{title}"), (&"{artist}".repeat(10_000), &"x".repeat(100_000))] {
+        let Some(Input::Song { song, .. }) = shared(title, artist) else { panic!("{artist:.10}'s is no song") };
+        assert!(song.title == title && song.artist == artist, "{artist:.10}");
+    }
+}

@@ -30,6 +30,7 @@ mod recorded;
 #[cfg(test)]
 mod replay;
 pub mod resolver;
+mod room;
 pub mod search;
 pub mod services;
 pub mod shazam;

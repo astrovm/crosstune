@@ -48,6 +48,12 @@ impl Copy {
         Some(Self { title, artist, said: said.clone(), words: OnceLock::new(), lines: OnceLock::new() })
     }
 
+    /// The most its timed words can take, in bytes: each line as many times as it may have stamps.
+    pub(super) fn most_bytes(&self) -> usize {
+        let timed = lines_of(self.said["syncedLyrics"].as_str().unwrap_or_default());
+        timed.map(|line| line.len().saturating_mul(line.matches('[').count())).fold(0, usize::saturating_add)
+    }
+
     /// Its plain words. Anyone can send a copy, so more than a song could have are none.
     pub(super) fn words(&self) -> Option<&str> {
         let read = || {

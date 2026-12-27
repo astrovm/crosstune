@@ -80,8 +80,7 @@ pub fn is_same_length(one: Option<u64>, other: Option<u64>) -> bool {
 }
 
 /// Whether two lengths are one, said to another second.
-#[must_use]
-pub fn is_rounded(one: Option<u64>, other: Option<u64>) -> bool {
+fn is_rounded(one: Option<u64>, other: Option<u64>) -> bool {
     one.zip(other).is_some_and(|(one, other)| one.abs_diff(other) <= ROUNDED_MS)
 }
 

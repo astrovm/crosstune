@@ -320,6 +320,12 @@ class GeniusLyricsTest {
         val unnamed = JSONObject().put("type", "song").put("result", JSONObject().put("title", song.title).put("artist_names", "Someone Else").put("path", "/x"))
         respond(search(unnamed))
         assertEquals(Lyrics.None, lookup())
+        // Nor is JSON's null someone called that, or a song.
+        fun without(vararg names: String) = hit().apply { names.forEach { getJSONObject("result").put(it, JSONObject.NULL) } }
+        respond(search(without("artist_names", "primary_artist_names")))
+        assertEquals(Lyrics.None, lookup(of = MusicMetadata(song.title, "Null")))
+        respond(search(without("title")))
+        assertEquals(Lyrics.None, lookup(of = MusicMetadata("Null", song.artist)))
         // Not even for a band named in signs only, as !!! is, which reads as no name at all.
         respond(search(hit(artists = "")))
         assertEquals(Lyrics.None, lookup(of = MusicMetadata(song.title, "!!!")))

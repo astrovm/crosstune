@@ -558,15 +558,47 @@ internal object SongNames {
         // Where each name between the separators starts, and where it ends.
         val starts = listOf(0) + cuts.map { it.last + 1 }
         val ends = cuts.map { it.first } + narrow.length
+        val said = SaidTogether(narrow, starts, ends)
         val names = mutableListOf<String>()
         var at = 0
         while (at < starts.size) {
             // The fewest names from here that together are all of it.
-            val last = (at until starts.size).firstOrNull { artistName(narrow.substring(starts[at], ends[it])) == name }
+            val last = said.lastOf(name, at)
             names += if (last == null) narrow.substring(starts[at], ends[at]).trim().split(conjunction) else listOf(narrow.substring(starts[at], ends[last]))
             at = (last ?: at) + 1
         }
         return (names + written).map(::artistName).filter { it.isNotEmpty() }.toSet()
+    }
+
+    /**
+     * The letters of a credit's names, from [starts] to [ends] in [narrow], in one text. A credit can list thousands of guests, so
+     * what several of them say together is looked up here instead of read again for each.
+     */
+    private class SaidTogether(private val narrow: String, private val starts: List<Int>, private val ends: List<Int>) {
+        private val said = StringBuilder()
+        // Where in it each name's letters start, and where they end.
+        private val from = IntArray(starts.size)
+        private val to = MutableList(starts.size) { 0 }
+
+        init {
+            for (at in starts.indices) {
+                from[at] = said.length
+                said.append(normalize(narrow.substring(starts[at], ends[at])))
+                to[at] = said.length
+                said.append(normalize(narrow.substring(ends[at], starts.getOrElse(at + 1) { ends[at] })))
+            }
+        }
+
+        /** The first name that ends all of [name], from the name [at] on, with or without an article before; null if none does. */
+        fun lastOf(name: String, at: Int): Int? = listOf(0, ARTICLE.length).firstNotNullOfOrNull { article ->
+            val end = from[at] + article + name.length
+            // Names of no letters end where the one before them does. A search that never says it found one gives the first.
+            val last = -to.binarySearch(at) { if (it < end) -1 else 1 } - 1
+            last.takeIf {
+                to.getOrNull(last) == end && said.startsWith(name, from[at] + article) &&
+                    leadingArticle.containsMatchIn(narrow.substring(starts[at], ends[last])) == article > 0
+            }
+        }
     }
 
     /** All of [credit] as one name, as [artists] reads the whole credit, whatever width, accents, case or spaces write it. */
@@ -1252,7 +1284,7 @@ internal object SongNames {
         val otherPlain = withoutEditionTag(other)
         // Entirely non-Latin titles have no words below. Two empty sets say nothing about
         // whether they name the same song; compare their actual letters first.
-        if (normalize(onePlain) == normalize(otherPlain) && normalize(one).isNotEmpty()) return true
+        if (normalize(one).isNotEmpty() && sameName(onePlain, otherPlain)) return true
         // Nor do they have words for a note in brackets: "小幸运 (电影《我的少女时代》主题曲)" is "小幸运".
         if (words(one).isEmpty() && words(other).isEmpty()) {
             val bare = normalize(bareTitle(one))

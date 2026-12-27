@@ -1898,7 +1898,32 @@ class LyricsFinderTest {
 
     @Test
     fun aCapitalPhraseCanStartALine() {
-        assertEquals("Oh I love you", LyricsFinder.cleaned(Lyrics.Found("OH I love you"), song).words)
+        assertEquals("Oh no I love you", LyricsFinder.cleaned(Lyrics.Found("OH NO I love you"), song).words)
+    }
+
+    @Test
+    fun namesInCapitalsAreNoCapitalPhrase() {
+        // Beside a word of one letter, spelled out, or in a list.
+        for (text in listOf(
+            "Down in LA I met her", "LA I love you", "So I MC tonight", "It's B-I-G P-O-P-P-A again", "Born in the U.S.A. OK then",
+            "The FBI, CIA and the others", "The FBI, A CIA man"
+        )) assertEquals(text, LyricsFinder.cleaned(Lyrics.Found(text), song).words)
+        // A shouted phrase still is one, whatever is in it.
+        for ((text, said) in listOf(
+            "We sing\nMURDER, MURDER" to "We sing\nMurder, murder", "And I SAID I DO tonight" to "And I said I do tonight", "We sang OH, YEAH BABY tonight" to "We sang oh, yeah baby tonight",
+            "We sang STOP I'M HERE tonight" to "We sang stop I'm here tonight", "The X-RAY IS on" to "The x-ray is on",
+            "We go TO THE Y M C A tonight" to "We go to the y M C A tonight"
+        )) assertEquals(said, LyricsFinder.cleaned(Lyrics.Found(text), song).words)
+    }
+
+    @Test
+    fun aSongInCapitalsIsWrittenInItsOwnLanguagesSmallLetters() {
+        fun cleaned(text: String) = LyricsFinder.cleaned(Lyrics.Found(text), song).words
+        // Turkish has an I with a dot and one without, in small letters too.
+        assertEquals("İkimiz bir ışık altında\nAdım adım yürüdük I", cleaned("İKİMİZ BİR IŞIK ALTINDA\nADIM ADIM YÜRÜDÜK I"))
+        assertEquals("With you I sing in istanbul", cleaned("WITH YOU I SING IN İSTANBUL"))
+        // Greek's last s of a word is another letter, which no word of one letter ends with.
+        assertEquals("Ο κοσμος σου σ' αγαπα", cleaned("Ο ΚΟΣΜΟΣ ΣΟΥ Σ' ΑΓΑΠΑ"))
     }
 
     @Test
@@ -2073,6 +2098,13 @@ class LyricsFinderTest {
         assertEquals((listOf("Calm Night", "") + sung).joinToString("\n"), cleaned(MusicMetadata("Calm Night", "The Band"), "Calm Night", ""))
         // A year under the name is a note only beside the artist's name: with no artist known, it's sung.
         assertEquals((listOf("Calm Night", "Summer of 1985") + sung).joinToString("\n"), cleaned(MusicMetadata("Calm Night", ""), "Calm Night", "Summer of 1985"))
+        // The names in Latin letters too, after those in Chinese, but nothing else in brackets.
+        val sunny = MusicMetadata("晴天", "周杰伦")
+        for (heading in listOf("晴天 - 周杰伦 (Jay Chou)", "晴天（Sunny Day）-周杰伦（Jay Chou", "周杰伦 (Jay Chou) - 晴天 (Explicit)"))
+            assertEquals(heading, words, cleaned(sunny, heading))
+        for (line in listOf("晴天 周杰伦 Jay Chou", "(Jay Chou) 晴天 - 周杰伦", "晴天 - 周杰伦 sings (Jay Chou)", "晴天 - 周杰伦 (ジェイ)", "晴天 - 周杰伦 (1979)"))
+            assertEquals((listOf(line) + sung).joinToString("\n"), cleaned(sunny, line))
+        assertEquals((listOf("Calm Night - The Band (Oh yeah)") + sung).joinToString("\n"), cleaned(MusicMetadata("Calm Night", "The Band"), "Calm Night - The Band (Oh yeah)"))
         // A song whose words are only its name keeps them.
         assertEquals("Calm Night", LyricsFinder.cleaned(Lyrics.Found("Calm Night", source = LyricsFinder.NETEASE), MusicMetadata("Calm Night", "The Band")).words)
     }
@@ -2416,6 +2448,17 @@ class LyricsFinderTest {
     fun netEaseSpellsTheSameWordPlainOrAccentedWhereItIsSung() {
         netEaseSpellingLines("[00:10.00]Si llamas voy\n[00:14.00]Hoy digo que sí", "Si llamas voy", "Hoy digo que si")
         assertEquals("Si llamas voy\nHoy digo que sí", words(song))
+    }
+
+    /** One word that could stand for each of a song's would make them fill the memory. */
+    @Test
+    fun netEasesWordLongerThanAnyIsPutInNoWordsPlace() {
+        fun spelled(accents: Int): String? {
+            netEaseSpellingLines("[00:10.00]${"é".repeat(accents)}a la la", "a la la")
+            return words(song)
+        }
+        assertEquals("é".repeat(99) + "a la la", spelled(99))
+        assertEquals("a la la", spelled(100))
     }
 
     @Test

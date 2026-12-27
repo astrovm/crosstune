@@ -32,7 +32,7 @@ const YORUBAS_LETTERS: &str = "ẹọṣẸỌṢ";
 const LATIN_1: char = '\u{ff}';
 const MOST_KEPT: usize = 4_000;
 /// The most a song's translation takes, each time a line is sung. A long one takes some thousands.
-const MOST_BYTES: usize = 4 * 1024 * 1024;
+const MOST_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Spoken Korean, each a word of its own, and how it's written; the longer first, as one holds another.
 static SPOKEN_KOREAN: LazyLock<[(Pattern, &str); 4]> = LazyLock::new(|| {
@@ -126,7 +126,7 @@ impl Translator {
     }
 
     async fn found<'a>(&'a self, words: &[&'a str], target: &'a str) -> Option<HashMap<&'a str, String>> {
-        let mut song = InTranslation { translator: self, target, found: HashMap::new() };
+        let mut song = InTranslation { translator: self, target, found: HashMap::new(), bytes: 0 };
         // Google's, kept or asked now; for the lines it can't do, e.g. offline or turned away, MyMemory's.
         let is_done = song.translated(words, Service::Google).await || song.translated(words, Service::MyMemory).await;
         let found = song.found;
@@ -227,7 +227,7 @@ fn words(lines: &[String]) -> Vec<&str> {
 
 /// Each line's translation, or none of them when they're more than a song's: a line sung over and over is told each time.
 fn shown(lines: &[String], found: &HashMap<&str, String>) -> Option<Vec<Option<String>>> {
-    let bytes: usize = lines.iter().filter_map(|line| found.get(line.as_str())).map(String::len).sum();
+    let bytes: u64 = lines.iter().filter_map(|line| found.get(line.as_str())).map(|translation| translation.len() as u64).sum();
     let each = |line: &String| found.get(line.as_str()).filter(|translation| !is_same(line, translation)).cloned();
     (bytes <= MOST_BYTES).then(|| lines.iter().map(each).collect())
 }
@@ -277,6 +277,8 @@ struct InTranslation<'a> {
     translator: &'a Translator,
     target: &'a str,
     found: HashMap<&'a str, String>,
+    /// How long what's found is, each line once.
+    bytes: u64,
 }
 
 impl<'a> InTranslation<'a> {
@@ -292,6 +294,7 @@ impl<'a> InTranslation<'a> {
                 None => missing.push(line),
             }
         }
+        self.bytes = self.found.values().map(|translation| translation.len() as u64).sum();
         let asked = match service {
             Service::Google => self.by_google(&missing).await,
             Service::MyMemory => self.by_my_memory(&missing).await,
@@ -300,19 +303,24 @@ impl<'a> InTranslation<'a> {
     }
 
     /// Each batch translated is kept as it comes, so one failing later doesn't lose those, and asking again only asks for the
-    /// rest.
-    fn keep(&mut self, service: Service, line: &'a str, translation: String) {
+    /// rest. More than a song's translation is none, and isn't kept.
+    fn keep(&mut self, service: Service, line: &'a str, translation: String) -> Result<(), Trouble> {
+        self.bytes += translation.len() as u64;
+        if self.bytes > MOST_BYTES {
+            return Err(Trouble::Unreadable);
+        }
         if let Some(mut kept) = self.translator.kept() {
             kept.put(&service.key(self.target, line), translation.clone(), self.translator.today());
         }
         self.found.insert(line, translation);
+        Ok(())
     }
 
     async fn by_google(&mut self, lines: &[&'a str]) -> Result<(), Trouble> {
         for batch in lines.chunks(GOOGLE_LINES) {
             let rows = self.translator.google(batch, self.target).await?;
             for (line, translation) in batch.iter().zip(rows).filter(|(_, translation)| !is_empty(translation)) {
-                self.keep(Service::Google, line, translation);
+                self.keep(Service::Google, line, translation)?;
             }
         }
         Ok(())
@@ -326,7 +334,7 @@ impl<'a> InTranslation<'a> {
             for (at, (line, asked)) in batch.into_iter().zip(&asked).enumerate() {
                 // With other rows than it went with, a batch is asked line by line.
                 let translation = if is_apart { rows[at].clone() } else { self.translator.my_memory(asked, self.target).await?.join(" ") };
-                self.keep(Service::MyMemory, line, translation);
+                self.keep(Service::MyMemory, line, translation)?;
             }
         }
         Ok(())

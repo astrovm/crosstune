@@ -115,7 +115,7 @@ fn names_with_artist(title: &str, song: &Song, artist: &str) -> bool {
 pub fn words_match(one: &str, other: &str) -> bool {
     let (one_plain, other_plain) = (without_edition_tag(one), without_edition_tag(other));
     // Titles with no Latin letters have no words below, which says nothing: compare their actual letters first.
-    if normalize(&one_plain) == normalize(&other_plain) && !normalize(one).is_empty() {
+    if !normalize(one).is_empty() && same_name(&one_plain, &other_plain) {
         return true;
     }
     // Nor do they have words for a note in brackets: "小幸运 (电影《我的少女时代》主题曲)" is "小幸运".
@@ -236,6 +236,7 @@ mod tests {
         assert!(same("Song—Remastered 2011", "Song") && !same("Song (Live)", "Song"));
         // A name of marks alone is told by them, whatever note follows.
         assert!(same("÷ (Live)", "÷ - Live") && !same("÷ (Live)", "+ (Live)") && !same("÷ (Live)", "÷ (Remix)"));
+        assert!(words_match("÷ (Live)", "÷ - Live") && !words_match("÷ (Live)", "+ (Live)"));
         assert!(
             words_match("Love Me Do", "Love Me Do Now") && !words_match("Love Me Do", "Love Me Tender") && !words_match("Rings", "7 Rings")
         );

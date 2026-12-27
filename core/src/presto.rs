@@ -8,6 +8,7 @@ use crate::names::same;
 use crate::pages::clock_ms;
 use crate::pattern::{Pattern, pattern};
 use crate::services::ItemType;
+use crate::song::list_of;
 use crate::text::{is_blank, normalize, trim};
 use crate::videos::names_no_artist;
 use serde_json::Value;
@@ -170,10 +171,13 @@ impl Writer {
 }
 
 fn ends_in(words: &[Name], given: &[Name], surname: &str) -> bool {
-    (given.len()..words.len()).any(|first| {
-        let last: String = words[first..].iter().map(|word| word.text.as_str()).collect();
-        last == surname && given.iter().zip(words).all(|(one, other)| one.is_like(other))
-    })
+    let mut left = surname;
+    let last_first = words.iter().skip(given.len()).rev();
+    let mut is_whole = last_first.map_while(|word| {
+        left = left.strip_suffix(word.text.as_str())?;
+        Some(left.is_empty())
+    });
+    is_whole.any(|is_whole| is_whole) && given.iter().zip(words).all(|(one, other)| one.is_like(other))
 }
 
 /// An album, as Presto's API answers for it: its name, its leader, whom Presto credits first, and its cover.
@@ -188,16 +192,15 @@ pub(crate) fn album(answer: &Value) -> Option<Song> {
 /// An album's songs, as Presto's API lists them, each piece's movements in turn, with its cover. A piece its leader plays on is
 /// theirs, as on the album, though Presto lists a piece's musicians in another order and may spell them another way.
 pub(crate) fn tracks(answer: &Value, album: &Song) -> Vec<Song> {
-    let mut songs = Vec::new();
-    for work in answer["payload"].objects("works") {
+    let songs = answer["payload"].objects("works").flat_map(|work| {
         let named = work.objects("artistData").filter_map(|artist| artist.filled("artistName")).map(|name| trim(name).to_string());
         let mut musicians: Vec<String> = named.collect();
         musicians.sort_by_key(|name| Reverse(same(name, &album.artist)));
-        songs.extend(work.objects("tracks").filter_map(|track| {
+        work.objects("tracks").filter_map(move |track| {
             let title = track.filled("singleFieldTrackTitle").or_else(|| track.filled("trackTitle"))?;
             let length_ms = track.filled("duration").and_then(clock_ms);
             Some(Song { artwork: album.artwork.clone(), length_ms, ..song(title, &musicians, work.filled("composerName")) })
-        }));
-    }
-    songs
+        })
+    });
+    list_of(songs)
 }

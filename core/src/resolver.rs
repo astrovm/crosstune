@@ -8,6 +8,7 @@ use crate::links::{Input, Link, from_page, from_url, google_song, search_by_name
 use crate::pages::{self, Failure, spotify_embed_url};
 use crate::presto;
 use crate::services::{ItemType, Service};
+use crate::song::list_of;
 use crate::text::is_blank;
 use crate::web::{address, asking};
 use crate::web_access::{Answer, Outside, Request, Trouble};
@@ -226,7 +227,7 @@ impl Resolver {
                             let cover = track.url.as_ref().and_then(|url| covers.get(url)).cloned();
                             Song { artwork: cover.or(track.artwork.clone()), ..track }
                         };
-                        Ok(tracks.unwrap_or_default().into_iter().map(covered).collect())
+                        Ok(list_of(tracks.unwrap_or_default().into_iter().map(covered)))
                     }
                     Ok(None) => Ok(Vec::new()),
                     Err(_) => Err(Trouble::Network),

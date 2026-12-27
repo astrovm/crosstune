@@ -2,12 +2,15 @@
 
 use crate::web_access::Shared;
 use serde_json::{Value, json};
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Used on this many days, a song is played often.
 const OFTEN: u64 = 3;
 pub(crate) const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+/// The most a shelf keeps, in bytes: more than the app ever has to.
+pub(crate) const MOST_BYTES: usize = 64 * 1024 * 1024;
 
 /// Where what's remembered is kept between runs. Each write replaces all of it.
 pub trait Shelf: Shared {
@@ -108,16 +111,26 @@ impl Answers {
         }
     }
 
-    /// Writes what changed since the last time, all at once rather than after every song.
+    /// Writes what changed since the last time, all at once rather than after every song: the newest of it, when there's more than a
+    /// shelf keeps.
     pub(crate) fn save(&mut self) {
         if !self.changed {
             return;
         }
         self.changed = false;
         let mut kept: Vec<(&String, &Entry)> = self.entries.iter().collect();
-        kept.sort_unstable_by_key(|(_, entry)| entry.used);
-        let written: Value = kept.into_iter().map(|(key, entry)| json!([key, entry.value, entry.days, entry.last_day, []])).collect();
-        self.shelf.write(&written.to_string());
+        kept.sort_unstable_by_key(|(_, entry)| Reverse(entry.used));
+        // Each with a bracket or a comma before it, and the bracket after them all.
+        let mut room = MOST_BYTES - 1;
+        let newest = kept.into_iter().map(|(key, entry)| json!([key, entry.value, entry.days, entry.last_day, []]).to_string());
+        let mut written: Vec<String> = newest
+            .map_while(|entry| {
+                room = room.checked_sub(entry.len() + 1)?;
+                Some(entry)
+            })
+            .collect();
+        written.reverse();
+        self.shelf.write(&format!("[{}]", written.join(",")));
     }
 }
 
@@ -236,6 +249,24 @@ pub(crate) mod tests {
         answers.discard("song");
         answers.save();
         assert_eq!(paper.take().as_deref(), Some("[]"));
+    }
+
+    #[test]
+    fn the_newest_are_written_when_a_shelf_has_no_room_for_all() {
+        let paper = Arc::new(Paper::default());
+        let mut answers = Answers::on(paper.clone(), 9, 7);
+        // 16 more with its key, its days, their marks and the comma before it.
+        let quarter = MOST_BYTES / 4 - 16;
+        for (key, length) in [("a", 1), ("b", quarter), ("c", quarter), ("d", quarter), ("e", quarter - 1)] {
+            answers.put(key, "x".repeat(length), 7);
+        }
+        answers.save();
+        let written = paper.take().unwrap_or_default();
+        assert_eq!(written.len(), MOST_BYTES);
+        let restarted = Answers::on(Paper::saying(&written), 9, 7);
+        assert_eq!(keys(&restarted), ["b", "c", "d", "e"]);
+        // Until the app closes, the rest is still there.
+        assert_eq!(answers.get("a", 7), Some("x"));
     }
 
     #[test]

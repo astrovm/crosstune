@@ -452,21 +452,25 @@ internal class ExactMatcher(
 
     /**
      * The [link] separates items named alike. The length, and the album on YouTube or where it says a take the song's name
-     * doesn't, separate recordings as they're learned.
+     * doesn't, separate recordings as they're learned, and so does that it says none.
      * TIDAL's [tidalAlbumEdition] separates albums whose editions and barcodes differ.
      */
     private fun cacheKey(kind: String, target: MusicService?, metadata: MusicMetadata, link: MusicLink? = null): String {
         val edition = if (metadata.requestsDisco()) "/disco" else ""
         val version = matchVersion(target, metadata.type, link)
         val store = link?.takeIf { it.checksAppleAlbum(target) }?.let { "store=${it.region ?: "us"}/${metadata.explicit}" }
-        val takes = takesByItsAlbum(metadata)
-        val hasAlbum = target == MusicService.YOUTUBE_MUSIC || target == MusicService.YOUTUBE || target != null && takes.isNotEmpty()
-        val album = metadata.album?.takeIf { hasAlbum }
-            // A disco request already says so above, so each way of writing the album's disco note shares one answer.
-            // "A (Live)" and "Alive" are one name without their signs, and only one of them is live.
-            ?.let { (listOf("album=${albumKey(it, edition.isNotEmpty())}") + takes.sorted().map { take -> "take=$take" }).joinToString("|") }
+        val album = if (target == null) null else albumKeyPart(target, metadata, edition.isNotEmpty())
         return (listOf("$kind@$version$edition", target?.name.orEmpty(), metadata.type.name, keyPart(metadata.title), keyPart(metadata.artist), metadata.url.orEmpty()) +
             listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey), album, store) + editionKey(target, metadata)).joinToString("|")
+    }
+
+    private fun albumKeyPart(target: MusicService, metadata: MusicMetadata, disco: Boolean): String? {
+        val album = metadata.album ?: return null
+        val takes = takesByItsAlbum(metadata)
+        if (target != MusicService.YOUTUBE_MUSIC && target != MusicService.YOUTUBE && takes.isEmpty()) return "studio".takeIf { onStudioAlbum(metadata) }
+        // A disco request already says so in the key, so each way of writing the album's disco note shares one answer.
+        // "A (Live)" and "Alive" are one name without their signs, and only one of them is live.
+        return (listOf("album=${albumKey(album, disco)}") + takes.sorted().map { take -> "take=$take" }).joinToString("|")
     }
 
     /** A [name] as a part of a cache key, any bar in it told from those between the parts. */
@@ -2975,6 +2979,9 @@ internal class ExactMatcher(
     private fun takesByItsAlbum(link: MusicMetadata): Set<Takes.Take> =
         if (link.type == ItemType.TRACK) requestedRecording(link).onAlbum else emptySet()
 
+    /** Whether [link]'s album says its song is the studio's, so none of a live album is, as one may be when the album isn't known. */
+    private fun onStudioAlbum(link: MusicMetadata): Boolean = link.type == ItemType.TRACK && requestedRecording(link).studioAlbum
+
     /** Whether a row whose name can't be read against the link's says it's no other recording. */
     private fun mayBe(wanted: RequestedRecording, row: Row): Boolean =
         keepsRerecording(wanted, row.name, row.album) && isTheAlbumsTake(wanted, row.name, row.album, row.details.first())
@@ -3749,11 +3756,11 @@ internal class ExactMatcher(
             sameRecordingLength(row.lengthMs, it.lengthMs)
     }
 
-    /** A credit can put two known names together, as "G.E.M. 鄧紫棋"; both whole names must be known. */
+    /** A credit can put two known names together, as "G.E.M. 鄧紫棋"; both whole names must be known, and a longer one is no two names. */
     private fun knownArtist(row: Row, names: Names, credit: String = row.details.first()): Boolean {
         fun known(name: String) = sharesLead(name, names.wholeCredit, names.wantedArtists, allowScriptExcuse(names.requestedLengthMs, row.lengthMs))
         if (known(credit)) return true
-        return credit.indices.filter { credit[it].isWhitespace() }.any { at ->
+        return credit.length <= MOST_LETTERS_IN_TWO_NAMES && credit.indices.filter { credit[it].isWhitespace() }.any { at ->
             known(credit.substring(0, at)) && known(credit.substring(at + 1))
         }
     }
@@ -4428,6 +4435,9 @@ internal class ExactMatcher(
 
         /** How far another release of a song, e.g. a remaster or a video's, may be from its length. */
         const val SAME_LENGTH_MS = 8_000L
+
+        /** More letters than two names together have. */
+        private const val MOST_LETTERS_IN_TWO_NAMES = 200
 
         /** How far a row's length, shown to the second, may be from the recording's, rounded either way. */
         private const val SHOWN_LENGTH_MS = 1_000L

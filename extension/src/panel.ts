@@ -5,7 +5,7 @@
 // turns that on, and never when they're in the language they'd go into. The shared core finds the words
 // and says which line is sung; this page tells it what plays, and draws.
 
-import { Song, Work, beginLook, fitsLength, isRounded, load, theCore, translatedInto, type Line, type Look, type Sheet } from "./core.ts";
+import { Song, Work, beginLook, fitsLength, isNoneOutdated, load, theCore, translatedInto, type Line, type Look, type Sheet } from "./core.ts";
 import { host, type Layers } from "./host.ts";
 import { viewOf, type View } from "./panelview.ts";
 import { currentSong, sameRecording, type PlayerPosition, type TabSong } from "./song.ts";
@@ -318,13 +318,12 @@ async function look(playing: TabSong, isAnew: boolean): Promise<void> {
 
 /**
  * Whether the words are to be looked for again, now that it's known how long the recording is: it's another than the one that was
- * looked up, or they can't follow it. Unless they say they're for one this long, another copy can be nearer, or have words where the
- * one found had none. A length that's the same said to another second only tells which is nearer of copies that say theirs.
+ * looked up, or they can't follow it, or the core says so.
  */
 function isOutdated(): boolean {
   if (lengthMs === undefined || lengthMs === askedMs) return false;
-  const isUnsure = found?.isFor(lengthMs) !== true && (!isRounded(askedMs, lengthMs) || found?.saysLength === true);
-  return isUnsure || cannotFollow() || !fitsLength(askedMs, lengthMs);
+  if (cannotFollow() || !fitsLength(askedMs, lengthMs)) return true;
+  return found?.isOutdated(askedMs, lengthMs) ?? isNoneOutdated(askedMs, lengthMs);
 }
 
 /**

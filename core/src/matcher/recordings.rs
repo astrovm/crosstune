@@ -325,6 +325,11 @@ pub(super) fn takes_by_its_album(song: &Song) -> BTreeSet<Take> {
     if song.item == ItemType::Track { Recording::of_link(song).on_album } else { BTreeSet::new() }
 }
 
+/// Whether a link's album says its song is the studio's, so none of a live album is, as one may be when the album isn't known.
+pub(super) fn is_on_a_studio_album(song: &Song) -> bool {
+    song.item == ItemType::Track && Recording::of_link(song).is_the_studios
+}
+
 /// The same, by one of its artists.
 pub(super) fn matches_on(song: &Song, name: &str, album: &str, artist: &str, length: Option<u64>) -> bool {
     is_titled_on(song, name, album, artist) && is_by_the_artist(song, artist, length)

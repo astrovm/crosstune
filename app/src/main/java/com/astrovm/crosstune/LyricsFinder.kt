@@ -256,18 +256,32 @@ private fun <T> List<T>.withoutClosingHeading(song: MusicMetadata, text: (T) -> 
  * Whether [line] is only the song's name and its artist's, as a heading, with what NetEase's
  * contributors write around them: their names in Chinese, guests, "lyrics" and "Explicit", spaced
  * or not, brackets closed or not. "Leif Erikson （夫·埃里克森）-Interpol （国际刑警乐队）", "Kanye West -
- * Flashing Lights lyrics", "MeAcostumbre（feat.BadBunny（我习惯了（Explicit-Arcangel/BadBunny（坏痞兔".
+ * Flashing Lights lyrics", "MeAcostumbre（feat.BadBunny（我习惯了（Explicit-Arcangel/BadBunny（坏痞兔", "晴天 - 周杰伦 (Jay Chou)".
  */
 private fun isHeading(line: String, song: MusicMetadata): Boolean {
     // Narrowed before its tag goes, so a tag in wide brackets, "（Ｌｉｖｅ）", goes too.
     val title = nameKey(SongNames.bareTitle(SongNames.narrowName(song.title)))
     val artists = SongNames.artists(song.artist)
-    var rest = nameKey(line)
+    var rest = nameKey(withoutLatinNames(line, artists + title))
     if (title.isEmpty() || title !in rest || artists.none { it in rest }) return false
     // Longest first, so a name doesn't break up a longer one holding it.
     val said = (listOf(title) + artists + SongNames.narrowName(song.title).split(' ').map(SongNames::normalize) + headingWords)
     said.sortedByDescending { it.length }.forEach { rest = rest.replace(it, "") }
     return rest.codePoints().allMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }
+}
+
+/**
+ * [line] without what brackets after one of [names] in another script say in Latin letters: the same name in them, as "周杰伦 (Jay
+ * Chou)".
+ */
+private fun withoutLatinNames(line: String, names: Set<String>): String {
+    val others = names.filterNot { it.hasLatin() }
+    val parts = SongNames.narrowName(line).split('(')
+    return parts.first() + parts.zipWithNext { before, part ->
+        val said = part.substringBefore(')')
+        val sameName = nameKey(said).all { it in 'a'..'z' } && others.any { nameKey(before).endsWith(it) }
+        " " + if (sameName) part.drop(said.length) else part
+    }.joinToString("")
 }
 
 /**
@@ -387,9 +401,9 @@ private fun <T, W> List<T>.spellingWords(wordsIn: (T) -> Sequence<W>): List<List
     }
 }
 
-/** As [word] was written, with the accented letters left out, or with only their plain forms left. */
+/** As [word] was written, with the accented letters left out, or with only their plain forms left; only as written for one longer than any is. */
 private fun netEaseSpellings(word: String): Set<String> =
-    if (word.any(::isLostLetter)) setOf(word, word.filterNot(::isLostLetter), withoutMarks(word).filterNot(::isLostLetter)) else setOf(word)
+    if (word.any(::isLostLetter) && word.length <= MOST_LETTERS) setOf(word, word.filterNot(::isLostLetter), withoutMarks(word).filterNot(::isLostLetter)) else setOf(word)
 
 /** Undo just the accent repairs NetEase's old copy shows, one whole word at a time. Everything else must still match. */
 private fun String.wasSpelled(old: String): Boolean {
@@ -2058,11 +2072,11 @@ internal class LyricsFinder(
                 .filter { it.optString("type") == "song" }.mapNotNull { it.optJSONObject("result") }
                 .filter { result ->
                     listOf("artist_names", "primary_artist_names").any {
-                        result.optString(it).let { artist -> artist.isNotEmpty() && (SongNames.sameArtist(artist, metadata.artist) || SongNames.leadInside(artist, credit)) }
+                        result.textAt(it).let { artist -> artist.isNotEmpty() && (SongNames.sameArtist(artist, metadata.artist) || SongNames.leadInside(artist, credit)) }
                     }
                 }
-            val song = songs.firstOrNull { SongNames.sameVersion(metadata.title, it.optString("title")) }
-                ?: songs.filter { geniusAlternateTitle(metadata, it.optString("title")) }.distinctBy { it.optString("path") }.singleOrNull()
+            val song = songs.firstOrNull { SongNames.sameVersion(metadata.title, it.textAt("title")) }
+                ?: songs.filter { geniusAlternateTitle(metadata, it.textAt("title")) }.distinctBy { it.optString("path") }.singleOrNull()
                 ?: return@answeredOr Lyrics.None
             if (song.optBoolean("instrumental")) return@answeredOr Lyrics.Instrumental
             val path = song.nonBlankString("path")?.takeIf { it.startsWith('/') } ?: return@answeredOr Lyrics.None
@@ -2787,8 +2801,9 @@ internal class LyricsFinder(
 
         private fun inSentenceCase(found: Lyrics.Found): Lyrics.Found {
             val whole = inCapitals(found.words)
+            val dotlessI = hasDotlessI(found.words)
             fun sentence(line: String): String {
-                val normal = inSentenceCase(line)
+                val normal = inSentenceCase(line, dotlessI)
                 val capitals = capitalLetters(line)
                 return if (whole) normal else line.mapIndexed { at, letter -> if (at in capitals) normal[at] else letter }.joinToString("")
             }

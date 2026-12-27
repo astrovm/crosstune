@@ -6244,10 +6244,11 @@ class ExactMatcherTest {
             assertEquals("https://www.youtube.com/watch?v=studio00000", matcher.find(MusicService.YOUTUBE, song.copy(album = "Studio")))
             namesAndTabs(songs = listOf(named))
             assertEquals("https://www.youtube.com/watch?v=letter00000", matcher.find(MusicService.YOUTUBE, song.copy(album = "Studiodiscomix")))
-            // Elsewhere, as on Deezer, the album is not part of the cache key, so a newly known album reuses the cached answer.
-            cache.put("find@${matchVersion(MusicService.DEEZER, ItemType.TRACK)}|DEEZER|TRACK|Song|Band|", "https://www.deezer.com/track/1")
+            // Elsewhere, as on Deezer, the cache key says that the album is known, and not which, so any reuses the cached answer.
+            cache.put("find@${matchVersion(MusicService.DEEZER, ItemType.TRACK)}|DEEZER|TRACK|Song|Band||studio", "https://www.deezer.com/track/1")
             fake.handler = { error("Deezer should reuse the cached answer") }
-            assertEquals("https://www.deezer.com/track/1", matcher.find(MusicService.DEEZER, song.copy(album = "Live Album")))
+            for (album in listOf("Studio", "Live Album"))
+                assertEquals(album, "https://www.deezer.com/track/1", matcher.find(MusicService.DEEZER, song.copy(album = album)))
         } finally {
             directory.deleteRecursively()
         }
@@ -6583,6 +6584,16 @@ class ExactMatcherTest {
         val rows = credits.mapIndexed { index, credit -> youTubeMusicRow(title, "$credit • Album • 3:00", videoId = "row$index".padEnd(11, '0')) }
         respond(youTubeMusicPage(*rows.toTypedArray()))
         return runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, artist)) }?.substringAfter("v=")
+    }
+
+    /** Each space of a credit could part two names, and each part is read whole. */
+    @Test(timeout = 60_000)
+    fun aCreditLongerThanTwoNamesIsNotTwo() {
+        val name = "B".repeat(99)
+        // Parted at its first space, both parts are the name.
+        assertEquals("row00000000", youTubeMusicPicks(name, "$name  $name"))
+        assertNull(youTubeMusicPicks(name, "$name   $name"))
+        assertNull(youTubeMusicPicks("B", "Z ".repeat(50_000)))
     }
 
     @Test

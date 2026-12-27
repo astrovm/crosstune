@@ -13,7 +13,7 @@ use crate::web::asking;
 use crate::web_access::{Answer, Outside, Request, Trouble, Waiting};
 use futures_util::lock::Mutex as Turn;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 const API: &str = "https://musicbrainz.org/ws/2";
@@ -205,16 +205,11 @@ impl MusicBrainz {
         let found = self.get("artist", &[("query", &format!("artist:{}", quoted(name))), ("limit", "10")]).await?;
         let names = |artist: &Value| {
             let aliases = artist.objects("aliases").filter(|alias| alias["type"] == "Artist name").map(|alias| alias.text("name"));
-            let mut names: Vec<String> = Vec::new();
-            for name in std::iter::once(artist.text("name")).chain(aliases).filter(|name| !name.chars().all(is_blank)) {
-                if !names.contains(&name) {
-                    names.push(name);
-                }
-            }
-            names
+            let mut known = HashSet::new();
+            let names = std::iter::once(artist.text("name")).chain(aliases).filter(|name| !name.chars().all(is_blank));
+            names.filter(|name| known.insert(name.clone())).collect::<Vec<String>>()
         };
-        let mut named = found
-            .objects("artists")
+        let mut named = listed(&found, "artists")?
             .filter(|artist| artist.filled("id").is_some())
             .map(names)
             .filter(|names| names.iter().any(|name| normalize(name) == wanted));
@@ -293,13 +288,9 @@ fn listed<'v>(answer: &'v Value, key: &str) -> Result<impl Iterator<Item = &'v V
 
 /// The codes of these recordings, each once.
 fn codes<'v>(recordings: impl Iterator<Item = &'v Value>) -> Vec<String> {
-    let mut codes: Vec<String> = Vec::new();
-    for code in recordings.filter_map(|recording| recording["isrcs"].as_array()).flatten().filter_map(Value::as_str).map(trim) {
-        if !code.is_empty() && !codes.iter().any(|known| known == code) {
-            codes.push(code.to_string());
-        }
-    }
-    codes
+    let mut known = HashSet::new();
+    let codes = recordings.filter_map(|recording| recording["isrcs"].as_array()).flatten().filter_map(Value::as_str).map(trim);
+    codes.filter(|code| !code.is_empty() && known.insert(*code)).map(str::to_string).collect()
 }
 
 /// Whom a recording is credited to, and the other names its artists go by.

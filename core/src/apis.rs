@@ -8,6 +8,7 @@ use crate::pages::{SpotifyTrack, spotify_embed_track, spotify_embed_url, spotify
 use crate::pattern::{Pattern, pattern};
 use crate::presto;
 use crate::services::ItemType;
+use crate::song::list_of;
 use crate::text::{filled, is_blank};
 use crate::web::asking;
 use crate::web_access::{Answer, Outside, Request, Trouble};
@@ -159,7 +160,7 @@ impl Apis {
             let found = self.soundcloud("tracks", &[("ids", &ids.join(","))]).await?;
             known.extend(found.as_array().into_iter().flatten().filter(|track| track.is_object()).map(|track| (id(track), track.clone())));
         }
-        Ok(listed.iter().filter_map(|track| known.get(&id(track)).and_then(soundcloud_track)).collect())
+        Ok(list_of(listed.iter().filter_map(|track| known.get(&id(track)).and_then(soundcloud_track))))
     }
 
     /// The Spotify songs ListenBrainz knows by title and artist, the likeliest first: Spotify's own search needs an account.
@@ -217,7 +218,7 @@ impl Apis {
         // An album's songs share its cover and uploader.
         let (cover, uploader) = (unless_null(list, "image"), filled(list["uploader"].text("url_slug")).unwrap_or_default());
         let tracks = list.objects("tracks").take(MAX_TRACKS);
-        Ok(tracks.filter_map(|track| audiomack_track(track, &uploader, cover.as_deref())).collect())
+        Ok(list_of(tracks.filter_map(|track| audiomack_track(track, &uploader, cover.as_deref()))))
     }
 
     /// Presto's album results, or none when the page doesn't show every one.
@@ -331,6 +332,25 @@ mod tests {
         let web = Replay::answering(0, |_| answer(200, list, &[]));
         let songs = web.run(Apis::new(web.clone(), "US").audiomack_tracks(ItemType::Playlist, "dj/mix"))?;
         assert_eq!(songs, [Song::new("One", "X")]);
+        Ok(())
+    }
+
+    #[test]
+    fn what_a_list_says_once_for_all_its_songs_cant_fill_the_memory() -> Result<(), Trouble> {
+        let long = "x".repeat(1024 * 1024);
+        let songs = vec![json!({"id": 1, "title": "Song"}); 100];
+        let list = json!({"results": {"image": long, "tracks": songs}}).to_string();
+        let web = Replay::answering(0, move |_| answer(200, &list, &[]));
+        let read = web.run(Apis::new(web.clone(), "US").audiomack_tracks(ItemType::Playlist, "dj/mix"))?;
+        assert_eq!(read.len(), 31);
+        // A set can list one song many times, and has it in full once.
+        let songs = [songs, vec![json!({"id": 1, "title": long})]].concat();
+        let set = json!({"tracks": songs}).to_string();
+        let code =
+            r#"<script crossorigin src="https://a-v2.sndcdn.com/assets/1.js"></script>,client_id:"0123456789abcdef0123456789abcdef""#;
+        let web = Replay::answering(0, move |request| answer(200, if request.url.contains("resolve?") { &set } else { code }, &[]));
+        let read = web.run(Apis::new(web.clone(), "US").soundcloud_tracks("https://soundcloud.com/band/sets/set"))?;
+        assert_eq!(read.len(), 32);
         Ok(())
     }
 

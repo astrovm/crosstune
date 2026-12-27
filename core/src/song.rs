@@ -1,6 +1,7 @@
 //! What Crosstune knows of a song, or of another item a link is to.
 
 use crate::names::album_of_instrumentals;
+use crate::room::as_many_as_fit;
 use crate::services::ItemType;
 
 /// A song, as a service, a player or a video names it, or an album, an artist or a playlist. The artist is blank for artists
@@ -67,16 +68,72 @@ impl Song {
     pub fn is_same_as(&self, other: &Self) -> bool {
         *self == Self { artwork: self.artwork.clone(), ..other.clone() }
     }
+
+    /// How long its names and links are, in bytes.
+    fn bytes(&self) -> usize {
+        [Some(&self.title), Some(&self.artist), self.artwork.as_ref(), self.url.as_ref(), self.album.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(String::len)
+            .sum()
+    }
+}
+
+/// A list's songs, as many of the first as there's room for.
+pub(crate) fn list_of(songs: impl IntoIterator<Item = Song>) -> Vec<Song> {
+    as_many_as_fit(songs, Song::bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{pages, presto};
+    use serde_json::{Value, json};
 
     #[test]
     fn a_song_is_the_same_whatever_its_cover() {
         let song = Song { album: Some("Album".to_string()), ..Song::new("Song", "Band") };
         assert!(song.is_same_as(&Song { artwork: Some("cover.jpg".to_string()), ..song.clone() }));
         assert!(!song.is_same_as(&Song::new("Song", "Band")));
+    }
+
+    #[test]
+    fn a_list_keeps_the_songs_there_is_room_for() {
+        let mebi = "x".repeat(1024 * 1024);
+        let said = || Some(mebi.clone());
+        for (song, most) in [
+            (Song::new(&mebi, ""), 32),
+            (Song::new("", &mebi), 32),
+            (Song { artwork: said(), ..Song::default() }, 32),
+            (Song { url: said(), ..Song::default() }, 32),
+            (Song { album: said(), ..Song::default() }, 32),
+            (Song { artwork: said(), url: said(), album: said(), ..Song::new(&mebi, &mebi) }, 6),
+            (Song::new("Song", "Band"), 1_000),
+        ] {
+            let list = list_of(std::iter::repeat_n(&song, 1_000).cloned());
+            assert_eq!(list.len(), most);
+            assert!(list.iter().all(|kept| *kept == song));
+        }
+    }
+
+    /// Songs with a letter for a name each, and what the list says once a mebibyte long.
+    #[test]
+    fn what_a_list_says_once_for_all_its_songs_cant_fill_the_memory() {
+        let long = "x".repeat(1024 * 1024);
+        let hundred = |song: Value| vec![song; 100];
+        let row = json!({"musicResponsiveListItemRenderer": {"flexColumns": [{"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "a"}]}}}]}});
+        let header = json!({"title": {"runs": [{"text": "Album"}]}, "straplineTextOne": {"runs": [{"text": long}]}});
+        let youtube = json!({"header": {"musicResponsiveHeaderRenderer": header}, "rows": hundred(row)});
+        let apple = [vec![json!({"collectionName": long})], hundred(json!({"wrapperType": "track", "trackName": "a"}))].concat();
+        let deezer = json!({"title": long, "tracks": {"data": hundred(json!({"title": "a"}))}});
+        let named = json!({"byArtist": {"name": long}, "track": {"itemListElement": hundred(json!({"item": {"name": "a"}}))}});
+        let bandcamp = format!(r#"<meta property="og:title" content="Album, by Band"><script type="application/ld+json">{named}</script>"#);
+        let presto = json!({"payload": {"works": [{"tracks": hundred(json!({"trackTitle": "a"}))}]}});
+        let tracks = |list: Option<Song>| list.map(|list| list.tracks.len());
+        assert_eq!(tracks(pages::youtube_music_page(&youtube, ItemType::Album)), Some(31));
+        assert_eq!(tracks(pages::apple_music(&json!({"results": apple}), ItemType::Album)), Some(31));
+        assert_eq!(tracks(pages::deezer(&deezer, ItemType::Album)), Some(31));
+        assert_eq!(tracks(pages::bandcamp(&bandcamp, ItemType::Album)), Some(31));
+        assert_eq!(presto::tracks(&presto, &Song { artwork: Some(long), ..Song::default() }).len(), 31);
     }
 }

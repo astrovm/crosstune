@@ -22,7 +22,8 @@ pub struct Waits {
     /// For Apple to say whether the link's edition is explicit.
     pub explicit_ms: u64,
     /// For MusicBrainz to say who an artist is or what album a song is on, from the lookup's start, before the lookup goes on
-    /// without it. When none, its trouble is the lookup's.
+    /// without it, as it does without another store that could have named the song for YouTube. When none, their trouble is the
+    /// lookup's.
     pub help_ms: Option<u64>,
 }
 

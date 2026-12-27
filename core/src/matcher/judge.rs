@@ -14,9 +14,12 @@ use crate::Song;
 use crate::names::{artists, artists_of, bare_title, same, same_version, stores_writing};
 use crate::notes::word_list;
 use crate::takes::{Take, album_versions, in_tags_by};
-use crate::text::{is_blank, is_letter};
+use crate::text::{is_blank, is_letter, length};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
+
+/// More letters than two names together have.
+const MOST_LETTERS: usize = 200;
 
 /// An edition of the song, by what tells it apart from another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,7 +168,7 @@ impl Judge<'_> {
         let is_known = |name: &str| self.names.wanted.shares_lead(name, self.names.whole_credit.as_deref(), self.asked.length, row.length);
         let credit = row.artist();
         let mut halves = credit.match_indices(is_blank).map(|(at, _)| credit.split_at(at));
-        is_known(credit) || halves.any(|(one, other)| is_known(one) && is_known(other))
+        is_known(credit) || length(credit) <= MOST_LETTERS && halves.any(|(one, other)| is_known(one) && is_known(other))
     }
 
     /// As long as the song, or one of its editions, give or take what another release of it adds; true when either isn't known.
@@ -336,6 +339,9 @@ mod tests {
         };
         assert!(is_it("Band 樂團") && is_it("Band　樂團") && is_it("樂團"));
         assert!(!is_it("Band Other") && !is_it("Other 樂團"));
+        // A longer one is no two names, and each space of it could part them. Its first does here.
+        let long = |spaces: usize| format!("Band{}樂團", " ".repeat(spaces));
+        assert!(is_it(&long(MOST_LETTERS - 6)) && !is_it(&long(MOST_LETTERS - 5)));
     }
 
     #[test]

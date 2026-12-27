@@ -134,9 +134,28 @@ fn a_song_is_in_capitals_when_nearly_all_its_letters_are() {
 
 #[test]
 fn a_capital_line_is_written_as_sentences() {
-    let sentence = |line: &str| as_a_sentence(line).into_iter().collect::<String>();
+    let sentence = |line: &str| as_a_sentence(line, false).into_iter().collect::<String>();
     assert_eq!(sentence("OH! WHAT AM I? I'M ME. IT'S (I) MIRA I2 I"), "Oh! What am I? I'm me. It's (I) mira I2 I");
     assert_eq!(sentence("… 'TIS I"), "… 'Tis I");
+    // Greek's last s of a word is another letter, which no word of one letter ends with.
+    assert_eq!(sentence("Ο ΚΟΣΜΟΣ ΣΟΥ Σ' ΑΓΑΠΑ"), "Ο κοσμος σου σ' αγαπα");
+}
+
+#[test]
+fn a_dotless_i_is_written_where_it_has_its_own_letter() {
+    for (words, has) in [
+        ("İKİMİZ BİR IŞIK ALTINDA", true),
+        ("ikimiz bir ışık altında", true),
+        ("İII", true),
+        ("İIII", false),
+        ("I SING IN İSTANBUL", false),
+        ("WITH YOU", false),
+    ] {
+        assert_eq!(has_dotless_i(words), has, "{words}");
+    }
+    let sentence = |line: &str| as_a_sentence(line, true).into_iter().collect::<String>();
+    assert_eq!(sentence("İKİMİZ BİR IŞIK ALTINDA. IŞIK, I"), "İkimiz bir ışık altında. Işık, I");
+    assert_eq!(sentence("BU İ DE"), "Bu i de");
 }
 
 #[test]
@@ -148,13 +167,32 @@ fn only_a_phrase_in_capitals_needs_small_letters() {
         ("we sang YEAH together", false),
         ("at the Y M C A", false),
         ("OH we sang YEAH", false),
-        ("I AM here", true),
+        ("I AM here", false),
+        ("I AM HERE now", true),
         ("I A here", false),
+        // Names, beside a word of one letter, spelled out, or in a list.
+        ("down in LA I met her", false),
+        ("it's B-I-G P-O-P-P-A again", false),
+        ("born in the U.S.A. OK then", false),
+        ("the FBI, CIA and the others", false),
+        ("the FBI, A CIA man", false),
+        // A shouted phrase, whatever is in it.
+        ("we sang\nOH, YEAH", true),
+        ("we sang OH, YEAH BABY tonight", true),
+        ("we sang STOP I'M HERE", true),
+        ("the X-RAY IS on", true),
         ("OH Yeah", false),
         ("1 2 3", false),
     ] {
         assert_eq!(needs_sentence_case(words), needs, "{words}");
     }
+}
+
+#[test]
+fn letters_said_one_by_one_stay_in_a_phrase() {
+    let applied = |line: &str| SentenceCase::of(line).applied(line);
+    assert_eq!(applied("we go TO THE Y M C A tonight"), "we go to the y M C A tonight");
+    assert_eq!(applied("and I SAID I DO tonight"), "and I said I do tonight");
 }
 
 #[test]

@@ -3,6 +3,8 @@
 use super::*;
 use crate::links::link_for;
 use crate::replay::{Replay, answer};
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use serde_json::json;
 
 const PAGE: &str = "https://open.spotify.com/embed/";
@@ -87,4 +89,20 @@ fn an_embed_page_that_names_nothing_is_no_item() {
 fn an_answer_that_cant_be_read_says_nothing_of_the_item() {
     assert_eq!(Failure::from(Trouble::Unreadable), Failure::MetadataUnavailable);
     assert_eq!(Failure::from(Trouble::Refused(500)), Failure::Network);
+}
+
+#[test]
+fn a_playlists_one_cover_cant_fill_the_memory() {
+    let song = "spotify:track:4cOdK2wGLETKBW3PvgPWqT";
+    let list = json!({"name": "List", "trackList": vec![json!({"uri": song, "title": "a"}); 100]});
+    let cover = json!({"url": "x".repeat(1024 * 1024), "width": 300});
+    let shown = json!({"itemV2": {"data": {"uri": song, "albumOfTrack": {"coverArt": {"sources": [cover]}}}}});
+    let state = json!({"entities": {"items": {"list": {"content": {"items": [shown]}}}}});
+    let page = format!(
+        r#"<meta property="og:title" content="List"><script id="initialState" type="text/plain">{}</script>{}"#,
+        BASE64_STANDARD.encode(state.to_string()),
+        embed(&list)
+    );
+    let (found, _) = read(PLAYLIST, page);
+    assert_eq!(found.map(|list| list.tracks.len()), Ok(31));
 }

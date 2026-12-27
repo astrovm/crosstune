@@ -18,6 +18,8 @@ static LEADING_ARTICLE: LazyLock<Pattern> = LazyLock::new(|| caseless(r"^the\s+"
 /// A service may have no result to tell us that a separator belongs to a band. Keep these groups together even then.
 static KNOWN_BAND: LazyLock<Pattern> = LazyLock::new(|| caseless(r"\b(?:AC\s*+/\s*+DC|Simon\s*+&\s*+Garfunkel)\b"));
 
+/// What [`LEADING_ARTICLE`] finds, without its spaces.
+const ARTICLE: &str = "the";
 const GUEST_MARKERS: [&str; 3] = ["featuring", "feat", "ft"];
 const LATER_NAME_JOINS: [&str; 5] = ["with", "versus", "vs.", "vs", "con"];
 const LEAD_WORD_JOINS: [&str; 10] = ["with", "versus", "vs.", "vs", "con", "x", "and", "y", "und", "et"];
@@ -95,11 +97,29 @@ fn artists_with(credit: &str, whole: &str) -> BTreeSet<String> {
     // Where each name between the separators starts, and where it ends.
     let starts: Vec<usize> = std::iter::once(0).chain(cuts.iter().map(|cut| cut.end)).collect();
     let ends: Vec<usize> = cuts.iter().map(|cut| cut.start).chain([narrow.len()]).collect();
+    // Their letters, in one text, and where in it each name's are. A credit can list thousands of guests, so what several of
+    // them say together is looked up here instead of read again for each.
+    let mut said = String::new();
+    let mut places = Vec::with_capacity(starts.len());
+    for (at, (&start, &end)) in starts.iter().zip(&ends).enumerate() {
+        let from = said.len();
+        said.push_str(&normalize(&narrow[start..end]));
+        places.push(from..said.len());
+        said.push_str(&normalize(&narrow[end..starts.get(at + 1).copied().unwrap_or(end)]));
+    }
     let mut names = vec![artist_name(&written)];
     let mut at = 0;
     while at < starts.len() {
-        // The fewest names from here that together are all of it.
-        if let Some(last) = (at..starts.len()).find(|&last| artist_name(&narrow[starts[at]..ends[last]]) == name) {
+        // The fewest names from here that together are all of it, with or without an article before.
+        let last = [0, ARTICLE.len()].into_iter().find_map(|article| {
+            let end = places[at].start + article + name.len();
+            let last = at + places[at..].partition_point(|place| place.end < end);
+            let is_whole = places.get(last)?.end == end
+                && said[places[at].start..end].ends_with(&name)
+                && LEADING_ARTICLE.is_in(&narrow[starts[at]..ends[last]]) == (article > 0);
+            is_whole.then_some(last)
+        });
+        if let Some(last) = last {
             names.push(name.clone());
             at = last + 1;
         } else {
@@ -408,6 +428,35 @@ mod tests {
         assert_eq!(read("The Band™ and Co"), ["band", "bandandco", "co"]);
         assert_eq!(artists_with("AC / DC & Guest", "AC/DC").into_iter().collect::<Vec<_>>(), ["acdc", "acdcguest", "guest"]);
         assert_eq!(artists_with("MAC/DC", ""), artists("MAC/DC"));
+    }
+
+    #[test]
+    fn a_bands_whole_name_is_found_among_a_credits_names() {
+        let read = |credit: &str, whole: &str| artists_with(credit, whole).into_iter().collect::<Vec<_>>();
+        for (credit, whole, names) in [
+            ("AC/DC", "AC/DC", vec!["acdc"]),
+            ("Guest, The AC/DC", "AC/DC", vec!["acdc", "guest", "guesttheacdc"]),
+            ("The, AC/DC", "AC/DC", vec!["acdc", "the", "theacdc"]),
+            ("TheAC/DC", "AC/DC", vec!["dc", "theac", "theacdc"]),
+            ("AC/DCX", "AC/DC", vec!["ac", "acdcx", "dcx"]),
+            ("ACD/C & D", "AC/DC", vec!["acdc", "acdcd", "d"]),
+            ("AC/DC, ?, AC/DC", "AC/DC", vec!["acdc", "acdcacdc"]),
+            ("Earth, Wind & Fire & Guest", "Earth, Wind & Fire", vec!["earthwindfire", "earthwindfireguest", "guest"]),
+            ("Earth, Wind", "Earth, Wind & Fire", vec!["earth", "earthwind", "wind"]),
+            ("The The & Guest", "The The", vec!["guest", "the", "theguest"]),
+            ("The & Guest", "The", vec!["guest", "the"]),
+        ] {
+            assert_eq!(read(credit, whole), names, "{credit}");
+        }
+    }
+
+    /// A credit made to be long is read in one go: each of its names with all after it would take minutes.
+    #[test]
+    fn a_credit_of_thousands_is_read_in_time() {
+        let guests = |many: usize| format!("AC/DC feat. {}", vec!["Z"; many].join(", "));
+        assert_eq!(artists_with(&guests(100_000), "AC/DC").len(), 3);
+        // Nor does it matter how long the name looked for is.
+        assert_eq!(artists_with(&guests(100_000), &format!("{}Y", "Z, ".repeat(50_000))).len(), 3);
     }
 
     #[test]

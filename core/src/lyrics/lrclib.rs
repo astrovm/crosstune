@@ -5,6 +5,7 @@ use super::look::{Look, Marks};
 use super::{Finder, Found, LRCLIB, Lyrics, SAME_LENGTH_MS, Timing, is_same_length};
 use crate::Song;
 use crate::names::{artists, lead_artist};
+use crate::room::as_many_as_fit;
 use crate::text::trim;
 use crate::web::asking;
 use crate::web_access::{Request, Trouble, within};
@@ -99,7 +100,7 @@ impl Finder {
     /// itself, so the difference between "none" and "wouldn't answer" rests on it.
     async fn copies_at(&self, asked: &[(&str, &str)]) -> Result<Option<Vec<Copy>>, Trouble> {
         let found = self.answer(Request::get(asking(SEARCH_URL, asked))).await?;
-        Ok(found.as_array().map(|copies| copies.iter().filter_map(Copy::of).collect()))
+        Ok(found.as_array().map(|copies| as_many_as_fit(copies.iter().filter_map(Copy::of), Copy::most_bytes)))
     }
 
     /// What it has by a song's names.
@@ -209,6 +210,13 @@ mod tests {
 
     fn copy(length: Value, timed: &str) -> Option<Copy> {
         Copy::of(&json!({"trackName": "Song", "artistName": "Band", "duration": length, "plainLyrics": "Sung", "syncedLyrics": timed}))
+    }
+
+    #[test]
+    fn a_line_said_to_be_sung_over_and_over_is_as_long_as_all_of_it() {
+        let bytes = |timed: &str| copy(Value::Null, timed).map(|copy| copy.most_bytes());
+        assert_eq!(bytes("[00:01.00]Sung\n[00:02.00][00:03.00]Again\nSaid"), Some(14 + 2 * 25));
+        assert_eq!(bytes(""), Some(0));
     }
 
     #[test]

@@ -69,6 +69,10 @@ class MusicLinksTest {
         // The search isn't encoded, so "&" and "+" stay as they are.
         assertEquals(MusicMetadata("Mrs. Robinson", "Simon & Garfunkel"), recognized(nowPlaying("Mrs. Robinson by Simon & Garfunkel")))
         assertEquals(MusicMetadata("Gonna Make You Sweat", "C+C Music Factory"), recognized(nowPlaying("Gonna Make You Sweat by C+C Music Factory")))
+        // A name can be written like a place in the wording.
+        assertEquals(MusicMetadata("%2\$s", "Band"), recognized(nowPlaying("%2\$s by Band")))
+        assertEquals(MusicMetadata("{artist}", "Band"), recognized(nowPlaying("{artist} by Band")))
+        assertEquals(MusicMetadata("Song", "{title} %1\$s"), recognized(nowPlaying("Song by {title} %1\$s")))
     }
 
     @Test

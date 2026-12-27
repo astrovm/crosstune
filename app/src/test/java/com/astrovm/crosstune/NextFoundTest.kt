@@ -51,6 +51,6 @@ class NextFoundTest {
 
     @Test
     fun anIAfterALetterIsNoWordI() {
-        assertEquals("Hi there, I said", inSentenceCase("HI THERE, I SAID"))
+        assertEquals("Hi there, I said", inSentenceCase("HI THERE, I SAID", dotlessI = false))
     }
 }

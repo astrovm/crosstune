@@ -1,10 +1,11 @@
 //! The letters NetEase's word-by-word words lose, as í, ñ or ß, put back from its lyrics timed a line at a time.
 
+use super::letter_case::MOST_LETTERS;
 use super::netease::Written;
 use super::{Line, Word};
 use crate::pattern::{Pattern, pattern};
 use crate::phone::{LATIN, NONSPACING_MARK};
-use crate::text::{is_letter, nfc, trim, upper, without_marks};
+use crate::text::{is_letter, length, nfc, trim, upper, without_marks};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -154,7 +155,7 @@ struct Spellings {
     /// The sheet's lines long enough to pair.
     sheet: Vec<Sung>,
     /// Each of its words, and the ways it can be written: as it is, with the accented letters left out, or with only their plain
-    /// forms left.
+    /// forms left. One longer than any word is only as it is, as it could stand for a word many times over.
     forms: HashMap<String, HashSet<String>>,
     /// The accented words, by each other way they can be written.
     accented: HashMap<String, Vec<String>>,
@@ -169,7 +170,7 @@ impl Spellings {
                 continue;
             }
             let mut ways = HashSet::from([word.clone()]);
-            if word.contains(is_lost) {
+            if word.contains(is_lost) && length(word) <= MOST_LETTERS {
                 ways.extend([without_lost(word), without_lost(&without_marks(word, &NONSPACING_MARK))]);
             }
             for way in ways.iter().filter(|way| *way != word) {
@@ -268,6 +269,17 @@ mod tests {
         assert_eq!(first(MAX_WORDS - 1, MAX_WORDS - 1).as_deref(), Some("canción"));
         assert_eq!(first(MAX_WORDS, 1).as_deref(), Some("cancin"));
         assert_eq!(first(1, MAX_WORDS).as_deref(), Some("cancin"));
+    }
+
+    /// One word that could stand for each of a song's would make them fill the memory.
+    #[test]
+    fn a_word_longer_than_any_is_put_in_no_words_place() {
+        let mended = |accents: usize| {
+            let line = Line { words: vec![Word { ms: 0, text: "a la la".to_string() }], ..Line::new(0, "a la la") };
+            let sheet = [Written { ms: Some(0), text: format!("{}a", "é".repeat(accents)) }];
+            with_letters_of(vec![line], &sheet)[0].text.chars().count()
+        };
+        assert_eq!((mended(MOST_LETTERS - 1), mended(MOST_LETTERS)), (MOST_LETTERS + 6, 7));
     }
 
     #[test]

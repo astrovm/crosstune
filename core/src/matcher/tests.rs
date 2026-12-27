@@ -135,9 +135,9 @@ fn whats_remembered_is_kept_apart_by_what_tells_items_apart() {
     let [live, named_live, live_album] = [song("Song"), song("Song (Live)"), Song::of(ItemType::Album, "Song", "Band")].map(on_hits);
     for (target, song, link, expected) in [
         (Some(Service::YoutubeMusic), &track, None, "find@40|YOUTUBE_MUSIC|TRACK|Song|Band|https://x|1000|album=thealbum"),
-        (Some(Service::Qobuz), &track, None, "find@40|QOBUZ|TRACK|Song|Band|https://x|1000"),
-        (Some(Service::Spotify), &track, None, "find@40|SPOTIFY|TRACK|Song|Band|https://x|1000|edition|false|CODE|The Album"),
-        (Some(Service::Tidal), &track, None, "find@40|TIDAL|TRACK|Song|Band|https://x|1000|edition|false|CODE"),
+        (Some(Service::Qobuz), &track, None, "find@40|QOBUZ|TRACK|Song|Band|https://x|1000|studio"),
+        (Some(Service::Spotify), &track, None, "find@40|SPOTIFY|TRACK|Song|Band|https://x|1000|studio|edition|false|CODE|The Album"),
+        (Some(Service::Tidal), &track, None, "find@40|TIDAL|TRACK|Song|Band|https://x|1000|studio|edition|false|CODE"),
         (Some(Service::Qobuz), &live, None, "find@40|QOBUZ|TRACK|Song|Band||album=hitslive|take=Live"),
         (Some(Service::Qobuz), &named_live, None, "find@40|QOBUZ|TRACK|Song (Live)|Band|"),
         (Some(Service::Qobuz), &live_album, None, "find@32|QOBUZ|ALBUM|Song|Band|"),
@@ -171,10 +171,41 @@ fn whats_remembered_is_kept_apart_by_what_tells_items_apart() {
     // Nor is one album another whose name has the same letters, when only one of them says its songs are live.
     let by_album = |album: &str| key("find", Some(Service::Qobuz), &Song { album: Some(album.to_string()), ..song("Song") }, None);
     assert_eq!(by_album("A (Live)"), "find@40|QOBUZ|TRACK|Song|Band||album=alive|take=Live");
-    assert_eq!(by_album("Alive"), "find@40|QOBUZ|TRACK|Song|Band|");
+    assert_eq!(by_album("Alive"), "find@40|QOBUZ|TRACK|Song|Band||studio");
+    // An album nothing says is no studio's: a live album's song may be the one.
+    assert_eq!(by_album(" "), "find@40|QOBUZ|TRACK|Song|Band|");
     let on_youtube = |album: &str| key("find", Some(Service::YoutubeMusic), &Song { album: Some(album.to_string()), ..song("Song") }, None);
     assert_eq!(on_youtube("Alive"), "find@40|YOUTUBE_MUSIC|TRACK|Song|Band||album=alive");
     assert_eq!(on_youtube("A (Live)"), "find@40|YOUTUBE_MUSIC|TRACK|Song|Band||album=alive|take=Live");
+}
+
+/// A song only a live album has may be the link's until the link's own album is known.
+#[test]
+fn whats_found_before_an_album_is_known_isnt_its_songs() {
+    let web = Replay::answering(0, |_| {
+        json(
+            &json!({"data": [{"title": "Song", "artist": {"name": "Band"}, "album": {"title": "Hits (Live)"}, "link": "https://www.deezer.com/track/1"}]}),
+        )
+    });
+    let on = |album: Option<&str>| Song { album: album.map(str::to_string), ..song("Song") };
+    for lookups in [[(None, true), (Some("Hits"), false)], [(Some("Hits"), false), (None, true)]] {
+        let matcher = matcher(&web).remembering(Some(Arc::new(Paper::default())), 60_000);
+        for (album, is_there) in lookups {
+            let looked = web.run(matcher.lookup(Service::Deezer, &on(album), None, None)).found;
+            assert_eq!(looked == found("https://www.deezer.com/track/1"), is_there, "{album:?}: {looked:?}");
+        }
+    }
+}
+
+/// Each space of a credit could part two names, and each part is read whole.
+#[test]
+fn a_credit_made_to_be_long_is_read_in_time() {
+    let credit = "Z ".repeat(200_000);
+    let web = Replay::answering(0, move |_| {
+        json(&json!({"data": [{"title": "Song", "artist": {"name": credit}, "link": "https://www.deezer.com/track/1"}]}))
+    });
+    let matcher = matcher(&web);
+    assert_eq!(web.run(matcher.lookup(Service::Deezer, &song("Song"), None, None)).found, Match::Missing);
 }
 
 #[test]
@@ -359,6 +390,75 @@ fn a_lookup_can_do_without_musicbrainz() {
     assert_eq!([0, 29_000, 2_000].map(looks), [true, false, true]);
 }
 
+/// What YouTube Music lists for a search: each row by its name and the line under it.
+fn youtube_list(kind: &str, rows: &[(&str, &str)], line: &dyn Fn(&str) -> String) -> Value {
+    let column = |text: &str| json!({"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": text}]}}});
+    let row = |(at, (name, about)): (usize, &(&str, &str))| {
+        let id = format!("{kind} {at}");
+        json!({"musicResponsiveListItemRenderer": {"flexColumns": [column(name), column(&line(about))], "playlistItemData": {"videoId": id}}})
+    };
+    let rows: Vec<Value> = rows.iter().enumerate().map(row).collect();
+    json!({"contents": {"sectionListRenderer": {"contents": [{"musicShelfRenderer": {"contents": rows}}]}}})
+}
+
+/// Those who could only have named the song for YouTube say nothing of whether it has it.
+#[test]
+fn a_browser_can_do_without_the_stores_that_name_a_song_for_youtube() {
+    /// Who answers what: YouTube's songs, then its videos, Apple, and Deezer, with an artist only MusicBrainz could tell is theirs.
+    type Answers = [Option<Said>; 4];
+    let songs = json(&youtube_list("song", &[("Elsewhere", "Someone • Album • 4:00")], &str::to_string));
+    let named = json!({"title": "Song", "artist": {"id": 7, "name": "Another"}, "id": 7, "name": "Another", "duration": 240});
+    let all: Answers = [Some(songs), Some(json(&json!({}))), Some(json(&json!({"results": []}))), Some(json(&json!({"data": [named]})))];
+    let no_one = [None, None, None, Some(json(&json!({"data": []})))];
+    let but = |at: usize, answer: Option<Said>| {
+        let mut answers = all.clone();
+        answers[3].clone_from(&no_one[3]);
+        answers[at] = answer;
+        answers
+    };
+    let knows_nothing = Knows { artist: None, album: None, linked: None };
+    let look = |answers: &Answers, waits: Waits, target: Service| {
+        let answers = answers.clone();
+        let web = Replay::answering_after(0, move |request| {
+            let is_for_videos = || request.json.as_deref().unwrap_or_default().contains(youtube_music::VIDEOS);
+            let at = match &request.url {
+                url if url.contains("youtube.com") => usize::from(is_for_videos()),
+                url if url.contains("apple.com") => 2,
+                _ => 3,
+            };
+            answers[at].clone().map(|answer| (0, answer))
+        });
+        let matcher = Matcher::new(web.clone(), Arc::new(NoOne), Arc::new(knows_nothing.clone()), "US").waiting(waits);
+        (web.run(matcher.lookup(target, &song("Song"), None, None)).found, web.now_ms())
+    };
+    let helped = Waits { help_ms: Some(3_000), ..Waits::default() };
+    let refused = |status| Some(answer(status, "", &[]));
+    for target in [Service::Youtube, Service::YoutubeMusic] {
+        assert_eq!(look(&but(3, no_one[3].clone()), Waits::default(), target), (Match::Missing, 0));
+        for (answers, gives_up, goes_on) in [
+            // MusicBrainz, which says nothing of Deezer's artist.
+            (all.clone(), 0, 0),
+            (but(2, refused(503)), 0, 0),
+            (but(2, refused(403)), 0, 0),
+            (but(3, Some(Err(Trouble::Network))), 0, 0),
+            (but(2, None), 5_000, 4_500),
+            (but(3, None), 5_000, 4_500),
+        ] {
+            assert_eq!(look(&answers, Waits::default(), target), (Match::Failed, gives_up));
+            assert_eq!(look(&answers, helped, target), (Match::Missing, goes_on));
+        }
+        // Not without YouTube itself, though it's slow only once it has answered.
+        for (at, answer, came_to) in [
+            (0, refused(503), (Match::Failed, 0)),
+            (0, None, (Match::Failed, 5_000)),
+            (1, refused(503), (Match::Failed, 0)),
+            (1, None, (Match::Missing, 4_500)),
+        ] {
+            assert_eq!(look(&but(at, answer), helped, target), came_to);
+        }
+    }
+}
+
 #[test]
 fn a_queue_plays_what_it_finds_in_order_and_says_how_far_it_is() {
     let web = Replay::answering(0, |request| {
@@ -423,17 +523,8 @@ fn a_guide_reads_kana_with_no_dictionary() {
 
 /// Which of these songs, each a name on an album, or else which video a link opens on YouTube Music, by its place in its list.
 fn opened_on_youtube(link: &Song, songs: &[(&str, &str)], videos: &[(&str, &str)]) -> Option<String> {
-    let list = |kind: &str, rows: &[(&str, &str)], line: &dyn Fn(&str) -> String| {
-        let column = |text: &str| json!({"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": text}]}}});
-        let row = |(at, (name, about)): (usize, &(&str, &str))| {
-            let id = format!("{kind} {at}");
-            json!({"musicResponsiveListItemRenderer": {"flexColumns": [column(name), column(&line(about))], "playlistItemData": {"videoId": id}}})
-        };
-        let rows: Vec<Value> = rows.iter().enumerate().map(row).collect();
-        json!({"contents": {"sectionListRenderer": {"contents": [{"musicShelfRenderer": {"contents": rows}}]}}})
-    };
-    let songs = list("song", songs, &|album| format!("Band • {album} • 4:00"));
-    let videos = list("video", videos, &|channel| format!("{channel} • 1M views • 4:00"));
+    let songs = youtube_list("song", songs, &|album| format!("Band • {album} • 4:00"));
+    let videos = youtube_list("video", videos, &|channel| format!("{channel} • 1M views • 4:00"));
     let web = Replay::answering(0, move |request| match &request.url {
         url if url.contains("music.youtube.com") => {
             json(if request.json.as_deref().unwrap_or_default().contains(youtube_music::VIDEOS) { &videos } else { &songs })

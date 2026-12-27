@@ -99,6 +99,19 @@ class TranslatorTest {
         assertEquals(List(4_096) { row } + listOf(null), translate(List(4_096) { "Stars" } + ""))
     }
 
+    /** Each row can be short enough and all of them fill the memory, or the file. */
+    @Test
+    fun moreThanASongsTranslationIsntKept() {
+        // 256 of them are all a song's takes. Each "é" is two bytes.
+        val row = "é".repeat(8 * 1024)
+        googleTranslates { row }
+        assertEquals(List(256) { row }, translate(List(256) { "Night $it" }))
+        assertNull(translate(List(1_000) { "Star $it" }))
+        // Those kept are counted too.
+        assertNull(translate(List(257) { if (it < 256) "Night $it" else "Sky" }))
+        assertTrue("${cacheFile.length()}", cacheFile.length() < 9 * 1024 * 1024)
+    }
+
     @Test
     fun spokenKoreanTheServicesMisreadIsAskedAsItsWritten() {
         googleTranslates()

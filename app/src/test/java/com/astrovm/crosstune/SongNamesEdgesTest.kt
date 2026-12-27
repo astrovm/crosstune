@@ -510,6 +510,23 @@ class SongNamesEdgesTest {
         assertEquals(SongNames.artists("AC/DCX & Guest"), SongNames.artists("AC/DCX & Guest", "AC/DC"))
         // A name of no letters is no name.
         assertEquals(setOf("acdc"), SongNames.artists("AC/DC & ???", "AC/DC"))
+        assertEquals(setOf("acdc", "acdcacdc"), SongNames.artists("AC/DC, ?, AC/DC", "AC/DC"))
+        // An article is a word of its own, and may be all of a name.
+        assertEquals(setOf("the", "acdc", "theacdc"), SongNames.artists("The, AC/DC", "AC/DC"))
+        assertEquals(setOf("theac", "dc", "theacdc"), SongNames.artists("TheAC/DC", "AC/DC"))
+        assertEquals(setOf("the", "guest", "theguest"), SongNames.artists("The The & Guest", "The The"))
+        assertEquals(setOf("the", "guest"), SongNames.artists("The & Guest", "The"))
+        // It ends where a name does, wherever its own separators are.
+        assertEquals(setOf("acdc", "d", "acdcd"), SongNames.artists("ACD/C & D", "AC/DC"))
+        assertEquals(setOf("earth", "wind", "earthwind"), SongNames.artists("Earth, Wind", "Earth, Wind & Fire"))
+    }
+
+    /** A credit made to be long is read in one go: each of its names with all after it would take minutes. */
+    @Test(timeout = 60_000)
+    fun aCreditOfThousandsIsReadInTime() {
+        val guests = "AC/DC feat. " + List(100_000) { "Z" }.joinToString()
+        assertEquals(3, SongNames.artists(guests, "AC/DC").size)
+        assertEquals(3, SongNames.artists(guests, "Z, ".repeat(50_000) + "Y").size)
     }
 
     @Test
@@ -982,6 +999,9 @@ class SongNamesEdgesTest {
         // Nothing but marks has no letters to be the same by.
         assertFalse(SongNames.wordsMatch("♪", "♪"))
         assertFalse(SongNames.wordsMatch("♪ (Live)", "♪♪"))
+        // Nor does the note after them make two of them one.
+        assertTrue(SongNames.wordsMatch("÷ (Live)", "÷ - Live"))
+        assertFalse(SongNames.wordsMatch("÷ (Live)", "+ (Live)"))
     }
 
     @Test

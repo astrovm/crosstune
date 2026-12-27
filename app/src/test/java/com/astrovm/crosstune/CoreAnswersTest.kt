@@ -360,7 +360,7 @@ class CoreAnswersTest {
             cell(text.lines().joinToString("\n", transform = Readings::asJapanWrites), text),
             cell(BorrowedTimings.sound(text), text),
             cell(text.lines().joinToString("\n", transform = ::mended), text),
-            cell(text.lines().joinToString("\n", transform = ::inSentenceCase), text),
+            cell(text.lines().joinToString("\n") { inSentenceCase(it, hasDotlessI(text)) }, text),
             cell(caseEvidence(text), text),
             cell(LyricCase(listOf(text, next)).apply(text.map(Char::lowercaseChar).joinToString("")), text),
             cell(LyricSpacing(listOf(text, "$text\n", spaceless)).apply(spaceless), text),

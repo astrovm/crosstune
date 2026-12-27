@@ -129,7 +129,7 @@ internal object MusicLinks {
     }
 
     /** One of Now Playing's wordings, "%1$s" being the title and "%2$s" the artist. */
-    internal class SongPattern(private val text: String) {
+    internal class SongPattern(text: String) {
         val titleFirst = "%1\$s" in text.substringBefore("%2\$s")
         private val words = text.split("%1\$s", "%2\$s")
 
@@ -146,7 +146,11 @@ internal object MusicLinks {
             return song.substring(before.length, at) to song.substring(at + between.length, secondEnd)
         }
 
-        fun fill(title: String, artist: String) = text.replace("%1\$s", title).replace("%2\$s", artist)
+        /** The pattern with these names in it, whatever they are: "%2\$s" can be a title. */
+        fun fill(title: String, artist: String): String {
+            val (before, between, after) = words
+            return if (titleFirst) "$before$title$between$artist$after" else "$before$artist$between$title$after"
+        }
     }
 
     private val nowPlayingPatterns by lazy {

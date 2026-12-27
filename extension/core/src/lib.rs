@@ -139,11 +139,11 @@ pub fn fits_length(one: Option<f64>, other: Option<f64>) -> bool {
     is_same_length(one.map(whole), other.map(whole))
 }
 
-/// Whether two lengths are one, said to another second.
-#[wasm_bindgen(js_name = isRounded)]
+/// `Look::is_outdated` for a look that has found nothing yet.
+#[wasm_bindgen(js_name = isNoneOutdated)]
 #[must_use]
-pub fn is_rounded(one: Option<f64>, other: Option<f64>) -> bool {
-    lyrics::is_rounded(one.map(whole), other.map(whole))
+pub fn is_none_outdated(asked_ms: Option<f64>, length_ms: Option<f64>) -> bool {
+    Lyrics::None.is_outdated(asked_ms.map(whole), length_ms.map(whole))
 }
 
 /// A song a page plays.
@@ -226,11 +226,12 @@ impl Look {
         self.is_fallback
     }
 
-    /// Whether the words say they're for a recording this very long, so no others are nearer.
-    #[wasm_bindgen(js_name = isFor)]
+    /// Whether what was found for a recording said to be `asked_ms` long is to be looked for again, now that it's said to be
+    /// `length_ms`.
+    #[wasm_bindgen(js_name = isOutdated)]
     #[must_use]
-    pub fn is_for(&self, length_ms: Option<f64>) -> bool {
-        matches!(&self.lyrics, Lyrics::Found(found) if is_rounded(found.length_ms.map(|own| own as f64), length_ms))
+    pub fn is_outdated(&self, asked_ms: Option<f64>, length_ms: Option<f64>) -> bool {
+        self.lyrics.is_outdated(asked_ms.map(whole), length_ms.map(whole))
     }
 
     /// Whether they're words that say they're for a recording of another length.
@@ -238,13 +239,6 @@ impl Look {
     #[must_use]
     pub fn is_anothers(&self, length_ms: Option<f64>) -> bool {
         matches!(&self.lyrics, Lyrics::Found(found) if !found.is_timed_for(length_ms.map(whole)))
-    }
-
-    /// Whether they're words that say how long the recording they're for is.
-    #[wasm_bindgen(getter, js_name = saysLength)]
-    #[must_use]
-    pub fn says_length(&self) -> bool {
-        matches!(&self.lyrics, Lyrics::Found(found) if found.length_ms.is_some())
     }
 
     /// The words as they're shown for a recording this long, with no lines when there are none. Those that don't say how long theirs

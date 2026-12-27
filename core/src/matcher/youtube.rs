@@ -83,9 +83,16 @@ fn ids(rows: impl IntoIterator<Item = Option<String>>) -> Vec<String> {
 }
 
 impl Search {
-    pub(super) async fn on_youtube(&self, target: Service, song: &Song, loosely: bool) -> Result<Answer, Trouble> {
+    pub(super) async fn on_youtube(&self, target: Service, song: &Song, loosely: bool, last_call: u64) -> Result<Answer, Trouble> {
         if song.item == ItemType::Track {
-            return self.song_on_youtube(target, song, loosely).await;
+            let items = self.search_youtube(&search_query(song), SONGS, "en").await?;
+            // Boxed, as a phone gives a lookup little stack.
+            let song = Box::pin(self.song_among(items, target, song, loosely));
+            if self.waits.help_ms.is_none() {
+                return song.await;
+            }
+            // YouTube has answered, so what's slow after it are the stores that could name the song.
+            return self.within(last_call.saturating_sub(self.now()), song).await.unwrap_or(Err(Trouble::Unhelped));
         }
         // Only songs can be opened in the YouTube app, and it would just be a search for the rest.
         if target == Service::Youtube {
@@ -110,9 +117,9 @@ impl Search {
         Ok(Answer::of(first.map(|(id, _)| format!("{page}{id}"))))
     }
 
-    async fn song_on_youtube(&self, target: Service, song: &Song, loosely: bool) -> Result<Answer, Trouble> {
+    /// The song by what YouTube's search for it found, and its videos.
+    async fn song_among(&self, items: Vec<Value>, target: Service, song: &Song, loosely: bool) -> Result<Answer, Trouble> {
         let watch = watch_url(target);
-        let items = self.search_youtube(&search_query(song), SONGS, "en").await?;
         let rows: Vec<Row> = items.iter().map(Row::of).collect();
         let asked = Asked::of(song, self.guide.as_ref());
         let unnamed = Names::default();
