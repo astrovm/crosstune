@@ -204,6 +204,7 @@ impl Players {
                     previous: buttons.IsPreviousEnabled()?,
                     seek: buttons.IsPlaybackPositionEnabled()?,
                 },
+                itself: None,
             })
         };
         read().map_err(failed)

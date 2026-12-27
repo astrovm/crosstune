@@ -90,6 +90,7 @@ pub fn session(player: &Scripted, told: Told) -> Option<Session> {
             previous: true,
             seek: duration_ms.is_some(),
         },
+        itself: None,
     })
 }
 
@@ -165,6 +166,7 @@ mod tests {
                 previous: true,
                 seek: true,
             },
+            itself: None,
         };
         assert_eq!(session(MUSIC, song()), Some(played.clone()));
         assert_eq!(

@@ -7,6 +7,8 @@ mod finder;
 mod icons;
 mod look;
 mod one;
+#[cfg(test)]
+mod phrases;
 mod picture;
 mod playing;
 #[cfg(test)]

@@ -28,6 +28,8 @@ pub struct Session {
     /// An ad the player marks as such.
     pub ad: bool,
     pub can: Can,
+    /// This as its player says it, when some of it is what another says of the same playback.
+    pub itself: Option<Box<Session>>,
 }
 
 /// A player that leaves this many looks in a row unanswered is hung. A busy one can miss one or two, and is taken to go on as it was.
@@ -81,7 +83,7 @@ impl Session {
 
     /// An error unless this, what its player says now, is of the song it said [before], as a place in one song is no other's.
     pub(crate) fn or_moved_on(&self, before: &Session) -> Result<(), Error> {
-        if self.is_still(before) {
+        if self.is_still(before.itself.as_deref().unwrap_or(before)) {
             Ok(())
         } else {
             // With no name for it, as this can end in a log: an id can be a path in someone's own folder, and an app's name "Ann's phone".
