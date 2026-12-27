@@ -200,7 +200,7 @@
     ],
     [
       "p",
-      "Clear your history in the app, or clear Crosstune's storage in Android's settings to remove everything it keeps on your phone. On a computer, delete the folder Crosstune keeps it in: ~/.local/share/crosstune on Linux, ~/Library/Application Support/cc.Crosstune on a Mac, or %APPDATA%\\Crosstune on Windows. On an iPhone or iPad, delete the app. What the browser extension keeps goes when you remove it. The developer holds no account or history about you. Reports carry nothing that tells who sent them, so one can't be found to delete on request. The services Crosstune contacts keep their requests under their own policies."
+      "Clear your history in the app, or clear Crosstune's storage in Android's settings to remove everything it keeps on your phone. On a computer, delete the folder Crosstune keeps it in: ~/.local/share/crosstune ($XDG_DATA_HOME/crosstune) on Linux, ~/Library/Application Support/cc.Crosstune on a Mac, or %APPDATA%\\Crosstune on Windows. On an iPhone or iPad, delete the app. What the browser extension keeps goes when you remove it. The developer holds no account or history about you. Reports carry nothing that tells who sent them, so one can't be found to delete on request. The services Crosstune contacts keep their requests under their own policies."
     ],
     [
       "h2",

@@ -200,7 +200,7 @@
     ],
     [
       "p",
-      "Lösche den Verlauf in der App oder den App-Speicher von Crosstune in den Android-Einstellungen, um alles zu entfernen, was es auf deinem Handy behält. Am Computer löschst du den Ordner, in dem Crosstune alles ablegt: ~/.local/share/crosstune unter Linux, ~/Library/Application Support/cc.Crosstune auf dem Mac oder %APPDATA%\\Crosstune unter Windows. Auf dem iPhone oder iPad löschst du die App. Was die Browser-Erweiterung behält, verschwindet, wenn du sie entfernst. Der Entwickler hat kein Konto und keinen Verlauf von dir. Meldungen enthalten nichts, was verrät, wer sie geschickt hat, daher lässt sich eine nicht auf Anfrage finden und löschen. Die Dienste, die Crosstune kontaktiert, behalten ihre Anfragen nach ihren eigenen Richtlinien."
+      "Lösche den Verlauf in der App oder den App-Speicher von Crosstune in den Android-Einstellungen, um alles zu entfernen, was es auf deinem Handy behält. Am Computer löschst du den Ordner, in dem Crosstune alles ablegt: ~/.local/share/crosstune ($XDG_DATA_HOME/crosstune) unter Linux, ~/Library/Application Support/cc.Crosstune auf dem Mac oder %APPDATA%\\Crosstune unter Windows. Auf dem iPhone oder iPad löschst du die App. Was die Browser-Erweiterung behält, verschwindet, wenn du sie entfernst. Der Entwickler hat kein Konto und keinen Verlauf von dir. Meldungen enthalten nichts, was verrät, wer sie geschickt hat, daher lässt sich eine nicht auf Anfrage finden und löschen. Die Dienste, die Crosstune kontaktiert, behalten ihre Anfragen nach ihren eigenen Richtlinien."
     ],
     [
       "h2",

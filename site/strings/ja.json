@@ -200,7 +200,7 @@
     ],
     [
       "p",
-      "アプリで履歴を消去するか、Android の設定で Crosstune のストレージを消去すると、スマートフォンに保存されているものがすべて削除されます。パソコンでは、Crosstune がデータを保存しているフォルダを削除してください。Linux は ~/.local/share/crosstune、Mac は ~/Library/Application Support/cc.Crosstune、Windows は %APPDATA%\\Crosstune です。iPhone や iPad では、アプリを削除してください。ブラウザ拡張機能が保存しているものは、拡張機能を削除すると消えます。開発者は、あなたに関するアカウントも履歴も持っていません。報告には送信者を示す情報が含まれないため、ご依頼を受けて特定の報告を探して削除することはできません。Crosstune が接続するサービスは、それぞれのポリシーに従ってリクエストを保管します。"
+      "アプリで履歴を消去するか、Android の設定で Crosstune のストレージを消去すると、スマートフォンに保存されているものがすべて削除されます。パソコンでは、Crosstune がデータを保存しているフォルダを削除してください。Linux は ~/.local/share/crosstune ($XDG_DATA_HOME/crosstune)、Mac は ~/Library/Application Support/cc.Crosstune、Windows は %APPDATA%\\Crosstune です。iPhone や iPad では、アプリを削除してください。ブラウザ拡張機能が保存しているものは、拡張機能を削除すると消えます。開発者は、あなたに関するアカウントも履歴も持っていません。報告には送信者を示す情報が含まれないため、ご依頼を受けて特定の報告を探して削除することはできません。Crosstune が接続するサービスは、それぞれのポリシーに従ってリクエストを保管します。"
     ],
     [
       "h2",

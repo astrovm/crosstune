@@ -200,7 +200,7 @@
     ],
     [
       "p",
-      "Wyczyść historię w aplikacji albo wyczyść pamięć Crosstune w Ustawieniach Androida, by usunąć wszystko, co trzyma na telefonie. Na komputerze usuń folder, w którym Crosstune wszystko trzyma: ~/.local/share/crosstune w systemie Linux, ~/Library/Application Support/cc.Crosstune na Macu lub %APPDATA%\\Crosstune w systemie Windows. Na iPhonie lub iPadzie usuń aplikację. To, co trzyma rozszerzenie przeglądarki, znika, gdy je usuniesz. Deweloper nie ma konta ani historii o Tobie. Zgłoszenia nie zawierają niczego, co mówi, kto je wysłał, więc nie da się znaleźć jednego, żeby usunąć je na prośbę. Serwisy, z którymi łączy się Crosstune, trzymają swoje zapytania według własnych polityk."
+      "Wyczyść historię w aplikacji albo wyczyść pamięć Crosstune w Ustawieniach Androida, by usunąć wszystko, co trzyma na telefonie. Na komputerze usuń folder, w którym Crosstune wszystko trzyma: ~/.local/share/crosstune ($XDG_DATA_HOME/crosstune) w systemie Linux, ~/Library/Application Support/cc.Crosstune na Macu lub %APPDATA%\\Crosstune w systemie Windows. Na iPhonie lub iPadzie usuń aplikację. To, co trzyma rozszerzenie przeglądarki, znika, gdy je usuniesz. Deweloper nie ma konta ani historii o Tobie. Zgłoszenia nie zawierają niczego, co mówi, kto je wysłał, więc nie da się znaleźć jednego, żeby usunąć je na prośbę. Serwisy, z którymi łączy się Crosstune, trzymają swoje zapytania według własnych polityk."
     ],
     [
       "h2",

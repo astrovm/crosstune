@@ -200,7 +200,7 @@
     ],
     [
       "p",
-      "Cancella la cronologia nell'app, o lo spazio di archiviazione di Crosstune nelle Impostazioni di Android, per rimuovere tutto ciò che conserva sul tuo telefono. Su un computer, elimina la cartella in cui Crosstune conserva tutto: ~/.local/share/crosstune su Linux, ~/Library/Application Support/cc.Crosstune su un Mac o %APPDATA%\\Crosstune su Windows. Su un iPhone o iPad, elimina l'app. Quello che conserva l'estensione del browser sparisce quando la rimuovi. Lo sviluppatore non ha alcun account o cronologia su di te. Una segnalazione non contiene nulla che dica chi l'ha inviata, quindi non si può ritrovare per cancellarla su richiesta. I servizi che Crosstune contatta conservano le loro richieste secondo le proprie politiche."
+      "Cancella la cronologia nell'app, o lo spazio di archiviazione di Crosstune nelle Impostazioni di Android, per rimuovere tutto ciò che conserva sul tuo telefono. Su un computer, elimina la cartella in cui Crosstune conserva tutto: ~/.local/share/crosstune ($XDG_DATA_HOME/crosstune) su Linux, ~/Library/Application Support/cc.Crosstune su un Mac o %APPDATA%\\Crosstune su Windows. Su un iPhone o iPad, elimina l'app. Quello che conserva l'estensione del browser sparisce quando la rimuovi. Lo sviluppatore non ha alcun account o cronologia su di te. Una segnalazione non contiene nulla che dica chi l'ha inviata, quindi non si può ritrovare per cancellarla su richiesta. I servizi che Crosstune contatta conservano le loro richieste secondo le proprie politiche."
     ],
     [
       "h2",

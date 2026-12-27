@@ -200,7 +200,7 @@
     ],
     [
       "p",
-      "Borrá el historial en la app, o el almacenamiento de Crosstune desde la Configuración de Android, para eliminar todo lo que guarda en tu teléfono. En una computadora, borrá la carpeta donde Crosstune lo guarda: ~/.local/share/crosstune en Linux, ~/Library/Application Support/cc.Crosstune en una Mac o %APPDATA%\\Crosstune en Windows. En un iPhone o iPad, eliminá la app. Lo que guarda la extensión del navegador se va cuando la quitás. El desarrollador no tiene ninguna cuenta ni historial tuyo. Un reporte no lleva nada que diga quién lo mandó, así que no se puede encontrar para borrarlo si lo pedís. Los servicios que Crosstune contacta guardan sus pedidos según sus propias políticas."
+      "Borrá el historial en la app, o el almacenamiento de Crosstune desde la Configuración de Android, para eliminar todo lo que guarda en tu teléfono. En una computadora, borrá la carpeta donde Crosstune lo guarda: ~/.local/share/crosstune ($XDG_DATA_HOME/crosstune) en Linux, ~/Library/Application Support/cc.Crosstune en una Mac o %APPDATA%\\Crosstune en Windows. En un iPhone o iPad, eliminá la app. Lo que guarda la extensión del navegador se va cuando la quitás. El desarrollador no tiene ninguna cuenta ni historial tuyo. Un reporte no lleva nada que diga quién lo mandó, así que no se puede encontrar para borrarlo si lo pedís. Los servicios que Crosstune contacta guardan sus pedidos según sus propias políticas."
     ],
     [
       "h2",

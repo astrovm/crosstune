@@ -200,7 +200,7 @@
     ],
     [
       "p",
-      "Telefonda tuttuğu her şeyi kaldırmak için geçmişinizi uygulamada temizleyin ya da Android ayarlarında Crosstune'un depolama alanını temizleyin. Bilgisayarda, Crosstune'un her şeyi tuttuğu klasörü silin: Linux'ta ~/.local/share/crosstune, Mac'te ~/Library/Application Support/cc.Crosstune ya da Windows'ta %APPDATA%\\Crosstune. iPhone veya iPad'de uygulamayı silin. Tarayıcı uzantısının tuttukları, uzantıyı kaldırdığınızda silinir. Geliştiricide sizinle ilgili hesap ya da geçmiş yoktur. Bildirimler kimin gönderdiğini söyleyen hiçbir şey taşımaz; bu yüzden istek üzerine silmek için biri bulunamaz. Crosstune'un bağlandığı servisler isteklerini kendi politikalarına göre saklar."
+      "Telefonda tuttuğu her şeyi kaldırmak için geçmişinizi uygulamada temizleyin ya da Android ayarlarında Crosstune'un depolama alanını temizleyin. Bilgisayarda, Crosstune'un her şeyi tuttuğu klasörü silin: Linux'ta ~/.local/share/crosstune ($XDG_DATA_HOME/crosstune), Mac'te ~/Library/Application Support/cc.Crosstune ya da Windows'ta %APPDATA%\\Crosstune. iPhone veya iPad'de uygulamayı silin. Tarayıcı uzantısının tuttukları, uzantıyı kaldırdığınızda silinir. Geliştiricide sizinle ilgili hesap ya da geçmiş yoktur. Bildirimler kimin gönderdiğini söyleyen hiçbir şey taşımaz; bu yüzden istek üzerine silmek için biri bulunamaz. Crosstune'un bağlandığı servisler isteklerini kendi politikalarına göre saklar."
     ],
     [
       "h2",

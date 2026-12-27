@@ -200,7 +200,7 @@
     ],
     [
       "p",
-      "Hapus riwayatmu di aplikasi, atau hapus penyimpanan Crosstune di setelan Android untuk menghapus semua yang disimpannya di ponselmu. Di komputer, hapus folder tempat Crosstune menyimpannya: ~/.local/share/crosstune di Linux, ~/Library/Application Support/cc.Crosstune di Mac, atau %APPDATA%\\Crosstune di Windows. Di iPhone atau iPad, hapus aplikasinya. Yang disimpan ekstensi browser hilang saat kamu mencopotnya. Pengembang tidak menyimpan akun atau riwayat tentangmu. Laporan tidak membawa apa pun yang menunjukkan siapa pengirimnya, jadi satu laporan tidak bisa ditemukan untuk dihapus atas permintaan. Layanan yang dihubungi Crosstune menyimpan permintaannya sesuai kebijakan mereka sendiri."
+      "Hapus riwayatmu di aplikasi, atau hapus penyimpanan Crosstune di setelan Android untuk menghapus semua yang disimpannya di ponselmu. Di komputer, hapus folder tempat Crosstune menyimpannya: ~/.local/share/crosstune ($XDG_DATA_HOME/crosstune) di Linux, ~/Library/Application Support/cc.Crosstune di Mac, atau %APPDATA%\\Crosstune di Windows. Di iPhone atau iPad, hapus aplikasinya. Yang disimpan ekstensi browser hilang saat kamu mencopotnya. Pengembang tidak menyimpan akun atau riwayat tentangmu. Laporan tidak membawa apa pun yang menunjukkan siapa pengirimnya, jadi satu laporan tidak bisa ditemukan untuk dihapus atas permintaan. Layanan yang dihubungi Crosstune menyimpan permintaannya sesuai kebijakan mereka sendiri."
     ],
     [
       "h2",

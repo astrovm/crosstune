@@ -200,7 +200,7 @@
     ],
     [
       "p",
-      "在应用中清除历史记录，或在 Android 设置中清除 Crosstune 的存储空间，即可删除它保存在你手机上的所有内容。在电脑上，请删除 Crosstune 保存数据的文件夹：Linux 上是 ~/.local/share/crosstune，Mac 上是 ~/Library/Application Support/cc.Crosstune，Windows 上是 %APPDATA%\\Crosstune。在 iPhone 或 iPad 上，请删除应用。浏览器扩展保存的内容会在你移除扩展时一并删除。开发者没有关于你的账号或历史记录。报告里没有任何能看出是谁发送的信息，所以无法按请求找到某份报告来删除。Crosstune 连接的服务会按各自的政策保存它们收到的请求。"
+      "在应用中清除历史记录，或在 Android 设置中清除 Crosstune 的存储空间，即可删除它保存在你手机上的所有内容。在电脑上，请删除 Crosstune 保存数据的文件夹：Linux 上是 ~/.local/share/crosstune ($XDG_DATA_HOME/crosstune)，Mac 上是 ~/Library/Application Support/cc.Crosstune，Windows 上是 %APPDATA%\\Crosstune。在 iPhone 或 iPad 上，请删除应用。浏览器扩展保存的内容会在你移除扩展时一并删除。开发者没有关于你的账号或历史记录。报告里没有任何能看出是谁发送的信息，所以无法按请求找到某份报告来删除。Crosstune 连接的服务会按各自的政策保存它们收到的请求。"
     ],
     [
       "h2",

@@ -200,7 +200,7 @@
     ],
     [
       "p",
-      "Effacez l'historique dans l'appli, ou le stockage de Crosstune dans les Paramètres d'Android, pour supprimer tout ce qu'il garde sur votre téléphone. Sur un ordinateur, supprimez le dossier où Crosstune garde tout : ~/.local/share/crosstune sous Linux, ~/Library/Application Support/cc.Crosstune sur un Mac ou %APPDATA%\\Crosstune sous Windows. Sur un iPhone ou un iPad, supprimez l'appli. Ce que garde l'extension de navigateur disparaît quand vous la retirez. Le développeur ne détient ni compte ni historique à votre sujet. Un signalement ne contient rien qui indique qui l'a envoyé : on ne peut donc pas le retrouver pour le supprimer sur demande. Les services que Crosstune contacte gardent leurs requêtes selon leurs propres politiques."
+      "Effacez l'historique dans l'appli, ou le stockage de Crosstune dans les Paramètres d'Android, pour supprimer tout ce qu'il garde sur votre téléphone. Sur un ordinateur, supprimez le dossier où Crosstune garde tout : ~/.local/share/crosstune ($XDG_DATA_HOME/crosstune) sous Linux, ~/Library/Application Support/cc.Crosstune sur un Mac ou %APPDATA%\\Crosstune sous Windows. Sur un iPhone ou un iPad, supprimez l'appli. Ce que garde l'extension de navigateur disparaît quand vous la retirez. Le développeur ne détient ni compte ni historique à votre sujet. Un signalement ne contient rien qui indique qui l'a envoyé : on ne peut donc pas le retrouver pour le supprimer sur demande. Les services que Crosstune contacte gardent leurs requêtes selon leurs propres politiques."
     ],
     [
       "h2",
