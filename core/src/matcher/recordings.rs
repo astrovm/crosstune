@@ -1007,6 +1007,7 @@ mod tests {
             // What's said of one part.
             "Song (Part 1, 2024)",
             "Song (Part 1, 1 & 2)",
+            "Song (Part 02 of 03)",
             "Song (Part 1, Live)",
             "Song Part 1 - Two Hearts",
             "Song (Part 1 - 100)",

@@ -449,6 +449,7 @@ class MatcherEditionsTest {
             // What's said of one part.
             Triple("Song", "Band - Song (Part 1, 2024)", false),
             Triple("Song", "Band - Song (Part 1, 1 & 2)", false),
+            Triple("Song", "Band - Song (Part 02 of 03)", false),
             Triple("Song", "Band - Song (Part 1, HD)", false),
             Triple("Song", "Band - Song (Part 1 - Two Hearts)", false),
             Triple("Song", "Band - Song (Part 1 - 100)", false),

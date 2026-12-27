@@ -2130,7 +2130,7 @@ internal class ExactMatcher(
     /** The number of a part that [pieces] start with, and what follows it. */
     private fun afterANumber(pieces: List<String>): Pair<Int, List<String>>? {
         val word = pieces.firstOrNull() ?: return null
-        val number = PART_NUMBERS[word] ?: word.takeIf { it[0] in '0'..'9' }?.toIntOrNull() ?: return null
+        val number = PART_NUMBERS[word] ?: word.takeIf { it[0] in WORD_LETTERS }?.toIntOrNull() ?: return null
         return number to pieces.drop(1)
     }
 
