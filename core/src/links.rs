@@ -95,10 +95,10 @@ const DOMAINS: [(&str, Service); 11] = [
     ("prestoclassical.co.uk", Service::PrestoMusic),
 ];
 
-/// Stops at quotes, angle brackets and CJK brackets, which share text often wraps links in. An apostrophe inside a word is no quote:
-/// ".../don't-stop-me-now/1440806041".
+/// Stops at quotes, angle brackets and CJK brackets, which share text often wraps links in. An apostrophe with more of the address
+/// after it is no quote: ".../don't-stop-me-now/1440806041", ".../rock-'n'-roll/1".
 static URL: LazyLock<Pattern> = LazyLock::new(|| {
-    caseless(r#"https?://[^\s"'<>「」『』（）【】]++(?:(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}])[^\s"'<>「」『』（）【】]++)*+"#)
+    caseless(r#"https?://[^\s"'<>「」『』（）【】]++(?:(?<=[\p{L}\p{N}-])'(?=[\p{L}\p{N}/-])[^\s"'<>「」『』（）【】]++)*+"#)
 });
 static GOOGLE_HOST: LazyLock<Pattern> = LazyLock::new(|| pattern(r"(www\.)?google\.[a-z]{2,3}(\.[a-z]{2})?"));
 static SPOTIFY_IN_PAGE: LazyLock<Pattern> =
@@ -313,8 +313,10 @@ pub fn from_page(html: &str) -> Option<Link> {
 /// Several links together are links as well, and a message with a web address in it names no song: nothing of either is looked up.
 #[must_use]
 pub fn looks_like_a_link(text: &str) -> bool {
-    let mut words = text.split(is_blank).filter(|word| !word.is_empty()).peekable();
-    URL.is_in(text) || words.peek().is_some() && words.all(is_a_link)
+    let words = || text.split(is_blank).filter(|word| !word.is_empty());
+    // "www.memory" is a song, and an address goes on past its host.
+    let is_an_address = |word: &str| word.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("www.")) && is_a_link(word);
+    URL.is_in(text) || words().any(is_an_address) || words().next().is_some() && words().all(is_a_link)
 }
 
 fn is_a_link(value: &str) -> bool {

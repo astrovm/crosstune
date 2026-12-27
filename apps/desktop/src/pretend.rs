@@ -128,6 +128,8 @@ pub struct Desk {
     pub is_stuck: Mutex<bool>,
     /// How often it was asked what plays.
     pub looks: Mutex<usize>,
+    /// What the next look waits for before it says how it was when it was asked.
+    pub slow_look: Mutex<Option<Receiver<()>>>,
 }
 
 impl Desk {
@@ -149,6 +151,11 @@ impl Desk {
         for session in lock(&self.sessions).iter_mut().filter(|session| session.playing) {
             session.position_ms = session.position_ms.map(|position| position + span.as_millis() as u64);
         }
+    }
+
+    /// Has the next look say how it is now, once `waits` says.
+    pub fn looks_slowly(&self, waits: Receiver<()>) {
+        *lock(&self.slow_look) = Some(waits);
     }
 
     pub fn hears(&self, sound: Result<Vec<i16>, Error>) {
@@ -190,7 +197,13 @@ impl Computer for Desk {
         } else {
             Ok(lock(&self.sessions).clone())
         };
-        Box::pin(std::future::ready(sessions))
+        let waits = lock(&self.slow_look).take();
+        Box::pin(async move {
+            if let Some(waits) = waits {
+                let _ = waits.recv().await;
+            }
+            sessions
+        })
     }
 
     fn control<'a>(&'a self, session: &'a Session, action: Action) -> Waiting<'a, Result<(), Error>> {

@@ -85,7 +85,7 @@ internal object Takes {
     private fun addsSongs(tag: String): Boolean {
         val words = SongNames.wordList(SongNames.narrow(tag))
         val letters = SongNames.normalize(SongNames.narrow(tag))
-        return words.withIndex().any { (at, word) -> word == "bonus" && words.getOrElse(at + 1) { "track" } in ADDED } || ADDED_MARKS.any(letters::contains)
+        return words.withIndex().any { (at, word) -> word == "bonus" && (words.getOrNull(at + 1) ?: "track") in ADDED } || ADDED_MARKS.any(letters::contains)
     }
 
     /** A tag of [album] says how a live take was played, as "(Unplugged)" and "(アンプラグド)" do. */

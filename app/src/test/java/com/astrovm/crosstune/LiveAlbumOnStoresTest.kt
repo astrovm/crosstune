@@ -82,6 +82,9 @@ class LiveAlbumOnStoresTest {
         return ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, cache)
     }
 
+    /** A song [name]d so on an [album], which [isIt] a link titled [title]'s, or isn't. */
+    private data class Named(val title: String, val name: String, val album: String, val isIt: Boolean)
+
     /** The number of the song each store opens. */
     private fun opened(song: MusicMetadata, vararg songs: Kept): Map<MusicService, Int?> = runBlocking {
         val matcher = matcher(*songs)
@@ -206,6 +209,74 @@ class LiveAlbumOnStoresTest {
             assertNull(concert, onDeezer(concert, sung))
             assertEquals(concert, 1, onDeezer(concert, concert))
         }
+    }
+
+    /** A live album says what its song's name leaves out, and not that another recording is the live one. */
+    @Test
+    fun aLiveAlbumsInstrumentalIsNotTheLiveSong() {
+        val link = MusicMetadata("Song (Live)", "Band")
+        for (note in listOf("(Instrumental)", "(Karaoke Version)", "(Remix)", "(Demo)", "(Cover)", "(Acoustic)")) {
+            val other = Kept(1, "Song $note", "Live at Wembley")
+            assertEquals(note, everywhere(null), opened(link, other))
+            assertEquals(note, everywhere(2), opened(link, other, Kept(2, "Song (Live)", "Best")))
+        }
+        assertEquals(everywhere(1), opened(link, Kept(1, "Song (Live at Wembley)", "Live at Wembley")))
+        for (name in listOf("Song", "Song (feat. Guest)", "Song (En Vivo)", "Song (Unplugged)")) {
+            // TIDAL is asked by the recording's code, and its album isn't read.
+            assertEquals(name, everywhere(1) + (MusicService.TIDAL to null), opened(link, Kept(1, name, "Live at Wembley")))
+        }
+        for ((title, name, album, isIt) in listOf(
+            Named("Song (Demo)", "Song", "Hits (Demo)", true),
+            Named("Song (Demo)", "Song (Instrumental)", "Hits (Demo)", false),
+            Named("Song (Demo)", "Song (Live)", "Hits (Demo)", false),
+            Named("Song (Unplugged)", "Song", "MTV Unplugged", true),
+            Named("Song (Unplugged)", "Song (Live)", "MTV Unplugged", true),
+            Named("Song (Unplugged)", "Song (Karaoke)", "MTV Unplugged", false),
+        )) {
+            val found = opened(MusicMetadata(title, "Band"), Kept(1, name, album))[MusicService.DEEZER]
+            assertEquals("$title: $name", if (isIt) 1 else null, found)
+        }
+    }
+
+    /** A name that says one take more than the link's is another recording's: the instrumental of a remix isn't the remix. */
+    @Test
+    fun aVersionsInstrumentalIsNotTheVersion() {
+        val version = MusicMetadata("Song (Da Capo Version)", "Band")
+        val instrumental = Kept(1, "Song (Da Capo Version Instrumental)")
+        assertEquals(everywhere(2), opened(version, instrumental, Kept(2, "Song (Da Capo Version)")))
+        assertEquals(everywhere(null), opened(version, instrumental))
+        for ((title, name, isIt) in listOf(
+            Triple("Song (Diplo Remix)", "Song [Diplo Remix]", true),
+            Triple("Song (Diplo Remix)", "Song (Diplo Remix) [Instrumental]", false),
+            Triple("Song (Da Capo Version)", "Song (Da Capo Version) [Live]", false),
+            Triple("Song - Twin Ver.", "Song (Twin Version)", true),
+            Triple("Song - Twin Ver.", "Song (Twin Version) [Karaoke]", false),
+            Triple("Song (Unplugged)", "Song (Unplugged) [Live]", true),
+            Triple("Song (Unplugged)", "Song (Unplugged) [Instrumental]", false),
+            Triple("Song (Live)", "Song (Live) [Acoustic]", false),
+            // A song's short edit is the song.
+            Triple("Song", "Song (Short Version)", true),
+        )) assertEquals("$title: $name", if (isIt) 1 else null, opened(MusicMetadata(title, "Band"), Kept(1, name))[MusicService.DEEZER])
+    }
+
+    /** Acoustic at a concert is live, and a studio session isn't. Unplugged, it's either. */
+    @Test
+    fun aStudiosAcousticSessionIsNoConcert() {
+        fun onDeezer(link: String, album: String) = opened(studio.copy(album = link), Kept(1, album = album))[MusicService.DEEZER]
+        assertNull(onDeezer("Hits (Live at Wembley) (Acoustic)", "Sessions (Acoustic)"))
+        for ((link, album) in listOf(
+            "Hits (Live at Wembley) (Acoustic)" to "Hits (Live)",
+            "Hits (Live Acoustic)" to "Hits (Live Acoustic)",
+            "Hits (Live Acoustic)" to "Hits (Unplugged)",
+            "Hits (Unplugged)" to "Hits (Acoustic)",
+            "MTV Unplugged" to "Hits (Acoustic)",
+            "Hits (Acoustic)" to "Hits (Live) (Acoustic)",
+        )) assertEquals("$link: $album", 1, onDeezer(link, album))
+        // A concert's note counts only when the link has one too.
+        val tokyo = MusicMetadata("Song (Tokyo Version)", "Band", album = "Hits")
+        fun theirs(album: String) = opened(tokyo, Kept(1, "Song (Tokyo Version Acústica)", album))[MusicService.DEEZER]
+        assertEquals(1, theirs("Hits"))
+        assertNull(theirs("Hits (Live)"))
     }
 
     /** "Studio" in the name of a concert's hall says nothing of a studio album. */

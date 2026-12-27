@@ -626,6 +626,19 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.words?.following?.place.playing, false)
   }
 
+  func testASongHeardLaterThanAnySongLastsHasWords() async throws {
+    let answer = ("amp.shazam.com", #"{"matches":[{"id":"1","offset":9223372036854700}],"track":{"title":"Heard","subtitle":"Singer"}}"#)
+    let world = World(answers: [answer] + PretendWeb.answers)
+    world.microphone.hears = [PretendMicrophone.tone]
+    world.app.listen()
+    await until("a card") { world.card != nil }
+    let card = try XCTUnwrap(world.card)
+    XCTAssertGreaterThan(try XCTUnwrap(card.heard).positionMs, Int64.max - AppModel.longestHeardMs)
+    world.app.showWords(of: card)
+    XCTAssertEqual(world.words?.song.title, "Heard")
+    XCTAssertEqual(world.words?.following?.place, card.heard)
+  }
+
   func testNothingPlaysToShow() {
     let world = World()
     world.app.showPlaying()

@@ -8,7 +8,7 @@ use super::sheets::{are_timed_apart, with_rushed_timed_as};
 use super::store::{ArtistTie, Recording, WORDLESS_ARTIST_GENRES, WORDLESS_GENRES, in_latin};
 use super::{Finder, Found, Lyrics, Timing, distinct_by};
 use crate::Song;
-use crate::names::{bare_title, title_names};
+use crate::names::{bare_title, is_only_a_version, title_names};
 use futures_util::future::{Either, join, select};
 use std::pin::pin;
 
@@ -191,7 +191,9 @@ impl Finder {
     /// in its script, under another, when they're timed as well. For the recording played, `tie`'s, the names LRCLIB's copies mark
     /// instrumental under are noted, as the words found may be another recording's.
     pub(super) async fn anywhere(&self, song: &Song, look: &Look, tie: Option<&ArtistTie<'_>>) -> Lyrics {
-        let names = title_names(&song.title);
+        // "Live" in "Kite - Live" says which version it is, and can be another song's name.
+        let is_a_name = |name: &String| *name == song.title || !is_only_a_version(name);
+        let names: Vec<String> = title_names(&song.title).into_iter().filter(is_a_name).collect();
         let all = names.iter().cloned().chain([bare_title(&song.title)]);
         let mut best: Option<Found> = None;
         let mut without_words = Lyrics::Unavailable;
@@ -209,8 +211,9 @@ impl Finder {
             }
             match answer {
                 Lyrics::Found(found) if best.as_ref().is_none_or(|best| is_better_named(best, &found, song)) => {
-                    // Untimed words stay as a fallback while the other names may have timings.
-                    let is_done = found.timing() >= Timing::Well && romanized_script(&found.words).is_none();
+                    // Untimed words, or another recording's, stay as a fallback while the other names may have this one's.
+                    let is_timed = found.timing() >= Timing::Well && found.is_timed_for(song.length_ms);
+                    let is_done = is_timed && romanized_script(&found.words).is_none();
                     best = Some(found);
                     if is_done {
                         break;

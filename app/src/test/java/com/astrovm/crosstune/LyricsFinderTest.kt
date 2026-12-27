@@ -3914,6 +3914,19 @@ class LyricsFinderTest {
         assertEquals(romaji, found(null, others to 40, romaji to 10))
         assertEquals(romaji, found(null, romaji to 10, native to 40))
         assertEquals(romaji, found(romaji to 10, native to 40, others to 10))
+        assertEquals(romaji, found(native to 40, romaji to 10))
+    }
+
+    /** "Live" in "Kite - Live" says which version it is, and can be another song's name. */
+    @Test
+    fun aVersionInATitleIsNoOtherSongsName() {
+        fake.handler = { request ->
+            val name = request.url.queryParameter("track_name").orEmpty()
+            FakeSpotify.html(request, if (name.startsWith("Live")) "[${answer(name, "Band", "Words of another song")}]" else if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")
+        }
+        assertEquals(null, words(MusicMetadata("Kite - Live", "Band")))
+        assertEquals(null, words(MusicMetadata("凧 - Live Version", "Band")))
+        assertEquals("Words of another song", words(MusicMetadata("Live", "Band")))
     }
 
     @Test

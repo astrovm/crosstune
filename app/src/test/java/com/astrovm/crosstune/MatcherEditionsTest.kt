@@ -423,16 +423,40 @@ class MatcherEditionsTest {
             Triple("Song", "Band - Song Part 2 of 3", false),
             Triple("Song", "Band - Song Part 1/2", false),
             Triple("Song", "BAND - SONG (VISUALIZER PART 2 OF 3)", false),
-            // One with both is the whole song, and either way of naming a part is the same.
+            // One with all is the whole song, and either way of naming a part is the same.
             Triple("Song", "Band - Song (Pt. 1 & 2)", true),
             Triple("Song", "Band - Song (Part 1 And 2) (Official Audio)", true),
             Triple("Song", "Band - Song (Part One + Part Two)", true),
+            Triple("Song", "Band - Song (Part 1 & 2 of 2)", true),
+            Triple("Song", "Band - Song (Pt. I & II / II)", true),
+            Triple("Song", "Band - Song (Pt. 1 & 2, HD)", true),
+            Triple("Song", "Band - Song (Pt. 1-5)", true),
+            Triple("Song", "Band - Song (Part I–V)", true),
+            Triple("Song", "Band - Song (Part 1 to 5) [HD]", true),
+            Triple("Song", "Band - Song (Part One Through Five)", true),
+            Triple("Song", "Band - Song (Part 1, 2 & 3)", true),
+            Triple("Song", "Band - Song (Part 1, 2, 3 and Pt. 4 of 4)", true),
+            Triple("Song", "Band - Song (Pt. 1-99)", true),
+            // Two of more are still not all of it.
+            Triple("Song", "Band - Song (Part 1 & 2 of 3)", false),
+            Triple("Song", "Band - Song (Pt. 2 & Pt. 3 of 4)", false),
+            Triple("Song", "Band - Song (Part One + Two / Three)", false),
+            Triple("Song", "Band - Song (Pt. 2 & 3)", false),
+            Triple("Song", "Band - Song (Pt. 6-9)", false),
+            Triple("Song", "Band - Song (Part 1-3 of 4)", false),
+            // What's said of one part.
+            Triple("Song", "Band - Song (Part 1, 2024)", false),
+            Triple("Song", "Band - Song (Part 1, HD)", false),
+            Triple("Song", "Band - Song (Part 1 - Two Hearts)", false),
+            Triple("Song", "Band - Song (Part 1 - 100)", false),
+            Triple("Song", "Band - Song (Part 2 & 1)", false),
             Triple("Song, Pt. II", "Band - Song (Pt. II) (Official Video)", true),
             Triple("Song", "Band - Song (Official Video)", true),
             Triple("Song (Part 2)", "Band - Song (Part 2)", true),
             // The word alone numbers none, and the song's own name can start with it.
             Triple("Song", "Band - Song (Part) [HD]", true),
             Triple("Song", "Band - Song (Part:) [HD]", true),
+            Triple("Song", "Band - Song (Part ٢)", true),
             Triple("Part of Me", "Band - Part Of Me (Official Video)", true),
             Triple("Part-Time Lover", "Band - Part-Time Lover", true),
             Triple("Part of Me", "Band - Part Of Me (Part 2) [HD]", false),
@@ -865,6 +889,33 @@ class MatcherEditionsTest {
         for ((album, opened) in listOf("Hits" to "live0000000", "Hits (Live)" to "live0000000", "Hits (Instrumental)" to null)) {
             val rows = listOf(row("Song", "Artist • $album • 4:00", "first000000"), row("Song (Live)", "Artist • Live at Hall • 3:20", "live0000000"))
             assertEquals(album, opened, opens(MusicMetadata("Song", "Artist", album = album, lengthMs = 200_000), rows, emptyList(), ""))
+        }
+        // Nor is a karaoke album's, live or not, the song that's sung.
+        val rows = listOf(row("Song", "Artist • Hits • 4:00", "first000000"), row("Song (Live)", "Artist • Karaoke Hits Ao Vivo Em Salvador • 3:20", "live0000000"))
+        assertEquals(null, opens(MusicMetadata("Song", "Artist", album = "Hits", lengthMs = 200_000), rows, emptyList(), ""))
+    }
+
+    /** A live album says what its song's name leaves out, and not that another recording is the live one. */
+    @Test
+    fun aLiveAlbumsInstrumentalIsNotTheLiveSong() {
+        val link = MusicMetadata("Song (Live)", "Artist", lengthMs = 200_000)
+        for ((name, opened) in listOf("Song" to "wembley0000", "Song (Live at Wembley)" to "wembley0000", "Song (Instrumental)" to null, "Song (Demo)" to null)) {
+            assertEquals(name, opened, opens(link, listOf(row(name, "Artist • Live at Wembley • 3:20", "wembley0000")), emptyList(), ""))
+        }
+    }
+
+    /** A note right after a guest's name is the recording's: a club mix isn't the song, and a disco mix is its disco version. */
+    @Test
+    fun aNoteAfterAGuestsNameSaysWhichRecordingItIs() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        fun opened(link: MusicMetadata, name: String, service: MusicService): String? {
+            serve(listOf(row(name, "Artist • Album • 4:00", "take0000000")), emptyList(), "")
+            return runBlocking { ExactMatcher(fake.client(), "US").find(service, link) }?.substringAfterLast('=')
+        }
+        for (service in listOf(MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE)) {
+            assertEquals("$service", "take0000000", opened(link, "Song feat. Guest", service))
+            assertNull("$service", opened(link, "Song feat. Guest (Club Mix)", service))
+            assertEquals("$service", "take0000000", opened(link.copy(title = "Song (Disco Version)"), "Song feat. Guest (Disco Mix)", service))
         }
     }
 

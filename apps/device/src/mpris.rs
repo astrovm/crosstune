@@ -61,10 +61,15 @@ pub enum Jump {
 pub fn jump(player: &Properties, position_ms: u64, at: Option<u64>) -> Option<Jump> {
     let micros = |ms: u64| i64::try_from(ms).ok()?.checked_mul(1000);
     let to = micros(position_ms)?;
-    if let Some(track) = track(player).and_then(|id| OwnedObjectPath::try_from(id).ok()) {
+    if let Some(track) = track_path(player) {
         return Some(Jump::To(track, to));
     }
     Some(Jump::By(to - micros(at?)?))
+}
+
+/// The track of [player] as a place in it is asked for by, which isn't every name a player gives one.
+fn track_path(player: &Properties) -> Option<OwnedObjectPath> {
+    track(player).and_then(|id| OwnedObjectPath::try_from(id).ok())
 }
 
 /// What's remembered of a player between two looks at it.
@@ -136,6 +141,8 @@ impl Memory {
             let (mut playback, said) = read(name, &answer);
             let (position, clock) = known.tell(&playback.session, said, now);
             playback.session.position_ms = position;
+            // Without its track, it's moved from where it is.
+            playback.session.can.seek &= position.is_some() || track_path(&answer.player).is_some();
             known.clock = Some(clock);
             known.last = Some((playback, now));
         }
@@ -169,8 +176,9 @@ impl Memory {
 }
 
 /// [playing] with one of each two that Plasma's extension and the browser itself say of the same playback: the one that plays, as
-/// they may be two tabs after all, then the one that says what it plays, then who plays it, then the one with a link, and the
-/// extension's when they say as much. What it leaves out is as the other says.
+/// they may be two tabs after all, then the one that says what it plays, then the one with more buttons that work, as they're
+/// pressed on it, then the one that says who plays it, then the one with a link, and the extension's when they say as much. What it
+/// leaves out is as the other says.
 fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
     let (extensions, others): (Vec<Playback>, Vec<Playback>) = playing
         .drain(..)
@@ -192,7 +200,23 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
         };
         let says = |Playback { session, .. }: &Playback| {
             let (is_titled, is_named) = (!session.title.is_empty(), !session.artist.is_empty());
-            (session.playing, is_titled, is_named, session.url.is_some())
+            let Can {
+                play,
+                next,
+                previous,
+                seek,
+            } = session.can;
+            let buttons = [play, next, previous, seek]
+                .into_iter()
+                .filter(|works| *works)
+                .count();
+            (
+                session.playing,
+                is_titled,
+                buttons,
+                is_named,
+                session.url.is_some(),
+            )
         };
         let is_one = is_one_playback(&extension.session, &own.session, is_there);
         let other = if says(&extension) >= says(own) {
@@ -207,9 +231,13 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
             left.url = left.url.take().or(other.url);
             left.duration_ms = left.duration_ms.or(other.duration_ms);
             // Where it is goes with how fast it plays: the lines follow both.
-            if left.position_ms.is_none() && other.position_ms.is_some() {
-                left.position_ms = other.position_ms;
-                left.speed = other.speed.or(left.speed);
+            match (left.position_ms, other.position_ms) {
+                (None, Some(at)) => {
+                    left.position_ms = Some(at);
+                    left.speed = other.speed.or(left.speed);
+                }
+                (Some(_), None) => left.speed = left.speed.or(other.speed),
+                _ => {}
             }
             for (left, other) in [
                 (&mut left.artist, other.artist),
@@ -1032,6 +1060,68 @@ pub mod tests {
             plasma
         );
         assert_eq!(left(by("", PAGE, 7, None), by("", None, 8, Some(7))), own);
+    }
+
+    #[test]
+    fn of_a_browser_and_plasma_the_one_whose_buttons_work_is_left() {
+        let (own, plasma) = (["firefox.instance_1"], ["plasma-browser-integration"]);
+        let says = |artist, link, (pid, speaks_for), off| {
+            move || {
+                let mut answer = browser("Song", artist, link, Some(pid), speaks_for);
+                answer.player = with(answer.player, [(off, false.into())]);
+                answer
+            }
+        };
+        let (its, theirs) = ((7, None), (8, Some(7)));
+        for off in [
+            "CanControl",
+            "CanPause",
+            "CanGoNext",
+            "CanGoPrevious",
+            "CanSeek",
+        ] {
+            let (works, not) = (says("", None, its, ""), says("Artist", PAGE, theirs, off));
+            assert_eq!(left(works, not), own, "{off}");
+            let (works, not) = (says("", None, theirs, ""), says("Artist", PAGE, its, off));
+            assert_eq!(left(not, works), plasma, "{off}");
+        }
+        // Nor does one move that says neither its track nor where it is.
+        let song = ("Home", "Artist");
+        let one = one_of(
+            tab(song, None, false, "Playing", (true, true)),
+            tab(song, PAGE, true, "Playing", (true, false)),
+        );
+        assert_eq!(
+            (one.id.as_str(), one.can.seek),
+            ("org.mpris.MediaPlayer2.firefox.instance_1", true)
+        );
+        assert_eq!((one.url.as_deref(), one.position_ms), (PAGE, Some(12_345)));
+    }
+
+    #[test]
+    fn a_place_can_be_asked_for_with_a_track_or_a_place_to_go_from() {
+        let seeks = |id: &'static str, has_place: bool| {
+            let mut player = with(
+                spotify(),
+                [(
+                    "Metadata",
+                    track([("xesam:title", "Song".into()), ("mpris:trackid", id.into())]),
+                )],
+            );
+            if !has_place {
+                player.remove("Position");
+            }
+            one("a", answer("A", player)).can.seek
+        };
+        for (id, has_place, does) in [
+            ("/track/1", true, true),
+            ("/track/1", false, true),
+            ("spotify:track:1", true, true),
+            ("spotify:track:1", false, false),
+            ("", false, false),
+        ] {
+            assert_eq!(seeks(id, has_place), does, "{id} {has_place}");
+        }
     }
 
     #[test]

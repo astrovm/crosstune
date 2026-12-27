@@ -906,3 +906,22 @@ fn a_browser_is_told_of_songs_on_spotify_by_their_embed_pages() {
         web.asked().into_iter().map(|(_, request)| request.url).filter(|url| url.contains("open.spotify.com")).collect();
     assert_eq!(pages, ["https://open.spotify.com/embed/track/video", "https://open.spotify.com/embed/track/audio"]);
 }
+
+/// However many there are, the first few are asked for, each once.
+#[test]
+fn a_song_with_many_pages_on_spotify_is_looked_for_on_a_few() {
+    let web = Replay::answering(0, |request: &Request| match &request.url {
+        url if url.contains("listenbrainz.org") => {
+            json(&json!([{"spotify_track_ids": ["1", "1", "2", "3", "2", "4", "5", "6", "7", "8"]}]))
+        }
+        _ => answer(404, "", &[]),
+    });
+    web.be_a_browser();
+    let song = Song { length_ms: Some(200_000), ..Song::of(ItemType::Track, "Song", "Band") };
+    let _ = web.run(matcher(&web).lookup_for_list(Service::Spotify, &song));
+    let mut pages: Vec<String> =
+        web.asked().into_iter().filter_map(|(_, request)| Some(request.url.split_once("/embed/track/")?.1.to_string())).collect();
+    pages.sort();
+    pages.dedup();
+    assert_eq!(pages, ["1", "2", "3", "4", "5", "6"]);
+}

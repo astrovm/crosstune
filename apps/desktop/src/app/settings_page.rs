@@ -5,6 +5,7 @@ use crate::settings::{Color, LARGEST_WORDS, LinkOpens, Look, NotFound, SMALLEST_
 use crate::texts::{Language, Phrase, own_name};
 use crosstune_core::languages::TRANSLATED_INTO;
 use crosstune_core::services::Service;
+use crosstune_core::shelf::FileShelf;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
@@ -108,9 +109,9 @@ impl Crosstune {
 
     /// Opens the licences in the person's browser, from a file.
     pub(super) fn show_licenses(&self, cx: &mut Context<Self>) {
-        let file = self.tools.folder.join("licenses.html");
-        match std::fs::create_dir_all(&self.tools.folder).and_then(|()| std::fs::write(&file, LICENSES)) {
-            Ok(()) => cx.open_with_system(&file),
+        const NAME: &str = "licenses.html";
+        match FileShelf::new(&self.tools.folder, NAME).replace(LICENSES) {
+            Ok(()) => cx.open_with_system(&self.tools.folder.join(NAME)),
             Err(error) => eprintln!("the licenses couldn't be shown: {error}"),
         }
     }

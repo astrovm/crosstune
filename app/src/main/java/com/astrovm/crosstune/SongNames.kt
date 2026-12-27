@@ -460,6 +460,18 @@ internal object SongNames {
         return versionMarks.any { it in letters && it !in normalize(title) && it !in normalize(artist) }
     }
 
+    /**
+     * [name] says nothing but which version a song is, "Live", "En Vivo", "Acoustic Version" or "ライブ": the half after a
+     * title's dash that is no name of the song.
+     */
+    fun isOnlyAVersion(name: String): Boolean {
+        val words = wordList(name)
+        return words.any(VERSION_WORDS::contains) && words.all { it in VERSION_WORDS || it in BESIDE_A_VERSION } || normalize(name) in VERSION_MARKS
+    }
+
+    /** What goes with a version's own word. */
+    private val BESIDE_A_VERSION = setOf("version", "en", "ao")
+
     /** Live notes have the same vocabulary when they identify a take or are ignored by a broader version check. */
     val liveWords = setOf("live", "vivo", "directo")
     // Some live marks count only in an explicit note. A matching video can name a concert when that is all it says.
@@ -737,17 +749,20 @@ internal object SongNames {
         if (bare == named || !sameName(bare, bareSong)) return false
         // What the tags say, "(Remix)", has to be said there too, in the notes: "Live Forever" isn't "Live Forever (Live)".
         val version = versionWords(named.removePrefix(bare))
-        val said = listOf(candidate.trim().removePrefix(bareSong), album).flatMap { wordList(it) + Takes.labelsInEnglish(it).filterNotNull() }
+        val said = listOf(candidate.trim().removePrefix(bareSong), album).flatMap { spelledOut(it) + Takes.labelsInEnglish(it).filterNotNull() }
         if (version.isEmpty() || !said.containsAll(version)) return false
         // "Song" on "Song (Part 2)" can leave the part to the album. "Hits 1" cannot change a track's part.
         return parts(wordList(candidate)).containsAll(parts(version)) || sameName(bare, song) && same(named, album)
     }
 
     /** The words of a title's [notes], or what they say in another script when that's all they say, as "(ライブ)" does. */
-    private fun versionWords(notes: String): List<String> = wordList(notes).ifEmpty {
+    private fun versionWords(notes: String): List<String> = spelledOut(notes).ifEmpty {
         val labels = Takes.labelsInEnglish(notes)
         labels.filterNotNull().takeIf { it.size == labels.size }.orEmpty()
     }
+
+    /** The words of a title's [notes], with "Ver." as the "Version" it stands for. */
+    private fun spelledOut(notes: String): List<String> = wordList(notes).map { if (it == "ver") "version" else it }
 
     private fun parts(words: List<String>) = words.zipWithNext().filter { (label) -> label == "pt" || label == "part" }.toSet()
 
@@ -1800,8 +1815,8 @@ internal object SongNames {
         var at = 0
         while (at < read.length) {
             if (kept.isNotEmpty() && narrow.breaksAt(at)) {
-                val bracketEnd = bracketedGuestEnd(read, at)
-                if (bracketEnd != null && narrow.breaksAt(bracketEnd)) {
+                val bracketEnd = bracketedGuestEnd(narrow, at)
+                if (bracketEnd != null) {
                     at = bracketEnd
                     continue
                 }
@@ -1813,8 +1828,9 @@ internal object SongNames {
         return kept.toString().trim(::isPatternSpace)
     }
 
-    /** Where a bracketed guest starting at [at] in [read] ends when it holds a real guest, or null. */
-    private fun bracketedGuestEnd(read: String, at: Int): Int? {
+    /** Where a bracketed guest starting at [at] in [narrow] ends when it holds a real guest and the credit can be cut there, or null. */
+    private fun bracketedGuestEnd(narrow: NarrowText, at: Int): Int? {
+        val read = narrow.read
         val open = TitleDelimiters.tagOpens.indexOf(read[at])
         if (open < 0) return null
         var start = at + 1
@@ -1822,7 +1838,7 @@ internal object SongNames {
         val guestStart = guestMarkerEnd(read, start) ?: return null
         val close = read.indexOf(TitleDelimiters.tagCloses[open], guestStart)
         if (close < 0) return null
-        return (close + 1).takeIf { normalize(read.substring(guestStart, close)).isNotEmpty() }
+        return (close + 1).takeIf { narrow.breaksAt(it) && normalize(read.substring(guestStart, close)).isNotEmpty() }
     }
 
     /**

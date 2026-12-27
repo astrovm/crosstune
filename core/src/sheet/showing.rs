@@ -121,8 +121,9 @@ impl Showing {
     /// stay while no one says anything of this one's.
     fn stays(&self, lyrics: &Lyrics, sheet: &Sheet) -> bool {
         let Some(Lyrics::Found(shown)) = &self.lyrics else { return false };
-        // They're this song's by the length they were looked for by, or by the one they say their own recording has.
-        let is_its_own = shown.length_ms.is_some() && is_same_length(shown.length_ms, self.asked_ms);
+        // They're this song's by the length they were looked for by, or first followed, or by the one they say their recording has.
+        let said_ms = shown.length_ms.or(self.timed_ms);
+        let is_its_own = said_ms.is_some() && is_same_length(said_ms, self.asked_ms);
         if !(is_its_own || is_same_length(self.found_ms, self.asked_ms)) || !shown.is_timed_for(self.asked_ms) {
             return *lyrics == Lyrics::Unavailable;
         }
@@ -254,6 +255,8 @@ mod tests {
         for (found, is_outdated, second, after) in [
             (whole(None), true, Lyrics::Unavailable, (Some("One"), true)),
             (whole(None), true, whole(None), (Some("One"), true)),
+            (whole(None), true, Lyrics::None, (Some("One"), true)),
+            (whole(None), true, plain(), (Some("One"), true)),
             (whole(Some(200_000)), false, Lyrics::None, (Some("One"), true)),
             (whole(Some(200_000)), false, plain(), (Some("One"), true)),
             (whole(Some(240_000)), true, Lyrics::Unavailable, (Some("One"), false)),

@@ -310,6 +310,10 @@ class MusicLinksTest {
         for (text in listOf(link, "Listen: '$link' now", "'$link'", "\"$link\"")) {
             assertEquals(text, link, MusicLinks.extractFirstUrl(text))
         }
+        for (slug in listOf("rock-'n'-roll", "don't-stop-believin'")) {
+            val album = "https://music.apple.com/us/album/$slug/1440806041?i=1440806768"
+            assertEquals(album, MusicLinks.extractFirstUrl("'$album' https://www.deezer.com/track/1"))
+        }
         // One that ends a word closes a quote.
         val short = "https://www.deezer.com/track/3135556"
         for (text in listOf("'$short'", "'$short', 'https://other.example/a'", "$short' and", "$short'")) assertEquals(text, short, MusicLinks.extractFirstUrl(text))
@@ -323,6 +327,8 @@ class MusicLinksTest {
         val spotify = "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl"
         listOf("\"$spotify\"", "'$spotify'", "<$spotify>", "「$spotify」", "Listen: $spotify。")
             .forEach { assertEquals(it, spotify, link(it)?.url) }
+        // What closes one address opens the next one's words.
+        assertEquals(spotify, link("https://example.com/a<open.spotify.com/track/11dFghVXANMlKmJXsNCbNl>")?.url)
     }
 
     @Test
@@ -363,8 +369,9 @@ class MusicLinksTest {
         assertFalse("   ", MusicLinks.looksLikeALink("   "))
         assertFalse("just some words", MusicLinks.looksLikeALink("just some words"))
         assertTrue(MusicLinks.looksLikeALink(" https://example.com/news\nhttps://example.org "))
-        for (text in listOf("https://example.com/news song", "Meet me at 8,\ndetails (HTTPS://example.com)")) assertTrue(text, MusicLinks.looksLikeALink(text))
-        for (text in listOf("example.com/news song", "song https://", "http song")) assertFalse(text, MusicLinks.looksLikeALink(text))
+        val messages = listOf("https://example.com/news song", "Meet me at 8,\ndetails (HTTPS://example.com)", "See WWW.example.com/invite?code=demo")
+        for (text in messages) assertTrue(text, MusicLinks.looksLikeALink(text))
+        for (text in listOf("example.com/news song", "song https://", "http song", "www.memory Band", "www. Band")) assertFalse(text, MusicLinks.looksLikeALink(text))
         assertFalse(MusicLinks.looksLikeALink("example.t/song"))
     }
 

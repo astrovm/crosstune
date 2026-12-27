@@ -3,7 +3,8 @@
 use super::judge::{Edition, Judge};
 use super::recordings::{
     Disco, adds_a_version_to_a_live_link, album_keys, excuses, is_another_than_the_live_link, is_live_album, is_live_release,
-    is_only_a_live_take, is_title_track, numbered_part, numbered_part_before_notes, says_take, takes_of_own_album, title_says_live,
+    is_of_karaoke, is_only_a_live_take, is_title_track, numbered_part, numbered_part_before_notes, says_take, takes_of_own_album,
+    title_says_live,
 };
 use super::rows::{Row, all_show_the_same, grouped, ids, of_edition};
 use super::same::{SHOWN_MS, album_key, is_by_the_artist, is_in_another_script, is_same_album, is_same_recording_length, within};
@@ -116,6 +117,7 @@ impl Judge<'_> {
                 && same(&self.song().title, &bare_title(&row.name))
                 && title_says_live(&row.name) == Some(true)
                 && is_live_album(row.album(), &row.name, row.artist())
+                && !is_of_karaoke(row.album(), &row.name, row.artist())
         }))
     }
 
@@ -641,6 +643,7 @@ mod tests {
         silent.id = None;
         assert!(is_it(&[on("Song (Live)", "Live at Hall")]));
         assert!(!is_it(&[on("Song", "Live at Hall")]) && !is_it(&[silent]));
+        assert!(!is_it(&[on("Song (Live)", "Karaoke Hits Ao Vivo Em Salvador")]));
         // Its lead is the link's, not another who has the same guest.
         for (artists, is_it) in [("Band", true), ("Band feat. Choir", true), ("Another feat. Choir", false)] {
             let song = Song { length_ms: Some(200 * SECOND), ..Song::new("Song", "Band feat. Choir") };

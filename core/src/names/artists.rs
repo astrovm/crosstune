@@ -362,7 +362,7 @@ fn without_lead_guests(credit: &str) -> String {
         }
         let after = at + letter.len_utf8();
         if !kept.is_empty() && narrow.breaks_at(at) {
-            if let Some(end) = bracketed_guest_end(read, at, letter).filter(|&end| narrow.breaks_at(end)) {
+            if let Some(end) = bracketed_guest_end(&narrow, at, letter) {
                 resume = end;
                 continue;
             }
@@ -375,12 +375,13 @@ fn without_lead_guests(credit: &str) -> String {
     kept.trim_matches(is_space).to_string()
 }
 
-/// Where a bracketed guest that `bracket` at `at` opens ends when it holds a real guest.
-fn bracketed_guest_end(read: &str, at: usize, bracket: char) -> Option<usize> {
+/// Where a bracketed guest that `bracket` at `at` opens ends when it holds a real guest, and the credit can be cut there.
+fn bracketed_guest_end(narrow: &Narrow<'_>, at: usize, bracket: char) -> Option<usize> {
+    let read = narrow.read.as_ref();
     let kind = TAG.opens.iter().position(|&open| open == bracket)?;
     let guest = guest_marker_end(read, crate::text::spaces_end(read, at + 1))?;
     let close = guest + read[guest..].find(TAG.closes[kind])?;
-    (!normalize(&read[guest..close]).is_empty()).then_some(close + 1)
+    (narrow.breaks_at(close + 1) && !normalize(&read[guest..close]).is_empty()).then_some(close + 1)
 }
 
 /// The first artist before a list separator with an artist on both sides.
@@ -460,6 +461,8 @@ mod tests {
         assert_eq!(artists_with(&guests(100_000), "AC/DC").len(), 3);
         // Nor does it matter how long the name looked for is.
         assert_eq!(artists_with(&guests(100_000), &format!("{}Y", "Z, ".repeat(50_000))).len(), 3);
+        // Nor one of brackets that all end where a mark is joined to the last.
+        assert_eq!(lead_artist(&format!("A{})\u{301}", "(feat. A".repeat(20_000))), None);
     }
 
     #[test]

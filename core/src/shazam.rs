@@ -20,6 +20,9 @@ pub use signature::{SAMPLE_RATE, SAMPLES, signature};
 
 const USER_AGENT: &str = "Dalvik/2.1.0 (Linux; U; Android 14; Pixel 8 Build/AP2A.240805.005)";
 
+/// What tells a recording is some twenty digits, and each one heard is remembered.
+const LONGEST_ID: usize = 100;
+
 /// A song Shazam named.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Heard {
@@ -159,7 +162,7 @@ fn read(said: &Value) -> Option<Heard> {
         },
         apple_music_id: action.and_then(|action| filled(action.text("id"))),
         offset_ms: offset.map(|ms| ms as u64),
-        match_id: filled(matched.text("id")),
+        match_id: filled(matched.text("id")).filter(|id| id.len() <= LONGEST_ID),
         speed: speed.unwrap_or(1.0),
     })
 }

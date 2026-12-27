@@ -35,10 +35,24 @@ const OF_A_CONCERT: [Take; 2] = [Take::Live, Take::Acoustic];
 
 /// The takes whose albums also have songs as they first came out: the original beside its remixes, or an artist's own cover.
 const WITH_ORIGINALS: [Take; 2] = [Take::Remix, Take::Cover];
-/// How a part's number is written, but for its digits.
-const PART_NUMBERS: [&str; 20] = [
-    "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
-    "ten",
+/// What comes before how many parts there are: "Part 2 of 3", "Pt. 2/3".
+const OF_ALL_PARTS: [&str; 2] = ["of", "/"];
+/// What comes between two parts named together: "Pt. 1 & 2".
+const TOGETHER: [&str; 3] = ["&", "+", "and"];
+/// What comes before the last of a run of parts, "Pt. 1-5", or the next of a list, "Part 1, 2 & 3".
+const UP_TO: [&str; 5] = ["-", "–", "to", "through", ","];
+/// How a part's number is written, from the first, but for its digits.
+const PART_NUMBERS: [[&str; 2]; 10] = [
+    ["i", "one"],
+    ["ii", "two"],
+    ["iii", "three"],
+    ["iv", "four"],
+    ["v", "five"],
+    ["vi", "six"],
+    ["vii", "seven"],
+    ["viii", "eight"],
+    ["ix", "nine"],
+    ["x", "ten"],
 ];
 
 /// How a song's name says a take that its album can say in other words: an unplugged concert is a live one, whichever it says,
@@ -112,7 +126,7 @@ pub(super) fn takes_of_own_album(song: &Song) -> BTreeSet<Take> {
 }
 
 /// Whether an album says its songs are karaoke in its name, "Karaoke Hits", and neither the song nor the artist is only named so.
-fn is_of_karaoke(album: &str, title: &str, artist: &str) -> bool {
+pub(super) fn is_of_karaoke(album: &str, title: &str, artist: &str) -> bool {
     is_karaoke_album(album) && ![title, artist].into_iter().any(is_karaoke_album)
 }
 
@@ -310,9 +324,9 @@ pub(super) fn numbered_part_before_notes(title: &str) -> Option<NumberedPart> {
 }
 
 /// Whether a title says it's one part of the song, after its name or in any of its tags: "Song, Pt. II", "Song (Part II) (Official
-/// Video)". One with both, "Song (Pt. 1 & 2)", is the whole song.
+/// Video)". One with all, "Song (Pt. 1 & 2)", is the whole song.
 pub(super) fn says_a_part(title: &str) -> bool {
-    !numbers_two_parts(title)
+    !numbers_every_part(title)
         && (numbered_part_before_notes(title).is_some()
             || tags_of(title).into_iter().any(|tag| numbered_part(tag).is_some() || is_one_part(tag))
             || ends_as_one_part(&bare_title(title)))
@@ -334,41 +348,62 @@ fn pieces(title: &str) -> Vec<String> {
     pieces
 }
 
-/// What follows a part's label at the start of `pieces`, and its number: "Pt. 2".
-fn after_a_part(pieces: &[String]) -> Option<&[String]> {
-    let (label, rest) = pieces.split_first()?;
-    let (number, rest) = rest.strip_prefix(&[".".to_string()]).unwrap_or(rest).split_first()?;
-    (is_part_label(label) && is_a_parts_number(number)).then_some(rest)
+/// The part a label at the start of `pieces` numbers, "Pt. 2", and what follows it.
+fn after_a_part(pieces: &[String]) -> Option<(i32, &[String])> {
+    let (_, rest) = pieces.split_first().filter(|(label, _)| is_part_label(label))?;
+    after_a_number(rest.strip_prefix(&[".".to_string()]).unwrap_or(rest))
 }
 
-fn is_a_parts_number(word: &str) -> bool {
-    word.bytes().all(|digit| digit.is_ascii_digit()) || PART_NUMBERS.contains(&word)
+/// The number of a part that `pieces` start with, and what follows it.
+fn after_a_number(pieces: &[String]) -> Option<(i32, &[String])> {
+    let (word, rest) = pieces.split_first()?;
+    let written = PART_NUMBERS.iter().zip(1..=10).find(|(words, _)| words.contains(&word.as_str())).map(|(_, number)| number);
+    Some((written.or_else(|| word.parse().ok())?, rest))
 }
 
-/// The words before the first part a title names, and what follows it.
-fn around_a_part(pieces: &[String]) -> Option<(&[String], &[String])> {
-    (0..pieces.len()).find_map(|at| Some((&pieces[..at], after_a_part(&pieces[at..])?)))
+/// The words before the first part a title names, its number, and what follows it.
+fn around_a_part(pieces: &[String]) -> Option<(&[String], i32, &[String])> {
+    (0..pieces.len()).find_map(|at| after_a_part(&pieces[at..]).map(|(number, rest)| (&pieces[..at], number, rest)))
 }
 
-/// Whether a title names two parts together: "(Pt. 1 & 2)", "(Part One and Part Two)".
-fn numbers_two_parts(title: &str) -> bool {
+/// The part that `pieces` join to the one before them, and what follows it: "& 2", "and Part Two", "-5".
+fn joined_part(pieces: &[String]) -> Option<(i32, &[String])> {
+    let (with, next) = pieces.split_first()?;
+    let (number, rest) = after_a_part(next).or_else(|| after_a_number(next))?;
+    // A dash or a comma also comes before what's said of one part: "(Part 1, 2024)", "Part 1 - Two Hearts".
+    let goes_on = |piece: &String| is_a_word(piece) && ![&TOGETHER[..], &UP_TO, &OF_ALL_PARTS].concat().contains(&piece.as_str());
+    let is_run = || UP_TO.contains(&with.as_str()) && number < 100 && !rest.first().is_some_and(goes_on);
+    (TOGETHER.contains(&with.as_str()) || is_run()).then_some((number, rest))
+}
+
+/// Whether a title names the parts of a song from the first on, and leaves none out: "(Pt. 1 & 2)", "(Part One and Part Two)", "(Pt.
+/// 1-5)", not "(Part 1 & 2 of 3)".
+fn numbers_every_part(title: &str) -> bool {
     let pieces = pieces(title);
-    let Some((_, [with, next @ ..])) = around_a_part(&pieces) else { return false };
-    ["&", "+", "and"].contains(&with.as_str()) && (after_a_part(next).is_some() || next.first().is_some_and(|word| is_a_parts_number(word)))
+    let Some((_, first, mut rest)) = around_a_part(&pieces) else { return false };
+    let mut last = first;
+    while let Some((next, after)) = joined_part(rest).filter(|&(next, _)| next > last) {
+        (last, rest) = (next, after);
+    }
+    let all = rest.split_first().filter(|(of, _)| OF_ALL_PARTS.contains(&of.as_str())).and_then(|(_, all)| after_a_number(all));
+    first == 1 && last > first && all.is_none_or(|(all, _)| all == last)
+}
+
+fn is_a_word(piece: &str) -> bool {
+    piece.starts_with(|letter: char| letter.is_ascii_alphanumeric())
 }
 
 /// Whether a tag names one part, with nothing before it but what a video is: "(Official Video Part 2 of 3)", not "(From Film Part 2
 /// Soundtrack)".
 fn is_one_part(tag: &str) -> bool {
-    let is_a_word = |piece: &str| piece.starts_with(|letter: char| letter.is_ascii_alphanumeric());
-    around_a_part(&pieces(tag)).is_some_and(|(before, _)| before.iter().all(|word| is_tag(word) || !is_a_word(word)))
+    around_a_part(&pieces(tag)).is_some_and(|(before, ..)| before.iter().all(|word| is_tag(word) || !is_a_word(word)))
 }
 
 /// Whether a name ends with a part's: "Song, Pt. II", "Song Part 2 of 3". A song's own can start with the word: "Part of Me".
 fn ends_as_one_part(name: &str) -> bool {
-    around_a_part(&pieces(name)).is_some_and(|(_, after)| match after {
+    around_a_part(&pieces(name)).is_some_and(|(.., after)| match after {
         [] => true,
-        [of, _] => of == "of" || of == "/",
+        [of, _] => OF_ALL_PARTS.contains(&of.as_str()),
         _ => false,
     })
 }
@@ -395,6 +430,8 @@ pub(super) struct Recording {
     album: String,
     /// Whether the link's album is known, and neither it nor the title says a take.
     is_the_studios: bool,
+    /// Whether the link's album says it's live in its own words, and not only by being unplugged.
+    is_at_a_concert: bool,
     /// Whether the title says it's from a concert in a way that names no take, as "Song (MTV Unplugged)" does.
     notes_a_concert: bool,
 }
@@ -416,8 +453,8 @@ pub(super) fn is_titled_on(song: &Song, name: &str, album: &str, artist: &str) -
         return is_titled(song, name, "");
     }
     let recording = Recording::of_link(song);
-    let by_album = || in_a_songs_words(&takes_of_album(album, name, artist));
-    (is_titled(song, name, "") || is_titled(song, name, &by_album()) || recording.is_titled_as_the_album(song, name))
+    let takes = in_a_songs_words(&takes_of_album(album, name, artist));
+    (is_titled(song, name, &takes) || recording.is_titled_as_the_album(song, name))
         && (album.chars().all(is_blank) || recording.is_the_albums_take(name, album, artist))
 }
 
@@ -548,6 +585,7 @@ impl Recording {
             on_album: BTreeSet::new(),
             album: String::new(),
             is_the_studios: false,
+            is_at_a_concert: false,
             notes_a_concert: notes_a_concert(title),
         }
     }
@@ -560,8 +598,10 @@ impl Recording {
         let said = loose(&song.title);
         let on_album: BTreeSet<Take> = all_takes_of_album(album, &song.title, &song.artist).difference(&said).copied().collect();
         let is_the_studios = on_album.is_empty() && !album.chars().all(is_blank);
+        let is_unplugged = has_unplugged_tag(album) || names_unplugged_show(trim(album), &song.artist);
+        let is_at_a_concert = on_album.contains(&Take::Live) && !is_unplugged;
         let album = format!("{album}{}", in_a_songs_words(&on_album));
-        Self { on_album, album, is_the_studios, ..named }
+        Self { on_album, album, is_the_studios, is_at_a_concert, ..named }
     }
 
     /// Whether the link's album says it's another take than a live one, which a live row isn't.
@@ -583,9 +623,9 @@ impl Recording {
 
     /// Whether a name or its album says the takes the link's album does, when only that says some, and its album no more: not
     /// "Hits (Acoustic) (Instrumental)" for "Hits (Acoustic)", nor the other way, though an album that's either is live and acoustic alike
-    /// when it's a concert unplugged. A name that says one itself may be on an album of remixes or covers, as "Song (Live)" on "Song
-    /// (Remix)" is. When the link's says none, "Hits", theirs says no other recording, as "Hits (Live)" does: remixes come with their
-    /// original, and covers are the artist's own.
+    /// when it's a concert unplugged, and only then: a studio session is no "Hits (Live at Wembley) (Acoustic)". A name that says one
+    /// itself may be on an album of remixes or covers, as "Song (Live)" on "Song (Remix)" is. When the link's says none, "Hits", theirs
+    /// says no other recording, as "Hits (Live)" does: remixes come with their original, and covers are the artist's own.
     fn is_the_albums_take(&self, name: &str, album: &str, artist: &str) -> bool {
         let (mut ours, mut theirs) = (self.on_album.clone(), all_takes_of_album(album, name, artist));
         // A concert that both names say, as "(MTV Unplugged)", needs no album to say it too.
@@ -601,8 +641,12 @@ impl Recording {
         let is_said = |take: &&Take| names_take(name, **take) || theirs.contains(take);
         let (concert, others): (Vec<&Take>, Vec<&Take>) = ours.iter().partition(|take| OF_A_CONCERT.contains(take));
         let is_the_concert = concert.iter().any(|take| theirs.contains(take));
+        let is_the_performance = match concert.iter().find(|take| ***take == Take::Live) {
+            Some(live) if self.is_at_a_concert => is_said(live),
+            _ => concert.is_empty() || concert.iter().any(is_said),
+        };
         let mut more = theirs.difference(&ours).filter(|take| !(is_the_concert && OF_A_CONCERT.contains(take)));
-        (concert.is_empty() || concert.iter().any(is_said))
+        is_the_performance
             && others.iter().all(is_said)
             && more.all(|take| loose(name).contains(take) || says_a_take(name) && WITH_ORIGINALS.contains(take))
     }
@@ -953,6 +997,19 @@ mod tests {
             "Song Part 2 of 3",
             "Song Part 1/2",
             "Song (Part 1 and Only)",
+            // Two of more are still not all of it.
+            "Song (Part 1 & 2 of 3)",
+            "Song (Pt. 2 & Pt. 3 of 4)",
+            "Song (Part One + Two / Three)",
+            "Song (Pt. 2 & 3)",
+            "Song (Pt. 6-9)",
+            "Song (Part 1-3 of 4)",
+            // What's said of one part.
+            "Song (Part 1, 2024)",
+            "Song (Part 1, Live)",
+            "Song Part 1 - Two Hearts",
+            "Song (Part 1 - 100)",
+            "Song (Part 2 & 1)",
         ] {
             assert!(says_a_part(title), "{title}");
         }
@@ -967,12 +1024,26 @@ mod tests {
             "Band - Song (Part) [HD]",
             "Band - Part-Time Lover (Live)",
             "Song (Party 2 Night, HD)",
-            // With both, it's the whole song.
+            "Song (Part ٢)",
+            // With all, it's the whole song.
             "Song (Pt. 1 & 2)",
             "Song (Part 1 And 2) (Official Audio)",
             "Song (Part One + Two)",
             "Song (Part 1 & Part 2)",
             "Song Pt. 1 & Pt. 2",
+            "Song (Part 1 & 2 of 2)",
+            "Song (Part One & Part Two of Two)",
+            "Song (Pt. I & II / II)",
+            "Song (Pt. 1 & 2 / Official Video)",
+            "Song (Pt. 1 & 2 of Song)",
+            "Song (Pt. 1 & 2, 2024)",
+            "Song (Pt. 1-5)",
+            "Song (Part I–V)",
+            "Song (Part 1 to 5) [HD]",
+            "Song (Part One Through Five)",
+            "Song (Part 1, 2 & 3)",
+            "Song (Part 1, 2, 3 and Pt. 4 of 4)",
+            "Song Pt. 1-99",
             // The part of something else the song is from.
             "Song (From Film Part 2 Soundtrack)",
             "Song Part II of the Night",
@@ -1020,6 +1091,18 @@ mod tests {
             assert_eq!(is_titled_on(&live, name, album, "Band"), is_live, "{name} on {album}");
             assert_eq!(is_titled_on(&studio, name, album, "Band"), is_studio, "{name} on {album}");
         }
+        // Acoustic at a concert is live, and a studio session isn't. Unplugged, it's either.
+        for (own, album, is_it) in [
+            ("Hits (Live at Wembley) (Acoustic)", "Sessions (Acoustic)", false),
+            ("Hits (Live at Wembley) (Acoustic)", "Hits (Live)", true),
+            ("Hits (Live Acoustic)", "Hits (Live Acoustic)", true),
+            ("Hits (Live Acoustic)", "Hits (Unplugged)", true),
+            ("Hits (Unplugged)", "Hits (Acoustic)", true),
+            ("MTV Unplugged", "Hits (Acoustic)", true),
+            ("Hits (Acoustic)", "Hits (Live) (Acoustic)", true),
+        ] {
+            assert_eq!(is_titled_on(&on(own, ItemType::Track), "Song", album, "Band"), is_it, "{own}: {album}");
+        }
         // A link whose album no one knows, or whose own title says the take, takes the live album's song.
         assert!(is_titled_on(&Song::new("Song", "Band"), "Song", "Hits (Live)", "Band"));
         assert!(is_titled_on(&on(" ", ItemType::Track), "Song", "Hits (Live)", "Band"));
@@ -1027,6 +1110,24 @@ mod tests {
             let link = Song { album: Some("Best".to_string()), ..Song::new("Song (Live)", "Band") };
             assert!(is_titled_on(&link, "Song", album, "Band"), "{album}");
             assert!(!is_titled_on(&link, "Other", album, "Band"), "{album}");
+        }
+        // The album says what the song's name leaves out, and not that another recording is it.
+        let link = Song::new("Song (Live)", "Band");
+        for note in ["(Instrumental)", "(Karaoke Version)", "(Remix)", "(Demo)", "(Cover)", "(Acoustic)"] {
+            assert!(!is_titled_on(&link, &format!("Song {note}"), "Live at Wembley", "Band"), "{note}");
+        }
+        for name in ["Song", "Song (feat. Guest)", "Song (Live at Wembley)", "Song (En Vivo)", "Song (Unplugged)"] {
+            assert!(is_titled_on(&link, name, "Live at Wembley", "Band"), "{name}");
+        }
+        for (title, name, album, is_it) in [
+            ("Song (Demo)", "Song", "Hits (Demo)", true),
+            ("Song (Demo)", "Song (Instrumental)", "Hits (Demo)", false),
+            ("Song (Demo)", "Song (Live)", "Hits (Demo)", false),
+            ("Song (Unplugged)", "Song", "MTV Unplugged", true),
+            ("Song (Unplugged)", "Song (Live)", "MTV Unplugged", true),
+            ("Song (Unplugged)", "Song (Karaoke)", "MTV Unplugged", false),
+        ] {
+            assert_eq!(is_titled_on(&Song::new(title, "Band"), name, album, "Band"), is_it, "{title}: {name}");
         }
         // A name that says the take itself may be on an album of remixes or covers, and on no other.
         assert!(is_titled_on(&on("Hits", ItemType::Track), "Song", "Song (Remix)", "Band"));

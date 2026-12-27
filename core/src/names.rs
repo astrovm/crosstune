@@ -36,6 +36,7 @@ pub(crate) use editions::{without_guests, without_video_tags};
 pub use evidence::whole_title;
 pub use instrumentals::{album_of_instrumentals, says_instrumental, sung_along};
 pub use stores::{home_store, stores_writing, title_names, with_guests};
+pub(crate) use versions::is_only_a_version;
 pub use versions::{many_songs, same_but_kanji, same_version, says_another_version};
 
 /// A shorter name has to be at least this long to count when it's inside another's.
@@ -231,6 +232,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_name_that_is_only_a_version_names_no_song() {
+        for name in ["Live", "En Vivo", "ao vivo", "Acoustic Version", "ライブ", "커버"] {
+            assert!(is_only_a_version(name), "{name}");
+        }
+        for name in ["", "凧", "En", "Version", "Live Forever", "Piano Man", "ライブハウス", "Mystery Girl"] {
+            assert!(!is_only_a_version(name), "{name}");
+        }
+    }
+
+    #[test]
     fn a_name_is_the_same_however_it_is_written() {
         assert!(same("Édition", "edition (Remastered 2011)") && same("♪♪", "♪ ♪") && !same("♪", "★"));
         assert!(same("Song—Remastered 2011", "Song") && !same("Song (Live)", "Song"));
@@ -261,6 +272,10 @@ mod tests {
             ("Song (アンプラグド)", "Song (Unplugged)", "", true),
             ("Song (アンプラグド)", "Song (Live)", "", false),
             ("Song (Remix)", "Song (ライブ)", "", false),
+            // "Ver." is short for "Version".
+            ("Cupid - Twin Ver.", "Cupid (Twin Version)", "", true),
+            ("Cupid (Twin Version)", "Cupid", "Twin Ver.", true),
+            ("Cupid - Twin Ver.", "Cupid (Twin)", "", false),
             // Not one that says more, or something else.
             ("Song (映画版)", "Song", "Hits (Live)", false),
             ("Song (ライブ) (映画版)", "Song (Live)", "", false),

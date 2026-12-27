@@ -41,6 +41,17 @@ pub fn says_another_version(name: &str, title: &str, artist: &str, include_live:
     marks.map(normalize).any(|mark| letters.contains(&mark) && !title.contains(&mark) && !artist.contains(&mark))
 }
 
+/// Whether `name` says nothing but which version a song is, "Live", "En Vivo", "Acoustic Version" or "ライブ": the half after a
+/// title's dash that is no name of the song.
+pub(crate) fn is_only_a_version(name: &str) -> bool {
+    /// What goes with a version's own word.
+    const BESIDE_IT: [&str; 3] = ["version", "en", "ao"];
+    let is_version = |word: &String| VERSION_WORDS.split_whitespace().chain(LIVE_WORDS).any(|one| one == word);
+    let (words, letters) = (word_list(name), normalize(name));
+    words.iter().any(is_version) && words.iter().all(|word| is_version(word) || BESIDE_IT.contains(&word.as_str()))
+        || VERSION_MARKS.split_whitespace().chain(live_marks_anywhere()).any(|mark| normalize(mark) == letters)
+}
+
 /// Whether `song` is many songs in one, which has no one song's words to find: a medley, a whole concert or album played as
 /// one, a playlist, "50 Viral Audios", or three or more songs named apart by slashes.
 #[must_use]
@@ -96,7 +107,7 @@ pub fn same_version(title: &str, candidate: &str, album: &str) -> bool {
     // What the tags say, "(Remix)", has to be said there too, in the notes: "Live Forever" isn't "Live Forever (Live)".
     let version = version_words(after(named, &bare));
     let theirs = after(trim(candidate), &bare_song);
-    let said: BTreeSet<String> = [theirs, album].into_iter().flat_map(|text| word_list(text).into_iter().chain(labels(text))).collect();
+    let said: BTreeSet<String> = [theirs, album].into_iter().flat_map(|text| spelled_out(text).chain(labels(text))).collect();
     if version.is_empty() || !version.iter().all(|word| said.contains(word)) {
         return false;
     }
@@ -113,12 +124,17 @@ fn after<'t>(title: &'t str, bare: &str) -> &'t str {
 
 /// The words of a title's notes, or what they say in another script when that's all they say, as "(ライブ)" does.
 fn version_words(notes: &str) -> Vec<String> {
-    let words = word_list(notes);
+    let words: Vec<String> = spelled_out(notes).collect();
     if !words.is_empty() {
         return words;
     }
     let labels: Option<Vec<_>> = labels_in_english(notes).into_iter().collect();
     labels.unwrap_or_default().into_iter().map(str::to_string).collect()
+}
+
+/// The words of a title's notes, with "Ver." as the "Version" it stands for.
+fn spelled_out(notes: &str) -> impl Iterator<Item = String> {
+    word_list(notes).into_iter().map(|word| if word == "ver" { "version".to_string() } else { word })
 }
 
 /// The labels of `text` in another script, in English.

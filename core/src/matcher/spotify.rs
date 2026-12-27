@@ -126,8 +126,12 @@ impl Search {
     }
 
     async fn spotify_pages(&self, song: &Song, last_call: u64, accepts: impl Fn(&Song) -> bool + Sync) -> Result<Pages, Trouble> {
-        let mut ids = distinct(self.apis.spotify_ids(&song.title, &song.artist).await?);
-        ids.truncate(PAGES);
+        let mut ids: Vec<String> = Vec::new();
+        for id in self.apis.spotify_ids(&song.title, &song.artist).await? {
+            if ids.len() < PAGES && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
         let accepts = &accepts;
         let find =
             |id: String| async move { Ok(self.apis.spotify_song(&id).await?.filter(|found| accepts(&found.song)).into_iter().collect()) };

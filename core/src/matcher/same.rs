@@ -1,9 +1,12 @@
 //! When what a service found is the song, album or artist asked for: the same name, by the same lead, as long.
 
+use super::recordings::is_another_than_the_live_link;
 use crate::Song;
-use crate::names::{artists, artists_of, band_name, bare_title, lead_inside, same_version, whole_artist, without_guests, words_match};
+use crate::names::{
+    artists, artists_of, band_name, bare_title, lead_inside, same, same_version, whole_artist, without_guests, words_match,
+};
 use crate::services::ItemType;
-use crate::takes::{says_live, without_disco_note};
+use crate::takes::{Take, has_unplugged_tag, in_tags, says_live, without_disco_note};
 use crate::text::delimiters::Pairs;
 use crate::text::{bracket_tags, is_blank, is_letter, narrow, normalize};
 use std::collections::{BTreeSet, HashSet};
@@ -152,8 +155,20 @@ pub(super) fn is_by_the_artist(song: &Song, artist: &str, length: Option<u64>) -
     song.item == ItemType::Artist || Wanted::of([song.artist.as_str()], None).shares_lead(artist, None, link_length(song), length)
 }
 
+/// Whether something found is titled as what's asked for, or its album says what its name leaves out: "Song" on "Hits (Live)" for "Song
+/// (Live)". Not when it says one take more, as "Song (Remix) [Instrumental]" for "Song (Remix)", or "Song (Instrumental)" there.
 pub(super) fn is_titled(song: &Song, name: &str, album: &str) -> bool {
-    same_version(&song.title, name, album) && (song.item != ItemType::Album || signs_alone(&song.title) == signs_alone(name))
+    let is_it = same(&song.title, name) || same_version(&song.title, name, album) && !says_another_take(name, song);
+    is_it && (song.item != ItemType::Album || signs_alone(&song.title) == signs_alone(name))
+}
+
+/// Whether a name says a take the link's title doesn't.
+fn says_another_take(name: &str, song: &Song) -> bool {
+    if says_live(&song.title) {
+        return is_another_than_the_live_link(name, song);
+    }
+    let own = in_tags(&song.title, true);
+    !in_tags(name, true).iter().all(|take| own.contains(take) || *take == Take::Live && has_unplugged_tag(&song.title))
 }
 
 /// Whether something found is what's asked for: the same name and at least one artist in common, so remixes, covers and
@@ -307,6 +322,25 @@ mod tests {
         // Letters name the rest, whatever signs go with them.
         assert!(matches(&album("Hits ★ (Deluxe)"), "Hits (Deluxe)", "Ann", None));
         assert!(matches(&Song::new("Deluxe", "Ann"), "÷ (Deluxe)", "Ann", None));
+    }
+
+    #[test]
+    fn a_name_that_says_one_take_more_is_another_song() {
+        for (title, name, is_it) in [
+            ("Song (Diplo Remix)", "Song [Diplo Remix]", true),
+            ("Song (Diplo Remix)", "Song (Diplo Remix) [Instrumental]", false),
+            ("Song (Da Capo Version)", "Song (Da Capo Version Instrumental)", false),
+            ("Song (Da Capo Version)", "Song (Da Capo Version) [Live]", false),
+            ("Song - Twin Ver.", "Song (Twin Version)", true),
+            ("Song - Twin Ver.", "Song (Twin Version) [Karaoke]", false),
+            ("Song (Unplugged)", "Song (Unplugged) [Live]", true),
+            ("Song (Unplugged)", "Song (Unplugged) [Instrumental]", false),
+            ("Song (Live)", "Song (Live) [Acoustic]", false),
+            // A song's short edit is the song.
+            ("Song", "Song (Short Version)", true),
+        ] {
+            assert_eq!(is_titled(&Song::new(title, "Ann"), name, ""), is_it, "{title}: {name}");
+        }
     }
 
     #[test]

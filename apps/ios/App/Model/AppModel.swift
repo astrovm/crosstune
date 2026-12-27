@@ -200,7 +200,8 @@ final class AppModel: ObservableObject {
   private func following(_ card: Card) -> SongWords.Following? {
     if isPlaying(card) { return player.following }
     guard var place = card.heard else { return nil }
-    let endMs = card.item.song.lengthMs.map(Int64.init) ?? place.positionMs + Self.longestHeardMs
+    // A made-up length or place can be the last a number holds.
+    let endMs = Int64(clamping: card.item.song.lengthMs ?? UInt64(place.positionMs) + UInt64(Self.longestHeardMs))
     // It can be told to go faster than any number of milliseconds holds.
     let positionMs = Double(place.positionMs) + Double(tools.clock.nowMs - place.atMs) * place.speed
     if positionMs >= Double(endMs) { place = Place(positionMs: endMs, atMs: place.atMs, speed: place.speed, playing: false) }

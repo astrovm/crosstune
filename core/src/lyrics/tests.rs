@@ -6,6 +6,7 @@ use crate::kept::tests::Paper;
 use crate::links::Link;
 use crate::matcher::{self, Directory, LinkedArtist};
 use crate::replay::{Replay, answer};
+use crate::web::asking;
 use crate::web_access::Answer;
 use serde_json::json;
 
@@ -221,6 +222,36 @@ fn words_are_looked_for_again_when_others_can_be_nearer() {
             && !is_rounded(None, Some(1))
             && !is_rounded(None, None)
     );
+}
+
+/// LRCLIB with a song of the band's by each of these names, its words sung until so many seconds.
+fn lrclib_by_name(songs: &'static [(&'static str, &'static str, u64)]) -> Arc<Replay> {
+    Replay::answering(0, |request| {
+        let copy = |(name, words, last): &(&str, &str, u64)| {
+            let timed = format!("[00:01.00]{words}\n[{:02}:{:02}.00]The end of it", last / 60, last % 60);
+            json!({"trackName": name, "artistName": "Band", "duration": last + 20, "syncedLyrics": timed})
+        };
+        let is_asked = |name: &str| request.url.contains(&format!("{}&", asking("search", &[("track_name", name)])));
+        let copies: Vec<Value> = songs.iter().filter(|(name, ..)| is_asked(name)).map(copy).collect();
+        nowhere_else(request, || answer(200, &json!(copies).to_string(), &[]))
+    })
+}
+
+#[test]
+fn a_version_in_a_title_is_no_other_songs_name() {
+    let web = lrclib_by_name(&[("Live", "Words of another song", 180), ("Live Version", "Words of another song", 180)]);
+    for (title, sung) in [("Kite - Live", None), ("凧 - Live Version", None), ("Live", Some("Words of another song\nThe end of it"))] {
+        let song = Song { title: title.to_string(), ..song() };
+        assert_eq!(words(&web.run(finder(&web).lyrics_of(&song))), sung, "{title}");
+    }
+}
+
+#[test]
+fn words_sung_past_the_end_under_one_name_dont_end_the_search_under_the_other() {
+    let web = lrclib_by_name(&[("Kite - 凧", "Of a longer one", 240), ("Kite", "Of this one", 180)]);
+    let song = Song { title: "Kite - 凧".to_string(), ..song() };
+    assert_eq!(words(&web.run(finder(&web).first_look(&song)).lyrics), Some("Of this one\nThe end of it"));
+    assert_eq!(words(&web.run(finder(&web).lyrics_of(&song))), Some("Of this one\nThe end of it"));
 }
 
 #[test]

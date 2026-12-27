@@ -509,4 +509,13 @@ class LabelTitlesTest {
         assertEquals(Lyrics.None, runBlocking { finder.lyricsOf(MusicMetadata("Fake Song Full Song", "Fake-Label")) })
         assertEquals(listOf("Fake Song Full Song" to "Fake-Label"), asked.distinct())
     }
+
+    /** A film's dash is looked for past those inside a version's brackets, and past 20 of them the title is no label's. */
+    @Test
+    fun aFilmsDashIsLookedForPastAVersionsOwn() {
+        fun song(dashes: Int) = LabelTitles.song(listOf("Song (Remix${" - a".repeat(dashes)}) - Film", "Singer", "Label"))
+        assertEquals("Song (Remix${" - a".repeat(19)})", song(19))
+        assertNull(song(20))
+        assertNull(song(21))
+    }
 }

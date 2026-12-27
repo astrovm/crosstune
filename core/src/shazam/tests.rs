@@ -380,5 +380,7 @@ fn a_place_or_a_speed_that_makes_no_sense_is_unknown() {
     ] {
         assert_eq!(at(matched), wanted, "{matched}");
     }
-    assert_eq!(heard(r#"{"matches":[{"id":""}],"track":{"title":"Demo"}}"#).match_id, None);
+    let matched = |id: &str| heard(&format!(r#"{{"matches":[{{"id":"{id}"}}],"track":{{"title":"Demo"}}}}"#)).match_id;
+    assert_eq!((matched(""), matched(&"1".repeat(101))), (None, None));
+    assert_eq!(matched(&"1".repeat(100)).map(|id| id.len()), Some(100));
 }

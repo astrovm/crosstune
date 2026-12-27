@@ -1404,7 +1404,8 @@ internal class LyricsFinder(
      */
     private suspend fun anywhere(metadata: MusicMetadata, timeoutMs: Long, recording: ArtistTie? = null): Lyrics {
         var fallback: Lyrics.Found? = null
-        val names = SongNames.titleNames(metadata.title).distinct()
+        // "Live" in "Kite - Live" says which version it is, and can be another song's name.
+        val names = SongNames.titleNames(metadata.title).filter { it == metadata.title || !SongNames.isOnlyAVersion(it) }.distinct()
         val answers = (names + SongNames.bareTitle(metadata.title)).distinct().map { title ->
             val kept = fallback
             // A bare title may name another edit; timedWell checks whether its times can be lent.
@@ -1416,8 +1417,8 @@ internal class LyricsFinder(
                 if (answer is Lyrics.Found) {
                     val native = romanizedScript(answer.words) == null
                     fallback = if (kept == null) answer else betterNamed(kept, answer, metadata)
-                    // Untimed words stay as a fallback while the other names may have timings.
-                    if (native && timing(answer) >= WELL_TIMED && fallback === answer) return answer
+                    // Untimed words, or another recording's, stay as a fallback while the other names may have this one's.
+                    if (native && isTimedForThisTake(answer, metadata) && fallback === answer) return answer
                 }
             }
         }

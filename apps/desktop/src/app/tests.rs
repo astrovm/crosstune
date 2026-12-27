@@ -796,6 +796,24 @@ fn what_plays_goes_on_when_a_look_fails(cx: &mut TestAppContext) {
     assert_eq!(app.says("playing", cx), None);
 }
 
+/// The players are asked every second, and one asked just before a button was pressed says how it was then.
+#[gpui_kit::test]
+fn a_look_from_before_a_button_was_pressed_changes_nothing(cx: &mut TestAppContext) {
+    let app = App::open("slow-look", "", cx);
+    app.desk.plays(vec![session(true)]);
+    app.look(cx);
+    let (answer, waits) = smol::channel::bounded(1);
+    app.desk.looks_slowly(waits);
+    app.look(cx);
+    app.click("play", cx);
+    assert!(answer.try_send(()).is_ok());
+    app.settle(cx);
+    assert_eq!(app.says("play", cx).as_deref(), Some("Play"));
+    // The next one says how it is.
+    app.look(cx);
+    assert_eq!(app.says("play", cx).as_deref(), Some("Pause"));
+}
+
 #[gpui_kit::test]
 fn what_plays_shows_with_its_buttons(cx: &mut TestAppContext) {
     let app = App::open("plays", r#"{"service":"DEEZER"}"#, cx);
@@ -981,6 +999,12 @@ fn settings_are_chosen_and_kept(cx: &mut TestAppContext) {
     // Only a release has them.
     assert_eq!(app.says("licenses", cx).is_none(), LICENSES.is_empty());
     let page = app.folder.path().join("licenses.html");
+    // A pipe that no one reads can be in its place.
+    #[cfg(unix)]
+    assert!(
+        std::fs::create_dir_all(app.folder.path()).is_ok()
+            && std::process::Command::new("mkfifo").arg(&page).status().is_ok_and(|made| made.success())
+    );
     app.app.update(cx, |this, cx| this.show_licenses(cx));
     assert!(page.is_file() && cx.opened_path() == Some(page.clone()));
     // With nowhere to write it, there's nothing to open.

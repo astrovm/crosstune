@@ -150,6 +150,8 @@ pub struct Crosstune {
     /// What's shown last, with what it goes back to before it.
     shown: Vec<Finding>,
     playing: Option<Playing>,
+    /// How often a button of the player was pressed: a look from before says how it was then.
+    presses: usize,
     /// Whether the person said no to asking the players, on macOS.
     is_refused: bool,
     /// The words of what plays.
@@ -185,10 +187,14 @@ impl Crosstune {
             let mut failed = 0;
             loop {
                 let computer = computer.clone();
+                let Ok(presses) = this.read_with(cx, |this, _| this.presses) else { return };
                 let sessions = cx.background_spawn(async move { computer.sessions().await }).await;
                 failed = if matches!(sessions, Err(Error::Failed(_))) { failed + 1 } else { 0 };
                 let now = cx.background_executor().now();
                 let shown = this.update_in(cx, |this, window, cx| {
+                    if this.presses != presses {
+                        return;
+                    }
                     let is_refused = sessions == Err(Error::MusicDenied);
                     if is_refused != this.is_refused {
                         this.is_refused = is_refused;
@@ -228,6 +234,7 @@ impl Crosstune {
             slides: None,
             shown: Vec::new(),
             playing: None,
+            presses: 0,
             is_refused: false,
             sheet: None,
             cover: None,
@@ -626,6 +633,7 @@ impl Crosstune {
             Action::Seek(to) => self.playing = Some(playing.moved_to(to, now)),
             Action::Next | Action::Previous => {}
         }
+        self.presses += 1;
         self.follow(cx);
         let computer = self.tools.computer.clone();
         cx.background_spawn(async move {

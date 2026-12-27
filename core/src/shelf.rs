@@ -18,7 +18,11 @@ impl FileShelf {
     }
 
     /// Written beside it first, so stopping midway leaves what was there.
-    fn replace(&self, text: &str) -> io::Result<()> {
+    ///
+    /// # Errors
+    ///
+    /// When there's no room for it, or no right to.
+    pub fn replace(&self, text: &str) -> io::Result<()> {
         fs::create_dir_all(&self.folder)?;
         let new = self.path.with_extension("new");
         // What's there from before may be no file, such as a pipe that no one reads.

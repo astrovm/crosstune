@@ -37,6 +37,9 @@ pub(crate) const MAX_TRACKS: usize = 500;
 const PAGE: usize = 100;
 const SOUNDCLOUD_BATCH: usize = 50;
 
+/// As many of the scripts on SoundCloud's page as are asked for its key: it has about ten.
+const MOST_SCRIPTS: usize = 30;
+
 static SOUNDCLOUD_SCRIPT: LazyLock<Pattern> =
     LazyLock::new(|| pattern(r#"<script crossorigin src="(https://a-v2\.sndcdn\.com/assets/[^"]+\.js)""#));
 static SOUNDCLOUD_ID: LazyLock<Pattern> = LazyLock::new(|| pattern(r#"client_id:"([A-Za-z0-9]{32})""#));
@@ -114,7 +117,7 @@ impl Apis {
     async fn read_soundcloud_id(&self) -> Result<String, Trouble> {
         let page = self.outside.send(Request::get(SOUNDCLOUD_URL).with("User-Agent", BROWSER)).await?.body;
         // The key sits in one of the last scripts the page loads.
-        for (_, script) in SOUNDCLOUD_SCRIPT.all_with_group(&page).into_iter().rev() {
+        for (_, script) in SOUNDCLOUD_SCRIPT.all_with_group(&page).into_iter().rev().take(MOST_SCRIPTS) {
             let code = self.outside.send(Request::get(script)).await?.body;
             if let Some((_, id)) = SOUNDCLOUD_ID.all_with_group(&code).first() {
                 *self.soundcloud_id.lock().unwrap_or_else(PoisonError::into_inner) = Some((*id).to_string());
@@ -360,6 +363,17 @@ mod tests {
         let read = web.run(Apis::new(web.clone(), "US").soundcloud_tracks("https://soundcloud.com/band/sets/set"))?;
         assert_eq!(read.len(), 32);
         Ok(())
+    }
+
+    #[test]
+    fn a_page_of_scripts_without_the_key_ends_the_search_for_it() {
+        let page = r#"<script crossorigin src="https://a-v2.sndcdn.com/assets/1.js"></script>"#.repeat(100);
+        let web = Replay::answering(0, move |_| answer(200, &page, &[]));
+        assert_eq!(
+            web.run(Apis::new(web.clone(), "US").soundcloud_tracks("https://soundcloud.com/band/sets/set")),
+            Err(Trouble::Unreadable)
+        );
+        assert_eq!(web.asked().len(), 1 + MOST_SCRIPTS);
     }
 
     /// The recorded links can't show it: which seconds a request is signed with is no part of its address there.

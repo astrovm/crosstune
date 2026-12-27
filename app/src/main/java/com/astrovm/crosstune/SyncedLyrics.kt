@@ -114,7 +114,7 @@ internal object SyncedLyrics {
             // Those it opens with, one after another, and no more than it takes to tell there are too many.
             var end = 0
             val opens = stamp.matchesIn(raw).takeWhile { it.range.first == end.also { _ -> end = it.range.last + 1 } }
-            val stamps = opens.take(MAX_LINES - lines + 1).toList()
+            val stamps = opens.take(MAX_LINES + 1).toList()
             val last = stamps.lastOrNull() ?: return@flatMap emptySequence()
             val rest = raw.substring(last.range.last + 1).let { if (isMusicMark(wordStamp.replace(it, ""))) "" else it }
             // Enhanced LRC times each word too; a line sung more than once can't say which time they're for.

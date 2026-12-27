@@ -901,6 +901,14 @@ class MatcherCasesTest {
         assertEquals(null, find(case.copy(videos = listOf(video("Fake Band - Other Song (여행을 떠나요) Lyrics [Color Coded]", channel = "Fan")))))
     }
 
+    /** A guest's name in another script doesn't make it the link's song in that script. */
+    @Test
+    fun anotherSongWithAGuestInAnotherScriptIsNoTranslation() {
+        val case = Case("guest in another script", null, title = "Hello", lengthMs = 150_000, linkMs = 150_000, songs = listOf(row("Goodbye (feat. 강승원)", length = "2:30")))
+        assertEquals(null, find(case))
+        assertEquals("video0", find(case.copy(videos = listOf(video("Fake Band - Hello (Official Video)", "2:30")))))
+    }
+
     @Test
     fun aBilingualTitleKeepsTheSourceLengthWhenOtherEditionsAreLonger() {
         assertEquals("kakusei", Readings.of(listOf("覚醒"), Script.JAPANESE).single().typed)

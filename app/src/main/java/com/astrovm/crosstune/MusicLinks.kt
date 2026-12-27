@@ -52,11 +52,11 @@ internal object MusicLinks {
     private val frontendSites = Frontend.SOURCES.flatMap { it.sites }.toSet()
 
     /**
-     * Stops at quotes, angle brackets and CJK brackets, which share text often wraps links in. An apostrophe inside a word is
-     * no quote: ".../don't-stop-me-now/1440806041".
+     * Stops at quotes, angle brackets and CJK brackets, which share text often wraps links in. An apostrophe with more of the
+     * address after it is no quote: ".../don't-stop-me-now/1440806041", ".../rock-'n'-roll/1".
      */
     private val urlRegex = phoneRegex(
-        """https?://[^\s"'<>「」『』（）【】]++(?:(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}])[^\s"'<>「」『』（）【】]++)*+""",
+        """https?://[^\s"'<>「」『』（）【】]++(?:(?<=[\p{L}\p{N}-])'(?=[\p{L}\p{N}/-])[^\s"'<>「」『』（）【】]++)*+""",
         RegexOption.IGNORE_CASE
     )
     private val spotifyIdRegex = phoneRegex("""^[A-Za-z0-9]{22}$""")
@@ -221,6 +221,8 @@ internal object MusicLinks {
     fun looksLikeALink(text: String): Boolean {
         if (urlRegex.containsMatchIn(text)) return true
         val words = text.map { if (it.isWhitespace()) ' ' else it }.joinToString("").split(' ').filter(String::isNotEmpty)
+        // "www.memory" is a song, and an address goes on past its host.
+        if (words.any { it.startsWith("www.", ignoreCase = true) && isALink(it) }) return true
         return words.isNotEmpty() && words.all(::isALink)
     }
 

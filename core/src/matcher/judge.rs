@@ -11,7 +11,7 @@ use super::same::{
     link_length, within,
 };
 use crate::Song;
-use crate::names::{artists, artists_of, bare_title, same, same_version, stores_writing};
+use crate::names::{artists, artists_of, bare_title, same, same_version, stores_writing, without_featuring};
 use crate::notes::word_list;
 use crate::takes::{Take, album_versions, in_tags_by};
 use crate::text::{is_blank, is_letter, length};
@@ -288,13 +288,13 @@ impl Judge<'_> {
     }
 
     /// A row in another script, or in a Latin spelling of a known title, by the song's artist and within three seconds of a
-    /// known recording: "残酷な天使のテーゼ - Zankoku na Tenshi no Thesis" for "A Cruel Angel's Thesis". One that's another
-    /// take still shows a length that conflicts.
+    /// known recording: "残酷な天使のテーゼ - Zankoku na Tenshi no Thesis" for "A Cruel Angel's Thesis". A guest says
+    /// nothing of how it's written: "Other (feat. 강승원)" is named in Latin. One that's another take still shows a length that conflicts.
     pub(super) fn is_a_song_in_another_script(&self, row: &Row) -> bool {
         let Some(length) = row.length.filter(|_| row.id.is_some()) else { return false };
         self.names.lengths.iter().any(|known| length.abs_diff(*known) <= SAME_RECORDING_MS)
             && row.name.chars().any(|letter| is_letter(letter) && ('\u{80}'..='\u{ffff}').contains(&letter))
-            && (is_in_another_script(&row.name) || self.is_another_latin_spelling(&row.name))
+            && (is_in_another_script(&without_featuring(&row.name)) || self.is_another_latin_spelling(&row.name))
             && self.is_by_the_artist(row)
     }
 
@@ -389,6 +389,9 @@ mod tests {
             assert!(is_it("髪"));
             assert!(!is_it("𠮷") && !is_it("Other") && !is_it("…"));
             assert!(!judge.is_a_song_in_another_script(&row("髪", "Band", Some(210_000))));
+            // Nor is one with only its guest written so.
+            assert!(!is_it("Other (feat. 강승원)"));
+            assert!(is_it("髪 (feat. 강승원)") && is_it("Kami (髪)"));
         });
     }
 }

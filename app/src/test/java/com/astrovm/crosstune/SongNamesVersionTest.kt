@@ -14,6 +14,16 @@ class SongNamesVersionTest {
     val timeout: Timeout = Timeout.seconds(10)
 
     @Test
+    fun aNameThatIsOnlyAVersionNamesNoSong() {
+        for (name in listOf("Live", "En Vivo", "ao vivo", "Acoustic Version", "ライブ", "커버")) {
+            assertTrue(name, SongNames.isOnlyAVersion(name))
+        }
+        for (name in listOf("", "凧", "En", "Version", "Live Forever", "Piano Man", "ライブハウス", "Mystery Girl")) {
+            assertFalse(name, SongNames.isOnlyAVersion(name))
+        }
+    }
+
+    @Test
     fun aWrittenGuestStopsBeforeASpacedDash() {
         for (tag in listOf(" - Live", " - Remix", "  – Ｌｉｖｅ", "　－　Ｒｅｍｉｘ", " — Live (2019 Remaster)")) {
             for (guest in listOf("feat. A", "ｆｔ． A-B", "𝐟𝐞𝐚𝐭. 𝐀")) {
@@ -188,6 +198,10 @@ class SongNamesVersionTest {
         assertTrue(SongNames.sameVersion(remix, "Twilight Bay City (2022 Remix)"))
         assertTrue(SongNames.sameVersion(remix, "Twilight Bay City", "NEVER ENDING SUMMER REMIX"))
         assertTrue(SongNames.sameVersion(remix, "Twilight Bay City - Remix"))
+        // "Ver." is short for "Version".
+        assertTrue(SongNames.sameVersion("Cupid - Twin Ver.", "Cupid (Twin Version)"))
+        assertTrue(SongNames.sameVersion("Cupid (Twin Version)", "Cupid", "Twin Ver."))
+        assertFalse(SongNames.sameVersion("Cupid - Twin Ver.", "Cupid (Twin)"))
         // A remaster isn't another version, either way round.
         assertTrue(SongNames.sameVersion("Asphalt Lady (2018 Remix) (2024 Remaster)", "Asphalt Lady", "Never Ending Summer Remix 2018"))
         // The original, or another song, isn't it.

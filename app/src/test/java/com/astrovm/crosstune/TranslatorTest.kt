@@ -113,6 +113,9 @@ class TranslatorTest {
         assertEquals(asked + 1, googleAsked().size)
         // Those kept are counted too.
         assertNull(translate(List(257) { if (it < 256) "Night $it" else "Sky" }))
+        val before = googleAsked().size
+        assertEquals(listOf(row), translate(listOf("Sky")))
+        assertEquals(before + 1, googleAsked().size)
         assertTrue("${cacheFile.length()}", cacheFile.length() < 9 * 1024 * 1024)
     }
 
