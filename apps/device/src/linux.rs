@@ -553,7 +553,7 @@ mod tests {
             let press = |action| block_on(players.control(&before, action));
             assert_eq!(
                 press(Action::Seek(60_000)),
-                Err(Error::Failed("VLC is at another song".into()))
+                Err(Error::Failed("the player is at another song".into()))
             );
             // The next song is the next one of any.
             assert_eq!(press(Action::Next), Ok(()));

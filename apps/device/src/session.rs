@@ -84,9 +84,8 @@ impl Session {
         if self.is_still(before) {
             Ok(())
         } else {
-            // Its app's name alone, as an id can be the path to it, in someone's own folder.
-            let app = &before.app;
-            Err(Error::Failed(format!("{app} is at another song")))
+            // With no name for it, as this can end in a log: an id can be a path in someone's own folder, and an app's name "Ann's phone".
+            Err(Error::Failed("the player is at another song".into()))
         }
     }
 }
@@ -215,7 +214,7 @@ mod tests {
             assert!(!now.is_still(&song) && !song.is_still(now), "{now:?}");
             assert_eq!(
                 now.or_moved_on(&song),
-                Err(Error::Failed("VLC is at another song".into()))
+                Err(Error::Failed("the player is at another song".into()))
             );
         }
     }

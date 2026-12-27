@@ -621,7 +621,7 @@ mod tests {
             assert_eq!(seek(session), Ok(()));
             assert_eq!(turn.told(), ["set pPos to 60.5"]);
         }
-        let another = |app: &str| Err(Error::Failed(format!("{app} is at another song")));
+        let another = Err(Error::Failed("the player is at another song".into()));
         let before = [
             Session {
                 title: "Song before".into(),
@@ -634,11 +634,11 @@ mod tests {
             },
         ];
         for before in &before {
-            assert_eq!(seek(before), another(&before.app));
+            assert_eq!(seek(before), another);
         }
         drop(turn);
         let turn = player(&[("get pPlS", Value::State(b"kPSS"))]);
-        assert_eq!(seek(&sessions[0]), another(&sessions[0].app));
+        assert_eq!(seek(&sessions[0]), another);
         assert_eq!(turn.told(), Vec::<String>::new());
     }
 

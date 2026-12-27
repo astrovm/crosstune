@@ -176,14 +176,20 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
         // Another browser at a song of the same name is no double when the one it speaks for is there.
         let is_spoken_for = |own: &Playback| own.pid.is_some() && own.pid == extension.speaks_for;
         let is_there = playing.iter().any(is_spoken_for);
-        let Some(own) = playing.iter().position(|own| {
+        let is_double = |own: &&mut Playback| {
             is_spoken_for(own) == is_there && same_playback(&extension, own, is_there)
-        }) else {
+        };
+        // Of two browsers at the song, the one that plays or not as it does.
+        let plays = extension.session.playing;
+        let doubles = playing.iter_mut().filter(is_double);
+        let Some(own) = doubles.min_by_key(|own| own.session.playing != plays) else {
             playing.push(extension);
             continue;
         };
-        if extension.session.url.is_some() || playing[own].session.url.is_none() {
-            playing[own] = extension;
+        // Told by the song alone, it may be of another browser: one that plays isn't lost to one that doesn't.
+        let hides_what_plays = !is_there && own.session.playing && !plays;
+        if !hides_what_plays && (extension.session.url.is_some() || own.session.url.is_none()) {
+            *own = extension;
         }
     }
     playing
@@ -1055,9 +1061,12 @@ pub mod tests {
             assert_eq!(left(own("Playing"), plasma(240, "Paused")), both);
             assert_eq!(left(own("Paused"), plasma(240, "Playing")), both);
             assert_eq!(left(own("Playing"), plasma(183, "Paused")), both);
-            // One of the two says a moment later that it's paused, or how long the page's next song is.
-            assert_eq!(left(own("Playing"), plasma(182, "Paused")), both[1..]);
-            assert_eq!(left(own("Playing"), plasma(178, "Paused")), both[1..]);
+            // One of the two says a moment later that it's paused, or how long the page's next song is. Told by its song, it may be
+            // another browser that's paused.
+            let one = if pid == 7 { &both[1..] } else { &both[..1] };
+            assert_eq!(left(own("Playing"), plasma(182, "Paused")), one);
+            assert_eq!(left(own("Playing"), plasma(178, "Paused")), one);
+            assert_eq!(left(own("Paused"), plasma(182, "Playing")), both[1..]);
             assert_eq!(left(own("Playing"), plasma(240, "Playing")), both[1..]);
         }
     }
@@ -1134,6 +1143,60 @@ pub mod tests {
                 [firefox, "google-chrome.instance8", plasma]
             );
         }
+    }
+
+    #[test]
+    fn a_paused_browser_doesnt_hide_the_one_that_plays() {
+        // In a sandbox, neither has the process Plasma speaks for.
+        let at = |status: &'static str, pid, speaks_for: Option<i32>| {
+            let link = PAGE.filter(|_| speaks_for.is_some());
+            let said = browser("Song", "Artist", link, Some(pid), speaks_for);
+            let player = with(said.player, [("PlaybackStatus", status.into())]);
+            Some(Answer { player, ..said })
+        };
+        let (firefox, chromium, plasma) = (
+            "firefox.instance_1",
+            "chromium.instance2",
+            "plasma-browser-integration",
+        );
+        let (plays, paused) = ("Playing", "Paused");
+        let ids = |answers| {
+            let sessions = look(&mut Memory::default(), answers, 0).into_iter();
+            let names = sessions.map(|session| session.id[PREFIX.len()..].to_string());
+            names.collect::<Vec<_>>()
+        };
+        for _ in 0..20 {
+            for (first, second, left) in [
+                (plays, paused, [firefox, plasma]),
+                (paused, plays, [chromium, plasma]),
+            ] {
+                let own = [
+                    (firefox, at(first, 7, None)),
+                    (chromium, at(second, 8, None)),
+                ];
+                let mut answers = Vec::from(own);
+                answers.push((plasma, at(paused, 9, Some(42))));
+                assert_eq!(ids(answers), left);
+            }
+        }
+        // With only the one that plays, nothing says it's the paused one's.
+        let alone = |own, theirs| {
+            ids(vec![
+                (firefox, at(own, 7, None)),
+                (plasma, at(theirs, 9, Some(42))),
+            ])
+        };
+        assert_eq!(alone(plays, paused), [firefox]);
+        assert_eq!(alone(paused, plays), [plasma]);
+        assert_eq!(alone(plays, plays), [plasma]);
+        // The browser it speaks for may say it a moment later.
+        let own = |own| {
+            ids(vec![
+                (firefox, at(own, 7, None)),
+                (plasma, at(paused, 9, Some(7))),
+            ])
+        };
+        assert_eq!(own(plays), [plasma]);
     }
 
     #[test]

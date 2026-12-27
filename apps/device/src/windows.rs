@@ -397,8 +397,10 @@ mod tests {
             ..listed(&players, "Crosstune's own")
         };
         let moved = async_io::block_on(players.control(&before, Action::Seek(60_000)));
-        let why = format!("{} is at another song", first.app);
-        assert_eq!(moved, Err(Error::Failed(why)));
+        assert_eq!(
+            moved,
+            Err(Error::Failed("the player is at another song".into()))
+        );
         assert!(pressed.recv_timeout(Duration::from_secs(1)).is_err());
 
         let nobody = Session {
