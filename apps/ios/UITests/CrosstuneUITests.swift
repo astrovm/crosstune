@@ -251,6 +251,14 @@ final class CrosstuneUITests: XCTestCase {
     see("title", says: "Song")
   }
 
+  func testWhatCantBeFoundIsLeft() throws {
+    try start(plays: true)
+    find("https://example.com/page")
+    see("dismiss", says: "Dismiss")
+    tap("dismiss")
+    see("line-0")
+  }
+
   // MARK: What plays
 
   func testTheWordsFollowWhatPlays() throws {

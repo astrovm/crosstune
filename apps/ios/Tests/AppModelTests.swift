@@ -279,6 +279,17 @@ final class AppModelTests: XCTestCase {
     await world.find(world.app.typed)
     world.app.typed = ""
     XCTAssertEqual(world.app.finding, .nothing)
+    // Nor is anything left of a listen that named no song.
+    world.microphone.hears = [.lost]
+    world.app.listen()
+    await until("it's over") { world.app.finding == .problem(.errorRecognitionUnavailable, .listen) }
+    world.app.dismiss()
+    XCTAssertEqual(world.app.finding, .nothing)
+    await world.find("https://example.com/page")
+    world.app.typed = "https://example.com/page"
+    world.app.dismiss()
+    XCTAssertEqual(world.app.typed, "")
+    XCTAssertEqual(world.app.finding, .nothing)
     // What's found otherwise isn't what was typed.
     world.app.typed = "song"
     world.app.listen()
@@ -501,17 +512,19 @@ final class AppModelTests: XCTestCase {
       await settle()
       XCTAssertEqual(words.lines.first?.text, "The long one")
     }
-    // One that has its own keeps it.
+    // One that came with its own lasts as long as the recording that's heard, too.
     var known = songNamed(title: "Tune", artist: "Singer")
     known.lengthMs = 200_000
     world.player.track = nil
     world.app.player.look()
     world.app.show(known)
-    world.app.showWords(of: try XCTUnwrap(world.card))
+    let card = try XCTUnwrap(world.card)
+    world.app.showWords(of: card)
     world.player.track = tune(202)
     world.app.player.look()
     XCTAssertNotNil(world.words?.following)
-    XCTAssertEqual(world.words?.song.lengthMs, 200_000)
+    XCTAssertEqual(world.words?.song.lengthMs, 202_000)
+    XCTAssertEqual(card.item.song.lengthMs, 200_000)
   }
 
   func testALineOfOneRecordingMovesNoOther() async throws {

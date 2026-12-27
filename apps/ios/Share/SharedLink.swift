@@ -36,8 +36,18 @@ enum SharedLink {
     let link = #/https?://(?:[\p{L}\p{N}]'(?=[\p{L}\p{N}])|[^\s"'<>「」『』（）【】])+/#.ignoresCase().matchingSemantics(.unicodeScalar)
     let onTheWeb = line.matches(of: link).map { String($0.output) }
     guard onTheWeb.isEmpty else { return onTheWeb }
-    // "spotify:track:…", or one without its "https://", is one only when it's all of its line.
-    return line.contains { ":/".contains($0) } && !line.contains(where: \.isWhitespace) ? [line] : []
+    return isALinkAlone(line) ? [line] : []
+  }
+
+  /// Whether a line is only "spotify:track:…", or an address without its "https://". "18:30" is none, nor is "and/or".
+  private static func isALinkAlone(_ line: String) -> Bool {
+    guard !line.contains(where: \.isWhitespace) else { return false }
+    if line.prefix(8).lowercased() == "spotify:" { return true }
+    guard let host = line.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first, host.count < line.count,
+      let dot = host.lastIndex(of: ".")
+    else { return false }
+    let domain = host[dot...].dropFirst()
+    return domain.count >= 2 && domain.allSatisfy(\.isLetter)
   }
 
   /// A text of the first of the parts that fit, each once, whole and on lines of its own: part of a link would lead elsewhere.

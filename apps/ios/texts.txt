@@ -1,6 +1,7 @@
 ask_follow_gets
 choose_app_button
 copy_link_button
+dismiss_button
 error_invalid_url
 error_metadata_unavailable
 error_microphone

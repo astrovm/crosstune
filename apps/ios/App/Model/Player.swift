@@ -44,6 +44,7 @@ final class Player: ObservableObject {
     let now = tools.music.session.flatMap { Playing($0, after: playing, nowMs: tools.clock.nowMs) }
     if now?.song != playing?.song { change(to: now) }
     if playing != now { playing = now }
+    words?.lasts(now?.session.lengthMs)
     words?.follow(following)
     moved()
   }

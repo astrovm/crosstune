@@ -37,6 +37,29 @@ final class PlayerTests: XCTestCase {
     XCTAssertNil(player.playing)
   }
 
+  /// The player can say a little more of its length later on, and another copy is then the one that follows it.
+  func testTheWordsAreAsLongAsThePlayerSaysByNow() async throws {
+    let copy = { (length: Int, says: String) in
+      #"{"trackName":"Tune","artistName":"Singer","duration":\#(length),"syncedLyrics":"[00:10.00] \#(says)\n[00:20.00] More"}"#
+    }
+    let copies = "[\(copy(197, "Shorter")),\(copy(204, "Longer"))]"
+    let world = World(track: nil, answers: [("lrclib.net/api/search?track_name=Tune", copies)] + PretendWeb.answers)
+    let tune = { (duration: TimeInterval) in Track(title: "Tune", artist: "Singer", album: "Record", duration: duration) }
+    world.player.track = tune(200)
+    world.app.player.look()
+    let words = try XCTUnwrap(world.app.player.words)
+    await until("the shorter") { words.lines.first?.text == "Shorter" && words.isFollowing }
+    world.player.track = tune(202.5)
+    world.app.player.look()
+    XCTAssertTrue(world.app.player.words === words)
+    XCTAssertEqual(words.song.lengthMs, 202_500)
+    await until("the longer") { words.lines.first?.text == "Longer" && words.isFollowing }
+    // No longer saying, it's the same song.
+    world.player.track = tune(0)
+    world.app.player.look()
+    XCTAssertEqual(words.lines.first?.text, "Longer")
+  }
+
   func testATrackWithNoArtistHasItsButtonsAndNothingLookedFor() async {
     let world = World(track: Track(title: "Track 01", artist: "", album: "", duration: 200))
     let player = world.app.player

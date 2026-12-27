@@ -79,6 +79,7 @@ struct Home: View {
             .buttonStyle(MainButton())
             .accessibilityIdentifier("retry")
         }
+        Button(Phrase.dismissButton.text, action: app.dismiss).buttonStyle(OtherButton()).accessibilityIdentifier("dismiss")
       }
     case .nothing: WhatPlays(app: app, player: app.player)
     }

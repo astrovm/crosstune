@@ -134,6 +134,12 @@ final class AppModel: ObservableObject {
     tools.hands.openSettings()
   }
 
+  /// Goes back to the words of what plays, with nothing left in the field.
+  func dismiss() {
+    typed = ""
+    showNothing()
+  }
+
   /// Leaves only the words of what plays.
   func showNothing() {
     looking?.cancel()
@@ -195,8 +201,8 @@ final class AppModel: ObservableObject {
 
   private func followShown() {
     guard case .words(let words) = pages.last, case .card(let card) = pages.dropLast().last else { return }
-    // One that came without its length is as long as the player says.
-    if card.item.song.lengthMs == nil, isPlaying(card) { words.lasts(player.playing?.session.lengthMs) }
+    // It's as long as the player says, which has the recording that's heard.
+    if isPlaying(card) { words.lasts(player.playing?.session.lengthMs) }
     words.follow(following(card))
   }
 

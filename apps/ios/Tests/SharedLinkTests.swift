@@ -39,10 +39,16 @@ final class SharedLinkTests: XCTestCase {
   }
 
   func testTellsWhetherATextHasALink() {
-    for text in ["https://a", "News\r\nsee (HTTP://b)", "spotify:track:4uLU6hMCjMI75M1A2tKUQC", "Song\n deezer.com/track/1 "] {
+    for text in [
+      "https://a", "News\r\nsee (HTTP://b)", "spotify:track:4uLU6hMCjMI75M1A2tKUQC", "Spotify:track:1", "Song\n deezer.com/track/1 ",
+      "band.bandcamp.com/track/song", "t.me/",
+    ] {
       XCTAssertTrue(SharedLink.hasLink(text), text)
     }
-    for text in ["", "Meet me at 8", "Song by Band\nand/or another"] { XCTAssertFalse(SharedLink.hasLink(text), text) }
+    for text in [
+      "", "Meet me at 8", "Song by Band\nand/or another", "Dinner tomorrow\n18:30\nAt my place", "note:this", "w/o", "1.5/2", "e.g/x", "/a.bc",
+      "deezer.com", "see deezer.com/track/1", "spotify", "a.b2/c", ".",
+    ] { XCTAssertFalse(SharedLink.hasLink(text), text) }
   }
 
   func testReadsNoMoreThanABook() {
