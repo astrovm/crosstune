@@ -295,6 +295,24 @@ test("a length that comes late picks the copy that says it's as long", async (t)
   assert.equal(known.asked.length, asked);
 });
 
+test("a player that doesn't say how long its song is isn't left the words of another's", async (t) => {
+  const measured = "[00:12.00]Uno\n[00:17.00]Dos\n[00:22.00]Tres";
+  const known = web(t, { [LRCLIB]: onLrclib({ syncedLyrics: WORDS }, { duration: 200, syncedLyrics: measured }) });
+  const panel = await open(t, known);
+  panel.play({});
+  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+  panel.play({ lengthMs: 200_000 }, { tabId: 2, at: 2 });
+  await panel.shows(() => assert.deepEqual(panel.lines(), ["Uno", "Dos", "Tres"]));
+  panel.play({}, { at: 3 });
+  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+  // Its own player stops saying it as it closes, which changes nothing.
+  panel.play({ lengthMs: 200_000 }, { tabId: 2, at: 4 });
+  await panel.shows(() => assert.deepEqual(panel.lines(), ["Uno", "Dos", "Tres"]));
+  panel.play({}, { tabId: 2, at: 5 });
+  await settled();
+  assert.deepEqual(panel.lines(), ["Uno", "Dos", "Tres"]);
+});
+
 for (const isWaiting of [true, false]) {
   test(`a length that comes ${isWaiting ? "before" : "after"} untimed words picks its recording's`, async (t) => {
     const answer = onLrclib({ duration: 400, plainLyrics: "Wrong\nOther" }, { duration: 200, plainLyrics: LINES.join("\n") });

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { CORE_URL, web } from "./support.ts";
 
 type Navigation = { frameId: number; tabId: number; url: string; timeStamp: number };
+type Arrival = Navigation & { transitionQualifiers: string[] };
 
 const VIDEO = "https://music.youtube.com/watch?v=dQw4w9WgXcQ";
 const THERE = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
@@ -23,7 +24,10 @@ test("a link goes where the settings say, once, and never against whoever browse
   const settings: Record<string, unknown> = { service: "youtube" };
   const tabs: Record<number, string> = {};
   const sent: string[] = [];
+  /** What's told of the navigations to a music page, and of any. */
   const told: ((navigation: Navigation) => void)[] = [];
+  const toldOfAny: typeof told = [];
+  let arrives = (_page: Arrival) => {};
   const event = { addListener() {} };
   let close = (_id: number) => {};
   let isBroken = true;
@@ -32,13 +36,12 @@ test("a link goes where the settings say, once, and never against whoever browse
       runtime: { getURL: () => CORE_URL, getManifest: () => ({ version: "0.0.0" }), onInstalled: event, onMessage: event },
       storage: { local: { get: async (defaults: object) => ({ ...defaults, ...settings }) }, session: { get: async () => { if (isBroken) throw new Error("No storage"); return {}; }, set: async () => {}, remove: async () => {} } },
       permissions: { onRemoved: event },
-      webNavigation: { onBeforeNavigate: { addListener: (listener: (typeof told)[0]) => void told.push(listener) }, onCommitted: event },
+      webNavigation: {
+        onBeforeNavigate: { addListener: (listener: (typeof told)[0], only?: object) => void (only === undefined ? toldOfAny : told).push(listener) },
+        onCommitted: { addListener: (listener: typeof arrives) => { arrives = listener; } },
+      },
       tabs: {
         onRemoved: { addListener: (listener: typeof close) => { close = listener; } },
-        get: async (id: number) => {
-          if (!(id in tabs)) throw new Error("No tab");
-          return { url: tabs[id] };
-        },
         update: async (id: number, { url }: { url: string }) => { sent.push(url); tabs[id] = url; },
       },
       sidePanel: { setPanelBehavior() {} },
@@ -48,7 +51,9 @@ test("a link goes where the settings say, once, and never against whoever browse
   let time = 0;
   const opens = (url: string, { tabId = 1, frameId = 0, after = 5_000 } = {}) => {
     if (frameId === 0) tabs[tabId] = url;
-    told[0]?.({ frameId, tabId, url, timeStamp: (time += after) });
+    const navigation = { frameId, tabId, url, timeStamp: (time += after) };
+    for (const listener of toldOfAny) listener(navigation);
+    if (new URL(url).hostname !== "example.com") told[0]?.(navigation);
   };
   const goes = async (...urls: string[]) => {
     await new Promise<void>((resolve) => setTimeout(resolve, 60));
@@ -93,7 +98,7 @@ test("a link goes where the settings say, once, and never against whoever browse
   settings["service"] = "tidal";
   // The tab goes elsewhere, or is closed, or opens another link, while the first is still looked for.
   opens("https://www.deezer.com/track/2", { tabId: 6 });
-  tabs[6] = "https://example.com/";
+  opens("https://example.com/", { tabId: 6 });
   opens("https://www.deezer.com/track/2", { tabId: 7 });
   delete tabs[7];
   close(7);
@@ -105,8 +110,14 @@ test("a link goes where the settings say, once, and never against whoever browse
   await goes(FOUND);
   opens("https://www.deezer.com/track/2", { tabId: 11 });
   opens(SONG, { tabId: 11 });
-  // Only a tab still at the link goes where it says.
+  // So it does when all that's told is that the page before is back.
+  const elsewhere = { frameId: 0, url: "https://example.com/", timeStamp: 0 };
+  opens("https://www.deezer.com/track/2", { tabId: 13 });
+  arrives({ ...elsewhere, tabId: 13, transitionQualifiers: ["forward_back"] });
+  // Only a tab still at the link goes where it says: a page inside it that goes elsewhere, or a consent it sends to first, is no matter.
   opens("https://www.deezer.com/track/2", { tabId: 12 });
+  opens("https://example.com/", { tabId: 12, frameId: 3 });
+  arrives({ ...elsewhere, tabId: 12, transitionQualifiers: ["server_redirect"] });
   answer(Response.json({ ...track, id: 2 }));
   await goes(FOUND);
   assert.equal(tabs[12], FOUND);

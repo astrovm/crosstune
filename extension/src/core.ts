@@ -6,7 +6,7 @@ import { browserWithKept } from "./browser.ts";
 import { DEFAULTS } from "./settings.ts";
 
 export { beginLook } from "./browser.ts";
-export { Song, fitsLength, isNoneOutdated, serviceOf, services, translatedInto, type Line, type Look, type Outcome, type Playing, type Sheet } from "../core/pkg/core.js";
+export { Song, fitsLength, isNoneOutdated, services, translatedInto, type Line, type Look, type Outcome, type Playing, type Sheet } from "../core/pkg/core.js";
 
 /** Loads the core, for what it knows without asking anyone. */
 export async function load(): Promise<void> {

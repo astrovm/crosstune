@@ -5,8 +5,8 @@
 // original link opens as it would have without the extension.
 
 import { keepTab } from "./browser.ts";
-import { offered, serviceOf, theCore } from "./core.ts";
-import { AMAZON_MATCH, PLAYER_MATCHES, WATCHED_HOSTS } from "./hosts.ts";
+import { offered, theCore } from "./core.ts";
+import { AMAZON_MATCH, PLAYER_MATCHES, WATCHED_HOSTS, isWatched } from "./hosts.ts";
 import { loadSettings } from "./settings.ts";
 import { SONG_MESSAGE, STOP_AMAZON, songsIn, tabKey, type SongMessage } from "./song.ts";
 
@@ -47,10 +47,6 @@ async function onNavigation(details: chrome.webNavigation.WebNavigationBaseCallb
     const core = await theCore();
     const destination = await core.redirect(url, offered(settings.service), DEADLINE_MS);
     if (destination === undefined || latest.get(tabId) !== mine) return;
-    // The tab may have gone elsewhere since; only a music page is ours to replace.
-    const tab = await chrome.tabs.get(tabId);
-    const now = tab.pendingUrl ?? tab.url;
-    if (now !== undefined && serviceOf(now) === undefined) return;
     sentFrom.set(tabId, url);
     await chrome.tabs.update(tabId, { url: destination.url });
   } catch {
@@ -66,6 +62,16 @@ chrome.webNavigation.onBeforeNavigate.addListener((details) => void onNavigation
 
 // Spotify's short links live on a subdomain of their own for each sender.
 chrome.webNavigation.onBeforeNavigate.addListener((details) => void onNavigation(details), { url: [{ hostSuffix: ".spotify.link" }] });
+
+/**
+ * Only a music page is ours to replace, so a tab that goes elsewhere keeps where it went. Asked later, the browser wouldn't say
+ * where that is: it hides the address of a page the extension has no access to.
+ */
+function letGo({ frameId, tabId, url }: { frameId: number; tabId: number; url: string }): void {
+  if (frameId === 0 && !isWatched(url)) latest.delete(tabId);
+}
+
+chrome.webNavigation.onBeforeNavigate.addListener(letGo);
 
 /**
  * What each tab said last, until it's kept. Checking for access and making room can outlive a page, a track or the grant itself,
@@ -126,6 +132,8 @@ async function keepSong(tabId: number, song: object, isAmazon: boolean): Promise
 // A tab that goes to a new page has stopped playing what it was; if it's a music page, it says so again.
 chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId === 0) forgetTab(details.tabId);
+  // A page a browser kept in memory may only be told of once it's back.
+  if (details.transitionQualifiers.includes("forward_back")) letGo(details);
 });
 
 // A static match would require Amazon access on upgrade. The browser checks the optional

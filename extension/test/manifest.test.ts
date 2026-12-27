@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LYRICS_HOSTS, PLAYER_HOSTS, WATCHED_HOSTS } from "../src/hosts.ts";
+import { LYRICS_HOSTS, PLAYER_HOSTS, WATCHED_HOSTS, isWatched } from "../src/hosts.ts";
 import { manifestFor } from "../src/manifest.ts";
 
 const chrome = manifestFor("chrome", "1.2.3");
@@ -37,6 +37,11 @@ test("the lyrics add only the two sites that won't answer otherwise", () => {
   const hosts = chrome["host_permissions"] as string[];
   for (const host of LYRICS_HOSTS) assert.ok(hosts.includes(`https://${host}/*`));
   assert.ok(!hosts.some((host) => host.includes("lrclib") || host.includes("sscdn")));
+});
+
+test("a link is watched by its host alone", () => {
+  for (const host of [...WATCHED_HOSTS, "abc.spotify.link"]) assert.ok(isWatched(`https://${host}/a`), host);
+  for (const url of ["https://example.com/open.spotify.com", "https://spotify.com/a", "https://notspotify.link/a", "about:blank"]) assert.ok(!isWatched(url), url);
 });
 
 test("Amazon Music plays songs but its links are not redirected", () => {

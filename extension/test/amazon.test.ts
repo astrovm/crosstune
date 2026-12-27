@@ -11,7 +11,7 @@ test("install and update register a single player scoped to Amazon Music", async
   type Report = { type: string; song?: { title: string; artist: string; playing: boolean } | null };
   type Sender = { id: string; tab: { id: number }; url?: string };
   let receive = (_report: Report, _sender: Sender) => {};
-  let navigate = (_detail: { frameId: number; tabId: number }) => {};
+  let navigate = (_detail: { frameId: number; tabId: number; transitionQualifiers: string[] }) => {};
   let removeTab = (_id: number) => {};
   let revoked = async (_access: chrome.permissions.Permissions) => {};
   const stored: Record<string, { title: string }> = {};
@@ -160,7 +160,7 @@ test("install and update register a single player scoped to Amazon Music", async
     const kept = { "tab:3": "North Pier" };
     assert.deepEqual(await waits(amazonTab, () => {}), kept);
     assert.deepEqual(await waits(amazonTab, () => revoked({ origins: [amazon] })), {});
-    assert.deepEqual(await waits(amazonTab, () => navigate({ frameId: 0, tabId: 3 })), {});
+    assert.deepEqual(await waits(amazonTab, () => navigate({ frameId: 0, tabId: 3, transitionQualifiers: [] })), {});
     assert.deepEqual(await waits(otherTab, () => removeTab(4)), {});
     // Another site's song has nothing to do with Amazon's access.
     assert.deepEqual(await waits(otherTab, () => revoked({ origins: [amazon] })), { "tab:4": "North Pier" });
@@ -175,11 +175,11 @@ test("install and update register a single player scoped to Amazon Music", async
     await settle();
     assert.deepEqual(stored, {});
     receive(report, amazonTab);
-    navigate({ frameId: 0, tabId: 3 });
+    navigate({ frameId: 0, tabId: 3, transitionQualifiers: [] });
     await settle();
     assert.deepEqual(stored, {});
     receive(report, amazonTab);
-    navigate({ frameId: 1, tabId: 3 });
+    navigate({ frameId: 1, tabId: 3, transitionQualifiers: [] });
     await settle();
     assert.equal(stored["tab:3"]?.title, "North Pier");
     removeTab(3);

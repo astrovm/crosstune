@@ -364,20 +364,23 @@ async function readSong(): Promise<void> {
   const next = currentSong((await host.songs()).filter((playing) => Song.of(playing) !== undefined));
   const previous = song;
   song = next;
-  if (next === null || previous === null || !isSameSong(previous, next)) {
+  const isSame = next !== null && previous !== null && isSameSong(previous, next);
+  const isSamePlayer = previous?.tabId === next?.tabId;
+  // The words may be of the recording another player had, and one that doesn't say how long its own is can have any.
+  const isAnyRecording = !isSamePlayer && next?.lengthMs === undefined && lengthMs !== undefined;
+  if (!isSame || isAnyRecording) {
     looking?.end();
     looking = undefined;
     found = undefined;
     lengthMs = next?.lengthMs;
     fit();
     if (next === null) draw();
-    else void look(next, true);
+    else void look(next, !isSame);
     return;
   }
-  const isSamePlayer = previous.tabId === next.tabId;
   if (!isSamePlayer) stopFollowing();
   // A player that's closing no longer says how long the song is.
-  hear(next.lengthMs ?? (isSamePlayer ? lengthMs : undefined));
+  hear(next.lengthMs ?? lengthMs);
   draw();
 }
 
