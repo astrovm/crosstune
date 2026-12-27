@@ -14,7 +14,7 @@ enum SharedLink {
   static func inText(_ text: String) -> [String] {
     if text.utf8.count < most { return [text] }
     guard text.utf8.count <= mostRead else { return [] }
-    let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    let lines = self.lines(of: text)
     let links = lines.flatMap(links(in:))
     // A phone that names what it hears shares the song on a line, and a search for it on the next, at the end of the text: neither
     // says the song to the core alone.
@@ -24,9 +24,17 @@ enum SharedLink {
     return links.dropLast() + ["\(song)\n\(last)"]
   }
 
+  /// Whether `text` has an address in it, music's or not.
+  static func hasLink(_ text: String) -> Bool { lines(of: text).contains { !links(in: $0).isEmpty } }
+
+  private static func lines(of text: String) -> [String] {
+    text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+  }
+
   private static func links(in line: String) -> [String] {
-    // Up to what the core ends one at, so what follows it doesn't make it too long to hand over.
-    let onTheWeb = line.matches(of: #/https?://[^\s"<>「」『』（）【】]+/#.ignoresCase()).map { String($0.output) }
+    // Up to what the core ends one at, so what follows it doesn't make it too long to hand over. An apostrophe inside a word is no quote.
+    let link = #/https?://(?:[\p{L}\p{N}]'(?=[\p{L}\p{N}])|[^\s"'<>「」『』（）【】])+/#.ignoresCase().matchingSemantics(.unicodeScalar)
+    let onTheWeb = line.matches(of: link).map { String($0.output) }
     guard onTheWeb.isEmpty else { return onTheWeb }
     // "spotify:track:…", or one without its "https://", is one only when it's all of its line.
     return line.contains { ":/".contains($0) } && !line.contains(where: \.isWhitespace) ? [line] : []

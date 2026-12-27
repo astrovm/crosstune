@@ -81,11 +81,11 @@ final class Player: ObservableObject {
     tools.music.press(action)
   }
 
-  /// Plays a song from another place in it, unless something else plays by now. The Music app can say its album or its length a
-  /// little later.
+  /// Plays a song from another place in it, unless something else plays by now, or it has no places to go to. The Music app can say
+  /// its album or its length a little later.
   func seek(toMs position: UInt64, in song: Song) {
     look()
-    if let playing, playing.plays(song) { press(.seek(toMs: position)) }
+    if let playing, playing.canSeek, playing.plays(song) { press(.seek(toMs: position)) }
   }
 
   /// Where in the song it is now.

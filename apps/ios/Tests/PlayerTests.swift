@@ -176,5 +176,10 @@ final class PlayerTests: XCTestCase {
     world.player.track = Track(title: "Tune", artist: "Singer", album: "Best of", duration: 200.4)
     player.seek(toMs: 60_000, in: song)
     XCTAssertEqual(world.player.pressed, ["seek 90.0", "seek 60.0"])
+    // Held while the player stopped saying how long it is, the slider has nowhere to go.
+    world.player.track = Track(title: "Tune", artist: "Singer", album: "Best of", duration: 0)
+    player.seek(toMs: 30_000, in: song)
+    XCTAssertEqual(player.playing?.song.title, "Tune")
+    XCTAssertEqual(world.player.pressed, ["seek 90.0", "seek 60.0"])
   }
 }

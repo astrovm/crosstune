@@ -29,6 +29,20 @@ final class SharedLinkTests: XCTestCase {
         XCTAssertEqual(SharedLink.together(SharedLink.inText(shared)), "https://a/1\nhttps://a/2", after)
       }
     }
+    for after in ["'—", "' ", "'"] {
+      XCTAssertEqual(SharedLink.together(SharedLink.inText("'https://a/1\(after)\n'https://a/2/-'\(story)")), "https://a/1\nhttps://a/2/-", after)
+    }
+    // An apostrophe inside a word is the link's own.
+    for word in ["don't-stop", "l'été", "rock'n'roll", "9'5"] {
+      XCTAssertEqual(SharedLink.inText("'https://a/\(word)' \(story)"), ["https://a/\(word)"])
+    }
+  }
+
+  func testTellsWhetherATextHasALink() {
+    for text in ["https://a", "News\r\nsee (HTTP://b)", "spotify:track:4uLU6hMCjMI75M1A2tKUQC", "Song\n deezer.com/track/1 "] {
+      XCTAssertTrue(SharedLink.hasLink(text), text)
+    }
+    for text in ["", "Meet me at 8", "Song by Band\nand/or another"] { XCTAssertFalse(SharedLink.hasLink(text), text) }
   }
 
   func testReadsNoMoreThanABook() {

@@ -70,6 +70,15 @@ final class ShareViewControllerTests: XCTestCase {
     XCTAssertEqual(context.closed, 1)
   }
 
+  /// Copied, they'd be searched as a song's name.
+  func testWordsWithNoLinkAreNotCopied() async throws {
+    let (controller, context, handover) = try await controller(sharing: "Meet me at 8", opens: false)
+    XCTAssertEqual(controller.notice?.kind, .notMusic)
+    XCTAssertEqual(handover.opened.compactMap(OpenLink.link), ["Meet me at 8"])
+    XCTAssertEqual(handover.copied, [])
+    XCTAssertEqual(context.closed, 0)
+  }
+
   func testSaysWhenThereIsNothingToRead() async throws {
     let (controller, context, handover) = try await controller(sharing: " ", opens: true)
     XCTAssertEqual(controller.notice?.kind, .notMusic)
