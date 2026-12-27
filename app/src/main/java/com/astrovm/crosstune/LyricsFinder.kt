@@ -856,12 +856,12 @@ internal class LyricsFinder(
     /**
      * [found] as it would be shown now. A sheet kept when a mark such as "[Instrumental]" was still
      * taken for words, and that mark is all it holds, is an instrumental: looking it up again can't
-     * say more, and a blank sheet would show nothing.
+     * say more, and a blank sheet would show nothing. Nor are only credits words.
      */
     private fun asKept(found: Lyrics.Found, song: MusicMetadata): Lyrics {
         val clean = asJapanWrites(cleaned(found, song))
         val blank = clean.words.isBlank() && clean.lines.all { it.text.isBlank() }
-        return if (blank && found.words.lineSequence().any(::isInstrumentalMark)) Lyrics.Instrumental else clean
+        return if (!blank) clean else if (found.words.lineSequence().any(::isInstrumentalMark)) Lyrics.Instrumental else Lyrics.None
     }
 
     /**

@@ -3424,9 +3424,8 @@ class LyricsFinderTest {
         fake.handler = { throw IOException("offline") }
         val finder = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = cache)
         assertEquals(Lyrics.Instrumental, runBlocking { finder.lyricsOf(song) })
-        // A credit and nothing sung is still none of the mark, so it isn't instrumental.
-        val credit = runBlocking { finder.lyricsOf(creditSong) }
-        assertEquals(true, credit is Lyrics.Found && credit.words.isBlank())
+        // A credit and nothing sung is still none of the mark, so it isn't instrumental, nor words.
+        assertEquals(Lyrics.None, runBlocking { finder.lyricsOf(creditSong) })
         assertEquals(emptyList<String>(), fake.requestedUrls)
     }
 

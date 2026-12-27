@@ -505,11 +505,15 @@ impl Finder {
 }
 
 /// `found` as it would be shown now. A sheet kept when a mark such as "[Instrumental]" was still taken for words, and that mark is all
-/// it holds, is an instrumental: looking it up again can't say more, and a blank sheet would show nothing.
+/// it holds, is an instrumental: looking it up again can't say more, and a blank sheet would show nothing. Nor are only credits words.
 fn as_kept(found: &Found, song: &Song) -> Lyrics {
     let clean = cleaned(found, song, &[]).written_for_japan();
     let is_empty = clean.words.chars().all(is_blank) && clean.lines.iter().all(Line::is_blank);
-    if is_empty && marks_instrumental(&found.words) { Lyrics::Instrumental } else { Lyrics::Found(clean) }
+    match is_empty {
+        true if marks_instrumental(&found.words) => Lyrics::Instrumental,
+        true => Lyrics::None,
+        false => Lyrics::Found(clean),
+    }
 }
 
 fn as_shown(lyrics: Lyrics) -> Lyrics {
