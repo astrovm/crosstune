@@ -31,6 +31,8 @@ const MAX_SECONDS_MS: u64 = 3_600_000;
 /// How many of an artist's recordings with a code are asked for.
 const RECORDINGS: &str = "10";
 const MOST_KEPT: usize = 1_000;
+/// More names than any artist has there.
+const MOST_ALIASES: usize = 1_000;
 /// The kinds of link an artist's own page is kept under on Spotify, Apple Music, iTunes, YouTube and YouTube Music; other
 /// kinds, such as a fan's page, are someone else's.
 const PAGE_KINDS: [&str; 5] = ["free streaming", "streaming", "purchase for download", "youtube", "youtube music"];
@@ -207,7 +209,7 @@ impl MusicBrainz {
             let aliases = artist.objects("aliases").filter(|alias| alias["type"] == "Artist name").map(|alias| alias.text("name"));
             let mut known = HashSet::new();
             let names = std::iter::once(artist.text("name")).chain(aliases).filter(|name| !name.chars().all(is_blank));
-            names.filter(|name| known.insert(name.clone())).collect::<Vec<String>>()
+            names.filter(|name| known.insert(name.clone())).take(MOST_ALIASES).collect::<Vec<String>>()
         };
         let mut named = listed(&found, "artists")?
             .filter(|artist| artist.filled("id").is_some())
@@ -268,8 +270,8 @@ impl MusicBrainz {
         let recordings: BTreeSet<&str> = listed(&found, "recordings")?.filter(is_it).filter_map(|one| one.filled("id")).collect();
         let Some(recording) = recordings.first().filter(|_| recordings.len() == 1) else { return Ok(None) };
         let found = self.get("release", &[("recording", recording), ("inc", "url-rels"), ("limit", "100")]).await?;
-        let is_the_album =
-            |release: &&Value| release["status"] == "Official" && album_name_key(&release.text("title")) == album_name_key(&album);
+        let named = album_name_key(&album);
+        let is_the_album = |release: &&Value| release["status"] == "Official" && album_name_key(&release.text("title")) == named;
         let id = |relation: &Value| {
             link_for(&relation["url"].text("resource"))
                 .filter(|link| link.service == Service::Spotify && link.item == ItemType::Album)
@@ -324,8 +326,8 @@ impl Directory for MusicBrainz {
                 return Some(Vec::new());
             }
             let key = format!("artist-aliases|{name}");
-            if let Some(known) = self.known(&key).and_then(|known| serde_json::from_str(&known).ok()) {
-                return Some(known);
+            if let Some(Value::Array(known)) = self.known(&key).and_then(|known| json::read(&known)) {
+                return Some(known.iter().filter_map(Value::as_str).take(MOST_ALIASES).map(str::to_string).collect());
             }
             let aliases = self.find_aliases(name).await.ok()?;
             self.keep(&key, json!(aliases).to_string());

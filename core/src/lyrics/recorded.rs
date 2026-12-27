@@ -17,23 +17,29 @@ use crate::Song;
 use crate::entities;
 use crate::hangul::romaja;
 use crate::json::Json;
+use crate::kana::romaji;
 use crate::kept::tests::Paper;
 use crate::recorded::{self, cell, escaped, flags, list, readings};
-use crate::replay::{compare, read_song, write_song};
+use crate::replay::{Replay, compare, differing, read_song, write_song};
 use crate::text::{lower, upper};
 use crate::web_access::Waiting;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Whoever knew more in a scene.
 struct Told {
     told: Vec<Value>,
-    /// How the app reads texts in Japanese and in Chinese, with dictionaries the core doesn't have.
-    japanese: Arc<HashMap<String, String>>,
-    chinese: Arc<HashMap<String, String>>,
+    /// How the app reads texts in Japanese and in Chinese, with dictionaries the core doesn't have; none to read them without.
+    dictionaries: Option<Dictionaries>,
     /// The texts the file of those doesn't have.
     unread: Mutex<Vec<String>>,
+}
+
+#[derive(Clone)]
+struct Dictionaries {
+    japanese: Arc<HashMap<String, String>>,
+    chinese: Arc<HashMap<String, String>>,
 }
 
 impl Told {
@@ -53,11 +59,11 @@ impl Guide for Told {
     }
 
     fn japanese(&self, line: &str) -> String {
-        self.reading(&self.japanese, line)
+        self.dictionaries.as_ref().map_or_else(|| romaji(line), |read| self.reading(&read.japanese, line))
     }
 
     fn chinese(&self, line: &str) -> String {
-        self.reading(&self.chinese, line)
+        self.dictionaries.as_ref().map_or_else(|| line.to_string(), |read| self.reading(&read.chinese, line))
     }
 }
 
@@ -117,11 +123,24 @@ fn version(said: &Value) -> u32 {
 
 #[test]
 fn songs_have_the_words_the_app_finds() -> std::io::Result<()> {
-    let (japanese, chinese) = (Arc::new(readings("said")?), Arc::new(readings("pinyin")?));
-    compare("lyrics", |scene, web| {
+    let read = Dictionaries { japanese: Arc::new(readings("said")?), chinese: Arc::new(readings("pinyin")?) };
+    compare("lyrics", find_words(Some(read)))
+}
+
+/// The apps have no dictionaries yet. Of all the songs that changes one, whose words in Japanese are timed well only in Latin letters.
+#[test]
+fn songs_have_the_same_words_without_dictionaries() -> std::io::Result<()> {
+    let songs: BTreeSet<String> = differing("lyrics", find_words(None))?.into_iter().map(|(song, _)| song.to_lowercase()).collect();
+    assert_eq!(songs, ["asphalt lady", "asphalt lady (2018 remix) (2024 remaster)"].map(str::to_string).into());
+    Ok(())
+}
+
+/// What the finder finds in a scene.
+fn find_words(dictionaries: Option<Dictionaries>) -> impl Fn(&Value, &Arc<Replay>) -> Value + Sync {
+    move |scene, web| {
         let given = &scene["given"];
         let told = scene.objects("told").cloned().collect();
-        let told = Arc::new(Told { told, japanese: japanese.clone(), chinese: chinese.clone(), unread: Mutex::default() });
+        let told = Arc::new(Told { told, dictionaries: dictionaries.clone(), unread: Mutex::default() });
         let waits = Waits {
             service_ms: given["timeout_ms"].as_u64().unwrap_or_default(),
             busy_ms: given["busy_pause_ms"].as_u64().unwrap_or_default(),
@@ -152,7 +171,7 @@ fn songs_have_the_words_the_app_finds() -> std::io::Result<()> {
         let found = kept.map_or(found.clone(), |kept| json!({"found": found, "kept": kept}));
         let unread = std::mem::take(&mut *told.unread.lock().unwrap_or_else(PoisonError::into_inner));
         if unread.is_empty() { found } else { json!({"not in readings.tsv.gz": unread}) }
-    })
+    }
 }
 
 fn sheet(lines: &[Line]) -> Vec<String> {

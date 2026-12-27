@@ -416,7 +416,7 @@ impl Search {
             asked.entry(upc.to_string()).or_insert_with(|| (Box::pin(edition(upc.to_string(), title)) as Waiting<'_, _>).shared()).clone()
         };
         for albums in [&deezer.named, &deezer.others] {
-            let releases = self.releases_beside(song, albums.iter().collect(), &deezer.search, apple);
+            let releases = self.releases_beside(song, albums.iter().collect(), &deezer.search, apple, last_call);
             let (mut candidates, codes, preferred) = self.helped(last_call, releases).await?;
             candidates.truncate(CODES);
             if let Some((album, upc)) = &preferred {
@@ -454,13 +454,14 @@ impl Search {
         named: Vec<&'v Value>,
         search: &'v [Value],
         apple: Option<&Link>,
+        last_call: u64,
     ) -> Result<(Vec<&'v Value>, Codes, Option<&'v Value>), Trouble> {
         // Rank only the releases that can be checked. A later row can still open if all three have been removed.
         let (first, rest) = named.split_at(named.len().min(CODES));
         let mut ranking = ranked(first.to_vec(), song);
         let playable = ranking.iter().copied().filter(|album| link_to(album.text("link"), Service::Deezer).is_some()).collect();
         let mut codes = Codes::new();
-        let preferred = self.apple_edition(apple, song, playable, search, &mut codes).await?;
+        let preferred = self.apple_edition(apple, song, playable, search, &mut codes, last_call).await?;
         ranking.extend(rest);
         Ok((ranking, codes, preferred.map(|(album, _)| album)))
     }
@@ -471,11 +472,12 @@ impl Search {
         albums: Vec<&'v Value>,
         search: &'v [Value],
         apple: Option<&Link>,
+        last_call: u64,
     ) -> Result<(Vec<&'v Value>, Codes, Option<(&'v Value, String)>), Trouble> {
         let mut candidates = ranked(albums, song);
         candidates.truncate(CODES);
         let mut codes = Codes::new();
-        let preferred = self.apple_edition(apple, song, candidates.clone(), search, &mut codes).await?;
+        let preferred = self.apple_edition(apple, song, candidates.clone(), search, &mut codes, last_call).await?;
         Ok((candidates, codes, preferred))
     }
 
@@ -488,6 +490,7 @@ impl Search {
         rows: Vec<&'v Value>,
         search: &'v [Value],
         codes: &mut Codes,
+        last_call: u64,
     ) -> Result<Option<(&'v Value, String)>, Trouble> {
         let Some((apple, explicit)) = apple.zip(song.explicit) else { return Ok(None) };
         let tied = tied_releases(song, explicit, &rows, search);
@@ -502,7 +505,9 @@ impl Search {
         if barcodes.len() < 2 {
             return Ok(None);
         }
-        let answers: Vec<Vec<Value>> = try_join_all(barcodes.iter().map(|barcode| self.apple_collections(apple, barcode))).await?;
+        // Apple only helps to tell Deezer's albums apart.
+        let collections = try_join_all(barcodes.iter().map(|barcode| self.apple_collections(apple, barcode)));
+        let answers: Vec<Vec<Value>> = self.helped(last_call, collections).await?;
         let tracks: Vec<&str> = song.tracks.iter().map(|track| track.title.as_str()).collect();
         let is_shared = |found: &Vec<Value>| is_shared_collection(found, &apple.id, tracks.len());
         if !tracks.is_empty() && answers.iter().all(is_shared) {

@@ -652,7 +652,28 @@ fn letters_misread_as_windows_1252_are_read_as_a_phone_does() {
 #[test]
 fn a_guide_without_dictionaries_reads_only_kana() {
     assert_eq!(NoGuide.japanese("さくら 桜"), "sakura 桜");
-    assert_eq!(NoGuide.chinese("我听见"), "");
+    assert_eq!(NoGuide.chinese("我听见"), "我听见");
+}
+
+/// The same words have the same characters, so LRCLIB's times fit NetEase's words without a dictionary.
+#[test]
+fn chinese_words_are_timed_without_a_dictionary() {
+    let words = ["我听见雨滴落在青青草地", "我听见远方下课钟声响起", "可是我没有听见你的声音", "认真呼唤我姓名"];
+    let timed = |lines: [&str; 4]| {
+        let sheet: Vec<String> = lines.iter().enumerate().map(|(at, line)| format!("[00:{}0.00]{line}", at + 1)).collect();
+        let copies = json!([{"trackName": "Song", "artistName": "Band", "duration": 200, "syncedLyrics": sheet.join("\n")}]);
+        let web = Replay::answering(0, move |request| match is_lrclib(request) {
+            true => answer(200, &copies.to_string(), &[]),
+            false => answer(404, "", &[]),
+        });
+        let plain = Found { words: words.join("\n"), ..Found::from("netease") };
+        let Lyrics::Found(found) = web.run(finder(&web).retimed(&song(), Lyrics::Found(plain))) else { panic!("no words") };
+        found.lines.iter().map(|line| (line.ms, line.text.clone())).collect::<Vec<(i64, String)>>()
+    };
+    let expected: Vec<(i64, String)> = (1..).map(|at| at * 10_000).zip(words.map(str::to_string)).collect();
+    assert_eq!(timed(words), expected);
+    // Another song's say nothing of these.
+    assert_eq!(timed(["天空灰得像哭过", "离开你以后并没有更自由", "酸酸的空气", "嗅出我们的距离"]), []);
 }
 
 #[test]

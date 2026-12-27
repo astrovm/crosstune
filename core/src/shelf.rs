@@ -2,7 +2,7 @@
 
 use crate::kept::{MOST_BYTES, Shelf};
 use std::fs;
-use std::io::{self, Read as _};
+use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 /// One file, written whole each time.
@@ -21,13 +21,17 @@ impl FileShelf {
     fn replace(&self, text: &str) -> io::Result<()> {
         fs::create_dir_all(&self.folder)?;
         let new = self.path.with_extension("new");
-        fs::write(&new, text)?;
+        // What's there from before may be no file, such as a pipe that no one reads.
+        let _ = fs::remove_file(&new);
+        fs::File::create_new(&new)?.write_all(text.as_bytes())?;
         fs::rename(new, &self.path)
     }
 }
 
 impl Shelf for FileShelf {
     fn read(&self) -> Option<String> {
+        // Opening a pipe would wait for someone to write to it.
+        fs::metadata(&self.path).ok().filter(fs::Metadata::is_file)?;
         let mut text = String::new();
         // One changed since is only read this far, which leaves it broken: as if there were none.
         fs::File::open(&self.path).ok()?.take(MOST_BYTES as u64).read_to_string(&mut text).ok()?;
@@ -63,6 +67,22 @@ mod tests {
         let taken = FileShelf::new(&folder, "deeper");
         taken.write("three");
         assert_eq!(taken.read(), None);
+        fs::remove_dir_all(folder)
+    }
+
+    /// Nothing ever comes from a pipe that no one writes to, nor goes to one that no one reads.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_in_a_files_place_isnt_waited_for() -> io::Result<()> {
+        let folder = std::env::temp_dir().join(format!("crosstune-pipe-{}", std::process::id()));
+        fs::create_dir_all(&folder)?;
+        for name in ["songs.json", "songs.new"] {
+            assert!(std::process::Command::new("mkfifo").arg(folder.join(name)).status()?.success());
+        }
+        let shelf = FileShelf::new(&folder, "songs.json");
+        assert_eq!(shelf.read(), None);
+        shelf.write("one");
+        assert_eq!(shelf.read().as_deref(), Some("one"));
         fs::remove_dir_all(folder)
     }
 }

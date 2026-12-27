@@ -3,7 +3,7 @@
 use super::judge::{Edition, Judge};
 use super::recordings::{
     Disco, adds_a_version_to_a_live_link, album_keys, excuses, is_another_than_the_live_link, is_live_album, is_live_release,
-    is_only_a_live_take, is_title_track, numbered_part, numbered_part_before_notes, says_take, takes_of_album, title_says_live,
+    is_only_a_live_take, is_title_track, numbered_part, numbered_part_before_notes, says_take, takes_of_own_album, title_says_live,
 };
 use super::rows::{Row, all_show_the_same, grouped, ids, of_edition};
 use super::same::{SHOWN_MS, album_key, is_by_the_artist, is_in_another_script, is_same_album, is_same_recording_length, within};
@@ -85,7 +85,7 @@ impl Judge<'_> {
             return None;
         }
         let first = self.chosen(&rows, album, None)?;
-        let own = takes_of_album(album.unwrap_or_default(), &self.song().title, &self.song().artist);
+        let own = takes_of_own_album(self.song());
         if album_versions(first.album()).into_iter().any(|take| !excuses(&self.song().title, take) && !own.contains(&take)) {
             return None;
         }

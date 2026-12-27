@@ -58,14 +58,27 @@ static PLAIN: LazyLock<HashMap<char, &str>> = LazyLock::new(|| {
         ("þ", "th"),
         ("ı", "i"),
     ];
-    let hangul = LOOSE_HANGUL.into_iter().flat_map(|letters| letters.split(' ')).filter_map(in_two);
-    written.into_iter().flat_map(|(letters, plain)| letters.chars().map(move |letter| (letter, plain))).chain(hangul).collect()
+    let others = LOOSE_HANGUL.into_iter().chain(OTHER_LATIN).flat_map(|letters| letters.split(' ')).filter_map(in_two);
+    written.into_iter().flat_map(|(letters, plain)| letters.chars().map(move |letter| (letter, plain))).chain(others).collect()
 });
 
 /// Korean's loose letters, as Android writes them: a laugh's ㅋㅋ as "kk". The two that aren't here it leaves.
 const LOOSE_HANGUL: [&str; 2] = [
     "ㄱg ㄲkk ㄳgs ㄴn ㄵnj ㄶnh ㄷd ㄸtt ㄹl ㄺlg ㄻlm ㄼlb ㄽls ㄾlt ㄿlp ㅁm ㅂb ㅃpp ㅅs ㅆss ㅇ ㅈj ㅉjj ㅊch ㅋk ㅌt ㅍp ㅎh",
     "ㅏa ㅐae ㅑya ㅒyae ㅓeo ㅔe ㅕyeo ㅖye ㅗo ㅘwa ㅙwae ㅚoe ㅛyo ㅜu ㅝwo ㅞwe ㅟwi ㅠyu ㅡeu ㅢui ㅣi",
+];
+
+/// Latin letters that aren't another with a mark, as Android writes them out: other languages', phonetics', "ﬁ" and "Ⅻ".
+const OTHER_LATIN: [&str; 9] = [
+    "ĦH ħh ĲIJ ĳij ĸq ĿL ŀl ŉ'n ŊN ŋn ŦT ŧt ſs ƀb ƁB ƂB ƃb ƇC ƈc ƉD ƊD ƋD ƌd ƐE ƑF ƒf ƓG ƕhv ƖI ƗI ƘK ƙk ƚl ƝN ƞn ƢOI ƣoi ƤP ƥp",
+    "ƫt ƬT ƭt ƮT ƲV ƳY ƴy ƵZ ƶz ǄDZ ǅDz ǆdz ǇLJ ǈLj ǉlj ǊNJ ǋNj ǌnj ǤG ǥg ǱDZ ǲDz ǳdz ȡd ȤZ ȥz ȴl ȵn ȶt ȷj ȸdb ȹqp ȺA ȻC ȼc ȽL",
+    "ȾT ȿs ɀz ɃB ɄU ɆE ɇe ɈJ ɉj ɌR ɍr ɎY ɏy ɓb ɕc ɖd ɗd ɛe ɟj ɠg ɡg ɢG ɦh ɧh ɨi ɪI ɫl ɬl ɭl ɱm ɲn ɳn ɴN ɶOE ɼr ɽr ɾr ʀR ʂs ʈt",
+    "ʉu ʋv ʏY ʐz ʑz ʙB ʛG ʜH ʝj ʟL ʠq ʣdz ʥdz ʦts ʪls ʫlz ᴀA ᴁAE ᴃB ᴄC ᴅD ᴆD ᴇE ᴊJ ᴋK ᴌL ᴍM ᴏO ᴘP ᴛT ᴜU ᴠV ᴡW ᴢZ ᵫue ᵬb ᵭd ᵮf",
+    "ᵯm ᵰn ᵱp ᵲr ᵳr ᵴs ᵵt ᵶz ᵺth ᵻI ᵽp ᵾU ᶀb ᶁd ᶂf ᶃg ᶄk ᶅl ᶆm ᶇn ᶈp ᶉr ᶊs ᶌv ᶍx ᶎz ᶏa ᶑd ᶒe ᶓe ᶖi ᶙu ẚa ẛs ẜs ẝs ẞSS ỺLL ỻll",
+    "ỼV ỽv ỾY ỿy ⅠI ⅡII ⅢIII ⅣIV ⅤV ⅥVI ⅦVII ⅧVIII ⅨIX ⅩX ⅪXI ⅫXII ⅬL ⅭC ⅮD ⅯM ⅰi ⅱii ⅲiii ⅳiv ⅴv ⅵvi ⅶvii ⅷviii ⅸix ⅹx ⅺxi",
+    "ⅻxii ⅼl ⅽc ⅾd ⅿm ⱠL ⱡl ⱢL ⱣP ⱤR ⱥa ⱦt ⱧH ⱨh ⱩK ⱪk ⱫZ ⱬz ⱮM ⱱv ⱲW ⱳw ⱴv ⱸe ⱺo ⱾS ⱿZ ꜰF ꜱS ꜲAA ꜳaa ꜴAO ꜵao ꜶAU ꜷau ꜸAV ꜹav",
+    "ꜺAV ꜻav ꜼAY ꜽay ꝀK ꝁk ꝂK ꝃk ꝄK ꝅk ꝆL ꝇl ꝈL ꝉl ꝊO ꝋo ꝌO ꝍo ꝎOO ꝏoo ꝐP ꝑp ꝒP ꝓp ꝔP ꝕp ꝖQ ꝗq ꝘQ ꝙq ꝞV ꝟv ꝠVY ꝡvy ꝤTH ꝥth ꝦTH",
+    "ꝧth ꝱd ꝲl ꝳm ꝴn ꝵr ꝶR ꝷt ꝹD ꝺd ꝻF ꝼf ꞆT ꞇt ꞐN ꞑn ꞒC ꞓc ꞠG ꞡg ꞢK ꞣk ꞤN ꞥn ꞦR ꞧr ꞨS ꞩs ꞪH ﬀff ﬁfi ﬂfl ﬃffi ﬄffl ﬅst ﬆst",
 ];
 
 const WIDE: std::ops::RangeInclusive<char> = '！'..='～';

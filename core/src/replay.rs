@@ -336,8 +336,20 @@ const PHONE_STACK: usize = if cfg!(coverage) { 2048 } else { 512 } * 1024;
 
 /// Holds what comes of each scene to what came of it in the app: `play` says it.
 pub(crate) fn compare(name: &str, play: impl Fn(&Value, &Arc<Replay>) -> Value + Sync) -> std::io::Result<()> {
+    let wrong: Vec<String> = differing(name, play)?.into_iter().map(|(_, how)| how).collect();
+    // Only the first are shown, so a file named here gets them all.
+    if let Ok(to) = std::env::var("DIFFERENCES") {
+        std::fs::write(to, wrong.join("\n\n"))?;
+    }
+    assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong[..wrong.len().min(20)].join("\n"));
+    Ok(())
+}
+
+/// The scenes something else comes of than in the app, by the song each is of, and how.
+pub(crate) fn differing(name: &str, play: impl Fn(&Value, &Arc<Replay>) -> Value + Sync) -> std::io::Result<Vec<(String, String)>> {
     let scenes = scenes(name)?;
     let played = scenes.len();
+    assert!(played > 0, "no scenes");
     let differs = |scene: &Value| {
         let web = Replay::of(scene);
         let start = web.now_ms();
@@ -345,11 +357,12 @@ pub(crate) fn compare(name: &str, play: impl Fn(&Value, &Arc<Replay>) -> Value +
         let ours = if scene["is_timed"] == true { json!({"found": found, "ms": web.now_ms() - start}) } else { found };
         (ours != scene["said"]).then(|| {
             let (test, given, app) = (&scene["test"], &scene["given"], &scene["said"]);
-            format!("{test}\n  given {given}\n  core  {ours}\n  app   {app}\n  unheard {:?}", web.unheard())
+            let how = format!("{test}\n  given {given}\n  core  {ours}\n  app   {app}\n  unheard {:?}", web.unheard());
+            (given["song"].text("title"), how)
         })
     };
     let at_once = std::thread::available_parallelism()?.get().min(6);
-    let wrong: Vec<String> = std::thread::scope(|threads| {
+    std::thread::scope(|threads| {
         let parts: Vec<_> = scenes
             .chunks(played.div_ceil(at_once).max(1))
             .map(|part| {
@@ -357,13 +370,7 @@ pub(crate) fn compare(name: &str, play: impl Fn(&Value, &Arc<Replay>) -> Value +
                 std::thread::Builder::new().stack_size(PHONE_STACK).spawn_scoped(threads, part)
             })
             .collect::<std::io::Result<_>>()?;
-        let wrong = parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|_| vec!["a lookup panicked".to_string()]));
-        std::io::Result::Ok(wrong.collect())
-    })?;
-    // Only the first are shown, so a file named here gets them all.
-    if let Ok(to) = std::env::var("DIFFERENCES") {
-        std::fs::write(to, wrong.join("\n\n"))?;
-    }
-    assert!(played > 0 && wrong.is_empty(), "{} of {played} differ:\n{}", wrong.len(), wrong[..wrong.len().min(20)].join("\n"));
-    Ok(())
+        let panicked = || vec![(String::new(), "a lookup panicked".to_string())];
+        Ok(parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|_| panicked())).collect())
+    })
 }

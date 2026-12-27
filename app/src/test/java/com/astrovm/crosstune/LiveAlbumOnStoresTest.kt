@@ -518,6 +518,23 @@ class LiveAlbumOnStoresTest {
         assertEquals(everywhere(1), opened(link.copy(album = karaoke), Kept(1, "Song (Karaoke) (Instrumental)", karaoke, 240)))
     }
 
+    /** The song of a karaoke album is found as karaoke alone, by its name or its album. */
+    @Test
+    fun aKaraokeAlbumsSongIsNotTheSungOne() {
+        val link = MusicMetadata("Song", "Band", album = "Karaoke Hits", lengthMs = 240_000)
+        val sung = Kept(1, album = "Hits", seconds = 240)
+        assertEquals(everywhere(null), opened(link, sung))
+        for (karaoke in listOf(Kept(2, album = "Karaoke Hits", seconds = 240), Kept(2, album = "Hits (Karaoke)", seconds = 240), Kept(2, "Song (Karaoke)", "Hits", 240))) {
+            assertEquals("${karaoke.name} on ${karaoke.album}", everywhere(2), opened(link, sung, karaoke))
+        }
+        // Nor is a name with the word any take: the song's, or the artist's.
+        assertEquals(everywhere(1), opened(link.copy(title = "Karaoke Queen", album = "Karaoke Queen"), sung.copy(name = "Karaoke Queen")))
+        val stars = link.copy(artist = "Karaoke Stars")
+        for ((own, name, album) in listOf(
+            Triple("Karaoke Hits", "Song", "Hits"), Triple("Hits", "Song", "Karaoke Hits"), Triple("Karaoke Hits (Live)", "Song (Live) (Karaoke)", "Best")
+        )) assertEquals("$name on $album", 1, opened(stars.copy(album = own), Kept(1, name, album, 240, "Karaoke Stars"))[MusicService.DEEZER])
+    }
+
     /** One tag can say that every song on an album is live and has no voice, or that it's a remaster of recordings without one. */
     @Test
     fun anAlbumsOneTagCanSayMoreThanOneThing() {

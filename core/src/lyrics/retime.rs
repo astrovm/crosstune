@@ -1,6 +1,6 @@
 //! Words timed badly or not at all, timed as a well-timed copy of the same words has them.
 
-use super::borrowed::{AGREE_MS, agrees, matching_lines, retimed, sound};
+use super::borrowed::{AGREE_MS, agrees, matching_lines, retimed, sound, sound_or_signs};
 use super::copies::Copy;
 use super::recording::initials_of_file;
 use super::scripts::{Script, script_of};
@@ -125,8 +125,9 @@ impl Finder {
                 Script::Chinese => self.guide.chinese(line),
                 Script::Korean => romaja(line),
             };
+            let sounds = sound_or_signs(&said);
             // A line already in Latin letters, as an English one in a Korean song, isn't written out again.
-            if letters(&said) == letters(line) { String::new() } else { sound(&said) }
+            if sounds.is_ascii() && letters(&said) == letters(line) { String::new() } else { sounds }
         };
         lines.iter().map(said).collect()
     }

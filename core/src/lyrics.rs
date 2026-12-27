@@ -303,9 +303,9 @@ pub trait Guide: Shared {
         romaji(line)
     }
 
-    /// A line in Chinese as it's said, in Latin letters: pinyin. The core has no dictionary for it.
-    fn chinese(&self, _line: &str) -> String {
-        String::new()
+    /// A line in Chinese as it's said, in Latin letters: pinyin. Without a dictionary it's left as it is.
+    fn chinese(&self, line: &str) -> String {
+        line.to_string()
     }
 }
 

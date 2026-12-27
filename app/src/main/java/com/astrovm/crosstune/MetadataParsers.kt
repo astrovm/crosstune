@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import okio.utf8Size
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -66,9 +67,21 @@ internal data class MusicMetadata(
     val identity: MusicMetadata get() = copy(artworkUrl = null)
 }
 
-/** An album with its name on each song its service says none of: picked from it, "Song" on "Hits (Live)" isn't the studio's. */
-internal fun MusicMetadata.withItsNameOnSongs(): MusicMetadata =
-    copy(tracks = tracks.map { if (it.album.isNullOrBlank()) it.copy(album = title) else it })
+/** The most bytes of text to keep of a list: a service's whole answer is far shorter. */
+private const val MOST_LIST_BYTES = 32L * 1024 * 1024
+
+/**
+ * An album with its name on each song its service says none of: picked from it, "Song" on "Hits (Live)" isn't the studio's.
+ * Recent writes that name out for each, so of an album whose name was made to be long, only the first songs that fit are left.
+ */
+internal fun MusicMetadata.withItsNameOnSongs(): MusicMetadata {
+    var room = MOST_LIST_BYTES
+    val named = tracks.asSequence().map { if (it.album.isNullOrBlank()) it.copy(album = title) else it }
+    return copy(tracks = named.takeWhile { song ->
+        room -= listOfNotNull(song.title, song.artist, song.artworkUrl, song.url, song.album).sumOf(String::utf8Size)
+        room >= 0
+    }.toList())
+}
 
 /** Turns each service's page, oEmbed or API response into [MusicMetadata]. Returns null when unusable. */
 internal object MetadataParsers {

@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -438,6 +439,12 @@ class MusicLinksTest {
         for (text in listOf("soundcloud.com/band/song", " soundcloud.com/band/song ", "soundcloud.com/band/song meet at gate seven", "soundcloud.com/band/song\u00a0or spotify:track:$id")) {
             assertLink(text, MusicService.SOUNDCLOUD, ItemType.TRACK, "band/song", song)
         }
+        // Any host a link of music's can be on.
+        for (own in listOf("itunes.apple.com/album/id1499385848", "itunes.apple.com/us/album/hits/id1499385848", "yewtu.be/watch?v=dQw4w9WgXcQ")) {
+            assertNotNull(own, link("https://$own"))
+            for (text in listOf(own, "$own $deezer")) assertEquals(text, link("https://$own"), link(text))
+        }
+        assertLink("itunes.apple.com/search?term=a $deezer", MusicService.DEEZER, ItemType.TRACK, "1", deezer)
         assertLink("deezer.com/track/3135556 deezer.com/track/1", MusicService.DEEZER, ItemType.TRACK, "3135556", "https://www.deezer.com/track/3135556")
     }
 

@@ -1861,12 +1861,29 @@ class LyricsFinderTest {
         assertEquals("First line", words(song))
     }
 
-    /** NetEase has the song, as [lyric] says; elsewhere [others] answers. */
-    private fun onNetEase(lyric: String, others: (Request) -> Response) {
+    @Test
+    fun aNetEaseSheetTimedForTheSongComesBeforeOneSungPastItsEnd() {
+        fun first(yrc: String, lrc: String, recordingMs: Long = 200_000): String? {
+            onNetEase("""{"yrc":{"lyric":${quote(yrc)}},"lrc":{"lyric":${quote(lrc)}}}""", recordingMs) { request ->
+                FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")
+            }
+            return words(MusicMetadata("Song", "Band", lengthMs = 200_000))?.lines()?.first()
+        }
+        fun byWord(ms: Long) = "[10000,900](10000,900,0)Fly high\n[$ms,900]($ms,900,0)So high"
+        val fits = "[00:10.00]Fly on\n[03:00.00]So on"
+        assertEquals("Fly high", first(byWord(180_000), fits))
+        assertEquals("Fly on", first(byWord(240_000), fits))
+        // Neither fits, or the other has no times: word by word they're followed best.
+        assertEquals("Fly high", first(byWord(240_000), "[00:10.00]Fly on\n[04:00.00]So on"))
+        assertEquals("Fly high", first(byWord(240_000), "Fly on\nSo on"))
+    }
+
+    /** NetEase has the song, as [lyric] says, on a recording of [lengthMs]; elsewhere [others] answers. */
+    private fun onNetEase(lyric: String, lengthMs: Long = 0, others: (Request) -> Response) {
         fake.handler = { request ->
             when {
                 request.url.host != "music.163.com" -> others(request)
-                request.url.encodedPath == "/api/search/get" -> FakeSpotify.html(request, """{"result":{"songs":[{"id":2,"name":"Song","artists":[{"name":"Band"}]}]}}""")
+                request.url.encodedPath == "/api/search/get" -> FakeSpotify.html(request, """{"result":{"songs":[{"id":2,"name":"Song","duration":$lengthMs,"artists":[{"name":"Band"}]}]}}""")
                 else -> FakeSpotify.html(request, lyric)
             }
         }
@@ -1912,7 +1929,7 @@ class LyricsFinderTest {
     fun capitalsBorrowNamesFromYouTubeMusicWhenItIsntTheOneChosen() {
         everywhere("[]", youTubeMusicPage("We walk" to 1_000L, "With Mira through the night" to 12_000L, "We wait by the river until dawn" to 23_000L))
         val others = fake.handler
-        onNetEase(loudByWord, others)
+        onNetEase(loudByWord, others = others)
         val result = runBlocking { withYouTubeMusic().lyricsOf(song) } as Lyrics.Found
         assertEquals("netease", result.source)
         assertEquals(recasedLines, result.words)
@@ -4030,15 +4047,15 @@ class LyricsFinderTest {
         assertEquals(romaji, words(MusicMetadata("Song", "Band")))
     }
 
-    /** A song LRCLIB has only [lrclib], and NetEase has with [netEase] words. */
-    private fun betterElsewhere(lrclib: String, netEase: String) {
+    /** A song LRCLIB has only [lrclib], and NetEase has with [netEase] words, timed line by line or word by word, on a recording of [lengthMs]. */
+    private fun betterElsewhere(lrclib: String, netEase: String, lengthMs: Long = 0) {
         fake.handler = { request ->
             val url = request.url
             when {
                 url.host == "lrclib.net" -> FakeSpotify.html(request, "[$lrclib]")
                 url.host == "itunes.apple.com" -> FakeSpotify.html(request, """{"results":[]}""")
-                url.encodedPath == "/api/search/get" -> FakeSpotify.html(request, """{"result":{"songs":[{"id":1,"name":"Song","artists":[{"name":"Band"}]}]}}""")
-                else -> FakeSpotify.html(request, """{"lrc":{"lyric":${quote(netEase)}}}""")
+                url.encodedPath == "/api/search/get" -> FakeSpotify.html(request, """{"result":{"songs":[{"id":1,"name":"Song","duration":$lengthMs,"artists":[{"name":"Band"}]}]}}""")
+                else -> FakeSpotify.html(request, """{"${if (netEase.startsWith("[1000,")) "yrc" else "lrc"}":{"lyric":${quote(netEase)}}}""")
             }
         }
     }
@@ -4051,6 +4068,20 @@ class LyricsFinderTest {
         // Romaji elsewhere too isn't better: LRCLIB's stays.
         betterElsewhere(answer("Song", "Band", romaji, "[00:01.00] kimi no koe ga kikoeru"), "[00:01.00]kimi no koe")
         assertEquals(romaji, words(MusicMetadata("Song", "Band")))
+    }
+
+    @Test
+    fun romajiTimedForTheSongStaysWhenTheJapaneseIsTimedForAnother() {
+        val romaji = "kimi no koe ga kikoeru\nboku wa zutto matte iru yo\nyume wo miru"
+        val song = MusicMetadata("Song", "Band", lengthMs = 200_000)
+        val lrclib = lasting(answer("Song", "Band", romaji, "[00:01.00] kimi no koe ga kikoeru\n[03:00.00] yume wo miru"), 200.0)
+        val goesOn = "[00:01.00]君の声が聞こえる\n[04:00.00]夢を見る"
+        for (sheet in listOf(goesOn, "[1000,900](1000,900,0)君の声が聞こえる\n[240000,900](240000,900,0)夢を見る")) {
+            betterElsewhere(lrclib, sheet, 200_000)
+            assertEquals("kimi no koe ga kikoeru", words(song)?.lines()?.first())
+        }
+        betterElsewhere(lrclib, goesOn.replace("04:", "03:"), 200_000)
+        assertEquals("君の声が聞こえる", words(song)?.lines()?.first())
     }
 
     @Test

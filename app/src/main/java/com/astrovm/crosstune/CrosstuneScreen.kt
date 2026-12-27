@@ -2311,7 +2311,7 @@ private fun MoreTools(tools: List<Tool>) {
  */
 @Composable
 private fun keepOffline(result: MusicMetadata, state: UiState, actions: ScreenActions): Tool {
-    val kept = state.keptOffline.firstOrNull { it.id == OfflineSongs.idOf(result) }
+    val kept = state.keptOffline.firstOrNull { it.isOf(result) }
     val saved = kept?.songs?.count { OfflineSongs.keyOf(it) in kept.saved } ?: 0
     val full = kept != null && !kept.done && state.offlineUsedBytes >= state.offlineSpaceMb * MainViewModel.BYTES_PER_MB
     return Tool(

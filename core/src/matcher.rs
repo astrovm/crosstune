@@ -361,7 +361,7 @@ impl Search {
     async fn find_on(&self, target: Service, song: &Song, how: How<'_>, last_call: u64) -> Result<Answer, Trouble> {
         let url = match target {
             Service::AppleMusic => self.on_apple_music(song, false).await?.map(|found| found.url),
-            Service::Deezer => self.on_deezer(song, how.apple).await?,
+            Service::Deezer => self.on_deezer(song, how.apple, last_call).await?,
             Service::Bandcamp => self.on_bandcamp(song).await?,
             Service::Tidal => self.on_tidal(song, how.apple, last_call).await?,
             Service::Spotify => return self.on_spotify(song, last_call, how.again).await,

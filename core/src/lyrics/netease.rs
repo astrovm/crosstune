@@ -86,8 +86,12 @@ pub(super) fn read(answer: &Value, song: &Song, length_ms: Option<u64>) -> Lyric
     let mut sheets = [word_by_word(by_word, lrc, song), line_by_line(lrc, song)].into_iter().flatten().peekable();
     let has_none = sheets.peek().is_none();
     // More words than any song has are no song's.
-    match sheets.find(|found| !is_misread(&found.words) && could_be_sung(&found.words)) {
-        Some(found) => Lyrics::Found(Found { length_ms, ..found }),
+    let mut sung =
+        sheets.filter(|found| !is_misread(&found.words) && could_be_sung(&found.words)).map(|found| Found { length_ms, ..found });
+    match sung.next() {
+        // One sung past the song's end, as another recording's is, gives way to one that isn't.
+        Some(first) if first.is_timed_for(song.length_ms) => Lyrics::Found(first),
+        Some(first) => Lyrics::Found(sung.find(|found| !found.lines.is_empty() && found.is_timed_for(song.length_ms)).unwrap_or(first)),
         // A mark such as "[Instrumental]" and nothing sung is an instrumental. Words it keeps garbled are none, so another site's are
         // looked for, even when a mark is among them.
         None if has_none && has_instrumental_mark(lrc, by_word) => Lyrics::Instrumental,
@@ -370,6 +374,26 @@ mod tests {
         assert_eq!(of(note, "[00:01.00](x2)"), Lyrics::None);
         assert_eq!(of(note, "[00:01.00][Instrumental]"), Lyrics::None);
         assert_eq!(of("", "[00:01.00][Instrumental]"), Lyrics::Instrumental);
+    }
+
+    #[test]
+    fn a_sheet_timed_for_the_song_comes_before_one_sung_past_its_end() {
+        let song = Song { length_ms: Some(200_000), ..Song::new("Kite", "Lake Choir") };
+        let first = |yrc: &str, lrc: &str, length_ms: u64| {
+            let Lyrics::Found(found) = read(&json!({"yrc": {"lyric": yrc}, "lrc": {"lyric": lrc}}), &song, Some(length_ms)) else {
+                panic!("{yrc} {lrc}");
+            };
+            assert_eq!(found.length_ms, Some(length_ms));
+            found.words.lines().next().map(str::to_string)
+        };
+        let by_word = |ms: i64| format!("[10000,900](10000,900,0)Fly high\n[{ms},900]({ms},900,0)So high");
+        let (fits, goes_on) = ("[00:10.00]Fly on\n[03:00.00]So on", "[00:10.00]Fly on\n[04:00.00]So on");
+        assert_eq!(first(&by_word(180_000), fits, 200_000).as_deref(), Some("Fly high"));
+        assert_eq!(first(&by_word(240_000), fits, 200_000).as_deref(), Some("Fly on"));
+        // Neither fits, or the other has no times: word by word they're followed best.
+        assert_eq!(first(&by_word(240_000), goes_on, 200_000).as_deref(), Some("Fly high"));
+        assert_eq!(first(&by_word(240_000), "Fly on\nSo on", 200_000).as_deref(), Some("Fly high"));
+        assert_eq!(first(&by_word(180_000), fits, 260_000).as_deref(), Some("Fly high"));
     }
 
     #[test]

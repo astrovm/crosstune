@@ -198,7 +198,24 @@ pub fn album_versions(album: &str) -> BTreeSet<Take> {
         is_unplugged(tag) || is_unplugged_show(tag) && !says_another_than_live(tag) || is_new_mix_and_master(tag) || names_works(tag)
     };
     let own = tags_of(&untagged).into_iter().filter(|tag| !is_no_take(tag));
-    own.flat_map(|tag| others_of(tag, &first_words, 0)).chain(said_last(&bare_title(&untagged))).collect()
+    let said = own.flat_map(|tag| {
+        let mut takes = others_of(tag, &first_words, 0);
+        takes.extend(also_said(tag, &takes, &first_words));
+        takes
+    });
+    said.chain(said_last(&bare_title(&untagged))).collect()
+}
+
+/// How an instrumental album is played, besides that it's one: "(Acoustic Instrumental)" is both. Karaoke, a cover or a remix is told
+/// by that alone, and "(Acoustic & Instrumental)" has songs of each.
+fn also_said(tag: &str, takes: &[Take], first_words: &[(Take, &str)]) -> Vec<Take> {
+    let is_told_alone = takes.iter().any(|take| matches!(take, Take::Karaoke | Take::Cover | Take::Remix));
+    let words = words_of(tag);
+    let is_of_each = tag.contains(['&', '+', '/', ',']) || words.iter().any(|word| is(word, &JOINS));
+    let named = words.iter().take_while(|word| *word != "by").filter(|word| *word != UNPLUGGED);
+    let is_how = |take: &Take| matches!(take, Take::Instrumental | Take::Acoustic | Take::Piano | Take::Guitar | Take::MusicBox);
+    let said: Vec<Take> = named.filter_map(|word| take_of(first_words, word)).filter(is_how).collect();
+    if is_told_alone || is_of_each || !said.contains(&Take::Instrumental) { Vec::new() } else { said }
 }
 
 /// The take an album's last word says every song on it is: "Hits Instrumentals", as "Hits (Instrumentals)". An album can be named

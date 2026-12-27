@@ -178,7 +178,8 @@ pub(crate) fn parse_address(value: &str) -> Option<Input> {
         return Some(Input::Link(link));
     }
     // People sometimes copy a link without its scheme, "open.spotify.com/track/...".
-    let bare = || address(&format!("https://{value}")).filter(|url| service_of(host(url)).is_some() || is_on(host(url), "shazam.com"));
+    let is_known = |url: &Url| service_of(host(url)).is_some() || is_on(host(url), "shazam.com") || from_url(url).is_some();
+    let bare = || address(&format!("https://{value}")).filter(is_known);
     let mut url = address(value).or_else(bare)?;
     if let Some(input) = shazam_track(&url).or_else(|| google_song(&url)).or_else(|| from_url(&url).map(Input::Link)) {
         return Some(input);

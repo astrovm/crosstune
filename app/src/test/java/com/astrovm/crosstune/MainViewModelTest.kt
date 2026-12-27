@@ -4202,6 +4202,31 @@ class MainViewModelTest {
     }
 
     @Test
+    fun wordsOnTheirWayAsTheSongShowsArentLookedUpAgainWhenOpened() {
+        fun asked(ahead: Boolean): List<String> {
+            val held = CountDownLatch(1)
+            fake.requestedUrls.clear()
+            fake.handler = { request ->
+                if (request.url.host == "lrclib.net") held.await(10, TimeUnit.SECONDS)
+                FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else "")
+            }
+            fun ofLrclib() = fake.requestedUrls.filter { it.startsWith("https://lrclib.net") }
+            val playback = FakePlayback().apply { playing.value = following() }
+            try {
+                val model = playingModel(playback, lyricsFinder = LyricsFinder(fake.client(), "test", Dispatchers.IO, busyPauseMs = 0), lookAhead = ahead)
+                until("asked as the song shows") { !ahead || ofLrclib().isNotEmpty() }
+                model.playerLyrics()
+                held.countDown()
+                until("looked for the words") { model.uiState.lyricsFor != null && !model.uiState.isLoadingLyrics }
+                return ofLrclib()
+            } finally {
+                held.countDown()
+            }
+        }
+        assertEquals(asked(ahead = false), asked(ahead = true))
+    }
+
+    @Test
     fun replacingOrClosingAWordCancelsItsRequestEvenWhenTheOldAnswerIsOnItsWay() {
         class WaitingWord {
             val asked = CountDownLatch(1)

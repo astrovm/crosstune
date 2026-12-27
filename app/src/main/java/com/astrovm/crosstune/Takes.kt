@@ -112,7 +112,20 @@ internal object Takes {
     fun albumVersions(album: String): Set<Take> {
         val untagged = SongNames.withoutEditionTag(SongNames.narrow(withoutAddedSongs(album)))
         val own = tagsOf(untagged).filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) || newMixAndMaster(it) || namesWorks(it) }
-        return own.flatMap { otherTakesOf(it, ALBUM_WORDS) }.toSet() + setOfNotNull(saidLast(SongNames.bareTitle(untagged).trim()))
+        val said = own.flatMap { tag -> otherTakesOf(tag, ALBUM_WORDS).let { it + alsoSaid(tag, it) } }
+        return said.toSet() + setOfNotNull(saidLast(SongNames.bareTitle(untagged).trim()))
+    }
+
+    /**
+     * How an instrumental album is played, besides that it's one: "(Acoustic Instrumental)" is both. Karaoke, a cover or a remix is
+     * told by that alone, and "(Acoustic & Instrumental)" has songs of each.
+     */
+    private fun alsoSaid(tag: String, takes: Set<Take>): Set<Take> {
+        val words = SongNames.wordList(tag)
+        val ofEach = tag.any { it in "&+/," } || words.any { it in JOINS }
+        if (ofEach || takes.any { it in TOLD_ALONE }) return emptySet()
+        val said = words.takeWhile { it != "by" }.filter { it != UNPLUGGED }.mapNotNull(ALBUM_WORDS::get).filter { it in WAYS_PLAYED }.toSet()
+        return if (Take.INSTRUMENTAL in said) said else emptySet()
     }
 
     /**
@@ -447,6 +460,10 @@ internal object Takes {
         Take.INSTRUMENTAL to "instrumentals", Take.DEMO to "demos", Take.A_CAPPELLA to "acapellas acappellas cappellas"
     )
     private val ALBUM_WORDS = VERSION_WORDS + OF_EVERY_SONG
+
+    /** See [alsoSaid]. */
+    private val WAYS_PLAYED = setOf(Take.INSTRUMENTAL, Take.ACOUSTIC, Take.PIANO, Take.GUITAR, Take.MUSIC_BOX)
+    private val TOLD_ALONE = setOf(Take.KARAOKE, Take.COVER, Take.REMIX)
 
     /** What joins an album's songs and what else is on it: "Songs and Instrumentals". */
     private val JOINS = setOf("and", "with", "plus", "y", "e", "et", "und")

@@ -36,7 +36,7 @@ static SHOW: LazyLock<Pattern> = LazyLock::new(|| {
 });
 const FIRST_TAKE: &str = "thefirsttake";
 
-fn is_tag(word: &str) -> bool {
+pub(super) fn is_tag(word: &str) -> bool {
     TAGS.split_whitespace().any(|tag| tag == word)
 }
 

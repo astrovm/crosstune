@@ -177,7 +177,7 @@ impl Search {
         Ok(as_long_first(song, named, length).into_iter().find_map(opened))
     }
 
-    pub(super) async fn on_deezer(&self, song: &Song, apple: Option<&Link>) -> Result<Option<String>, Trouble> {
+    pub(super) async fn on_deezer(&self, song: &Song, apple: Option<&Link>, last_call: u64) -> Result<Option<String>, Trouble> {
         let link = |found: &Value| link_to(found.text("link"), Service::Deezer);
         let found = self.search_deezer(kind_of(song.item, ["track", "album", "artist"]), &search_query(song)).await?;
         let (song, there) = as_deezer_has_it(song, found.iter().collect());
@@ -191,7 +191,7 @@ impl Search {
         if song.item != ItemType::Album {
             return Ok(as_long_first(song, named, |found| deezer_length(found)).into_iter().find_map(link));
         }
-        let (ranked, codes, preferred) = self.ranked_releases(song, named, &found, apple).await?;
+        let (ranked, codes, preferred) = self.ranked_releases(song, named, &found, apple, last_call).await?;
         // Only a confirmed removal rules out a search hit. Deezer can still open an album without a barcode.
         let is_there = |found: &&&Value| found.positive("id").and_then(|id| codes.get(&id)).is_none_or(Option::is_some);
         Ok(preferred.into_iter().chain(ranked.iter().filter(is_there).copied()).find_map(link))

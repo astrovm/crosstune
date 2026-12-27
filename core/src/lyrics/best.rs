@@ -38,9 +38,12 @@ fn better(first: Lyrics, second: Lyrics) -> Lyrics {
     if rank(&second) > rank(&first) { second } else { first }
 }
 
-/// Whether `second` is better than `first`, both found under one of a title's names: better timing wins, and among equals, the song's
-/// own script does.
-pub(super) fn is_better_named(first: &Found, second: &Found) -> bool {
+/// Whether `second` is better than `first`, both found under one of a title's names: those timed well for this take win over another's,
+/// then better timing does, and among equals, the song's own script.
+pub(super) fn is_better_named(first: &Found, second: &Found, song: &Song) -> bool {
+    if is_only_this_takes(first, second, song) || is_only_this_takes(second, first, song) {
+        return second.is_timed_for(song.length_ms);
+    }
     let is_own_script = || romanized_script(&first.words).is_some() && romanized_script(&second.words).is_none();
     second.timing() > first.timing() || second.timing() == first.timing() && is_own_script()
 }
@@ -54,9 +57,8 @@ fn is_better_take(own: &Found, rest: &Lyrics, song: &Song) -> bool {
 }
 
 /// Whether words are timed well for this take, so that others, however well they're timed, are no better when they're another's.
-fn is_only_this_takes(own: &Found, rest: &Lyrics, song: &Song) -> bool {
-    let is_anothers = matches!(rest, Lyrics::Found(rest) if !rest.is_timed_for(song.length_ms));
-    is_anothers && own.timing() >= Timing::Well && own.is_timed_for(song.length_ms)
+fn is_only_this_takes(own: &Found, rest: &Found, song: &Song) -> bool {
+    !rest.is_timed_for(song.length_ms) && own.timing() >= Timing::Well && own.is_timed_for(song.length_ms)
 }
 
 /// What keeps LRCLIB's first answer from being final, and what another's must improve on.
@@ -87,14 +89,17 @@ impl<'s> Check<'s> {
     }
 
     /// Words in Latin letters are only bettered by words in the song's script, untimed words by timed ones, and another take's by this
-    /// one's.
+    /// one's. Those timed well for this one give way to none timed for another.
     fn accepts(&self, found: &Found) -> bool {
         let is_this_take =
             |other: &Found| found.length_ms.is_some() && found.is_timed_for(self.song.length_ms) && !are_timed_apart(other, found);
         let is_in = |script: Script| if script == Script::Korean { has_hangul(&found.words) } else { has_japanese(&found.words) };
         self.romanized.is_none_or(is_in)
             && !(self.is_untimed && found.timing() < Timing::Well)
-            && self.other_take.as_ref().is_none_or(is_this_take)
+            && match &self.other_take {
+                Some(other) => is_this_take(other),
+                None => self.is_untimed || !self.has_words || found.lines.is_empty() || found.is_timed_for(self.song.length_ms),
+            }
     }
 
     /// NetEase's words are often someone's own copy, with typos and lines missing, so untimed ones only stand in for those Letras
@@ -125,7 +130,10 @@ impl<'s> Tries<'s> {
         if matches!(&answer, Lyrics::Found(found) if accepts(&self.check, found)) {
             return Some(answer);
         }
-        self.best = better(std::mem::replace(&mut self.best, Lyrics::Unavailable), answer);
+        let is_no_better = |best: &Found, found: &Found| is_only_this_takes(best, found, self.check.song);
+        if !matches!((&self.best, &answer), (Lyrics::Found(best), Lyrics::Found(found)) if is_no_better(best, found)) {
+            self.best = better(std::mem::replace(&mut self.best, Lyrics::Unavailable), answer);
+        }
         None
     }
 }
@@ -164,7 +172,7 @@ impl Finder {
             None => others.await,
         };
         let found = match own {
-            Some(own) if is_only_this_takes(&own, &rest, song) => Lyrics::Found(own),
+            Some(own) if matches!(&rest, Lyrics::Found(rest) if is_only_this_takes(&own, rest, song)) => Lyrics::Found(own),
             Some(own) if !is_better_take(&own, &rest, song) => better(Lyrics::Found(own), rest),
             _ => rest,
         };
@@ -200,7 +208,7 @@ impl Finder {
                 look.note(&title, &marks, &answer);
             }
             match answer {
-                Lyrics::Found(found) if best.as_ref().is_none_or(|best| is_better_named(best, &found)) => {
+                Lyrics::Found(found) if best.as_ref().is_none_or(|best| is_better_named(best, &found, song)) => {
                     // Untimed words stay as a fallback while the other names may have timings.
                     let is_done = found.timing() >= Timing::Well && romanized_script(&found.words).is_none();
                     best = Some(found);
@@ -333,6 +341,12 @@ mod tests {
         let in_letters = words("kimi wa boku no sora ni\nanata wo matte iru yo", Some(1), Some(200_000));
         assert_eq!(accepts(&in_letters, &words("風の中で夢を見た", Some(1), None)), Some(true));
         assert_eq!(accepts(&in_letters, &words("kimi wa boku", Some(1), None)), Some(false));
+        // Another take's times are no use to this one, and words without any are read in its script.
+        assert_eq!(accepts(&in_letters, &words("風の中で夢を見た", Some(1), Some(260_000))), Some(false));
+        assert_eq!(accepts(&in_letters, &words("風の中で夢を見た", Some(240_000), Some(200_000))), Some(false));
+        assert_eq!(accepts(&in_letters, &words("風の中で夢を見た", None, Some(260_000))), Some(true));
+        assert_eq!(accepts(&untimed, &words("Sung", Some(1), Some(260_000))), Some(true));
+        assert_eq!(Check::of(&Lyrics::None, &song).map(|check| check.accepts(&another_take)), Some(true));
         let in_korean = words("neon nae mameul molla\ngeu ttae uri dasi\nnaega neol bureul ttae", Some(1), Some(200_000));
         assert_eq!(accepts(&in_korean, &words("사랑해", Some(1), None)), Some(true));
         assert_eq!(accepts(&in_korean, &words("愛してる", Some(1), None)), Some(false));
@@ -347,8 +361,8 @@ mod tests {
             length_ms,
             ..Found::default()
         };
-        let another_takes = Lyrics::Found(words(&[1], Some(260_000)));
-        let is_only = |own: &Found, rest: &Lyrics| is_only_this_takes(own, rest, &song);
+        let another_takes = words(&[1], Some(260_000));
+        let is_only = |own: &Found, rest: &Found| is_only_this_takes(own, rest, &song);
         assert!(is_only(&words(&[1], Some(201_000)), &another_takes));
         assert!(is_only(&words(&[1], None), &another_takes));
         // Another take's too, with no times, or with some past the song's end, they're no better than those.
@@ -356,8 +370,31 @@ mod tests {
         assert!(!is_only(&words(&[], None), &another_takes));
         assert!(!is_only(&words(&[1, 240_000], None), &another_takes));
         // Others that may be this take's are weighed by their times.
-        assert!(!is_only(&words(&[1], None), &Lyrics::Found(words(&[1], None))));
-        assert!(!is_only(&words(&[1], None), &Lyrics::None));
+        assert!(!is_only(&words(&[1], None), &words(&[1], None)));
+    }
+
+    #[test]
+    fn a_names_words_for_this_take_win_over_another_takes() {
+        let song = Song { length_ms: Some(200_000), ..Song::new("Song", "Band") };
+        let line = |ms: i64, text: &str, is_by_word: bool| Line {
+            words: if is_by_word { vec![super::super::Word { ms, text: text.to_string() }] } else { vec![] },
+            ..Line::new(ms, text)
+        };
+        let words = |text: &str, ms: i64, is_by_word: bool| Found {
+            words: text.to_string(),
+            lines: vec![line(ms, text, is_by_word)],
+            length_ms: Some(200_000),
+            ..Found::default()
+        };
+        let (in_letters, native) = ("kimi wa boku no sora ni\nanata wo matte iru yo", "風の中で夢を見た");
+        let (fits, goes_on) = (words(in_letters, 1, false), words(native, 240_000, true));
+        assert!(!is_better_named(&fits, &goes_on, &song));
+        assert!(is_better_named(&goes_on, &fits, &song));
+        assert!(is_better_named(&fits, &words(native, 1, false), &song));
+        assert!(!is_better_named(&words(native, 1, false), &fits, &song));
+        assert!(is_better_named(&fits, &words(in_letters, 1, true), &song));
+        // Between two of another take's, as between two of this one's.
+        assert!(is_better_named(&words(in_letters, 240_000, false), &goes_on, &song));
     }
 
     #[test]

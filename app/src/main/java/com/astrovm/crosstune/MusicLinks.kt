@@ -121,7 +121,7 @@ internal object MusicLinks {
 
         // People sometimes copy a link without its scheme, e.g. "open.spotify.com/track/...".
         val url = value.toHttpUrlOrNull()
-            ?: "https://$value".toHttpUrlOrNull()?.takeIf { serviceForHost(it.host) != null || it.host.isOn("shazam.com") }
+            ?: "https://$value".toHttpUrlOrNull()?.takeIf { serviceForHost(it.host) != null || it.host.isOn("shazam.com") || fromUrl(it) != null }
             ?: return null
         shazamTrack(url)?.let { return it }
         googleSong(url)?.let { return it }

@@ -414,6 +414,39 @@ fn a_lookup_can_do_without_musicbrainz() {
     assert_eq!([0, 29_000, 2_000].map(looks), [true, false, true]);
 }
 
+/// Apple only tells two of Deezer's albums of one name apart, by their barcodes.
+#[test]
+fn a_browser_can_do_without_apple_telling_deezers_albums_apart() {
+    let url = "https://music.apple.com/us/album/hits/123456789";
+    let album = Song { url: Some(url.to_string()), explicit: Some(false), ..Song::of(ItemType::Album, "Hits", "Band") };
+    let look = |apple: Option<Said>, waits: Waits| {
+        let web = Replay::answering_after(0, move |request| {
+            let listed = |id: u64| {
+                json!({"id": id, "title": "Hits", "artist": {"name": "Band"}, "record_type": "album", "explicit_lyrics": false,
+                    "link": format!("https://www.deezer.com/album/{id}"), "nb_tracks": 9, "upc": format!("00000000000{id}")})
+            };
+            match &request.url {
+                url if url.contains("apple.com") => apple.clone().map(|answer| (0, answer)),
+                url if url.contains("/album/1") => Some((0, json(&listed(1)))),
+                url if url.contains("/album/2") => Some((0, json(&listed(2)))),
+                _ => Some((0, json(&json!({"data": [listed(1), listed(2)]})))),
+            }
+        });
+        let matcher = matcher(&web).waiting(waits);
+        (web.run(matcher.lookup(Service::Deezer, &album, None, link_for(url).as_ref())).found, web.now_ms())
+    };
+    let helped = Waits { help_ms: Some(3_000), ..Waits::default() };
+    for (apple, gives_up, goes_on) in [(Some(answer(503, "", &[])), 0, 0), (None, 5_000, 4_500)] {
+        assert_eq!(look(apple.clone(), Waits::default()), (Match::Failed, gives_up));
+        assert_eq!(look(apple, helped), (Match::Missing, goes_on));
+    }
+    // One of the two is the album the link opens.
+    let own = json!({"results": [{"wrapperType": "collection", "collectionId": 123_456_789}]});
+    let found = Match::Found { url: "https://www.deezer.com/album/1".to_string(), is_lasting: true };
+    assert_eq!(look(Some(json(&json!({"results": []}))), helped).0, found);
+    assert_eq!(look(Some(json(&own)), helped).0, found);
+}
+
 /// Only MusicBrainz being busy leaves a search to open. Spotify's own page failing says nothing of whether it has the song.
 #[test]
 fn spotify_that_fails_is_told_over_musicbrainz_that_fails() {

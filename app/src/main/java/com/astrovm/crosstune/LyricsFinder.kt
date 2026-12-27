@@ -1099,7 +1099,7 @@ internal class LyricsFinder(
         var fallback: Lyrics.Found? = null
         for (song in track.songs) {
             val found = verifiedWords(song, timeoutMs) { it.asLongAs(track.lengthMs) == true && it.timedFor(metadata.lengthMs) } ?: continue
-            fallback = if (fallback == null) found else betterNamed(fallback, found)
+            fallback = if (fallback == null) found else betterNamed(fallback, found, metadata)
             // The time can run out while the other names are asked for.
             lookup.keep(fallback)
             if (romanizedScript(fallback.words) == null && timing(fallback) >= WELL_TIMED) return fallback
@@ -1415,7 +1415,7 @@ internal class LyricsFinder(
                 if (recording != null && title in names) recording.lookup.note(title, marks, answer)
                 if (answer is Lyrics.Found) {
                     val native = romanizedScript(answer.words) == null
-                    fallback = if (kept == null) answer else betterNamed(kept, answer)
+                    fallback = if (kept == null) answer else betterNamed(kept, answer, metadata)
                     // Untimed words stay as a fallback while the other names may have timings.
                     if (native && timing(answer) >= WELL_TIMED && fallback === answer) return answer
                 }
@@ -1424,8 +1424,13 @@ internal class LyricsFinder(
         return fallback ?: answers.reduce(::better)
     }
 
-    /** Across a title's names, better timing wins; among equals, the song's own script does. */
-    private fun betterNamed(first: Lyrics.Found, second: Lyrics.Found): Lyrics.Found {
+    /**
+     * Across a title's names, words timed well for this take win over another's, then better timing
+     * does, and among equals, the song's own script.
+     */
+    private fun betterNamed(first: Lyrics.Found, second: Lyrics.Found, metadata: MusicMetadata): Lyrics.Found {
+        if (isOnlyThisTakes(first, second, metadata)) return first
+        if (isOnlyThisTakes(second, first, metadata)) return second
         if (timing(second) > timing(first)) return second
         val ownScript = romanizedScript(first.words) != null && romanizedScript(second.words) == null
         return if (ownScript && timing(second) == timing(first)) second else first
@@ -1450,7 +1455,9 @@ internal class LyricsFinder(
         findBetterUnderName(metadata, own, lengthMs, timeoutMs, check, answers)?.let { return it }
         // None better: the best timed of what was found, the first among equals, e.g. words timed
         // badly over untimed ones, as they still mostly follow the song and can be put in time by hand.
-        val best = answers.reduce(::better)
+        val best = answers.reduce { best, next ->
+            if (best is Lyrics.Found && isOnlyThisTakes(best, next, metadata)) best else better(best, next)
+        }
         // LRCLIB, which has most songs' words, busy all along while the others had none: asked once
         // more, as they took a while. Still busy, it isn't known that the song has none.
         val last = if (first !is Lyrics.Unavailable || best !is Lyrics.None) best else fromLrclib(metadata, timeoutMs, requested)
@@ -1469,12 +1476,14 @@ internal class LyricsFinder(
         private val metadata: MusicMetadata
     ) {
         // Words in Latin letters are only bettered by words in the song's script, untimed words by timed
-        // ones, and another take's by this one's.
+        // ones, and another take's by this one's. Those timed well for this one give way to none timed for another.
         fun accepts(answer: Lyrics, timedApart: (Lyrics.Found, Lyrics.Found) -> Boolean): Boolean {
             if (answer !is Lyrics.Found) return false
             if (romanized != null && !answer.words.isIn(romanized)) return false
             if (untimed && timing(answer) < WELL_TIMED) return false
-            return otherTake == null || (answer.lengthMs != null && answer.timedFor(metadata.lengthMs) && !timedApart(otherTake, answer))
+            val thisTake = answer.timedFor(metadata.lengthMs)
+            if (otherTake != null) return answer.lengthMs != null && thisTake && !timedApart(otherTake, answer)
+            return !firstFound || untimed || answer.lines.isEmpty() || thisTake
         }
 
         // NetEase's words are often someone's own copy, with typos and lines missing, so untimed ones only
@@ -2120,9 +2129,11 @@ internal class LyricsFinder(
     private fun netEaseRead(lrc: String, yrc: String, song: MusicMetadata, recordingMs: Long?): Lyrics {
         val sheets = listOfNotNull(netEaseWordByWord(yrc, lrc, song), netEaseWords(lrc, song))
         // More words than any song has are no song's.
-        val words = sheets.firstOrNull { !readAsGbk(it.words) && SyncedLyrics.couldBeSung(it.words) }
+        val sung = sheets.filter { !readAsGbk(it.words) && SyncedLyrics.couldBeSung(it.words) }.map { it.copy(lengthMs = recordingMs) }
+        val first = sung.firstOrNull()
         return when {
-            words != null -> words.copy(lengthMs = recordingMs)
+            // One sung past the song's end, as another recording's is, gives way to one that isn't.
+            first != null -> sung.drop(1).firstOrNull { !fits(first, song) && it.lines.isNotEmpty() && fits(it, song) } ?: first
             sheets.isEmpty() && hasInstrumentalMark(lrc, yrc) -> Lyrics.Instrumental
             else -> Lyrics.None
         }

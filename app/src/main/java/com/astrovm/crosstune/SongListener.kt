@@ -188,7 +188,7 @@ internal class Shazam(
             ?.takeIf { it >= 0 && it < Long.MAX_VALUE.toDouble() }?.toLong()
         // How much faster the sound plays than the recording matched, e.g. 0.035 for an upload sped up
         // that much: its place moves on that much faster. A rate too large for the clock is unknown.
-        val speed = match?.optDouble("timeskew")?.plus(1.0)?.toFloat()?.takeIf { it.isFinite() } ?: 1f
+        val speed = match?.optDouble("timeskew")?.plus(1.0)?.toFloat()?.takeIf { it.isFinite() && it > 0 } ?: 1f
         return Heard.Song(metadata, appleMusicId, offsetMs, matchId = match.text("id"), speed = speed)
     }
 

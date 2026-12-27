@@ -281,6 +281,21 @@ fn an_artists_other_names_need_one_artist_who_goes_by_the_name() {
     let asker = asker(&web);
     assert_eq!(web.run(asker.artist_aliases("&")), none);
     assert_eq!(web.asked(), []);
+    // No one has so many names, neither in an answer nor in what was kept, which may be anything.
+    let many = |count: usize| -> Vec<String> { (0..count).map(|at| format!("Name {at}")).collect() };
+    let aliases: Vec<Value> = many(1_002).iter().map(|name| json!({"name": name, "type": "Artist name"})).collect();
+    let crowd = json!({"id": "artist-1", "name": "Name 0", "aliases": aliases});
+    for (kept, asked) in [(None, 1), (Some(json!(many(1_002)).to_string()), 0), (Some("[".to_string()), 1)] {
+        let answer = json(&json!({"artists": [crowd]}));
+        let web = Replay::answering(DAY, move |_| answer.clone());
+        let shelf = Arc::new(Paper::default());
+        if let Some(kept) = kept {
+            shelf.write(&json!([["artist-aliases|Name 0", kept, 1, 1]]).to_string());
+        }
+        let asker = MusicBrainz::new(web.clone(), "2.3.3", Some(shelf));
+        assert_eq!(web.run(asker.artist_aliases("Name 0")), Some(many(1_000)));
+        assert_eq!(web.asked().len(), asked);
+    }
     // No answer isn't kept, nor one without its list: it's asked again.
     for _ in 0..2 {
         assert_eq!(web.run(asker.artist_aliases("米津玄師")), None);

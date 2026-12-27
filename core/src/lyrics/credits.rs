@@ -250,7 +250,7 @@ impl Finder {
         for credit in &track.songs {
             let Some(found) = self.verified_words(credit, is_it).await else { continue };
             let best = match &mut best {
-                Some(best) if !is_better_named(best, &found) => best,
+                Some(best) if !is_better_named(best, &found, song) => best,
                 best => best.insert(found),
             };
             // The time can run out while the other names are asked for.

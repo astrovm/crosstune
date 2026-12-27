@@ -413,9 +413,22 @@ class MatcherEditionsTest {
             Triple("Song", "Band - Song [Part II]", false),
             Triple("Song", "Band - Song (Part Two) [HD]", false),
             Triple("Song", "Band - Song (Part 2 of 3, HD)", false),
+            Triple("Song", "Band - Song (Official Video Part 2 of 3)", false),
+            Triple("Song", "Band - Song (Official Video, Part 2 of 3)", false),
+            Triple("Song", "Band - Song (Part 1/2) [HD]", false),
+            Triple("Song", "Band - Song (Part ２)", false),
+            Triple("Song", "Band - Song, Pt. II", false),
+            Triple("Song", "Band - Song Part 2 of 3", false),
+            Triple("Song", "Band - Song Part 1/2", false),
+            // One with both is the whole song, and either way of naming a part is the same.
+            Triple("Song", "Band - Song (Pt. 1 & 2)", true),
+            Triple("Song", "Band - Song (Part 1 And 2) (Official Audio)", true),
+            Triple("Song", "Band - Song (Part One + Part Two)", true),
+            Triple("Song, Pt. II", "Band - Song (Pt. II) (Official Video)", true),
             Triple("Song", "Band - Song (Official Video)", true),
             Triple("Song (Part 2)", "Band - Song (Part 2)", true),
-            // The song's own name can start with the word.
+            // The word alone numbers none, and the song's own name can start with it.
+            Triple("Song", "Band - Song (Part) [HD]", true),
             Triple("Part of Me", "Band - Part Of Me (Official Video)", true),
             Triple("Part-Time Lover", "Band - Part-Time Lover", true),
             Triple("Part of Me", "Band - Part Of Me (Part 2) [HD]", false),
@@ -435,6 +448,9 @@ class MatcherEditionsTest {
             assertEquals(title, "video000000", opened("Band - $title"))
             assertEquals(title, null, opened("Band - ${title.substringBefore(" (")} (Official Video)"))
         }
+        // One whose name notes none has its album say so, and so does the video.
+        val link = MusicMetadata("Song", "Band", album = "Hits (Live)", lengthMs = 240_000)
+        assertEquals(null, opens(link, emptyList(), listOf(row("Band - Song (BBC Session)", "Band • 1M views • 4:00", "video000000")), ""))
     }
 
     /** Whether a song listed only as a [video], its artist's own, opens it. */

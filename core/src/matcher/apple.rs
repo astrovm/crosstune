@@ -1,7 +1,7 @@
 //! What Apple Music and Deezer call a song, to know its rows on YouTube Music by.
 
 use super::judge::{DeezerName, Edition, Judge, Names};
-use super::recordings::{Recording, asks_for_disco, is_live_album, is_live_release, takes_of_album};
+use super::recordings::{Recording, asks_for_disco, is_live_album, is_live_release, takes_of_album, takes_of_own_album};
 use super::rows::Row;
 use super::same::{
     SAME_RECORDING_MS, album_key, by_whole_credit, is_as_long, is_credited_to_a_part, is_same_recording_length, lead_artists, link_length,
@@ -200,7 +200,7 @@ fn takes_on_albums(song: &Song, editions: &[Value]) -> BTreeSet<Take> {
     let on_apple = editions.iter().filter(|edition| fits(song, edition));
     let mut takes: BTreeSet<Take> =
         on_apple.flat_map(|edition| takes_of_album(&collection(edition), &track(edition), &credit(edition))).collect();
-    takes.extend(takes_of_album(album, &song.title, &song.artist));
+    takes.extend(takes_of_own_album(song));
     if is_live_release(album, &song.title, &song.artist) {
         takes.insert(Take::Live);
     }

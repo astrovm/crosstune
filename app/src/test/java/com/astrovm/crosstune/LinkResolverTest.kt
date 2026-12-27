@@ -182,6 +182,15 @@ class LinkResolverTest {
     }
 
     @Test
+    fun anAlbumsNameOnItsSongsCantFillTheMemory() {
+        val tracks = List(64) { """{"title":"a"}""" }.joinToString(",")
+        val embed = """{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[$tracks]}}}}}}"""
+        respond("""<meta property="og:title" content="${"x".repeat(1024 * 1024)}"/><script id="__NEXT_DATA__" type="application/json">$embed</script>""")
+        val album = (resolve("https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc") as Resolution.Resolved).metadata
+        assertEquals(31, album.tracks.size)
+    }
+
+    @Test
     fun unreadableJsonAndPrivateVideosFailWithTheLinkAttached() {
         respond("<html>not json</html>")
         val broken = resolve("https://youtu.be/4NRXx6U8ABQ") as Resolution.Failed

@@ -282,7 +282,7 @@ class SongListenerTest {
         val justBelow = Math.nextDown(offsetLimit)
         assertEquals(song.copy(offsetMs = (justBelow * 1_000).toLong(), speed = Float.MAX_VALUE), match(justBelow, Float.MAX_VALUE.toDouble()))
 
-        for ((skew, speed) in listOf(-1.0 to 0f, -1.02 to -0.02f, -0.035 to 0.965f)) {
+        for ((skew, speed) in listOf(-1.0 to 1f, -1.02 to 1f, -0.98 to 0.02f, -0.035 to 0.965f)) {
             assertEquals(song.copy(offsetMs = 12_500L, speed = speed), match(12.5, skew))
         }
     }

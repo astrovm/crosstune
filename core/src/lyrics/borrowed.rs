@@ -4,6 +4,7 @@
 //! from how far into it it starts.
 
 use super::Line;
+use crate::kana::is_han;
 use crate::notes::written_words;
 use crate::phone::NONSPACING_MARK;
 use crate::text::without_marks;
@@ -22,7 +23,17 @@ const PROOF_PERCENT: usize = 90;
 
 /// `text` as the letters it's said with, without accents, spaces or punctuation.
 pub(super) fn sound(text: &str) -> String {
-    without_marks(text, &NONSPACING_MARK).to_lowercase().chars().filter(|letter| matches!(letter, 'a'..='z' | '0'..='9')).collect()
+    sounds_of(text, |_| false)
+}
+
+/// The same, with the characters no dictionary said as they are: the same words have the same ones.
+pub(super) fn sound_or_signs(text: &str) -> String {
+    sounds_of(text, is_han)
+}
+
+fn sounds_of(text: &str, keeps: impl Fn(char) -> bool) -> String {
+    let letters = without_marks(text, &NONSPACING_MARK).to_lowercase();
+    letters.chars().filter(|letter| matches!(letter, 'a'..='z' | '0'..='9') || keeps(*letter)).collect()
 }
 
 /// Lend times to whole lines that agree, never taking words from the other sheet.
@@ -81,9 +92,10 @@ fn starts_of(lengths: impl Iterator<Item = usize>) -> Vec<usize> {
 
 /// `lines`, said as `sounds`, timed as `other`, said as `other_sounds`, times them; none when the two don't hold the same words.
 pub(super) fn retimed(lines: &[&str], sounds: &[String], other: &[Line], other_sounds: &[String]) -> Option<Vec<Line>> {
-    let (ours, theirs) = (sounds.concat(), other_sounds.concat());
-    let (starts, other_starts) = (starts_of(sounds.iter().map(String::len)), starts_of(other_sounds.iter().map(String::len)));
-    let matched_at = lined_up(ours.as_bytes(), theirs.as_bytes(), -1)?;
+    let letters = |sounds: &[String]| sounds.iter().flat_map(|sound| sound.chars()).collect::<Vec<char>>();
+    let starts = |sounds: &[String]| starts_of(sounds.iter().map(|sound| sound.chars().count()));
+    let (starts, other_starts) = (starts(sounds), starts(other_sounds));
+    let matched_at = lined_up(&letters(sounds), &letters(other_sounds), -1)?;
     // Matches advance through the words. Keep only the ones that also advance in time.
     let mut anchors: Vec<(usize, i64)> = Vec::new();
     let mut good = 0;

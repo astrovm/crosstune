@@ -133,6 +133,21 @@ class TakesTest {
         for (album in listOf("Instrumentals", "Songs and Instrumentals", "Songs & Instrumentals", "Best Instrumental Hits", "Hits Instrumental")) {
             assertEquals(album, emptySet<Takes.Take>(), Takes.albumVersions(album))
         }
+        // An instrumental can be played some way besides, where karaoke, a cover or a remix is told by that alone.
+        for ((tag, take) in listOf("Acoustic Instrumental" to Takes.Take.ACOUSTIC, "Instrumental Acoustic" to Takes.Take.ACOUSTIC,
+            "Acoustic Instrumentals by Artist" to Takes.Take.ACOUSTIC, "Piano Instrumental Version" to Takes.Take.PIANO, "Instrumental Guitar" to Takes.Take.GUITAR,
+            "Orgel Instrumental" to Takes.Take.MUSIC_BOX, "Demo Instrumentals" to Takes.Take.DEMO)) {
+            assertEquals(tag, setOf(Takes.Take.INSTRUMENTAL, take), Takes.albumVersions("Hits ($tag)"))
+        }
+        for ((tag, take) in listOf("Piano Karaoke Version" to Takes.Take.KARAOKE, "Acoustic Instrumental Karaoke" to Takes.Take.KARAOKE,
+            "Acoustic Instrumental Cover by Artist" to Takes.Take.COVER, "Acoustic Instrumental Remix" to Takes.Take.REMIX, "Piano Acoustic" to Takes.Take.PIANO,
+            "Unplugged Instrumental" to Takes.Take.INSTRUMENTAL, "Instrumental by The Piano Band" to Takes.Take.INSTRUMENTAL)) {
+            assertEquals(tag, setOf(take), Takes.albumVersions("Hits ($tag)"))
+        }
+        // With songs of each kind, only the last or the first is told, as ever.
+        for (join in listOf(" & ", " / ", " + ", ", ", " and ")) {
+            assertEquals(join, setOf(Takes.Take.INSTRUMENTAL), Takes.albumVersions("Hits (Acoustic${join}Instrumental)"))
+        }
         assertTrue(Takes.albumVersions("Hits (Remixes)").isEmpty() && Takes.looseTakes("Hits Instrumentals Demos").isEmpty())
         assertEquals(setOf(Takes.Take.ACOUSTIC), Takes.albumVersions("Hits (Live (Acústica))"))
         // What an edition adds says nothing of the songs the album had.
