@@ -306,7 +306,7 @@ class ReleaseTest(unittest.TestCase):
                 (Path(directory) / tool).chmod(0o755)
             output, asked = Path(directory) / "output", Path(directory) / "asked"
             env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(output), "ASKED": str(asked)}
-            ran = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, capture_output=True, text=True)
+            ran = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, capture_output=True, text=True, check=False)
             return ran.returncode, output.read_text().split() if output.exists() else [], asked.read_text().split()[-1]
 
     def test_a_version_goes_out_once_and_only_when_git_can_tell(self):
