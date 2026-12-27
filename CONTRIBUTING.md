@@ -27,7 +27,7 @@ For a container build, you can replace `./gradlew` with [`scripts/gradle-box/gra
 The [Android app](app/src/main/java/com/astrovm/crosstune/) uses Kotlin and Compose. `MainViewModel` owns the immutable `UiState`. Screens call `ScreenActions` supplied by `MainActivity`, keeping service calls out of the UI. In `CrosstuneScreen.kt`, lyrics take priority over the player, and the player over the main card.
 
 - Design for a phone without Shizuku, root or ADB. Explain how to fix missing link handling or notification access. Ask for microphone access where people use it, when naming a song or opening lyrics.
-- Keep lyrics, artwork and visuals unobstructed. Give the main action a filled button with an icon and a short label. Icon-only controls need a content description and a touch target of at least 48 dp.
+- Keep lyrics, artwork and visuals unobstructed. Give the main action a filled button with an icon and a short label. Icon-only controls need a content description and a touch target of at least 48 dp, or 44 points on an iPhone.
 - Crosstune has no accounts, analytics or ads. Audio stays on the phone. Only a fingerprint goes to Shazam. Large downloads wait for an unmetered network unless the user requests them.
 
 For changes to links, lyrics, translations or readings, change both Android and the [shared core](#checks), which the [extension](extension/README.md) runs on. Keep the README, `site/strings/` and `fastlane/` consistent across languages. Spanish uses Argentine voseo.
