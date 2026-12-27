@@ -131,14 +131,15 @@ impl Apis {
         let ask = async |id: &str| {
             self.read(Request::get(asking(&format!("{SOUNDCLOUD_API}/{path}"), &[asked, &[("client_id", id)]].concat()))).await
         };
-        if let Some(id) = self.kept_soundcloud_id() {
-            match ask(&id).await {
-                // An old key is turned away; the website's code has the new one.
-                Err(Trouble::Refused(401 | 403)) => {}
-                answered => return answered,
-            }
+        let id = match self.kept_soundcloud_id() {
+            Some(id) => id,
+            None => self.read_soundcloud_id().await?,
+        };
+        match ask(&id).await {
+            // An old key is turned away; the website's code has the new one.
+            Err(Trouble::Refused(401 | 403)) => ask(&self.read_soundcloud_id().await?).await,
+            answered => answered,
         }
-        ask(&self.read_soundcloud_id().await?).await
     }
 
     /// What SoundCloud finds for `query` among its "tracks", "albums" or "users".
@@ -336,6 +337,8 @@ pub(crate) fn audiomack_track(answer: &Value, uploader: &str, cover: Option<&str
 mod tests {
     use super::*;
     use crate::replay::{Replay, answer};
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering::Relaxed;
 
     #[test]
     fn an_uploader_and_a_cover_audiomack_leaves_out_are_not_its_songs() -> Result<(), Trouble> {
@@ -374,6 +377,51 @@ mod tests {
             Err(Trouble::Unreadable)
         );
         assert_eq!(web.asked().len(), 1 + MOST_SCRIPTS);
+    }
+
+    #[test]
+    fn soundclouds_key_is_read_once_and_again_when_its_turned_away() {
+        let page = r#"<script crossorigin src="https://a-v2.sndcdn.com/assets/1.js"></script>"#;
+        let code = |key: &str| format!(r#"x={{client_id:"{}"}}"#, key.repeat(32));
+        // The key each reading of the website has, what the API says to each request, and how many of each are made.
+        for (keys, said, pages, requests, is_found) in [
+            ("ab", &[200, 200][..], 1, 2, true),
+            // Turned away the first time it's asked, as when the website's page is an old copy.
+            ("ab", &[401, 200, 200], 2, 3, true),
+            ("ab", &[403, 200, 200], 2, 3, true),
+            // Or later on.
+            ("ab", &[200, 401, 200], 2, 3, true),
+            // A second key is the last one tried, and other refusals aren't the key's fault.
+            ("abc", &[401, 403], 2, 2, false),
+            ("ab", &[500], 1, 1, false),
+        ] {
+            let (keys, asked) = (keys.to_string(), said.to_vec());
+            let (read, answered) = (AtomicUsize::new(0), AtomicUsize::new(0));
+            let web = Replay::answering(0, move |request| match &request.url {
+                url if url.ends_with(".js") => answer(200, &code(&keys[read.fetch_add(1, Relaxed)..][..1]), &[]),
+                url if url.starts_with(SOUNDCLOUD_API) => {
+                    let status = asked.get(answered.fetch_add(1, Relaxed)).copied().unwrap_or(418);
+                    answer(status, r#"{"collection":[{"title":"Song"}]}"#, &[])
+                }
+                _ => answer(200, page, &[]),
+            });
+            let apis = Apis::new(web.clone(), "US");
+            let found = web.run(async {
+                apis.soundcloud_search("tracks", "Song").await?;
+                apis.soundcloud_search("users", "Band").await
+            });
+            let asked = web.asked();
+            let count = |start: &str| asked.iter().filter(|(_, request)| request.url.starts_with(start)).count();
+            if is_found {
+                assert_eq!(found.map(|found| found.len()), Ok(1), "{said:?}");
+                let last = asked.last().map(|(_, request)| request.url.as_str()).unwrap_or_default();
+                let key = if pages == 1 { "a" } else { "b" };
+                assert!(last.contains(&format!("client_id={}", key.repeat(32))), "{said:?}: {last}");
+            } else {
+                assert!(found.is_err(), "{said:?}");
+            }
+            assert_eq!((count("https://a-v2.sndcdn.com"), count(SOUNDCLOUD_API)), (pages, requests), "{said:?}");
+        }
     }
 
     /// The recorded links can't show it: which seconds a request is signed with is no part of its address there.
