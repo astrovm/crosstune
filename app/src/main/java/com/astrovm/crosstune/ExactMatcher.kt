@@ -4291,11 +4291,18 @@ internal class ExactMatcher(
         return (if (title == metadata.title) metadata else metadata.copy(title = title)) to SongNames.sayingGuests(name, ::credited)
     }
 
-    /** Whether [name] says a take the link's title doesn't. */
+    /**
+     * Whether [name] says a take the link's title doesn't. A store can say more of an album than another does, as "[Live]" or "[2019
+     * Remix & Remaster]" after "(Deluxe Edition)", so only one without its singer or its band is another.
+     */
     private fun saysAnotherTake(name: String, metadata: MusicMetadata): Boolean {
-        if (saysLive(metadata.title)) return anotherVersionThanLiveLink(name, metadata)
         val own = Takes.takesInTags(metadata.title) + setOfNotNull(Takes.Take.LIVE.takeIf { Takes.hasUnpluggedTag(metadata.title) })
-        return (Takes.takesInTags(name) - own).isNotEmpty()
+        val more = Takes.takesInTags(name) - own
+        return when {
+            metadata.type == ItemType.ALBUM -> more.any { it in AS_LONG_AS_THE_SONG }
+            saysLive(metadata.title) -> anotherVersionThanLiveLink(name, metadata)
+            else -> more.isNotEmpty()
+        }
     }
 
     private fun rowLength(isSong: Boolean, details: List<String>): Long? = if (isSong) details.lastOrNull()?.let(::lengthMs) else null
@@ -4329,8 +4336,21 @@ internal class ExactMatcher(
     }
 
     /** The same, with all a store says of what it [found]. */
-    private fun matchesSong(song: MusicMetadata, found: MusicMetadata): Boolean =
+    private fun matchesSong(song: MusicMetadata, found: MusicMetadata): Boolean = namedAsTold(song, found) || namedByItsOwnWord(song, found)
+
+    private fun namedAsTold(song: MusicMetadata, found: MusicMetadata): Boolean =
         namedAlike(song, found) || namedAcoustic(song, found) || namedLive(song, found)
+
+    /**
+     * Whether a store doesn't say that the [song] is live, which its name alone can seem to say: "Live Is Life" for "Live Is Life
+     * (Live)". The studio's goes by that name too, so it has to be about as long.
+     */
+    private fun namedByItsOwnWord(song: MusicMetadata, found: MusicMetadata): Boolean {
+        val name = SongNames.bareTitle(song.title)
+        val leftOut = saysLive(song.title) && "live" in SongNames.words(name) && SongNames.same(name, found.title)
+        return leftOut && song.linkLengthMs != null && asLong(song, found) { it.lengthMs } &&
+            matchesOn(song, "${found.title} (Live)", found.album.orEmpty(), found.artist, found.lengthMs)
+    }
 
     private fun namedAlike(song: MusicMetadata, found: MusicMetadata): Boolean =
         matchesOn(song, found.title, found.album.orEmpty(), found.artist, found.lengthMs)
@@ -4408,12 +4428,13 @@ internal class ExactMatcher(
     /**
      * What a store [found] for a concert's song, with those named so that may be the same recording first, the nearest one first:
      * another concert's goes by the same name, and can last about as long. Of two as near, the one of the link's own name comes
-     * first.
+     * first. One that doesn't say it's live comes last.
      */
     private fun <T> nearestConcertFirst(link: MusicMetadata, found: List<T>, read: (T) -> MusicMetadata): List<T> {
         if (!isAConcerts(link)) return found
-        val (near, others) = found.map { it to read(it) }.partition { (_, song) -> recordingsGap(link, song) != null && matchesSong(link, song) }
-        return (near.sortedWith(compareBy({ (_, song) -> recordingsGap(link, song) }, { (_, song) -> !namedAlike(link, song) })) + others).map { it.first }
+        val (near, others) = found.map { it to read(it) }.partition { (_, song) -> recordingsGap(link, song) != null && namedAsTold(link, song) }
+        val nearest = near.sortedWith(compareBy({ (_, song) -> recordingsGap(link, song) }, { (_, song) -> !namedAlike(link, song) }))
+        return (nearest + others.sortedBy { (_, song) -> namedByItsOwnWord(link, song) }).map { it.first }
     }
 
     /**

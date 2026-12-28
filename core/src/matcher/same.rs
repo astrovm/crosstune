@@ -1,6 +1,6 @@
 //! When what a service found is the song, album or artist asked for: the same name, by the same lead, as long.
 
-use super::recordings::is_another_than_the_live_link;
+use super::recordings::{AS_LONG_AS_THE_SONG, is_another_than_the_live_link};
 use crate::Song;
 use crate::names::{
     album_with_its_edition, artists, artists_of, band_name, bare_title, lead_inside, same, same_version, whole_artist, without_guests,
@@ -202,13 +202,16 @@ pub(super) fn is_titled(song: &Song, name: &str, album: &str) -> bool {
     is_it && signs_alone(&song.title) == signs_alone(name)
 }
 
-/// Whether a name says a take the link's title doesn't.
+/// Whether a name says a take the link's title doesn't. A store can say more of an album than another does, as "[Live]" or "[2019
+/// Remix & Remaster]" after "(Deluxe Edition)", so only one without its singer or its band is another.
 fn says_another_take(name: &str, song: &Song) -> bool {
-    if says_live(&song.title) {
+    let is_album = song.item == ItemType::Album;
+    if !is_album && says_live(&song.title) {
         return is_another_than_the_live_link(name, song);
     }
     let own = in_tags(&song.title, true);
-    !in_tags(name, true).iter().all(|take| own.contains(take) || *take == Take::Live && has_unplugged_tag(&song.title))
+    let is_said = |take: &Take| own.contains(take) || *take == Take::Live && has_unplugged_tag(&song.title);
+    in_tags(name, true).iter().any(|take| !is_said(take) && (!is_album || AS_LONG_AS_THE_SONG.contains(take)))
 }
 
 /// Whether something found is what's asked for: the same name and at least one artist in common, so remixes, covers and
@@ -396,6 +399,26 @@ mod tests {
         ] {
             assert_eq!(is_titled(&Song::new(title, "Ann"), name, ""), is_it, "{title}: {name}");
         }
+    }
+
+    #[test]
+    fn an_album_is_the_same_with_all_a_store_says_of_it() {
+        let abbey = "Abbey Road (Super Deluxe Edition)";
+        for (title, name, is_it) in [
+            (abbey, "Abbey Road (Super Deluxe Edition) [2019 Remix & Remaster]", true),
+            ("The Beatles (White Album / Super Deluxe)", "The Beatles (White Album) [Super Deluxe] [2018 Mix]", true),
+            ("MTV Unplugged In New York (25th Anniversary)", "MTV Unplugged In New York (25th Anniversary) [Live Acoustic]", true),
+            ("At San Quentin (Legacy Edition)", "At San Quentin (Legacy Edition) [Live]", true),
+            ("Hits (Live)", "Hits (Live) [Acoustic]", true),
+            // Without its singer, or its band, it's another.
+            (abbey, "Abbey Road (Super Deluxe Edition) [Instrumental]", false),
+            ("Hits (Live)", "Hits (Live) [Karaoke]", false),
+            ("Hits (Instrumental)", "Hits (Instrumental) [Deluxe]", true),
+        ] {
+            let album = Song { item: ItemType::Album, ..Song::new(title, "Ann") };
+            assert_eq!(is_titled(&album, name, ""), is_it, "{title}: {name}");
+        }
+        assert!(!is_titled(&Song::new(abbey, "Ann"), "Abbey Road (Super Deluxe Edition) [2019 Remix & Remaster]", ""));
     }
 
     #[test]

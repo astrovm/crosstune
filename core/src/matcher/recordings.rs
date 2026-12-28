@@ -39,7 +39,7 @@ const OF_A_CONCERT: [Take; 2] = [Take::Live, Take::Acoustic];
 /// The takes whose albums also have songs as they first came out: the original beside its remixes, or an artist's own cover.
 const WITH_ORIGINALS: [Take; 2] = [Take::Remix, Take::Cover];
 /// The takes with no singer, or nobody else. They last as long as the song, so its length says nothing of which it is.
-const AS_LONG_AS_THE_SONG: [Take; 3] = [Take::Instrumental, Take::Karaoke, Take::ACappella];
+pub(super) const AS_LONG_AS_THE_SONG: [Take; 3] = [Take::Instrumental, Take::Karaoke, Take::ACappella];
 /// What a tag that names a part of a song starts with: "(Pt. 2)", "(Parts 1 & 2)".
 const PART_LABELS: [&str; 4] = ["part", "pt", "parts", "pts"];
 /// What comes before how many parts there are: "Part 2 of 3", "Pt. 2/3".
@@ -532,7 +532,23 @@ pub(super) fn album_of(found: &Song) -> &str {
 
 /// Whether a store's song is what's asked for, by its names and one of its artists.
 pub(super) fn is_named(song: &Song, found: &Song) -> bool {
+    is_named_as_told(song, found) || is_named_by_its_own_word(song, found)
+}
+
+fn is_named_as_told(song: &Song, found: &Song) -> bool {
     is_named_alike(song, found) || is_named_acoustic(song, found) || is_named_live(song, found)
+}
+
+/// Whether a store doesn't say that the song is live, which its name alone can seem to say: "Live Is Life" for "Live Is Life
+/// (Live)". The studio's goes by that name too, so it has to be about as long.
+fn is_named_by_its_own_word(song: &Song, found: &Song) -> bool {
+    let name = bare_title(&song.title);
+    let is_left_out = says_live(&song.title) && word_list(&name).iter().any(|word| word == "live") && same(&name, &found.title);
+    let title = || format!("{} (Live)", found.title);
+    is_left_out
+        && link_length(song).is_some()
+        && is_as_long(song, found.length_ms)
+        && matches_on(song, &title(), album_of(found), &found.artist, found.length_ms)
 }
 
 fn is_named_alike(song: &Song, found: &Song) -> bool {
@@ -608,13 +624,13 @@ pub(super) fn is_a_concerts(song: &Song) -> bool {
 
 /// What a store found for a concert's song, with those named so that may be the same recording first, the nearest one first:
 /// another concert's goes by the same name, and can last about as long. Of two as near, the one of the link's own name comes
-/// first.
+/// first. One that doesn't say it's live comes last.
 pub(super) fn nearest_concert_first<F>(song: &Song, mut found: Vec<F>, read: impl Fn(&F) -> Song) -> Vec<F> {
     if is_a_concerts(song) {
         found.sort_by_cached_key(|one| {
             let one = read(one);
-            let gap = recordings_gap(song, &one).filter(|_| is_named(song, &one));
-            gap.map_or((u64::MAX, false), |gap| (gap, !is_named_alike(song, &one)))
+            let gap = recordings_gap(song, &one).filter(|_| is_named_as_told(song, &one));
+            gap.map_or_else(|| (u64::MAX, is_named_by_its_own_word(song, &one)), |gap| (gap, !is_named_alike(song, &one)))
         });
     }
     found
@@ -923,6 +939,7 @@ pub(super) fn is_title_track(album: &str, song: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::rows::tests::row;
+    use super::super::same::as_long_first;
     use super::*;
 
     #[test]
@@ -1123,6 +1140,48 @@ mod tests {
         let on_album = |album: &str| Song { album: Some(album.to_string()), ..on("Song", 254) };
         assert_eq!(ordered(&on_album("Hits (Live)"), &[alike, as_long]), said(&[as_long, alike]));
         assert_eq!(ordered(&on_album("Hits"), &[alike, as_long]), said(&[alike, as_long]));
+    }
+
+    #[test]
+    fn a_name_with_the_word_live_can_leave_out_that_it_is_live() {
+        let of = |title: &str, seconds: u64| Song { length_ms: (seconds > 0).then_some(seconds * 1000), ..Song::new(title, "Opus") };
+        let hit = "Live Is Life (Digitally Remastered) [Single Version]";
+        let marked = "Live Is Life (Digitally Remastered) [Live] (Single Version)";
+        for (title, seconds, name, theirs, is_it) in [
+            ("Live Is Life (Live)", 247, hit, 249, true),
+            ("Live Is Life (Live)", 255, hit, 249, true),
+            (marked, 249, hit, 249, true),
+            ("Live Is Life (Live)", 247, "Live Is Life", 255, true),
+            // Another length is the studio's, and no length says nothing.
+            ("Live Is Life (Live)", 247, "Live Is Life", 256, false),
+            ("Live Is Life (Live)", 0, hit, 249, false),
+            ("Live Is Life (Live)", 247, hit, 0, false),
+            // It has to be the link that is live, by a name with the word, and the same song in all else.
+            ("Live Is Life", 249, "Live Is Life (Opera)", 249, false),
+            ("Song (Live)", 249, "Song", 249, false),
+            ("Song (Live)", 249, "Live Song", 249, false),
+            ("Live Is Life (Live)", 249, "Live Is Life (Rock Version)", 249, false),
+            ("Live Is Life (Live)", 249, "Life Is Life", 249, false),
+        ] {
+            assert_eq!(is_named(&of(title, seconds), &of(name, theirs)), is_it, "{title} {seconds}: {name} {theirs}");
+        }
+        assert!(!is_named(&of("Live Is Life (Live)", 249), &Song { artist: "Hermes House Band".to_string(), ..of("Live Is Life", 249) }));
+        // Its album can say it's another.
+        for (album, is_it) in [("Karaoke Hits", false), ("Live Is Life", true)] {
+            let found = Song { album: Some(album.to_string()), ..of(hit, 249) };
+            assert_eq!(is_named(&of("Live Is Life (Live)", 249), &found), is_it, "{album}");
+        }
+        // One that says it's live comes before it, and it before another concert's.
+        let concert = of("Live Is Life (Live)", 465);
+        let ordered = |rows: [&Song; 3]| {
+            let link = of("Live Is Life (Live)", 247);
+            let found = nearest_concert_first(&link, rows.into_iter().cloned().collect(), Song::clone);
+            as_long_first(&link, found, |one| one.length_ms).into_iter().map(|one| one.length_ms).collect::<Vec<_>>()
+        };
+        for seconds in [249, 255] {
+            let said = of("Live Is Life (Live)", seconds);
+            assert_eq!(ordered([&of(hit, 247), &concert, &said]), [said.length_ms, Some(247_000), concert.length_ms], "{seconds}");
+        }
     }
 
     #[test]

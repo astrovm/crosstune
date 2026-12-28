@@ -105,6 +105,39 @@ class LiveAlbumOnStoresTest {
         assertEquals(everywhere(1), opened(studio, Kept(1, album = "Hits"), Kept(2, album = "Hits (Live)")))
     }
 
+    /** Opus' hit was recorded at a concert, and Apple doesn't say so. Its name has the word itself. */
+    @Test
+    fun aNameWithTheWordLiveCanLeaveOutThatItIsLive() {
+        val hit = "Live Is Life (Digitally Remastered) [Single Version]"
+        val marked = "Live Is Life (Digitally Remastered) [Live] (Single Version)"
+        fun opened(title: String, seconds: Long, vararg songs: Kept) = runBlocking {
+            val link = MusicMetadata(title, "Band", lengthMs = (seconds * 1000).takeIf { it > 0 })
+            listOf(MusicService.APPLE_MUSIC, MusicService.DEEZER).map { matcher(*songs).find(it, link)?.substringAfterLast('/')?.toInt() }.distinct().single()
+        }
+        val concert = Kept(1, "Live Is Life (Live)", "The Last Note (Live)", 465)
+        for ((title, seconds) in listOf("Live Is Life (Live)" to 247L, "Live Is Life (Live)" to 255L, marked to 249L)) {
+            assertEquals("$title $seconds", 2, opened(title, seconds, Kept(2, hit, "Live Is Life", 249)))
+        }
+        // One that says it's live comes before it, and it before another concert's.
+        val link = "Live Is Life (Live)"
+        assertEquals(2, opened(link, 247, concert, Kept(2, hit, "Live Is Life", 249)))
+        for (length in listOf(249, 255)) {
+            assertEquals("$length", 3, opened(link, 247, Kept(2, hit, "Live Is Life", 247), concert, Kept(3, link, "Best", length)))
+        }
+        // Another length is the studio's, and no length says nothing.
+        assertEquals(2, opened(link, 247, Kept(2, "Live Is Life", "Best", 255)))
+        assertNull(opened(link, 247, Kept(2, "Live Is Life", "Best", 256)))
+        assertNull(opened(link, 0, Kept(2, hit, "Live Is Life", 249)))
+        // It has to be the link that is live, by a name with the word, and the same song in all else.
+        assertNull(opened("Song (Live)", 249, Kept(2, "Song", "Best", 249)))
+        assertNull(opened("Song (Live)", 249, Kept(2, "Live Song", "Best", 249)))
+        assertNull(opened(link, 249, Kept(2, "Live Is Life (Rock Version)", "Best", 249)))
+        assertNull(opened(link, 249, Kept(2, "Life Is Life", "Best", 249)))
+        // Its album can say it's another, or not be known.
+        assertNull(opened(link, 249, Kept(2, hit, "Karaoke Hits", 249)))
+        assertEquals(2, opened(link, 249, Kept(2, hit, null, 249)))
+    }
+
     /** Another concert's song goes by the same name, and can be found first, last about as long and be played more. */
     @Test
     fun theSongOfTheLinksConcertOpensOverAnotherConcerts() {

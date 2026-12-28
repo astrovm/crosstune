@@ -7061,6 +7061,27 @@ class ExactMatcherTest {
         assertNull(find(MusicService.APPLE_MUSIC, MusicMetadata("Hits", "Band")))
     }
 
+    /** Apple says after an album's edition how it was mixed, or that it's live. Only one without its singer, or its band, is another. */
+    @Test
+    fun anAlbumIsTheSameWithAllAStoreSaysOfIt() {
+        val abbey = "Abbey Road (Super Deluxe Edition)"
+        for ((title, name, isIt) in listOf(
+            Triple(abbey, "$abbey [2019 Remix & Remaster]", true),
+            Triple("The Beatles (White Album / Super Deluxe)", "The Beatles (White Album) [Super Deluxe] [2018 Mix]", true),
+            Triple("MTV Unplugged In New York (25th Anniversary)", "MTV Unplugged In New York (25th Anniversary) [Live Acoustic]", true),
+            Triple("At San Quentin (Legacy Edition)", "At San Quentin (Legacy Edition) [Live]", true),
+            Triple("Hits (Live)", "Hits (Live) [Acoustic]", true),
+            Triple(abbey, "$abbey [Instrumental]", false), Triple("Hits (Live)", "Hits (Live) [Karaoke]", false),
+            Triple("Hits (Instrumental)", "Hits (Instrumental) [Deluxe]", true),
+        )) {
+            val page = "https://music.apple.com/us/album/1"
+            respond("""{"results":[{"collectionName":"$name","artistName":"Band","collectionViewUrl":"$page"}]}""")
+            assertEquals("$title $name", page.takeIf { isIt }, find(MusicService.APPLE_MUSIC, MusicMetadata(title, "Band", type = ItemType.ALBUM)))
+        }
+        respond("""{"results":[{"trackName":"$abbey [2019 Remix & Remaster]","artistName":"Band","trackViewUrl":"https://music.apple.com/us/song/1"}]}""")
+        assertNull(find(MusicService.APPLE_MUSIC, MusicMetadata(abbey, "Band")))
+    }
+
     @Test
     fun aSongByEitherOfTwoArtistsIsTakenOnAppleDeezerSpotifyAndTidalWhereNoneIsByBoth() {
         // Issue #1474: "川村ミナ/青空バンド" credits two artists, and no song by all of it says otherwise.
