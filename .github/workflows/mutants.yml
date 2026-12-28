@@ -33,8 +33,8 @@ jobs:
   part:
     name: mutants ${{ matrix.part }} of 3
     runs-on: ubuntu-26.04
-    # Some 1,800 changed lines take one part more than two hours.
-    timeout-minutes: 240
+    # Some 1,300 changed lines, which make 2,300 mutants, take one part over four hours.
+    timeout-minutes: 330
     strategy:
       # Without one part's tests, what only they catch would be listed as lived: there's no comment then.
       fail-fast: true
