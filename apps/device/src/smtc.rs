@@ -210,9 +210,11 @@ fn artist_and_album(both: &str) -> Option<(&str, &str)> {
     ['—', '–'].into_iter().find_map(|dash| {
         both.match_indices(dash).find_map(|(at, _)| {
             let (artist, album) = (&both[..at], &both[at + dash.len_utf8()..]);
-            let is_between = artist.ends_with(is_gap) && album.starts_with(is_gap);
+            if !artist.ends_with(is_gap) || !album.starts_with(is_gap) {
+                return None;
+            }
             let (artist, album) = (artist.trim_matches(is_gap), album.trim_matches(is_gap));
-            (is_between && !artist.is_empty() && !album.is_empty()).then_some((artist, album))
+            (!artist.is_empty() && !album.is_empty()).then_some((artist, album))
         })
     })
 }
@@ -311,6 +313,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_name_of_a_million_letters_is_read_at_once() {
+        let long = " ".repeat(500_000) + &"—".repeat(500_000);
+        let from = std::time::Instant::now();
+        assert_eq!(
+            names(APPLE_MUSIC, said("Song", &long, ""), true).artist,
+            long
+        );
+        assert!(from.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

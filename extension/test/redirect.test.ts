@@ -122,6 +122,22 @@ test("a link goes where the settings say, once, and never against whoever browse
   settings["service"] = "tidal";
   opens(SONG, { tabId: 4 });
   await goes(FOUND);
+  // The tab can go elsewhere while the link it's sent away from is still being kept.
+  const { promise: isKept, resolve: keep } = Promise.withResolvers<void>();
+  const { set } = session;
+  let isKeeping = false;
+  session.set = async (items) => {
+    if ("sent:62" in items) isKeeping = true;
+    if (isKeeping) await isKept;
+    await set(items);
+  };
+  opens(SONG, { tabId: 62 });
+  await t.waitFor(() => assert.ok(isKeeping), { timeout: 5_000 });
+  opens("https://example.com/", { tabId: 62 });
+  keep();
+  await goes();
+  session.set = set;
+  close(62);
   settings["enabled"] = false;
   opens(SONG, { tabId: 5 });
   await goes();

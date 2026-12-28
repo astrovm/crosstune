@@ -33,6 +33,8 @@ final class SongWordsTests: XCTestCase {
     await world.clock.pass(1_700)
     XCTAssertEqual(words.lit, Lit(line: 3, parts: Parts(sung: "Привет, ", left: "мир")))
     XCTAssertEqual(words.brought, SongWords.Brought(line: 3, before: 1))
+    XCTAssertEqual(words.brought?.line(whenHeard: false), 3)
+    XCTAssertNil(words.brought?.line(whenHeard: true))
     await world.clock.pass(1_000)
     XCTAssertEqual(words.lit?.parts, Parts(sung: "Привет, мир", left: ""))
     XCTAssertEqual(words.brought?.before, 1)

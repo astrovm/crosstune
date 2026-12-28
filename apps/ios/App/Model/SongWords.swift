@@ -32,6 +32,9 @@ final class SongWords: ObservableObject {
     var line: Int
     /// How many were before, as the same line can need it again.
     var before: Int
+
+    /// The line to move to, unless the words are heard: whoever hears them goes through them at their own pace.
+    func line(whenHeard isHeard: Bool) -> Int? { isHeard ? nil : line }
   }
 
   /// What changes with each word sung and each time the player is looked at. It's apart from the rest, so that only the lines

@@ -58,9 +58,8 @@ private struct LinesView: View {
   }
 
   private func bring(_ brought: SongWords.Brought?, with scroll: ScrollViewProxy, glides: Bool) {
-    // Someone who hears the words goes through them at their own pace.
-    guard let brought, !isHeard else { return }
-    withAnimation(glides ? .easeOut(duration: 0.35) : nil) { scroll.scrollTo(brought.line, anchor: Self.sungAt) }
+    guard let line = brought?.line(whenHeard: isHeard) else { return }
+    withAnimation(glides ? .easeOut(duration: 0.35) : nil) { scroll.scrollTo(line, anchor: Self.sungAt) }
   }
 
   private var lines: some View {
