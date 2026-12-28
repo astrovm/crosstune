@@ -8246,12 +8246,12 @@ class ExactMatcherTest {
     /** A song has as many lengths as concerts, and only its title says which one a video is of. */
     @Test
     fun aShorterVideoOfAConcertIsNotTheLinks() {
-        fun opened(title: String, video: String, lengthMs: Long?, length: String? = "4:00") = runBlocking {
+        fun opened(title: String, video: String, lengthMs: Long?, length: String? = "4:00", album: String? = null) = runBlocking {
             val details = listOfNotNull("Band", "1M views", length).joinToString(" • ")
             namesAndTabs(videos = listOf(youTubeMusicRow(video, details, videoId = "video000000")))
             // Nor is it offered to whoever picks.
             val (alone, picked) = listOf(matcher(), ExactMatcher(fake.client(), "US", pick = { _, _, _ -> 0 })).map { matcher ->
-                matcher.find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, "Band", lengthMs = lengthMs)) != null
+                matcher.find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, "Band", album = album, lengthMs = lengthMs)) != null
             }
             assertEquals("$title: $video, $lengthMs", alone, picked)
             alone
@@ -8264,6 +8264,8 @@ class ExactMatcherTest {
         }
         assertTrue(opened("Song (Live)", another, null))
         assertTrue(opened("Song (Live)", another, 281_000, length = null))
+        // Its album may be all that says so.
+        for ((seconds, isIt) in listOf(248L to true, 249L to false)) assertEquals("$seconds", isIt, opened("Live Forever", "Live Forever (Live)", seconds * 1000, album = "Hits (Live)"))
     }
 
     @Test

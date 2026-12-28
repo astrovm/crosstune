@@ -131,20 +131,27 @@ internal object MetadataParsers {
         val open = QUOTES[said.lastOrNull()]
         val at = (0 until said.lastIndex).firstOrNull { said[it] == open && (it == 0 || said[it - 1].isWhitespace() || said[it - 1] in TAG_CLOSES) }
         val song = at?.let { said.substring(it + 1, said.lastIndex).trim() }?.takeIf(::namesASong) ?: return null
-        // A note that says which recording it's of is the song's: "MV (Live)".
-        val notes = title.substring(end).trim().takeIf { Takes.takesInTags(it).isNotEmpty() }
+        // A note that says which recording it's of is the song's: "MV (Live)", "MV (Chinese ver.)".
+        val notes = title.substring(end).trim().takeIf { Takes.takesInTags(it).isNotEmpty() || saysLanguageSung(it) }
         val artist = said.substring(0, at).trimEnd { it.isWhitespace() || it in TitleDelimiters.DASHES }.trimStart()
         return withoutHangulName(artist) to listOfNotNull(song, notes).joinToString(" ")
     }
 
+    /** Whether a video's [notes] say it's sung in another language, "(Chinese ver.)". Languages alone, "(ENG/CHN)", are its subtitles'. */
+    private fun saysLanguageSung(notes: String): Boolean =
+        Takes.inBrackets(notes).map(SongNames::words).any { words -> words.any { it in SAYS_VERSION } && words.any { it in SUNG_IN } }
+
     /**
      * An artist's name without the one in Hangul beside it, which other services leave out: "BTS (방탄소년단)", "aespa 에스파",
-     * "지코 (ZICO)".
+     * "지코 (ZICO)", "NCT 127 엔시티 127".
      */
     private fun withoutHangulName(artist: String): String {
         val kept = artist.map { if (it.isWhitespace()) ' ' else it }.toCharArray()
         for (tag in bracketTags(artist, TAG_OPENS, TAG_CLOSES)) if (hasHangul(artist.substring(tag))) kept.fill(' ', tag.first, tag.last + 1)
-        val name = String(kept).split(' ').filterNot { it.isEmpty() || hasHangul(it) }.joinToString(" ")
+        val words = String(kept).split(' ').filter { it.isNotEmpty() }
+        // A number after a word in Hangul is said again in that name.
+        fun isItsNumber(at: Int) = words.getOrNull(at - 1).orEmpty().let(::hasHangul) && words[at].all(Char::isDigit) && words.count { it == words[at] } > 1
+        val name = words.filterIndexed { at, word -> !hasHangul(word) && !isItsNumber(at) }.joinToString(" ")
         val inATag = bracketTags(name, TAG_OPENS, TAG_CLOSES).firstOrNull() == name.indices
         return (if (inATag) name.substring(1, name.lastIndex) else name).takeIf(::hasLatin) ?: artist
     }
@@ -174,6 +181,11 @@ internal object MetadataParsers {
 
     private val VIDEO_WORDS = setOf("mv", "m/v")
     private val OFFICIAL = setOf("official")
+    private val SAYS_VERSION = setOf("ver", "version")
+    /** The languages a song is sung in, as Korean labels write them after a video's name: "MV (Chinese ver.)", "MV (JPN Ver.)". */
+    private val SUNG_IN = setOf(
+        "chinese", "china", "chn", "cn", "mandarin", "english", "eng", "en", "japanese", "japan", "jpn", "jp", "korean", "kor", "kr", "spanish", "thai"
+    )
     /** What a song in quotes closes with, and opens with. */
     private val QUOTES = mapOf('\'' to '\'', '"' to '"', '’' to '‘', '”' to '“')
 

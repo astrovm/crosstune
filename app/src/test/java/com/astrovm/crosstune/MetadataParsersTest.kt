@@ -35,6 +35,11 @@ class MetadataParsersTest {
             Triple("Band - 'Song' Official MV (Live)", "Song (Live)", "Band"),
             Triple("Band - 'Song' M/V [4K] (Instrumental) ", "Song (Instrumental)", "Band"),
             Triple("Band - 'Song' MV (Performance ver.)", "Song", "Band"),
+            Triple("Band - 'Song' MV (Chinese ver.)", "Song (Chinese ver.)", "Band"),
+            Triple("Band - 'Song' Official MV [ENG.Version] [4K]", "Song [ENG.Version]", "Band"),
+            // Languages alone are of its subtitles, and another version isn't of a language.
+            Triple("Band - 'Song' Official MV (ENG/CHN)", "Song", "Band"),
+            Triple("Band - 'Song' MV (Drama ver.) [ENG]", "Song", "Band"),
             Triple("Band - ' ' MV (Live)", "' ' MV (Live)", "Band"),
             Triple("'Song' MV", "Song", "Label"),
             // Some end with their channel's handle.
@@ -57,6 +62,12 @@ class MetadataParsersTest {
             Triple("(여자)아이들 'TOMBOY' MV", "TOMBOY", "(여자)아이들"),
             Triple("아이유 'Palette' MV", "Palette", "아이유"),
             Triple("B1A4(비원에이포) 'Solo Day' M/V", "Solo Day", "B1A4"),
+            // A name's number is in both of its names.
+            Triple("NCT 127 엔시티 127 'Sticker' MV", "Sticker", "NCT 127"),
+            Triple("엔시티 127 NCT 127 'Sticker' MV", "Sticker", "NCT 127"),
+            Triple("엔시티 127 NCT 'Sticker' MV", "Sticker", "127 NCT"),
+            Triple("127 NCT 127 엔시티 'Sticker' MV", "Sticker", "127 NCT 127"),
+            Triple("A 가 and B 나 and C 'Song' MV", "Song", "A and B and C"),
             Triple("이달의 소녀 [LOONA] 'Star' MV", "Star", "LOONA"),
             Triple("(A) x (B) 'Star' MV", "Star", "(A) x (B)"),
             Triple("Band (밴드) and (그룹) Group 'Star' MV", "Star", "Band and Group"),

@@ -213,8 +213,8 @@ final class AppMutationExclusions {
         place("MainActivity.kt", "MainActivity$Companion", "setLyricsBusyPauseMs$app", 559, "internal var lyricsBusyPauseMs: Long = LYRICS_BUSY_PAUSE_MS", "b5266f46ab10"),
         place("MainViewModel.kt", "MainViewModel", "getUiState$delegate", 212, "var uiState by screen", "8520981b0128"),
         place("MainViewModel.kt", "MainViewModel$watchPlayingNow$2", "invokeSuspend", 539, "launch { followUnnamed(source, previousUnnamed) }", "ef5dd26ba560"),
-        place("MetadataParsers.kt", "MetadataParsers", "beforeDescription", 609, "val at = spotifyPageSeparators.maxOf { page.lastIndexOf(it) ", "7deb40d22b42"),
-        place("MetadataParsers.kt", "MetadataParsers", "beforeItInJapanese", 869, 871, "val dash = artistSeparator(title).takeIf { it > 0 } ?: retur", "val artist = first.indices.firstOrNull { japanese(first.code", "c98b97ee290a"),
+        place("MetadataParsers.kt", "MetadataParsers", "beforeDescription", 621, "val at = spotifyPageSeparators.maxOf { page.lastIndexOf(it) ", "7deb40d22b42"),
+        place("MetadataParsers.kt", "MetadataParsers", "beforeItInJapanese", 881, 883, "val dash = artistSeparator(title).takeIf { it > 0 } ?: retur", "val artist = first.indices.firstOrNull { japanese(first.code", "c98b97ee290a"),
         place("Milkdrop.kt", "MilkdropBehind", "onVisibilityAggregated", 942, "super.onVisibilityAggregated(isVisible)", "e98483c5e9ee"),
         place("Milkdrop.kt", "MilkdropBehind", "surfaceCreated$lambda$0", 923, "val drawing = GlThread(surface, renderer, frames = FrameSize", "9f3672d5b12d"),
         place("Milkdrop.kt", "MilkdropView", "onVisibilityAggregated", 895, "super.onVisibilityAggregated(isVisible)", "e98483c5e9ee"),
@@ -307,21 +307,21 @@ final class AppMutationExclusions {
         place("ShizukuShell.kt", "ShizukuShell", "getRoot", 18, "override val root = false", "9ceff5833344"),
         place("SmallKanaTokenizer.kt", "SmallKanaTokenizer", "adjectiveCrossing", 326, "val first = maxOf(0, at - known.longestSearch + 1)", "b91ea617a91a"),
         place("SmallKanaTokenizer.kt", "SmallKanaTokenizer", "crossingWord", 310, 312, "val limit = maxOf(0, at - known.longestSearch + 1)", "while (first > limit && Readings.isKana(text[first - 1])) f", "f5a557027443"),
-        place("SongNames.kt", "SongNames", "addNote", 1391, "while (notes.isNotEmpty() && notes.last().first >= from) not", "770e6784ecba"),
+        place("SongNames.kt", "SongNames", "addNote", 1392, "while (notes.isNotEmpty() && notes.last().first >= from) not", "770e6784ecba"),
         place("SongNames.kt", "SongNames", "beginsWith", 187, "private fun CutTitle.beginsWith(at: Int, letter: Char) = at ", "b9615d8ecdff"),
-        place("SongNames.kt", "SongNames", "bracketedGuestEnd", 1842, "if (close < 0) return null", "49b9244aab4e"),
-        place("SongNames.kt", "SongNames", "firstListArtist", 1862, "for (at in (firstContent + 1) until lastContent) {", "1b4da2f5d6ec"),
+        place("SongNames.kt", "SongNames", "bracketedGuestEnd", 1843, "if (close < 0) return null", "49b9244aab4e"),
+        place("SongNames.kt", "SongNames", "firstListArtist", 1863, "for (at in (firstContent + 1) until lastContent) {", "1b4da2f5d6ec"),
         place("SongNames.kt", "SongNames", "isSign", 370, "if (code < ASCII_END || Character.isWhitespace(code) || isLe", "f27f02d00f4f"),
         place("SongNames.kt", "SongNames", "mayNameEdition", 295, 299, "if (letter.code > 127) return true", "return false", "8e935ecc4a46"),
-        place("SongNames.kt", "SongNames", "titleWordsMatch", 1341, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
-        place("SongNames.kt", "SongNames", "wordsMatch", 1315, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
-        place("SongNames.kt", "SongNames$RecordingNotes", "<init>", 1445, 1459, "private val lastWord = IntArray(tokens.size + 1) { -1 }", "for (at in 0..text.length) {", "5e08543ea89e"),
-        place("SongNames.kt", "SongNames$RecordingNotes", "<init>", 1470, "unknown[i + 1] = unknown[i] + if (known(i)) 0 else 1", "d4c6d512ca85"),
-        place("SongNames.kt", "SongNames$RecordingNotes", "descriptor", 1520, "if (ending <= first || tokens[ending].letters !in NOTE_ENDS)", "0684a4c42a0a"),
-        place("SongNames.kt", "SongNames$RecordingNotes", "language", 1534, "return version > first && versionLabels[version] && language", "c2074310e8b3"),
-        place("SongNames.kt", "SongNames$RecordingNotes", "languageUnknown_delegate$lambda$0", 1451, "for (i in tokens.indices) counts[i + 1] = counts[i] + if (kn", "b67e80608a5f"),
-        place("SongNames.kt", "SongNames$RecordingNotes", "location", 1515, "private fun location(lead: Int, end: Int) = lead + 2 < end &", "d09fbd883bae"),
-        place("SongNames.kt", "SongNames$TrailingMarks", "<init>", 1142, "for (at in text.indices.reversed()) stop[at] = if (text[at] ", "c8e5d523f5c2"),
+        place("SongNames.kt", "SongNames", "titleWordsMatch", 1342, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
+        place("SongNames.kt", "SongNames", "wordsMatch", 1316, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "<init>", 1446, 1460, "private val lastWord = IntArray(tokens.size + 1) { -1 }", "for (at in 0..text.length) {", "5e08543ea89e"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "<init>", 1471, "unknown[i + 1] = unknown[i] + if (known(i)) 0 else 1", "d4c6d512ca85"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "descriptor", 1521, "if (ending <= first || tokens[ending].letters !in NOTE_ENDS)", "0684a4c42a0a"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "language", 1535, "return version > first && versionLabels[version] && language", "c2074310e8b3"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "languageUnknown_delegate$lambda$0", 1452, "for (i in tokens.indices) counts[i + 1] = counts[i] + if (kn", "b67e80608a5f"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "location", 1516, "private fun location(lead: Int, end: Int) = lead + 2 < end &", "d09fbd883bae"),
+        place("SongNames.kt", "SongNames$TrailingMarks", "<init>", 1143, "for (at in text.indices.reversed()) stop[at] = if (text[at] ", "c8e5d523f5c2"),
         place("SongRecognizers.kt", "RecognizeSongActivity", "onCreate", 60, "super.onCreate(savedInstanceState)", "eb4f52b99eca"),
         place("SongRecognizers.kt", "SongRecognizer", "getPackageName", 13, "internal data class SongRecognizer(val packageName: String, ", "37be369d7295"),
         place("SungTiming.kt", "SpokenWords", "plain", 73, "if (letter < '\\u0250') Normalizer.normalize(letter.toString(", "78f00648ca05"),
@@ -479,8 +479,8 @@ final class AppMutationExclusions {
             // A page's title is trimmed, so a spaced dash never starts it, and of two dashes found at one place either is the last.
             // A dash or a Japanese letter at the very start leaves no song before it, which is none too.
             case "MetadataParsers.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MetadataParsers") &&
-                change.equals("changed conditional boundary") && (method.equals("beforeDescription") && mutation.getLineNumber() == 609 ||
-                    method.equals("beforeItInJapanese") && (mutation.getLineNumber() == 869 || mutation.getLineNumber() == 871));
+                change.equals("changed conditional boundary") && (method.equals("beforeDescription") && mutation.getLineNumber() == 621 ||
+                    method.equals("beforeItInJapanese") && (mutation.getLineNumber() == 881 || mutation.getLineNumber() == 883));
             // No letters add 0.001 to 0.006 columns, as none is that narrow, so a start is never just that far past the best.
             // The offset at a letter's end is set again right after its loop. Only letters and digits are keyed, and both
             // ends of the full-width range are marks.
@@ -563,39 +563,39 @@ final class AppMutationExclusions {
                 // A lead, and the marks and years before it, are known words, and so is a place. With one word after the
                 // lead or none, as many words are unknown at the note's end as at its start, which is asked before this.
                 // Only `lead + 2 < end`: which word is read as a place, at lead + 1, does tell.
-                case "location" -> line == 1515 && (change.equals(boundary) && index == 7 || change.equals("Replaced integer addition with subtraction") && index == 5);
+                case "location" -> line == 1516 && (change.equals(boundary) && index == 7 || change.equals("Replaced integer addition with subtraction") && index == 5);
                 // A note's last word that's also its first is one of NOTE_ENDS, which holds no word of NOTE_DESCRIPTORS,
                 // and a possessive's owner comes before it.
-                case "descriptor" -> change.equals(boundary) && line == 1520;
+                case "descriptor" -> change.equals(boundary) && line == 1521;
                 // No language is named "version" or "ver", so a note's one word is never both.
-                case "language" -> change.equals(boundary) && line == 1534;
+                case "language" -> change.equals(boundary) && line == 1535;
                 // lastWord and possessive keep -1 at 0 only for a place before the first word. Left 0 instead, it's still
                 // at or before any first word, `ending <= first` and `version > first` read the same, and `owner ==
                 // first + 1` holds for neither. And a word lastWord gives as 0 when `ending >= first` is a number, never
                 // a recording's end. Only an empty text skips the loop over its places, and it has no word whose start
                 // reads nonspace at 0.
-                case "<init>" -> change.equals("negated conditional") && (line == 1445 && index == 376 || line == 1446 && index == 409)
-                    || change.equals(boundary) && line == 1459 && index == 473
+                case "<init>" -> change.equals("negated conditional") && (line == 1446 && index == 376 || line == 1447 && index == 409)
+                    || change.equals(boundary) && line == 1460 && index == 473
                     // The unknown words' counts too are only compared for being equal, as languageUnknown's below.
-                    || change.equals("Replaced integer addition with subtraction") && line == 1470 && index == 595;
+                    || change.equals("Replaced integer addition with subtraction") && line == 1471 && index == 595;
                 // Its counts are only compared for being equal: counted down, two places' counts are equal just when no
                 // unknown word is between them, as counted up.
-                case "languageUnknown_delegate$lambda$0" -> change.equals("Replaced integer addition with subtraction") && line == 1451 && index == 55;
+                case "languageUnknown_delegate$lambda$0" -> change.equals("Replaced integer addition with subtraction") && line == 1452 && index == 55;
                 default -> false;
             };
         }
         // Where what follows each place stops is read only past an em dash, at 1 or later. The loop's last pass, and a
         // one-letter text's only one, set it at 0 alone.
-        if (owner.equals("com/astrovm/crosstune/SongNames$TrailingMarks")) return method.equals("<init>") && change.equals(boundary) && line == 1142;
+        if (owner.equals("com/astrovm/crosstune/SongNames$TrailingMarks")) return method.equals("<init>") && change.equals(boundary) && line == 1143;
         if (!owner.equals("com/astrovm/crosstune/SongNames")) return false;
         return switch (method) {
             // Word sets of one size that hold each other are equal, so which is called the shorter changes nothing.
-            case "titleWordsMatch" -> change.equals(boundary) && line == 1341;
-            case "wordsMatch" -> change.equals(boundary) && line == 1315;
+            case "titleWordsMatch" -> change.equals(boundary) && line == 1342;
+            case "wordsMatch" -> change.equals(boundary) && line == 1316;
             // U+0080 is a control: no letter, digit or space, and dropped by normalize read either way, so it's no sign.
             case "isSign" -> change.equals(boundary) && line == 370;
             // Each bracket that opens starts one note at most, so no note starts where the one before it did.
-            case "addNote" -> change.equals(boundary) && line == 1391;
+            case "addNote" -> change.equals(boundary) && line == 1392;
             // It only saves work: each caller then matches a pattern, or letters, that needs that letter first at that place.
             case "beginsWith" -> change.startsWith("replaced boolean return with true") && line == 187;
             // A quick look that only rules a tag out, as the full pattern decides: looking on more often finds the same.
@@ -606,9 +606,9 @@ final class AppMutationExclusions {
                 // Never ruling a tag out leaves every title to the full pattern.
                 || change.startsWith("replaced boolean return with true") && line == 299;
             // A closing bracket is looked for past the marker, so it's never at 0.
-            case "bracketedGuestEnd" -> change.equals(boundary) && line == 1842;
+            case "bracketedGuestEnd" -> change.equals(boundary) && line == 1843;
             // The last letter that's no space or separator is no separator, so looking at it too finds none.
-            case "firstListArtist" -> change.equals(boundary) && line == 1862;
+            case "firstListArtist" -> change.equals(boundary) && line == 1863;
             default -> false;
         };
     }

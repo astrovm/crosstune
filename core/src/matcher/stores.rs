@@ -10,7 +10,7 @@ use crate::json::Json;
 use crate::links::{Link, service_for};
 use crate::names::{artists_of, band_name, lookup_artists, whole_artist, without_article, without_edition_tag};
 use crate::page_parts::{PageParts, without_tags};
-use crate::pages::without_entities;
+use crate::pages::{deezer_title, without_entities};
 use crate::pattern::{Pattern, pattern};
 use crate::presto::{album_artists, matches_album_artists};
 use crate::services::{ItemType, SLASHES, Service, search_query};
@@ -119,7 +119,7 @@ fn is_on_the_artists_page(song: &Song, credit: &str, page: &str) -> bool {
 
 /// What Deezer says of a song, an album or an artist it found.
 pub(super) fn read_on_deezer(found: &Value) -> Song {
-    let name = Some(found.text("title")).filter(|title| !title.is_empty()).unwrap_or_else(|| found.text("name"));
+    let name = Some(deezer_title(found)).filter(|title| !title.is_empty()).unwrap_or_else(|| found.text("name"));
     let artist = if found["artist"].is_object() { deezer_artist(found) } else { name.clone() };
     Song { album: Some(found["album"].text("title")), length_ms: deezer_length(found), ..Song::new(&name, &artist) }
 }

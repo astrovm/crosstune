@@ -175,6 +175,8 @@ class SongNamesVersionTest {
         // With other words in its tag, a short form says something else; with "Ver." alone it still says so.
         assertFalse(SongNames.albumOfInstrumentals("Album (Inst. Tokyo)"))
         assertTrue(SongNames.albumOfInstrumentals("Album (Inst. Ver.)"))
+        // An instrumental added to the song leaves it the sung one.
+        assertFalse(SongNames.albumOfInstrumentals("Song (Main + Instrumental)"))
     }
 
     @Test

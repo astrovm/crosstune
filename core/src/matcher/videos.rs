@@ -1,7 +1,7 @@
 //! Which videos play a song: a video's title names more, "Artist - Song (Official Video)".
 
 use super::judge::Judge;
-use super::recordings::{is_same_part, names_take, numbered_part_before_notes, says_take};
+use super::recordings::{is_a_concerts, is_same_part, names_take, numbered_part_before_notes, says_take};
 use super::rows::Row;
 use super::same::{SAME_LENGTH_MS, is_in_another_script, is_same_recording_length, outside_brackets};
 use super::scripts::{alias_text, has_latin, parenthesized_alias};
@@ -246,7 +246,7 @@ impl Judge<'_> {
     /// Whether a video is too short for a link to a concert's song: a song has as many lengths as concerts, and one of another
     /// is titled alike. A longer one can hold the applause.
     pub(super) fn is_of_a_shorter_concert(&self, row: &Row) -> bool {
-        self.link_says_live()
+        is_a_concerts(self.asked.song)
             && self.asked.length.zip(row.length).is_some_and(|(wanted, length)| wanted.saturating_sub(length) > SAME_LENGTH_MS)
     }
 

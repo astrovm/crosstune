@@ -494,11 +494,11 @@ public class ChangedLinesFactoryTest {
             "removed call to androidx/compose/material3/ProgressIndicatorKt::LinearProgressIndicator-GJbTh5U")));
         String names = "com/astrovm/crosstune/SongNames";
         String words = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z";
-        assertTrue(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 1341)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 1207)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 1342)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 1208)));
         // The loop must stop before the end. A one-letter lead still reads a character when the boundary changes.
-        assertFalse(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "firstBeforeJoiner", "(Ljava/lang/String;)Ljava/lang/String;", boundary), 1874)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "wordsMatch", "(Ljava/lang/String;Ljava/lang/String;)Z", boundary), 1341)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "firstBeforeJoiner", "(Ljava/lang/String;)Ljava/lang/String;", boundary), 1875)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(names, "SongNames.kt", "wordsMatch", "(Ljava/lang/String;Ljava/lang/String;)Z", boundary), 1342)));
         String timing = "com/astrovm/crosstune/SungTiming";
         String chain = "(Ljava/util/List;Ljava/util/Map;)Ljava/util/List;";
         String found = "(Ljava/util/List;Ljava/util/List;)Ljava/util/List;";
@@ -514,13 +514,13 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "found$app", found, "negated conditional"), 498)));
         String parsers = "com/astrovm/crosstune/MetadataParsers";
         String text = "(Ljava/lang/String;)Ljava/lang/String;";
-        assertTrue(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 609)));
-        assertTrue(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeItInJapanese", text, boundary), 869)));
-        assertTrue(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeItInJapanese", text, boundary), 871)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 607)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 610)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeItInJapanese", text, "negated conditional"), 869)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "splitBy", text, boundary), 609)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 621)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeItInJapanese", text, boundary), 881)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeItInJapanese", text, boundary), 883)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 619)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 622)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeItInJapanese", text, "negated conditional"), 881)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "splitBy", text, boundary), 621)));
         String sheets = "com/astrovm/crosstune/ChordSheets";
         String letterAt = "(Ljava/lang/String;IZ)I";
         String offsets = "(Ljava/lang/String;)[J";
@@ -566,33 +566,33 @@ public class ChangedLinesFactoryTest {
             {radio, "RadioGarden.kt", "isLetter", boundary, 181, 5, false},
             {radio, "RadioGarden.kt", "isKana", negated, 181, 5, false},
             {radio, "RadioGarden.kt", "isKana", boundary, 180, 5, false},
-            {notes, "SongNames.kt", "location", boundary, 1515, 7, true},
-            {notes, "SongNames.kt", "location", added, 1515, 5, true},
-            {notes, "SongNames.kt", "location", added, 1515, 12, false},
-            {notes, "SongNames.kt", "location", boundary, 1515, 14, false},
-            {notes, "SongNames.kt", "location", negated, 1515, 7, false},
-            {notes, "SongNames.kt", "location", boundary, 1516, 1, false},
-            {notes, "SongNames.kt", "descriptor", boundary, 1520, 1, true},
-            {notes, "SongNames.kt", "descriptor", negated, 1520, 1, false},
-            {notes, "SongNames.kt", "descriptor", boundary, 1521, 1, false},
-            {notes, "SongNames.kt", "language", boundary, 1534, 1, true},
-            {notes, "SongNames.kt", "language", negated, 1534, 1, false},
-            {notes, "SongNames.kt", "language", boundary, 1535, 1, false},
-            {notes, "SongNames.kt", "<init>", negated, 1445, 376, true},
-            {notes, "SongNames.kt", "<init>", negated, 1445, 377, false},
-            {notes, "SongNames.kt", "<init>", negated, 1446, 409, true},
-            {notes, "SongNames.kt", "<init>", negated, 1446, 410, false},
-            {notes, "SongNames.kt", "<init>", negated, 1447, 409, false},
-            {notes, "SongNames.kt", "<init>", boundary, 1459, 473, true},
-            {notes, "SongNames.kt", "<init>", boundary, 1459, 474, false},
-            {notes, "SongNames.kt", "<init>", boundary, 1460, 473, false},
-            {notes, "SongNames.kt", "<init>", added, 1459, 473, false},
-            {notes, "SongNames.kt", "<init>", added, 1470, 595, true},
-            {notes, "SongNames.kt", "<init>", added, 1470, 579, false},
-            {notes, "SongNames.kt", "<init>", boundary, 1470, 595, false},
-            {names, "SongNames.kt", "addNote", boundary, 1391, 1, true},
-            {names, "SongNames.kt", "addNote", negated, 1391, 1, false},
-            {names, "SongNames.kt", "addNote", boundary, 1392, 1, false},
+            {notes, "SongNames.kt", "location", boundary, 1516, 7, true},
+            {notes, "SongNames.kt", "location", added, 1516, 5, true},
+            {notes, "SongNames.kt", "location", added, 1516, 12, false},
+            {notes, "SongNames.kt", "location", boundary, 1516, 14, false},
+            {notes, "SongNames.kt", "location", negated, 1516, 7, false},
+            {notes, "SongNames.kt", "location", boundary, 1517, 1, false},
+            {notes, "SongNames.kt", "descriptor", boundary, 1521, 1, true},
+            {notes, "SongNames.kt", "descriptor", negated, 1521, 1, false},
+            {notes, "SongNames.kt", "descriptor", boundary, 1522, 1, false},
+            {notes, "SongNames.kt", "language", boundary, 1535, 1, true},
+            {notes, "SongNames.kt", "language", negated, 1535, 1, false},
+            {notes, "SongNames.kt", "language", boundary, 1536, 1, false},
+            {notes, "SongNames.kt", "<init>", negated, 1446, 376, true},
+            {notes, "SongNames.kt", "<init>", negated, 1446, 377, false},
+            {notes, "SongNames.kt", "<init>", negated, 1447, 409, true},
+            {notes, "SongNames.kt", "<init>", negated, 1447, 410, false},
+            {notes, "SongNames.kt", "<init>", negated, 1448, 409, false},
+            {notes, "SongNames.kt", "<init>", boundary, 1460, 473, true},
+            {notes, "SongNames.kt", "<init>", boundary, 1460, 474, false},
+            {notes, "SongNames.kt", "<init>", boundary, 1461, 473, false},
+            {notes, "SongNames.kt", "<init>", added, 1460, 473, false},
+            {notes, "SongNames.kt", "<init>", added, 1471, 595, true},
+            {notes, "SongNames.kt", "<init>", added, 1471, 579, false},
+            {notes, "SongNames.kt", "<init>", boundary, 1471, 595, false},
+            {names, "SongNames.kt", "addNote", boundary, 1392, 1, true},
+            {names, "SongNames.kt", "addNote", negated, 1392, 1, false},
+            {names, "SongNames.kt", "addNote", boundary, 1393, 1, false},
             {names, "SongNames.kt", "beginsWith", always, 187, 1, true},
             {names, "SongNames.kt", "beginsWith", always.replace("true", "false"), 187, 1, false},
             {names, "SongNames.kt", "beginsWith", always, 188, 1, false},
@@ -616,9 +616,9 @@ public class ChangedLinesFactoryTest {
         String notes = "com/astrovm/crosstune/SongNames$RecordingNotes";
         String unknown = "languageUnknown_delegate$lambda$0";
         String added = "Replaced integer addition with subtraction";
-        assertTrue(AppMutationExclusions.matches(indexed(notes, "SongNames.kt", unknown, added, 1451, 55)));
+        assertTrue(AppMutationExclusions.matches(indexed(notes, "SongNames.kt", unknown, added, 1452, 55)));
         // The next place's count, not the count added to it.
-        assertFalse(AppMutationExclusions.matches(indexed(notes, "SongNames.kt", unknown, added, 1451, 33)));
+        assertFalse(AppMutationExclusions.matches(indexed(notes, "SongNames.kt", unknown, added, 1452, 33)));
         String names = "com/astrovm/crosstune/SongNames";
         String negated = "negated conditional";
         assertTrue(AppMutationExclusions.matches(indexed(names, "SongNames.kt", "mayNameEdition", negated, 296, 45)));

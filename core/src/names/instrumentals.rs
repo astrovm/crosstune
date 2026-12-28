@@ -3,6 +3,7 @@
 use super::artists::{artists, narrow_name};
 use super::{covers, is_one_of, word_set};
 use crate::pattern::{Pattern, SPACES_START, caseless, pattern};
+use crate::takes::without_added_songs;
 use crate::text::delimiters::{NORMALIZED, TAG, TAG_DASHES, class};
 use crate::text::{is_blank, narrow};
 use std::sync::LazyLock;
@@ -97,10 +98,11 @@ pub fn sung_along(title: &str, artist: &str) -> bool {
 }
 
 /// Whether an album's name says it's of instrumentals, "Album (Instrumentals)", "专辑 (伴奏版)", "Album (Karaoke Version)":
-/// its recordings are named as the sung ones. "Inst." and "MR", short for other words too, say so only as a whole tag.
+/// its recordings are named as the sung ones. "Inst." and "MR", short for other words too, say so only as a whole tag. One that adds
+/// them to its songs, "Song (Main + Instrumental)", is of the sung ones.
 #[must_use]
 pub fn album_of_instrumentals(album: &str) -> bool {
-    let name = INSTRUMENTALS.replaced(&narrow(album), "");
+    let name = INSTRUMENTALS.replaced(&narrow(&without_added_songs(album)), "");
     INSTRUMENTAL_WORD.all_in(&name).into_iter().any(|word| !SHORT_FORM.is_all(&name[word]))
         || ACCOMPANIMENT.is_in(&name)
         || BRACKET_TAG.all_with_group(&name).into_iter().chain(DASH_TAG.all_with_group(&name)).any(|(_, tag)| only_instrumental(tag))

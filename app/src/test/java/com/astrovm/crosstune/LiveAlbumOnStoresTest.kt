@@ -26,8 +26,9 @@ class LiveAlbumOnStoresTest {
     private val studio = MusicMetadata("Song", "Band", album = "Hits")
 
     /** The number of a song in a store, its name, its album, blank or null when the store doesn't say, and its length where stores say it. */
-    private data class Kept(val id: Int, val name: String = "Song", val album: String? = "", val seconds: Int = 0, val artist: String = "Band", val plays: Int = 0) {
+    private data class Kept(val id: Int, val name: String = "Song", val album: String? = "", val seconds: Int = 0, val artist: String = "Band", val plays: Int = 0, val version: String? = null) {
         val albumJson = album?.let { "\"$it\"" }
+        val deezerVersion = version?.let { """"title_short":"${name.removeSuffix(" $it")}","title_version":"$it",""" }.orEmpty()
     }
 
     private val stores = listOf(
@@ -42,7 +43,7 @@ class LiveAlbumOnStoresTest {
                 """{"trackName":"${it.name}","artistName":"Band","collectionName":${it.albumJson},"trackTimeMillis":${it.seconds * 1000},"trackViewUrl":"https://music.apple.com/us/song/${it.id}"}"""
             }}]}"""
             "api.deezer.com" -> """{"data":[${each {
-                """{"title":"${it.name}","artist":{"name":"${it.artist}"},"album":{"title":${it.albumJson}},"duration":${it.seconds},"isrc":"X${it.id}","link":"https://www.deezer.com/track/${it.id}"}"""
+                """{${it.deezerVersion}"title":"${it.name}","artist":{"name":"${it.artist}"},"album":{"title":${it.albumJson}},"duration":${it.seconds},"isrc":"X${it.id}","link":"https://www.deezer.com/track/${it.id}"}"""
             }}]}"""
             "api.tidal.com" -> songs.filter { "X${it.id}" == request.url.queryParameter("isrc") }.joinToString(",", """{"items":[""", "]}") {
                 """{"id":${it.id},"title":"${it.name}","artists":[{"name":"Band"}],"album":{"title":"Best"},"isrc":"x${it.id}","duration":${it.seconds},"popularity":${it.plays}}"""
@@ -407,6 +408,23 @@ class LiveAlbumOnStoresTest {
         }
     }
 
+    /** Deezer writes a version after the song's name with nothing between them: "El Rito Remasterizado 2007". */
+    @Test
+    fun aVersionDeezerJoinsToASongsNameIsRead() = runBlocking {
+        val another = Kept(1, "Song (En Vivo)", album = "En Vivo", seconds = 407, version = "(En Vivo)")
+        for ((version, album, link, opens) in listOf(
+            listOf("Remasterizado 2007", "Ultimo Concierto A", "Último Concierto A (En Vivo)", "2"),
+            listOf("Remasterizado 2008", "Hits", "Hits", "2"),
+            listOf("Remix", "Hits", "Hits", null),
+        )) {
+            val own = Kept(2, "Song $version", album = album, seconds = 425, version = version)
+            for (songs in listOf(arrayOf(another, own), arrayOf(own, another))) {
+                val found = matcher(*songs).find(MusicService.DEEZER, studio.copy(album = link, lengthMs = 425_000))
+                assertEquals("$version", opens, found?.substringAfterLast('/')?.takeIf { it == "2" })
+            }
+        }
+    }
+
     @Test
     fun appleMusicsSongAsLongAsTheLinkOpensFirst() = runBlocking {
         // Credited to all of the link's artist, and to one of two.
@@ -630,6 +648,8 @@ class LiveAlbumOnStoresTest {
             Triple(On("Song (Live)", "Hits"), On("Song (En Vivo)", "Best"), true),
             Triple(On("Song (ライブ)", null), On("Song (Ao Vivo)", "Best"), true),
             Triple(On("Song", show), On("Song (En Vivo)", "Best"), true),
+            Triple(On("Song", show), On("Song - En Vivo - Remastered", "Best"), true),
+            Triple(On("Song, Pt. 2", show), On("Song, Pt. 2 (En Vivo)", "Best"), true),
             // A place says which concert it is.
             Triple(On("Song", show), On("Song (Live from MTV Unplugged, Brooklyn)", "Best"), false),
             Triple(On("Song (Live at Wembley)", "Live at Wembley"), On("Song (Live in Rio)", "Live in Rio"), false),
@@ -638,6 +658,8 @@ class LiveAlbumOnStoresTest {
             Triple(On("Song", show), On("Song (You and Me) (En Vivo)", show), false),
             Triple(On("Song", show), On("Song (En Vivo) (Remix)", show), false),
             Triple(On("Song", show), On("Song (En Vivo) (Part 2)", show), false),
+            Triple(On("Song", show), On("Song (En Vivo) (Part 2) [Remastered]", show), false),
+            Triple(On("Song", show), On("Song - En Vivo - Pt. 2", show), false),
             Triple(On("Song", show), On("Song (En Vivo) [Sped Up]", show), false),
             Triple(On("Song", show), On("Other (En Vivo)", show), false),
             Triple(On("Song", show), On("(En Vivo)", show), false),

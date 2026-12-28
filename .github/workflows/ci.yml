@@ -83,7 +83,7 @@ jobs:
           else
             echo "play=false" >> "$GITHUB_OUTPUT"
           fi
-          if grep -qE '^app/src/(main/java/com/astrovm/crosstune/(ExactMatcher|SongNames|CutTitle|MetadataParsers|Patterns|PhoneRegex|PhoneRegexTable|MusicLinks)\.kt|test/java/com/astrovm/crosstune/MatcherCasesTest\.kt|test/resources/matcher-(matrix|fuzz)-main\.tsv\.gz)$' <<< "$files" ||
+          if grep -qE '^app/src/(main/java/com/astrovm/crosstune/(ExactMatcher|SongNames|Takes|CutTitle|MetadataParsers|Patterns|PhoneRegex|PhoneRegexTable|MusicLinks)\.kt|test/java/com/astrovm/crosstune/MatcherCasesTest\.kt|test/resources/matcher-(matrix|fuzz)-main\.tsv\.gz)$' <<< "$files" ||
              grep -qE '^(scripts/(mutants-part/|mutants\.py$|mutants-post(\.test)?\.sh$)|tools/pitest-changed-lines/|\.github/workflows/(mutants-weekly|matcher)\.yml$)' <<< "$files"; then
             echo "matcher=true" >> "$GITHUB_OUTPUT"
           else

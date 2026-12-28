@@ -3,10 +3,10 @@
 use crate::Song;
 use crate::labels;
 use crate::names;
-use crate::notes::written_words;
+use crate::notes::{word_list, written_words};
 use crate::pattern::{Pattern, SPACES_START, caseless, pattern};
 use crate::players;
-use crate::takes::in_tags;
+use crate::takes::{in_brackets, in_tags};
 use crate::text::delimiters::{DASHES, Pairs, SPACED_DASHES, TAG, TAG_DASHES, VERSION};
 use crate::text::{
     bracket_tags, digit_value, is_blank, is_digit, is_japanese, is_letter, is_line_break, is_space, last_line_start, letter_at,
@@ -20,6 +20,11 @@ pub(crate) const TOPIC: &str = " - Topic";
 const SONG_CLOSES: [char; 2] = ['」', '』'];
 const MUSIC_TAG_WORDS: &str = r"\b(?:official|oficial|officiel|offiziell\w*|ufficiale|oficjalny|resmi|videoclip|videoclipe|clipe|audio|lyrics?|letra|visuali[sz]er|mv|m/v)\b|клип|официальн|رسمي|كليب|公式|官方|歌詞|歌词|가사|뮤직비디오";
 const MAX_FILE_TRACK_DIGITS: usize = 3;
+/// The languages a song is sung in, as Korean labels write them after a video's name: "MV (Chinese ver.)", "MV (JPN Ver.)".
+const SUNG_IN: [&str; 17] = [
+    "chinese", "china", "chn", "cn", "mandarin", "english", "eng", "en", "japanese", "japan", "jpn", "jp", "korean", "kor", "kr",
+    "spanish", "thai",
+];
 /// The words of an edition: "2009 Stereo Mix", "Original Mono Single Version", "En Vivo Remasterizado".
 const EDITION_NOTES: &str = "mono stereo mix mixes mixdown version ver original album single edit master mastered recording take promo lp ep digital \
     audio sound true full in high quality hq hd uk us short extended early alternate enhanced inch rpm live en ao vivo directo concert \
@@ -280,13 +285,23 @@ fn quoted_song(title: &str) -> Option<(String, String)> {
     let starts_a_word = |at: usize| letter_before(said, at).is_none_or(|before| is_blank(before) || TAG.closes.contains(&before));
     let (at, _) = said.match_indices(open).find(|&(at, _)| starts_a_word(at))?;
     let (artist, song) = (&said[..at], trim(&said[at + open.len_utf8()..]));
-    // One that says which recording it's of is the song's: "MV (Live)".
-    let song = if in_tags(notes, true).is_empty() || !names_one(song) { song.to_string() } else { format!("{song} {notes}") };
+    // One that says which recording it's of is the song's: "MV (Live)", "MV (Chinese ver.)".
+    let says_recording = !in_tags(notes, true).is_empty() || says_language_sung(notes);
+    let song = if says_recording && names_one(song) { format!("{song} {notes}") } else { song.to_string() };
     names_one(&song)
         .then(|| (without_hangul_name(trim(artist.trim_end_matches(|letter| is_blank(letter) || DASHES.contains(&letter)))), song))
 }
 
-/// An artist's name without the one in Hangul beside it, which other services leave out: "BTS (방탄소년단)", "aespa 에스파", "지코 (ZICO)".
+/// Whether a video's notes say it's sung in another language, "(Chinese ver.)". Languages alone, "(ENG/CHN)", are its subtitles'.
+fn says_language_sung(notes: &str) -> bool {
+    in_brackets(notes).into_iter().map(word_list).any(|words| {
+        let has = |one: &[&str]| words.iter().any(|word| one.contains(&word.as_str()));
+        has(&["ver", "version"]) && has(&SUNG_IN)
+    })
+}
+
+/// An artist's name without the one in Hangul beside it, which other services leave out: "BTS (방탄소년단)", "aespa 에스파", "지코 (ZICO)",
+/// "NCT 127 엔시티 127".
 fn without_hangul_name(artist: &str) -> String {
     let has_hangul = |text: &str| text.contains(|letter| matches!(letter, '가'..='힣'));
     let is_latin = |text: &str| text.contains(|letter: char| letter.is_ascii_alphabetic());
@@ -297,8 +312,14 @@ fn without_hangul_name(artist: &str) -> String {
         from = tag.end;
     }
     kept.push_str(&artist[from..]);
-    let words: Vec<&str> = kept.split(is_blank).filter(|word| !word.is_empty() && !has_hangul(word)).collect();
-    let name = words.join(" ");
+    let words: Vec<&str> = kept.split(is_blank).filter(|word| !word.is_empty()).collect();
+    // A number after a word in Hangul is said again in that name.
+    let is_its_number = |at: usize| {
+        let is_after_it = at.checked_sub(1).is_some_and(|before| has_hangul(words[before]));
+        is_after_it && words[at].chars().all(is_digit) && words.iter().filter(|word| **word == words[at]).count() > 1
+    };
+    let own: Vec<&str> = (0..words.len()).filter(|&at| !has_hangul(words[at]) && !is_its_number(at)).map(|at| words[at]).collect();
+    let name = own.join(" ");
     let is_a_tag = bracket_tags(&name, &TAG).first().is_some_and(|tag| tag.len() == name.len());
     let name = if is_a_tag { &name[1..name.len() - 1] } else { &name };
     if is_latin(name) { name.to_string() } else { artist.to_string() }
@@ -495,6 +516,11 @@ mod tests {
             ("Band - 'Song' Official MV (Live)", "Label", "Song (Live)", "Band"),
             ("Band - 'Song' M/V [4K] (Instrumental) ", "Label", "Song (Instrumental)", "Band"),
             ("Band - 'Song' MV (Performance ver.)", "Label", "Song", "Band"),
+            ("Band - 'Song' MV (Chinese ver.)", "Label", "Song (Chinese ver.)", "Band"),
+            ("Band - 'Song' Official MV [ENG.Version] [4K]", "Label", "Song [ENG.Version]", "Band"),
+            // Languages alone are of its subtitles, and another version isn't of a language.
+            ("Band - 'Song' Official MV (ENG/CHN)", "Label", "Song", "Band"),
+            ("Band - 'Song' MV (Drama ver.) [ENG]", "Label", "Song", "Band"),
             ("Band - ' ' MV (Live)", "Label", "' ' MV (Live)", "Band"),
             ("'Song' MV", "Label", "Song", "Label"),
             // Some end with their channel's handle.
@@ -520,6 +546,12 @@ mod tests {
             ("(여자)아이들 'TOMBOY' MV", "Label", "TOMBOY", "(여자)아이들"),
             ("아이유 'Palette' MV", "Label", "Palette", "아이유"),
             ("B1A4(비원에이포) 'Solo Day' M/V", "Label", "Solo Day", "B1A4"),
+            // A name's number is in both of its names.
+            ("NCT 127 엔시티 127 'Sticker' MV", "Label", "Sticker", "NCT 127"),
+            ("엔시티 127 NCT 127 'Sticker' MV", "Label", "Sticker", "NCT 127"),
+            ("엔시티 127 NCT 'Sticker' MV", "Label", "Sticker", "127 NCT"),
+            ("127 NCT 127 엔시티 'Sticker' MV", "Label", "Sticker", "127 NCT 127"),
+            ("A 가 and B 나 and C 'Song' MV", "Label", "Song", "A and B and C"),
             ("이달의 소녀 [LOONA] 'Star' MV", "Label", "Star", "LOONA"),
             ("(A) x (B) 'Star' MV", "Label", "Star", "(A) x (B)"),
             ("Band (밴드) and (그룹) Group 'Star' MV", "Label", "Star", "Band and Group"),

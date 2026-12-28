@@ -752,7 +752,7 @@ internal class ExactMatcher(
 
     /** What Deezer says of a song, an album or an artist its search found. */
     private fun readOnDeezer(result: JSONObject): MusicMetadata {
-        val name = result.textAt("title").ifEmpty { result.textAt("name") }
+        val name = MetadataParsers.deezerTitle(result).ifEmpty { result.textAt("name") }
         return MusicMetadata(name, result.optJSONObject("artist")?.optString("name") ?: name,
             album = result.optJSONObject("album")?.nonBlankString("title"), lengthMs = durationMs(result))
     }
@@ -3381,7 +3381,7 @@ internal class ExactMatcher(
     private fun isOfAShorterConcert(video: Row, wanted: MusicMetadata): Boolean {
         val length = video.lengthMs ?: return false
         val linked = wanted.linkLengthMs ?: return false
-        return saysLive(wanted.title) && linked - length > SAME_LENGTH_MS
+        return isAConcerts(wanted) && linked - length > SAME_LENGTH_MS
     }
 
     /** A dash can introduce the title, not a take. "Artist - Short Hair" is not a short version. */
@@ -4339,7 +4339,9 @@ internal class ExactMatcher(
         val note = Takes.tagsOf(text).lastOrNull { Takes.bareLiveLabel(it) || oneConcert && Takes.notesAConcert("($it)") }?.let(text::lastIndexOf)
         val at = if (oneConcert && text.endsWith(LOOSE_SHOW, ignoreCase = true)) text.length - LOOSE_SHOW.length else note ?: return null
         val name = text.take(at).trimEnd { it in TitleDelimiters.OPENS }.trim()
-        val saysMore = Takes.saysAnotherVersionThanLive(text) || numberedPart(text) != null || Takes.sounds(text).isNotEmpty()
+        // A part said after the note is lost with it: "Song (En Vivo) (Part 2)".
+        val losesAPart = saysAPart(text) && !saysAPart(name)
+        val saysMore = Takes.saysAnotherVersionThanLive(text) || losesAPart || Takes.sounds(text).isNotEmpty()
         return "$name (Live)".takeUnless { name.isEmpty() || saysMore }
     }
 
@@ -4361,13 +4363,16 @@ internal class ExactMatcher(
         return kotlin.math.abs(length - wanted).takeIf { it <= SAME_RECORDING_LENGTH_MS }
     }
 
+    /** Whether [link] is to a concert's song, by its title or its album. */
+    private fun isAConcerts(link: MusicMetadata): Boolean = saysLive(link.title) || Takes.Take.LIVE in takesByItsAlbum(link)
+
     /**
      * What a store [found] for a concert's song, with those named so that may be the same recording first, the nearest one first:
      * another concert's goes by the same name, and can last about as long. Of two as near, the one of the link's own name comes
      * first.
      */
     private fun <T> nearestConcertFirst(link: MusicMetadata, found: List<T>, read: (T) -> MusicMetadata): List<T> {
-        if (!saysLive(link.title) && Takes.Take.LIVE !in takesByItsAlbum(link)) return found
+        if (!isAConcerts(link)) return found
         val (near, others) = found.map { it to read(it) }.partition { (_, song) -> recordingsGap(link, song) != null && matchesSong(link, song) }
         return (near.sortedWith(compareBy({ (_, song) -> recordingsGap(link, song) }, { (_, song) -> !namedAlike(link, song) })) + others).map { it.first }
     }

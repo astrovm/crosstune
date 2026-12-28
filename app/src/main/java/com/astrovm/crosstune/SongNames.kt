@@ -989,10 +989,11 @@ internal object SongNames {
     /**
      * Whether an [album]'s name says it's of instrumentals, "Album (Instrumentals)", "Album (Off Vocal Ver.)", "专辑 (伴奏版)",
      * "Album (Karaoke Version)", "Album (Backing Tracks)": its recordings are named as the sung ones. "Inst." and "MR", short
-     * for other words too, say so only as a whole tag, "Album (Inst.)", "Album (MR)".
+     * for other words too, say so only as a whole tag, "Album (Inst.)", "Album (MR)". One that adds them to its songs,
+     * "Song (Main + Instrumental)", is of the sung ones.
      */
     fun albumOfInstrumentals(album: String): Boolean {
-        val name = narrow(album).replace(instrumentals, "")
+        val name = narrow(Takes.withoutAddedSongs(album)).replace(instrumentals, "")
         return instrumentalWord.matchesIn(name).any { !shortForm.matches(it.value) } || accompaniment.containsMatchIn(name) ||
             (bracketTag.matchesIn(name) + dashTag.matchesIn(name)).any { onlyInstrumental(it.groupValues[1]) }
     }

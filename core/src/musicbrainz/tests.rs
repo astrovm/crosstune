@@ -450,6 +450,12 @@ fn a_clock_set_ahead_does_not_shorten_the_gap() {
 }
 
 #[test]
+fn a_clock_set_back_ends_the_wait() {
+    let next = Next { from: 5_000, wait: 1_100 };
+    assert_eq!([4_999, 5_000, 6_099, 6_100, 9_000].map(|now| next.left(now)), [0, 1_100, 1, 0, 0]);
+}
+
+#[test]
 fn a_lookup_given_up_on_asks_no_more_and_holds_no_one_up() -> Result<(), Trouble> {
     let web = Replay::answering(DAY, |_| busy("1"));
     let asker = asker(&web);

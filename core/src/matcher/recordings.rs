@@ -580,7 +580,9 @@ fn read_as_live(title: &str, one_concert: bool) -> Option<String> {
     let note = || title.rfind([in_brackets(title), after_dashes(title)].concat().into_iter().rfind(|tag| is_note(tag))?);
     let at = show.filter(|&at| title[at..].eq_ignore_ascii_case(LOOSE_SHOW)).or_else(note)?;
     let name = trim(title[..at].trim_end_matches(OPENS));
-    let says_more = says_another_than_live(title) || numbered_part(title).is_some() || !sounds(title).is_empty();
+    // A part said after the note is lost with it: "Song (En Vivo) (Part 2)".
+    let loses_a_part = says_a_part(title) && !says_a_part(name);
+    let says_more = says_another_than_live(title) || loses_a_part || !sounds(title).is_empty();
     (!name.is_empty() && !says_more).then(|| format!("{name} (Live)"))
 }
 
@@ -598,11 +600,16 @@ fn recordings_gap(song: &Song, found: &Song) -> Option<u64> {
     (gap <= SAME_RECORDING_MS).then_some(gap)
 }
 
+/// Whether a link is to a concert's song, by its title or its album.
+pub(super) fn is_a_concerts(song: &Song) -> bool {
+    says_live(&song.title) || takes_by_its_album(song).contains(&Take::Live)
+}
+
 /// What a store found for a concert's song, with those named so that may be the same recording first, the nearest one first:
 /// another concert's goes by the same name, and can last about as long. Of two as near, the one of the link's own name comes
 /// first.
 pub(super) fn nearest_concert_first<F>(song: &Song, mut found: Vec<F>, read: impl Fn(&F) -> Song) -> Vec<F> {
-    if says_live(&song.title) || takes_by_its_album(song).contains(&Take::Live) {
+    if is_a_concerts(song) {
         found.sort_by_cached_key(|one| {
             let one = read(one);
             let gap = recordings_gap(song, &one).filter(|_| is_named(song, &one));
@@ -1044,6 +1051,8 @@ mod tests {
             ("Song (Live)", Some("Hits"), "Song (En Vivo)", Some("Best"), true),
             ("Song (ライブ)", None, "Song (Ao Vivo)", Some("Best"), true),
             ("Song", show, "Song (En Vivo)", Some("Best"), true),
+            ("Song", show, "Song - En Vivo - Remastered", Some("Best"), true),
+            ("Song, Pt. 2", show, "Song, Pt. 2 (En Vivo)", Some("Best"), true),
             // A place says which concert it is.
             ("Song", show, "Song (Live from MTV Unplugged, Brooklyn)", Some("Best"), false),
             ("Song (Live at Wembley)", Some("Live at Wembley"), "Song (Live in Rio)", Some("Live in Rio"), false),
@@ -1053,6 +1062,8 @@ mod tests {
             ("Song", show, "Song (You and Me) (En Vivo)", show, false),
             ("Song", show, "Song (En Vivo) (Remix)", show, false),
             ("Song", show, "Song (En Vivo) (Part 2)", show, false),
+            ("Song", show, "Song (En Vivo) (Part 2) [Remastered]", show, false),
+            ("Song", show, "Song (En Vivo), Pt. 2", show, false),
             ("Song", show, "Song (En Vivo) [Sped Up]", show, false),
             ("Song", show, "Other (En Vivo)", show, false),
             ("Song", show, "(En Vivo)", show, false),
@@ -1072,6 +1083,9 @@ mod tests {
             ("Song - En Vivo", Some("Song (Live)")),
             ("Song ((En Vivo))", Some("Song (Live)")),
             ("Song [Ao Vivo] (En Vivo)", Some("Song [Ao Vivo] (Live)")),
+            ("Song - En Vivo - Remastered", Some("Song (Live)")),
+            ("Song (En Vivo) (Part 2) [Remastered]", None),
+            ("Song, Pt. 2 (En Vivo)", Some("Song, Pt. 2 (Live)")),
             ("(En Vivo)", None),
             ("En Vivo", None),
         ] {

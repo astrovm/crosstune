@@ -230,6 +230,30 @@ fn a_concerts_song_isnt_kept_for_the_studios() {
     }
 }
 
+/// Deezer writes a version after the song's name with nothing between them: "El Rito Remasterizado 2007".
+#[test]
+fn a_version_deezer_joins_to_a_songs_name_is_read() {
+    let row = |id: u64, version: &str, album: &str, seconds: u64| {
+        json!({"title": format!("Song {version}"), "title_short": "Song", "title_version": version, "artist": {"name": "Band"},
+            "album": {"title": album}, "duration": seconds, "link": format!("https://www.deezer.com/track/{id}")})
+    };
+    let another = row(1, "(En Vivo)", "En Vivo", 407);
+    for (version, album, link, is_it) in [
+        ("Remasterizado 2007", "Ultimo Concierto A", "Último Concierto A (En Vivo)", true),
+        ("Remasterizado 2008", "Hits", "Hits", true),
+        ("Remix", "Hits", "Hits", false),
+    ] {
+        let own = row(2, version, album, 425);
+        for rows in [[&another, &own], [&own, &another]] {
+            let answer = json!({"data": rows});
+            let web = Replay::answering(0, move |_| json(&answer));
+            let link = Song { album: Some(link.to_string()), length_ms: Some(425_000), ..song("Song") };
+            let looked = web.run(matcher(&web).lookup(Service::Deezer, &link, None, None)).found;
+            assert_eq!(looked == found("https://www.deezer.com/track/2"), is_it, "{version}: {looked:?}");
+        }
+    }
+}
+
 /// Each space of a credit could part two names, and each part is read whole.
 #[test]
 fn a_credit_made_to_be_long_is_read_in_time() {
@@ -759,13 +783,14 @@ fn an_artist_named_in_signs_is_told_by_them() {
 /// A song has as many lengths as concerts, and only its title says which one a video is of.
 #[test]
 fn a_shorter_video_of_a_concert_isnt_the_links() {
-    let opens = |title: &str, video: &str, seconds: u64| {
-        let link = Song { length_ms: Some(seconds * 1000), ..song(title) };
+    let opens_on = |album: Option<&str>, title: &str, video: &str, seconds: u64| {
+        let link = Song { length_ms: Some(seconds * 1000), album: album.map(str::to_string), ..song(title) };
         let [alone, picked] =
             [Arc::new(NoOne) as Arc<dyn Guide>, Arc::new(First)].map(|guide| opened_with(guide, &link, &[], &[(video, "Band")]));
         assert_eq!(alone, picked, "{title}: {video}, {seconds}");
         alone.is_some()
     };
+    let opens = |title: &str, video: &str, seconds: u64| opens_on(None, title, video, seconds);
     let (live, another) = ("Song (Live)", "Song (Live And Loud, Seattle / 1993)");
     // Every video is 4:00 here. A longer one than the link can hold the applause.
     for (seconds, is_it) in [(200, true), (240, true), (248, true), (249, false), (281, false)] {
@@ -773,6 +798,9 @@ fn a_shorter_video_of_a_concert_isnt_the_links() {
         assert!(opens("Song", "Song (Official Video)", seconds), "{seconds}");
     }
     assert!(opened_on_youtube(&song(live), &[], &[(another, "Band")]).is_some());
+    // Its album may be all that says so.
+    let on_album = |seconds| opens_on(Some("Hits (Live)"), "Live Forever", "Live Forever (Live)", seconds);
+    assert_eq!((on_album(248), on_album(249)), (true, false));
 }
 
 /// Another concert's song goes by the same name, and can be found first, last about as long and be played more.
