@@ -289,8 +289,9 @@ fn quoted_song(title: &str) -> Option<(String, String)> {
     // One that says which recording it's of is the song's: "MV (Live)", "MV (Chinese ver.)".
     let says_recording = !in_tags(notes, true).is_empty() || says_language_sung(notes);
     let song = if says_recording && names_one(song) { format!("{song} {notes}") } else { song.to_string() };
-    names_one(&song)
-        .then(|| (without_hangul_name(trim(artist.trim_end_matches(|letter| is_blank(letter) || DASHES.contains(&letter)))), song))
+    names_one(&song).then(|| {
+        (without_hangul_name(without_series(trim(artist.trim_end_matches(|letter| is_blank(letter) || DASHES.contains(&letter))))), song)
+    })
 }
 
 /// Whether a video's notes say it's sung in another language, "(Chinese ver.)". Languages alone, "(ENG/CHN)", are its subtitles'.
@@ -301,18 +302,38 @@ fn says_language_sung(notes: &str) -> bool {
     })
 }
 
-/// An artist's name without the one in Hangul beside it, which other services leave out: "BTS (방탄소년단)", "aespa 에스파", "지코 (ZICO)",
-/// "NCT 127 엔시티 127".
-fn without_hangul_name(artist: &str) -> String {
-    let has_hangul = |text: &str| text.contains(|letter| matches!(letter, '가'..='힣'));
-    let is_latin = |text: &str| text.contains(|letter: char| letter.is_ascii_alphabetic());
+/// A video's artist without the series some labels say first, "[STATION] aespa": what's in square brackets before a name.
+fn without_series(artist: &str) -> &str {
+    let series = bracket_tags(artist, &TAG).into_iter().next().filter(|tag| tag.start == 0 && artist.starts_with('['));
+    let after = series.map_or("", |tag| &artist[tag.end..]);
+    if after.starts_with(is_blank) { after.trim_start_matches(is_blank) } else { artist }
+}
+
+fn has_hangul(text: &str) -> bool {
+    text.contains(|letter| matches!(letter, '가'..='힣'))
+}
+
+/// The words of an artist's name but for the tags in Hangul, a tag right after a word in Hangul apart from it.
+fn words_and_tags(artist: &str) -> String {
     let (mut kept, mut from) = (String::new(), 0);
-    for tag in bracket_tags(artist, &TAG).into_iter().filter(|tag| has_hangul(&artist[tag.clone()])) {
+    for tag in bracket_tags(artist, &TAG) {
         kept.push_str(&artist[from..tag.start]);
-        kept.push(' ');
-        from = tag.end;
+        let is_in_hangul = has_hangul(&artist[tag.clone()]);
+        if is_in_hangul || artist[..tag.start].ends_with(|letter| matches!(letter, '가'..='힣')) {
+            kept.push(' ');
+        }
+        from = if is_in_hangul { tag.end } else { tag.start };
     }
     kept.push_str(&artist[from..]);
+    kept
+}
+
+/// An artist's name without the one in Hangul beside it, which other services leave out: "BTS (방탄소년단)", "aespa 에스파", "지코 (ZICO)",
+/// "박진영(J.Y. Park)", "NCT 127 엔시티 127". With another artist who's named in Hangul alone, "Crush X 태연", it stays.
+fn without_hangul_name(artist: &str) -> String {
+    let is_latin = |text: &str| text.contains(|letter: char| letter.is_ascii_alphabetic());
+    let joins_artists = |word: Option<&&str>| word.is_some_and(|word| ["X", "x", "×", "&"].contains(word));
+    let kept = words_and_tags(artist);
     let words: Vec<&str> = kept.split(is_blank).filter(|word| !word.is_empty()).collect();
     let mut times: HashMap<&str, usize> = HashMap::new();
     for word in &words {
@@ -324,6 +345,9 @@ fn without_hangul_name(artist: &str) -> String {
         is_after_it && words[at].chars().all(is_digit) && times.get(words[at]).is_some_and(|times| *times > 1)
     };
     let own: Vec<&str> = (0..words.len()).filter(|&at| !has_hangul(words[at]) && !is_its_number(at)).map(|at| words[at]).collect();
+    if joins_artists(own.first()) || joins_artists(own.last()) {
+        return artist.to_string();
+    }
     let name = own.join(" ");
     let is_a_tag = bracket_tags(&name, &TAG).first().is_some_and(|tag| tag.len() == name.len());
     let name = if is_a_tag { &name[1..name.len() - 1] } else { &name };
@@ -594,6 +618,20 @@ mod tests {
             ("이달의 소녀 [LOONA] 'Star' MV", "Label", "Star", "LOONA"),
             ("(A) x (B) 'Star' MV", "Label", "Star", "(A) x (B)"),
             ("Band (밴드) and (그룹) Group 'Star' MV", "Label", "Star", "Band and Group"),
+            ("박진영(J.Y. Park) \"WET\" M/V", "Label", "WET", "J.Y. Park"),
+            // Two who sing together are both named, also when only one has a name in Latin letters.
+            ("유리 X 서현 'Secret' MV", "Label", "Secret", "유리 X 서현"),
+            ("Band x 밴드 'Star' MV", "Label", "Star", "Band x 밴드"),
+            ("밴드 × Band 'Star' MV", "Label", "Star", "밴드 × Band"),
+            ("Band & 밴드 'Star' MV", "Label", "Star", "Band & 밴드"),
+            ("Band X Group 그룹 'Star' MV", "Label", "Star", "Band X Group"),
+            // The series it's of is no part of the name.
+            ("[STATION] aespa 에스파 'Dreams Come True' MV", "Label", "Dreams Come True", "aespa"),
+            ("[STATION] Band 'Star' MV", "Label", "Star", "Band"),
+            ("[STATION X 0] 태연 (TAEYEON) X 멜로망스 'Page 0' MV", "Label", "Page 0", "태연 (TAEYEON) X 멜로망스"),
+            ("[Band] 'Star' MV", "Label", "Star", "Band"),
+            ("[A]lpha 'Star' MV", "Label", "Star", "[A]lpha"),
+            ("(The) Band 'Star' MV", "Label", "Star", "(The) Band"),
             ("Band 'Song' Official MV Teaser", "Label", "Band 'Song' Official MV Teaser", "Label"),
             ("Band 'Song' Dance Practice", "Label", "Band 'Song' Dance Practice", "Label"),
             ("Band 'Song'", "Label", "Band 'Song'", "Label"),

@@ -420,6 +420,43 @@ fn a_link_opened_with_the_app_plays_where_its_chosen(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url().as_deref(), Some(OTHER));
 }
 
+/// The first link a person opens can come before any service is chosen.
+#[gpui_kit::test]
+fn a_link_opened_with_the_app_opens_once_a_service_is_chosen(cx: &mut TestAppContext) {
+    let app = App::open("first", "", cx);
+    let choose = |service: Service, cx: &mut TestAppContext| {
+        app.on(cx, |window, cx| {
+            app.app.update(cx, |this, cx| this.choose(|settings| settings.service = Some(service.key().to_string()), window, cx));
+        });
+        app.settle(cx);
+    };
+    app.app.update(cx, |this, cx| this.find(LINK, true, cx));
+    app.settle(cx);
+    assert_eq!(cx.opened_url(), None);
+    choose(Service::Deezer, cx);
+    assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+    // It opened, so another service only shows where it would.
+    cx.update(|cx| cx.open_url("about:blank"));
+    choose(Service::Tidal, cx);
+    assert_eq!(cx.opened_url().as_deref(), Some("about:blank"));
+}
+
+/// A look that failed is done again once it's asked to open there.
+#[gpui_kit::test]
+fn a_service_that_couldnt_be_asked_is_asked_again(cx: &mut TestAppContext) {
+    let app = App::open("unsure", r#"{"service":"DEEZER"}"#, cx);
+    app.type_in("https://www.deezer.com/album/7", cx);
+    app.app.update(cx, |this, cx| {
+        this.waits.opening = None;
+        if let Some(opening) = this.card().and_then(|card| card.opening.as_mut()) {
+            (opening.is_unsure, opening.url) = (true, "https://www.deezer.com/search/album".to_string());
+        }
+        this.open_in(Service::Deezer, cx);
+    });
+    app.settle(cx);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://www.deezer.com/album/7"));
+}
+
 #[gpui_kit::test]
 fn a_service_without_it_offers_the_rest(cx: &mut TestAppContext) {
     let app = App::open("missing", r#"{"service":"DEEZER"}"#, cx);

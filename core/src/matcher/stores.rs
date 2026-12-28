@@ -3,7 +3,7 @@
 use super::Matcher;
 use super::apple::{deezer_artist, deezer_length, kind_of};
 use super::recordings::{as_the_store_has_it, is_named, is_on_its_unmarked_album, its_take_first, matches_on};
-use super::same::{as_long_first, by_whole_credit, is_as_long, is_by_the_artist, is_one_of_the_artists, matches};
+use super::same::{as_long_first, by_whole_credit, closest_first, is_as_long, is_by_the_artist, is_one_of_the_artists, matches};
 use super::search::Search;
 use crate::apis::soundcloud_track;
 use crate::json::Json;
@@ -266,7 +266,7 @@ impl Search {
                 && !found.is("geo_restricted")
         });
         let opens = |found: &Value| found.filled("url_slug").is_some() && found["uploader"].filled("url_slug").is_some();
-        let found = its_take_first(song, found, |found| Some(found.text("album")));
+        let found = its_take_first(song, closest_first(song, found, |found| found.text("title")), |found| Some(found.text("album")));
         let named = by_whole_credit(song, found, opens, |found| found.text("artist"));
         let page = |found: &Value| {
             let slug = filled(found.text("url_slug"))?;
@@ -305,7 +305,7 @@ impl Search {
                 && matches_on(song, if at == 0 { &found.title } else { &found.album }, &found.album, &found.artist, None)
         };
         let found = QOBUZ_ITEMS.all_in(&page).filter_map(|item| qobuz_song(&page[item.whole])).filter(is_it).collect();
-        let found = its_take_first(song, found, |found| Some(found.album.clone()));
+        let found = its_take_first(song, closest_first(song, found, |found| found.album.clone()), |found| Some(found.album.clone()));
         let named = by_whole_credit(song, found, |_| true, |found| found.artist.clone());
         let id = named.into_iter().next().and_then(|found| found.ids.into_iter().nth(at).flatten());
         Ok(id.map(|id| format!("https://play.qobuz.com/{}/{id}", song.item.path())))
@@ -327,7 +327,7 @@ impl Search {
                 && is_on_the_artists_page(song, &credit(found), &found.text("item_url_root"))
         };
         let named = found["auto"].objects("results").filter(is_it).collect();
-        let named = its_take_first(song, named, |found| Some(found.text("album_name")));
+        let named = its_take_first(song, closest_first(song, named, |found| found.text("name")), |found| Some(found.text("album_name")));
         Ok(by_whole_credit(song, named, |found| link(found).is_some(), |found| credit(found)).first().and_then(|found| link(found)))
     }
 }

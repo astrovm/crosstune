@@ -71,6 +71,20 @@ class MetadataParsersTest {
             Triple("이달의 소녀 [LOONA] 'Star' MV", "Star", "LOONA"),
             Triple("(A) x (B) 'Star' MV", "Star", "(A) x (B)"),
             Triple("Band (밴드) and (그룹) Group 'Star' MV", "Star", "Band and Group"),
+            Triple("박진영(J.Y. Park) \"WET\" M/V", "WET", "J.Y. Park"),
+            // Two who sing together are both named, also when only one has a name in Latin letters.
+            Triple("유리 X 서현 'Secret' MV", "Secret", "유리 X 서현"),
+            Triple("Band x 밴드 'Star' MV", "Star", "Band x 밴드"),
+            Triple("밴드 × Band 'Star' MV", "Star", "밴드 × Band"),
+            Triple("Band & 밴드 'Star' MV", "Star", "Band & 밴드"),
+            Triple("Band X Group 그룹 'Star' MV", "Star", "Band X Group"),
+            // The series it's of is no part of the name.
+            Triple("[STATION] aespa 에스파 'Dreams Come True' MV", "Dreams Come True", "aespa"),
+            Triple("[STATION] Band 'Star' MV", "Star", "Band"),
+            Triple("[STATION X 0] 태연 (TAEYEON) X 멜로망스 'Page 0' MV", "Page 0", "태연 (TAEYEON) X 멜로망스"),
+            Triple("[Band] 'Star' MV", "Star", "Band"),
+            Triple("[A]lpha 'Star' MV", "Star", "[A]lpha"),
+            Triple("(The) Band 'Star' MV", "Star", "(The) Band"),
         )) assertEquals(title, MusicMetadata(song, artist), MetadataParsers.youtubeVideo(title, "Label"))
         for (title in listOf(
             "Band 'Song' Official MV Teaser",
@@ -1259,6 +1273,8 @@ class MetadataParsersTest {
         assertNull(MetadataParsers.beforeItInJapanese("Plastic Love 竹内まりや - Plastic Love"))
         assertNull(MetadataParsers.beforeItInJapanese("Plastic Love 竹内まりや feat. Mari - プラスティック・ラブ"))
         assertNull(MetadataParsers.beforeItInJapanese("Plastic Love - プラスティック・ラブ"))
+        // A dot apart from the names is no word of theirs.
+        assertEquals("Plastic Love", MetadataParsers.beforeItInJapanese("Plastic Love 竹内 ・ まりや - プラスティック・ラブ"))
         assertNull(MetadataParsers.beforeItInJapanese("Plastic Love"))
     }
 

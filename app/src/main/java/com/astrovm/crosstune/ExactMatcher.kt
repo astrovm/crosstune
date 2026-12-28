@@ -1661,7 +1661,8 @@ internal class ExactMatcher(
                     !result.optBoolean("geo_restricted")
             }
         }
-        val found = byWholeCredit(metadata, itsTakeFirst(metadata, rows) { it.nonBlankString("album") }, {
+        val ordered = itsTakeFirst(metadata, closestFirst(metadata, rows) { it.optString("title") }) { it.nonBlankString("album") }
+        val found = byWholeCredit(metadata, ordered, {
             it.nonBlankString("url_slug") != null && it.optJSONObject("uploader")?.nonBlankString("url_slug") != null
         }) { it.optString("artist") }.firstOrNull() ?: return null
         val slug = found.textAt("url_slug").ifBlank { return null }
@@ -1741,7 +1742,7 @@ internal class ExactMatcher(
         val track = metadata.type == ItemType.TRACK
         fun id(song: QobuzSong) = if (track) song.track else song.album
         val named = songs.filter { id(it) != null && matchesOn(metadata, if (track) it.title else it.albumTitle, it.albumTitle, it.artist) }
-        val ordered = itsTakeFirst(metadata, named.toList(), QobuzSong::albumTitle)
+        val ordered = itsTakeFirst(metadata, closestFirst(metadata, named.toList(), QobuzSong::albumTitle), QobuzSong::albumTitle)
         val found = byWholeCredit(metadata, ordered, { true }, QobuzSong::artist).firstOrNull() ?: return null
         val kind = if (track) "track" else "album"
         return "https://play.qobuz.com/$kind/${id(found)}"
@@ -1785,7 +1786,7 @@ internal class ExactMatcher(
         val named = results.objects().filter { result ->
             matchesOn(metadata, result.optString("name"), result.nonBlankString("album_name").orEmpty(), credit(result)) && isOnArtistsOwnPage(metadata, credit(result), result.optString("item_url_root"))
         }
-        val ordered = itsTakeFirst(metadata, named) { it.nonBlankString("album_name") }
+        val ordered = itsTakeFirst(metadata, closestFirst(metadata, named) { it.optString("name") }) { it.nonBlankString("album_name") }
         return byWholeCredit(metadata, ordered, { link(it) != null }, ::credit).firstOrNull()?.let(::link)
     }
 

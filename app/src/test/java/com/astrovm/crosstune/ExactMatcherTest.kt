@@ -2539,6 +2539,14 @@ class ExactMatcherTest {
         respond(youTubeMusicPage(youTubeMusicRow("After Hours", "Album • The Weeknd • 2020", browseId = "MPREb_abc")))
         val album = MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM)
         assertEquals("https://music.youtube.com/browse/MPREb_abc", runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, album) })
+        // A row that leads nowhere is passed over.
+        fun leadingTo(id: String) = youTubeMusicRow("After Hours", "Album • The Weeknd • 2020", browseId = id)
+        respond(youTubeMusicPage(
+            leadingTo("MPREb_abc").replace("navigationEndpoint", "overlay"),
+            leadingTo("MPREb_abc").replace("browseEndpoint", "watchEndpoint"),
+            leadingTo("MPREb_next")
+        ))
+        assertEquals("https://music.youtube.com/browse/MPREb_next", runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, album) })
 
         respond(youTubeMusicPage(youTubeMusicRow("The Weeknd", "Artist • 1M monthly audience", browseId = "UC123")))
         val artist = MusicMetadata("The Weeknd", "", ItemType.ARTIST)
@@ -6962,6 +6970,9 @@ class ExactMatcherTest {
                 {"title":"Back In Black","link":"https://www.deezer.com/track/2","artist":{"name":"AC/DC"}}]}"""
         )
         assertEquals("https://www.deezer.com/track/2", find(MusicService.DEEZER, backInBlack))
+        // Another song by DC is neither's.
+        respond("""{"data":[{"title":"Another Song","link":"https://www.deezer.com/track/1","artist":{"name":"DC"}}]}""")
+        assertNull(find(MusicService.DEEZER, backInBlack))
     }
 
     @Test
@@ -7118,6 +7129,24 @@ class ExactMatcherTest {
             youTubeMusicRow(larger, "Album • Nirvana • 2013", browseId = "MPREb_larger"), youTubeMusicRow(own, "Album • Nirvana • 2013", browseId = "MPREb_own")
         ))
         assertEquals("https://music.youtube.com/browse/MPREb_own", find(MusicService.YOUTUBE_MUSIC, album))
+    }
+
+    /** As [anAlbumOpensTheEditionThatSaysTheLeastMoreThanTheLink], where anyone uploads, and where a store lists an album's songs. */
+    @Test
+    fun anAlbumsClosestEditionOpensOnBandcampAudiomackAndQobuz() {
+        val names = listOf("In Utero (20th Anniversary Super Deluxe Edition)", "In Utero (20th Anniversary Deluxe Edition)")
+        val album = MusicMetadata("In Utero (Deluxe Edition)", "Nirvana", type = ItemType.ALBUM)
+        fun rows(row: (Int, String) -> String) = names.mapIndexed(row).joinToString(",")
+        respond("""{"auto":{"results":[${rows { at, name ->
+            """{"type":"a","name":"$name","band_name":"Nirvana","item_url_root":"https://nirvana.bandcamp.com","item_url_path":"https://nirvana.bandcamp.com/album/$at"}"""
+        }}]}}""")
+        assertEquals("https://nirvana.bandcamp.com/album/1", find(MusicService.BANDCAMP, album))
+        respond("""{"results":[${rows { at, name ->
+            """{"title":"$name","artist":"Nirvana","url_slug":"$at","uploader":{"name":"Nirvana","url_slug":"nirvana"}}"""
+        }}]}""")
+        assertEquals("https://audiomack.com/nirvana/album/1", find(MusicService.AUDIOMACK, album))
+        respond("<ul>${rows { at, name -> qobuzItem("Dumb", "Nirvana • $name", "$at", "album$at") }}</ul>")
+        assertEquals("https://play.qobuz.com/album/album1", find(MusicService.QOBUZ, album))
     }
 
     @Test
