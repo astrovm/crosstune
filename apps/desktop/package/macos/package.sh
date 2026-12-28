@@ -24,5 +24,7 @@ fi
 codesign --verify --strict --verbose=2 "$disk/Crosstune.app"
 
 ln -s /Applications "$disk/Applications"
-hdiutil create -volname Crosstune -srcfolder "$disk" -format UDZO -ov "$out/Crosstune-$version.dmg"
+# Left to measure the app itself, hdiutil has made the image too small for it, so it's given the size, with 50 MB to spare.
+bytes=$(find "$disk" -type f -exec stat -f %z {} + | awk '{ all += $1 } END { print all }')
+hdiutil create -volname Crosstune -srcfolder "$disk" -size "$((bytes / 1000000 + 50))m" -format UDZO -ov "$out/Crosstune-$version.dmg"
 rm -rf "$disk"
