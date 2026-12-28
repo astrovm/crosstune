@@ -3,7 +3,7 @@
 use crate::error::failed;
 use crate::missed::Missed;
 use crate::session::{Can, is_browser};
-use crate::smtc::{self, Ids, Timeline};
+use crate::smtc::{self, Ids, Names, Timeline};
 use crate::wait::{BUTTON_PATIENCE, PATIENCE, apart, within};
 use crate::{Action, Error, Session};
 use futures_util::future::join_all;
@@ -170,13 +170,19 @@ impl Players {
             let playing = info.PlaybackStatus()? == Status::Playing;
             let speed = smtc::speed(info.PlaybackRate().and_then(|rate| rate.Value()).ok());
             let name = self.name(app);
+            let said = Names {
+                title: properties.Title()?.to_string(),
+                artist: properties.Artist()?.to_string(),
+                album: properties.AlbumTitle()?.to_string(),
+            };
+            let song = smtc::names(app, said, playing);
             Ok(Session {
                 id: id.into(),
                 browser: is_browser(&[smtc::without_folders(app), &name]),
                 app: name,
-                title: properties.Title()?.to_string(),
-                artist: properties.Artist()?.to_string(),
-                album: properties.AlbumTitle()?.to_string(),
+                title: song.title,
+                artist: song.artist,
+                album: song.album,
                 // Windows has no place for a link or a track's name, and players don't mark their ads.
                 url: None,
                 track: None,

@@ -221,6 +221,20 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.hands.opened.count, 2)
   }
 
+  func testAVideoLeftWhileItsLookedForStaysClosed() async throws {
+    let world = World(settings: deezer, answers: lesson)
+    world.phone.slowDown("://", byMs: 1_000)
+    world.app.open(try XCTUnwrap(OpenLink.address(for: "https://youtu.be/dQw4w9WgXcQ")))
+    await until("it's asked about") { world.phone.asked > 0 }
+    world.app.showNothing()
+    for _ in 0..<40 {
+      await world.clock.pass(500)
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    XCTAssertEqual(world.hands.opened, [])
+    XCTAssertEqual(world.app.finding, .nothing)
+  }
+
   func testALinkTriedAgainDoesWhatItWouldHaveDone() async throws {
     /// Asks with nothing in reach, and again as the app offers once there is.
     func triedAgain(_ world: World, _ ask: () throws -> Void) async throws {

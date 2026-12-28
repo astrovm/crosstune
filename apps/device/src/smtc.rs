@@ -172,6 +172,57 @@ pub fn name_in(id: &str) -> &str {
     name.strip_suffix(".exe").unwrap_or(name)
 }
 
+/// What a session says of what it plays.
+#[derive(Debug, PartialEq)]
+pub struct Names {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+}
+
+/// What the app [id] plays, by what its session [said]. Apple's Apple Music says "Artist — Album" as the artist and no album, and
+/// with nothing playing a title in the computer's language, as "Not Playing", by nobody.
+pub fn names(id: &str, said: Names, playing: bool) -> Names {
+    let app = without_folders(id).to_ascii_lowercase();
+    if !app.contains("applemusic") {
+        return said;
+    }
+    let is_nothing = |name: &str| name.chars().all(is_gap);
+    if !playing && is_nothing(&said.artist) && is_nothing(&said.album) {
+        return Names {
+            title: String::new(),
+            ..said
+        };
+    }
+    match artist_and_album(&said.artist) {
+        Some((artist, album)) if is_nothing(&said.album) => Names {
+            artist: artist.into(),
+            album: album.into(),
+            ..said
+        },
+        _ => said,
+    }
+}
+
+/// The two names of "Artist — Album". Some languages have the shorter dash, and an album can have either in its own name. A hyphen
+/// is a name's, as in "Jay-Z" or "Hello - Single".
+fn artist_and_album(both: &str) -> Option<(&str, &str)> {
+    ['—', '–'].into_iter().find_map(|dash| {
+        both.match_indices(dash).find_map(|(at, _)| {
+            let (artist, album) = (&both[..at], &both[at + dash.len_utf8()..]);
+            let is_between = artist.ends_with(is_gap) && album.starts_with(is_gap);
+            let (artist, album) = (artist.trim_matches(is_gap), album.trim_matches(is_gap));
+            (is_between && !artist.is_empty() && !album.is_empty()).then_some((artist, album))
+        })
+    })
+}
+
+/// A space of any width, or a mark of which way a text is written, as there is around the dash in Arabic or Hebrew.
+fn is_gap(letter: char) -> bool {
+    letter.is_whitespace()
+        || matches!(letter, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,6 +250,108 @@ mod tests {
         ] {
             let refused = Error::Failed(format!("{name} didn't do it"));
             assert_eq!(outcome(id, false), Err(refused));
+        }
+    }
+
+    const APPLE_MUSIC: &str = "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App";
+
+    fn said(title: &str, artist: &str, album: &str) -> Names {
+        Names {
+            title: title.into(),
+            artist: artist.into(),
+            album: album.into(),
+        }
+    }
+
+    #[test]
+    fn apple_music_says_the_album_in_the_artist() {
+        for (both, artist, album) in [
+            ("The Weeknd — After Hours", "The Weeknd", "After Hours"),
+            ("Adele – 25", "Adele", "25"),
+            (
+                "Queen & David Bowie — Hot Space",
+                "Queen & David Bowie",
+                "Hot Space",
+            ),
+            ("JAY-Z — The Blueprint", "JAY-Z", "The Blueprint"),
+            ("Adele — Hello - Single", "Adele", "Hello - Single"),
+            // The spaces of other languages, and the marks of those written from the right.
+            ("Stromae\u{a0}— Multitude", "Stromae", "Multitude"),
+            ("Aimer\u{3000}—\u{202f}Walpurgis", "Aimer", "Walpurgis"),
+            (
+                "\u{200f}Amr Diab \u{200f}—\u{200f} \u{2068}Sahran\u{2069}",
+                "Amr Diab",
+                "Sahran",
+            ),
+            (
+                "\u{202b}Amr Diab\u{202c}\u{61c} — \u{200e}Sahran",
+                "Amr Diab",
+                "Sahran",
+            ),
+            // A dash in a name.
+            ("Lorde — Melodrama – Live", "Lorde", "Melodrama – Live"),
+            ("Lorde — Melodrama — Live", "Lorde", "Melodrama — Live"),
+            ("Mike—Will — Ransom", "Mike—Will", "Ransom"),
+            ("Mike— Will — Ransom", "Mike— Will", "Ransom"),
+            ("Mike —Will — Ransom", "Mike —Will", "Ransom"),
+            // Nothing to take apart.
+            ("The Weeknd", "The Weeknd", ""),
+            ("Jay-Z", "Jay-Z", ""),
+            ("Earth - Wind", "Earth - Wind", ""),
+            ("Mike—Will", "Mike—Will", ""),
+            (" — After Hours", " — After Hours", ""),
+            ("The Weeknd — ", "The Weeknd — ", ""),
+        ] {
+            for id in [APPLE_MUSIC, r"C:\Apps\AppleMusic.exe"] {
+                for playing in [true, false] {
+                    assert_eq!(
+                        names(id, said("Song", both, ""), playing),
+                        said("Song", artist, album)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_album_that_is_said_leaves_the_artist_whole() {
+        let song = || said("Song", "Earth — Wind", "Fire");
+        assert_eq!(names(APPLE_MUSIC, song(), true), song());
+        let blank = said("Song", "Earth — Wind", " ");
+        assert_eq!(
+            names(APPLE_MUSIC, blank, true),
+            said("Song", "Earth", "Wind")
+        );
+    }
+
+    #[test]
+    fn apple_music_with_nothing_playing_names_no_song() {
+        assert_eq!(
+            names(APPLE_MUSIC, said("Not Playing", "", " "), false),
+            said("", "", " ")
+        );
+        // A file of one's own can name nobody.
+        for (song, playing) in [
+            (said("Demo", "", ""), true),
+            (said("Demo", "", "Tapes"), false),
+            (said("Demo", "Someone", ""), false),
+        ] {
+            let before = said(&song.title, &song.artist, &song.album);
+            assert_eq!(names(APPLE_MUSIC, song, playing), before);
+        }
+    }
+
+    #[test]
+    fn other_apps_are_taken_at_their_word() {
+        for id in [
+            "Spotify.exe",
+            "MSEdge",
+            r"C:\AppleMusic\player.exe",
+            "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic",
+        ] {
+            let song = || said("Song", "Earth — Wind", "");
+            assert_eq!(names(id, song(), false), song());
+            assert_eq!(names(id, said("Demo", "", ""), false), said("Demo", "", ""));
         }
     }
 
