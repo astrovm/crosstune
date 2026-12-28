@@ -175,6 +175,12 @@ pub fn address_of(item: &Resolved, opening: &Opening, missing: Missing) -> Optio
     opening.address(item, missing).map(str::to_string)
 }
 
+/// The address of an item to copy or share, once it's known where it opens.
+#[uniffi::export]
+pub fn shared_address_of(item: &Resolved, opening: &Opening, missing: Missing) -> String {
+    opening.shared(item, missing).to_string()
+}
+
 /// A song with only a name.
 #[uniffi::export]
 pub fn song_named(title: &str, artist: &str) -> Song {

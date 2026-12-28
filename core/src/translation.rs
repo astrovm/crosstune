@@ -106,12 +106,10 @@ impl Translator {
         Self { kept: shelf.map(|shelf| Mutex::new(Answers::on(shelf, MOST_KEPT, today))), outside }
     }
 
-    /// A song's lines in `target`, one of [`crate::languages::TRANSLATED_INTO`], for a reader who also knows the languages in
-    /// `known`, as [`crate::languages::SUNG_IN`] has them. Neither a song nor a line the device is sure they can read is sent.
-    pub async fn translate_song(&self, lines: &[String], target: &str, known: &[String], linguist: &dyn Linguist) -> Translation {
-        if let Some(language) = song_language(lines, target, linguist).await
-            && (language == as_sung(target) || known.contains(&language))
-        {
+    /// A song's lines in `target`, one of [`crate::languages::TRANSLATED_INTO`]. Neither a song nor a line the device is sure is in
+    /// it already is sent.
+    pub async fn translate_song(&self, lines: &[String], target: &str, linguist: &dyn Linguist) -> Translation {
+        if song_language(lines, target, linguist).await.is_some_and(|language| language == as_sung(target)) {
             return Translation::NotNeeded;
         }
         let sent = to_send(words(lines), &lines.concat(), target, linguist).await;

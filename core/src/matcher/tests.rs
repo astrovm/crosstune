@@ -991,6 +991,55 @@ fn a_band_listed_under_a_part_of_its_name_is_found_on_tidal() {
     assert_eq!(opened("Ann", "DC"), [None, None]);
 }
 
+/// Deezer may say neither that an album is live, nor who's the guest that a link names.
+#[test]
+fn a_guests_song_opens_on_a_live_album_deezer_doesnt_say_is_live() {
+    let mut found = listed(1, "Song", "Hits", 240);
+    found["artist"] = json!({"name": "Ann"});
+    for (title, album, seconds, is_it) in [
+        ("Song (with Bea)", "Hits (Live)", 240, true),
+        ("Song (with Dan)", "Hits (Live)", 240, false),
+        // The studio's may be as long as this.
+        ("Song (with Bea)", "Hits (Live)", 242, false),
+        ("Song (with Bea)", "Best (Live)", 240, false),
+    ] {
+        let link = Song { album: Some(album.to_string()), length_ms: Some(seconds * 1000), ..Song::new(title, "Ann, Bea") };
+        let [opened, _] = on_deezer_and_tidal(&link, std::slice::from_ref(&found), &[]);
+        assert_eq!(opened.is_some(), is_it, "{title}, {album}, {seconds}");
+    }
+}
+
+/// By both of a duet's artists, Deezer can find only the clean song, and the explicit one by the first of them.
+#[test]
+fn a_duets_other_edition_doesnt_end_the_look_for_the_links_on_tidal() {
+    let row = |id: u64, is_explicit: bool| {
+        let mut row = listed(id, "Song", "Hits", 240);
+        for (key, said) in [("artist", json!({"name": "Ann"})), ("artists", json!([{"name": "Ann"}, {"name": "Bea"}]))] {
+            row[key] = said;
+        }
+        (row["explicit"], row["explicit_lyrics"]) = (is_explicit.into(), is_explicit.into());
+        row
+    };
+    let opened = |explicit: Option<bool>| {
+        let web = Replay::answering(0, move |request| {
+            let asks = |text: &str| request.url.contains(text);
+            json(&match (asks("tidal.com"), asks("Bea"), asks("isrc=X1&")) {
+                (true, _, is_clean) => json!({"items": [if is_clean { row(1, false) } else { row(2, true) }]}),
+                (false, by_both, _) => json!({"data": [if by_both { row(1, false) } else { row(2, true) }]}),
+            })
+        });
+        let link = Song { explicit, length_ms: Some(240_000), ..Song::new("Song", "Ann, Bea") };
+        match web.run(matcher(&web).lookup(Service::Tidal, &link, None, None)).found {
+            Match::Found { url, .. } => url.rsplit('/').next().map(str::to_string),
+            _ => None,
+        }
+    };
+    assert_eq!(opened(Some(true)).as_deref(), Some("2"));
+    for clean in [Some(false), None] {
+        assert_eq!(opened(clean).as_deref(), Some("1"));
+    }
+}
+
 /// One service writes the concert after each song's name, in the language it was sung in or by its place, and another only on the album.
 #[test]
 fn a_concerts_song_opens_on_youtube_music_however_its_said_live() {

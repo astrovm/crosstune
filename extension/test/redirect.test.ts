@@ -202,6 +202,12 @@ test("a link goes where the settings say, once, and never against whoever browse
   opens("https://www.deezer.com/track/2", { tabId: 36 });
   arrives({ ...elsewhere, url: LOGIN, tabId: 36, transitionQualifiers: ["server_redirect"] });
   moves({ frameId: 0, tabId: 36, url: OTHER });
+  // Its login can be all it comes to, and a short link can be a page of its own.
+  const SHORT = "https://link.deezer.com/s/2";
+  for (const [tabId, url, page] of [[60, "https://www.deezer.com/track/2", LOGIN], [61, SHORT, SHORT]] as [number, string, string][]) {
+    opens(url, { tabId });
+    arrives({ ...elsewhere, url: page, tabId, transitionQualifiers: ["server_redirect"] });
+  }
   // One opened as the page before it goes elsewhere is another navigation.
   opens("https://www.deezer.com/track/2", { tabId: 37 });
   moves({ frameId: 0, tabId: 37, url: OTHER });
@@ -225,10 +231,11 @@ test("a link goes where the settings say, once, and never against whoever browse
   }
   await goes();
   answer(Response.json({ ...track, id: 2 }));
-  await goes(...Array<string>(13).fill(FOUND));
-  assert.deepEqual([12, 15, 16, 22, 23, 24, 33, 34, 35, 37, 40, 41, 50].map((tab) => tabs[tab]), Array(13).fill(FOUND));
-  // Only a tab that was sent away counts as such, and only music pages are kept.
-  assert.deepEqual([kept["sent:8"], kept["sent:12"]], [[SONG], []]);
+  await goes(...Array<string>(15).fill(FOUND));
+  assert.deepEqual([12, 15, 16, 22, 23, 24, 33, 34, 35, 37, 40, 41, 50, 60, 61].map((tab) => tabs[tab]), Array(15).fill(FOUND));
+  // Only a tab that was sent away counts as such, and only addresses that name music are kept.
+  const keptOf = [8, 12, 23, 60, 61].map((tab) => kept[`sent:${tab}`]);
+  assert.deepEqual(keptOf, [[SONG], [], ["https://www.deezer.com/track/2"], [], [SHORT]]);
   // Going Back from there lands on the page a short link came to: Chrome names the address that wrote itself last, Firefox its first.
   const LAST = `${ITS}?utm_source=x`;
   assert.deepEqual(kept["sent:34"], [ITS, LAST]);

@@ -70,10 +70,10 @@ async function onNavigation(details: chrome.webNavigation.WebNavigationBaseCallb
     // Only the page it comes to tells a link opened anew from one gone Back to, and a tab that went Back is let be.
     if (sent.includes(url)) await comesToItsPage(seen);
     if (!isStill()) return;
-    // Firefox names a page gone Back to by the address it came to, and Chrome by the one it has since. One that's no music page, as
-    // where a site asks for consent, isn't kept: nothing is looked for there.
+    // Firefox names a page gone Back to by the address it came to, and Chrome by the one it has since. One that names no music, as
+    // where a site asks who it is or for consent, isn't kept: nothing is looked for there. A short link can have a page of its own.
     const page = seen.page ?? url;
-    const left = [page, seen.now ?? page].filter(isWatched);
+    const left = [page, seen.now ?? page].filter((address) => address === url || linkOf(address) !== undefined);
     await keepTab({ [key]: [...new Set([...left, ...sent])].slice(0, MAX_SENT) }, isStill);
     if (isStill()) await chrome.tabs.update(tabId, { url: destination.url });
   } catch {

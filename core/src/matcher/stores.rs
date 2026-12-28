@@ -142,8 +142,8 @@ pub(super) fn those_on_deezer<'f>(song: &Song, found: Vec<&'f Value>, is_it: imp
 }
 
 /// Whether something Deezer found is what's asked for.
-pub(super) fn is_on_deezer(song: &Song, found: &[Value]) -> bool {
-    let (song, there) = as_deezer_has_it(song, found.iter().collect());
+pub(super) fn is_on_deezer(song: &Song, found: Vec<&Value>) -> bool {
+    let (song, there) = as_deezer_has_it(song, found);
     !those_on_deezer(&song, there, |found| is_named(&song, found)).is_empty()
 }
 
@@ -185,7 +185,7 @@ impl Search {
 
     pub(super) async fn on_deezer(&self, song: &Song, apple: Option<&Link>, last_call: u64) -> Result<Option<String>, Trouble> {
         let link = |found: &Value| link_to(found.text("link"), Service::Deezer);
-        let found = self.by_name_on_deezer(song, |found| is_on_deezer(song, found)).await?;
+        let found = self.by_name_on_deezer(song, |found| is_on_deezer(song, found.iter().collect())).await?;
         let (song, there) = as_deezer_has_it(song, found.iter().collect());
         let song = &*song;
         let named = by_whole_credit(

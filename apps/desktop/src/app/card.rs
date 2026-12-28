@@ -138,7 +138,7 @@ impl Crosstune {
             })
             .child(
                 tool("copy", IconName::Copy, self.text(Phrase::CopyLinkButton))
-                    .disabled(card.link().is_empty())
+                    .disabled(card.link(self.settings.not_found.into()).is_none())
                     .on_click(cx.listener(|this, _, _, cx| this.copy_link(cx))),
             )
     }

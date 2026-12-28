@@ -7,6 +7,7 @@ use crate::finder::finder;
 use crate::picture::tests::of as picture_of;
 use crate::pretend::{Desk, Folder, Paper, Pretend};
 use crate::settings::NotFound;
+use crosstune_core::destination::How;
 use crosstune_core::lyrics::{Found, Line, Lyrics};
 use crosstune_device::{Can, Error, Session};
 use futures_util::future::BoxFuture;
@@ -441,6 +442,7 @@ fn a_service_without_it_offers_the_rest(cx: &mut TestAppContext) {
         app.app.update(cx, |this, cx| {
             this.settings.not_found = chosen;
             this.open(cx);
+            assert_eq!(this.card().and_then(|card| card.link(chosen.into())), Some("https://tidal.com/album/9"), "{chosen:?}");
         });
         assert_eq!(cx.opened_url().as_deref(), Some("https://tidal.com/album/9"), "{chosen:?}");
     }
@@ -450,9 +452,6 @@ fn a_service_without_it_offers_the_rest(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url().as_deref(), Some("https://www.deezer.com/album/7"));
     app.click("search", cx);
     assert_eq!(cx.opened_url().as_deref(), Some("https://listen.tidal.com/search?q=album"));
-    // What's copied is the link there is, not a search.
-    app.click("copy", cx);
-    assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("https://www.deezer.com/album/7"));
     for (chosen, opened) in [
         (NotFound::Original, "https://www.deezer.com/album/7"),
         (NotFound::Search, "https://listen.tidal.com/search?q=album"),
@@ -464,6 +463,18 @@ fn a_service_without_it_offers_the_rest(cx: &mut TestAppContext) {
             this.open(cx);
         });
         assert_eq!(cx.opened_url().as_deref(), Some(opened), "{chosen:?}");
+    }
+    // Copied, it's the link there is, unless it's searched for anyway.
+    for (chosen, copied) in [
+        (NotFound::Search, "https://listen.tidal.com/search?q=album"),
+        (NotFound::Original, "https://www.deezer.com/album/7"),
+        (NotFound::Ask, "https://www.deezer.com/album/7"),
+    ] {
+        app.app.update(cx, |this, cx| {
+            this.settings.not_found = chosen;
+            this.copy_link(cx);
+        });
+        assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some(copied), "{chosen:?}");
     }
     // One from no service there's a link to, such as a file a player plays, is searched for.
     let file = named(Song { url: Some("file:///music/tune.ogg".to_string()), ..Song::new("Tune", "Band") });
@@ -691,6 +702,36 @@ fn another_service_is_looked_in_at_once(cx: &mut TestAppContext) {
     app.click("back", cx);
     app.click("open", cx);
     assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+}
+
+/// Amazon Music says of no song whether it has it, so there's only its search to open, and to give someone who's there.
+#[gpui_kit::test]
+fn whats_copied_is_the_address_in_the_service_chosen(cx: &mut TestAppContext) {
+    let app = App::open("copied", r#"{"service":"AMAZON_MUSIC"}"#, cx);
+    app.type_in(LINK, cx);
+    app.click("open", cx);
+    let search = cx.opened_url();
+    assert_eq!(search.as_deref(), Some("https://music.amazon.com/search/Song%20Band"));
+    app.click("copy", cx);
+    assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()), search);
+    // While it's looked for, the only one known is another's, so there's none to copy yet.
+    app.app.update(cx, |this, cx| {
+        let Some(card) = this.card() else { panic!("no card") };
+        card.opening = None;
+        assert_eq!(card.link(Missing::Search), None);
+        cx.write_to_clipboard(ClipboardItem::new_string("before".to_string()));
+        this.copy_link(cx);
+    });
+    app.click("copy", cx);
+    assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("before"));
+    // It's its own until a service is chosen, when it has one.
+    app.app.update(cx, |this, _| {
+        let Some(card) = this.card() else { panic!("no card") };
+        card.service = None;
+        assert_eq!(card.link(Missing::Search), Some(LINK));
+        card.item = named(Song::new("Song", "Band"));
+        assert_eq!(card.link(Missing::Search), None);
+    });
 }
 
 /// Another recording can be as long as the player said at first, and not as it says now.
@@ -1341,6 +1382,9 @@ fn words_are_translated_into_the_apps_language_as_its_spoken_there(cx: &mut Test
         (&["sv-SE", "en-GB"], r#"{"language":"en"}"#, "en-GB"),
         (&["sv-SE"], "{}", "en-US"),
         (&["sv-SE", "es-AR"], r#"{"language":"de"}"#, "de"),
+        // The language alone says less than the same one with a place after it, as "LANGUAGE=pt" and "LANG=pt_PT.UTF-8".
+        (&["pt", "pt-PT", "pt-BR"], "{}", "pt-PT"),
+        (&["pt", "en-GB"], "{}", "pt-BR"),
     ]
     .into_iter()
     .enumerate()

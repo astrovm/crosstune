@@ -85,12 +85,13 @@ struct CardPage: View {
           Button { app.showWords(of: card) } label: { Label(Phrase.lyricsButton.text, systemImage: "text.quote") }
             .accessibilityIdentifier("words")
         }
-        if let link = card.link {
-          Button { app.copyLink(of: card) } label: { Label(Phrase.copyLinkButton.text, systemImage: "doc.on.doc") }
-            .accessibilityIdentifier("copy")
-          ShareLink(item: link) { Label(Phrase.shareLinkButton.text, systemImage: "square.and.arrow.up") }
-            .accessibilityIdentifier("share")
-        }
+        // Neither moves the others as the link is found.
+        Button { app.copyLink(of: card) } label: { Label(Phrase.copyLinkButton.text, systemImage: "doc.on.doc") }
+          .disabled(card.link == nil)
+          .accessibilityIdentifier("copy")
+        ShareLink(item: card.link ?? "") { Label(Phrase.shareLinkButton.text, systemImage: "square.and.arrow.up") }
+          .disabled(card.link == nil)
+          .accessibilityIdentifier("share")
       }
       .buttonStyle(OtherButton())
     }

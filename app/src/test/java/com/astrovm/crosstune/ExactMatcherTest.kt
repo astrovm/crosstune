@@ -7616,6 +7616,24 @@ class ExactMatcherTest {
         assertEquals("https://tidal.com/browse/track/1", find(MusicService.TIDAL, deezerSong(cleanSong).copy(isrc = null)))
     }
 
+    /** By both of a duet's artists, Deezer can find only the clean song, and the explicit one by the first of them. */
+    @Test
+    fun aDuetsOtherEditionDoesNotEndTheLookForTheLinksOnTidal() {
+        fun byAnn(song: String) = song.replace("Band", "Ann")
+        fun byBoth(copy: String) = copy.replace("""{"name":"Band"}""", """{"name":"Ann"},{"name":"Bea"}""")
+        fake.handler = { request ->
+            FakeSpotify.html(request, when (request.url.queryParameter("isrc")) {
+                "US0000000001" -> """{"items":[${byBoth(cleanCopy)}]}"""
+                "US0000000002" -> """{"items":[${byBoth(explicitCopy)}]}"""
+                else -> """{"data":[${byAnn(if ("Bea" in request.url.queryParameter("q").orEmpty()) cleanSong else explicitSong)}]}"""
+            })
+        }
+        val duet = MusicMetadata("Song", "Ann, Bea", lengthMs = 186_000)
+        for ((explicit, id) in listOf(true to 2, false to 1, null to 1)) {
+            assertEquals("$explicit", "https://tidal.com/browse/track/$id", find(MusicService.TIDAL, duet.copy(explicit = explicit)))
+        }
+    }
+
     @Test
     fun tidalKeepsEachRecordingAndBadgeApartEvenWithoutALink() = runBlocking {
         val directory = kotlin.io.path.createTempDirectory("lookups").toFile()

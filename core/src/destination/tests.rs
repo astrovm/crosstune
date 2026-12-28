@@ -148,6 +148,20 @@ fn soundcloud_is_not_searched_for_elsewhere() {
     );
 }
 
+/// A video's link is to the recording it has, which its title may say in one tag with what the video is.
+#[test]
+fn a_videos_changed_copy_opens_no_other_recording() {
+    let copied = |tag: &str| {
+        let said = json!({"title": format!("Nobody Known - Quiet Thing {tag}"), "author_name": "Someone"});
+        let web = web(&[next("MUSIC_VIDEO_TYPE_OMV"), ("https://www.youtube.com/oembed", body(&said)), apple(&there())]);
+        redirected(&web, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", Service::AppleMusic)
+    };
+    let search = |take: &str| to(&SEARCH.replace("%20Nobody", &format!("%20%28{take}%29%20Nobody")), How::Search);
+    assert_eq!(copied("(8D AUDIO)"), search("8D"));
+    assert_eq!(copied("(Official Live Video)"), search("Live"));
+    assert_eq!(copied("(Official Audio)"), to("https://music.apple.com/us/album/q/1?i=2", How::Matched));
+}
+
 fn next(kind: &str) -> (&'static str, Said) {
     ("https://music.youtube.com/youtubei/v1/next", body(&json!({"videoType": {"musicVideoType": kind}})))
 }
@@ -255,21 +269,24 @@ fn an_album_or_an_artist_opens_youtubes_search_whatever_was_chosen() {
 }
 
 #[test]
-fn one_that_is_missing_opens_as_was_chosen() {
+fn one_that_is_missing_opens_and_is_shared_as_was_chosen() {
     let from_deezer = item(crate::links::link_for(DEEZER));
     let nameless = item(None);
     let there = |is_missing| Opening { url: SEARCH.to_string(), how: How::Search, is_unsure: false, is_missing, retry: None };
-    for (item, is_missing, chosen, opens) in [
-        (&from_deezer, true, Missing::Ask, None),
-        (&from_deezer, true, Missing::Original, Some(DEEZER)),
-        (&from_deezer, true, Missing::Search, Some(SEARCH)),
+    for (item, is_missing, chosen, opens, shared) in [
+        (&from_deezer, true, Missing::Ask, None, DEEZER),
+        (&from_deezer, true, Missing::Original, Some(DEEZER), DEEZER),
+        (&from_deezer, true, Missing::Search, Some(SEARCH), SEARCH),
         // Nobody knows where it's from.
-        (&nameless, true, Missing::Ask, None),
-        (&nameless, true, Missing::Original, Some(SEARCH)),
-        (&from_deezer, false, Missing::Ask, Some(SEARCH)),
-        (&from_deezer, false, Missing::Original, Some(SEARCH)),
+        (&nameless, true, Missing::Ask, None, SEARCH),
+        (&nameless, true, Missing::Original, Some(SEARCH), SEARCH),
+        // It may be there, and one who's given the address can tell.
+        (&from_deezer, false, Missing::Ask, Some(SEARCH), SEARCH),
+        (&from_deezer, false, Missing::Original, Some(SEARCH), SEARCH),
+        (&from_deezer, false, Missing::Search, Some(SEARCH), SEARCH),
     ] {
         assert_eq!(there(is_missing).address(item, chosen), opens, "{is_missing} {chosen:?}");
+        assert_eq!(there(is_missing).shared(item, chosen), shared, "{is_missing} {chosen:?}");
     }
 }
 

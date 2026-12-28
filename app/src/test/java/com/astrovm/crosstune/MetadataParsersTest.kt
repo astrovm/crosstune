@@ -284,6 +284,30 @@ class MetadataParsersTest {
     }
 
     @Test
+    fun aLinkedVideosSongKeepsItsTake() {
+        val takes = listOf(
+            "(8D AUDIO)" to " (8D)", "[Slowed + Reverb Lyrics]" to " (Slowed + Reverb)", "(Official Live Video)" to " (Live)",
+            "(Official Live Music Video)" to " (Live)", "(Official Video - Live in Paris, 2011)" to " (Live in Paris 2011)",
+            "(Live at Wembley [HD])" to " (Live at Wembley)", "(Karaoke with Lyrics)" to " (Karaoke)", "(Karaoke con Letra) [4K]" to " (Karaoke)",
+            "(Official Video) (Acoustic HD) (Lyrics)" to " (Acoustic)", "(라이브 뮤직비디오)" to " (라이브)", "(Live) (Official Video)" to " (Live)",
+            // What says the video alone goes, and so does what its picture is.
+            "(Official Video)" to "", "[Lyrics + English Audio]" to "", "(Dance Practice Video)" to "", "(Short Official Video)" to "",
+            // Nothing in the tag is of the video, so it stays as written.
+            "(Live, Paris)" to " (Live, Paris)"
+        )
+        for ((tags, take) in takes) {
+            val title = "Band - Song $tags"
+            val song = MusicMetadata("Song$take", "Band")
+            assertEquals(title, song, MetadataParsers.youtube(JSONObject().put("title", title).put("author_name", "Label")))
+            assertEquals(title, song, MetadataParsers.youtubeMusicVideo(musicVideo(""""title":${runs(title)},"longBylineText":${runs("Label")}""", "UGC"), "v1"))
+        }
+        assertEquals(MusicMetadata("Song (8D)", "Band"), MetadataParsers.youtubeMusicVideo(musicVideo(""""title":${runs("Song (8D Audio)")},"longBylineText":${runs("Band")}""", "OMV"), "v1"))
+        assertEquals(MusicMetadata("Song", "(Live) Band"), MetadataParsers.youtube(json("""{"title":"(Live Video) Band - Song","author_name":"Label"}""")))
+        // What a player names is kept under the song, as before.
+        assertEquals(MusicMetadata("Song", "Band"), MetadataParsers.youtubeVideo("Band - Song (8D AUDIO)", "Label"))
+    }
+
+    @Test
     fun aSpotifyPageTitleIsReadAsItsSongInEachLanguage() {
         // As Spotify titles a song's page in each language it has, with a music video and without (#590).
         val rick = MusicMetadata("Never Gonna Give You Up", "Rick Astley")

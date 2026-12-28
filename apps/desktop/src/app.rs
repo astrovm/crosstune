@@ -19,7 +19,7 @@ use crate::texts::{Language, Phrase};
 use crate::updates;
 use covers::Covers;
 use crosstune_core::Song;
-use crosstune_core::destination::{How, Opening, named};
+use crosstune_core::destination::{Missing, Opening, named};
 use crosstune_core::finder::{Finder, Found};
 use crosstune_core::kept::Shelf;
 use crosstune_core::languages::target_for;
@@ -113,11 +113,12 @@ impl Card {
         self.opening.as_ref().is_some_and(|opening| opening.is_missing)
     }
 
-    /// The address to copy: where it was found, or else where it's from.
-    fn link(&self) -> &str {
-        match &self.opening {
-            Some(opening) if opening.how != How::Search => &opening.url,
-            _ => &self.item.url,
+    /// The address to copy: its own until a service is chosen, and then the one there, none while it's looked for.
+    fn link(&self, missing: Missing) -> Option<&str> {
+        match (&self.opening, self.service) {
+            (Some(opening), _) => Some(opening.shared(&self.item, missing)),
+            (None, Some(_)) => None,
+            (None, None) => Some(self.item.url.as_str()).filter(|url| !url.is_empty()),
         }
     }
 
@@ -320,7 +321,9 @@ impl Crosstune {
     /// What words are translated into unless something else is chosen: the app's language, as it's spoken where the person is.
     fn own_target(&self) -> String {
         let language = self.language();
-        let system = self.tools.locales.iter().find(|locale| Language::of(locale) == Some(language));
+        let spoken = || self.tools.locales.iter().filter(|locale| Language::of(locale) == Some(language));
+        // "pt" says less than the "pt-PT" after it.
+        let system = spoken().find(|locale| locale.contains('-')).or_else(|| spoken().next());
         target_for(system.map_or(language.tag(), String::as_str))
     }
 
@@ -562,7 +565,8 @@ impl Crosstune {
     }
 
     fn copy_link(&mut self, cx: &mut Context<Self>) {
-        let Some(link) = self.card().map(|card| card.link().to_string()) else { return };
+        let missing = self.settings.not_found.into();
+        let Some(link) = self.card().and_then(|card| card.link(missing).map(str::to_string)) else { return };
         cx.write_to_clipboard(ClipboardItem::new_string(link));
         self.say(Phrase::LinkCopiedToClipboard, cx);
     }

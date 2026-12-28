@@ -107,8 +107,11 @@ fn a_text_is_a_link_a_song_or_neither() {
     assert_eq!(now(app.opening(Service::Deezer, *item.clone(), None)).url, LINK);
     // One the service doesn't have opens as was chosen.
     let missing = Opening { url: SEARCH.to_string(), how: How::Search, is_unsure: false, is_missing: true, retry: None };
-    for (chosen, opens) in [(Missing::Ask, None), (Missing::Original, Some(LINK)), (Missing::Search, Some(SEARCH))] {
+    for (chosen, opens, shared) in
+        [(Missing::Ask, None, LINK), (Missing::Original, Some(LINK), LINK), (Missing::Search, Some(SEARCH), SEARCH)]
+    {
         assert_eq!(address_of(&item, &missing, chosen).as_deref(), opens);
+        assert_eq!(shared_address_of(&item, &missing, chosen), shared);
     }
     let Found::Songs { songs } = now(app.find("song band".to_string())) else { panic!("not songs") };
     assert_eq!(songs[0].title, "Song");

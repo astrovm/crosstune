@@ -31,7 +31,7 @@ fn song(read: Option<&Song>) -> String {
         said(read.instrumental_album(), "-"),
     ];
     let tracks: String = read.tracks.iter().map(|track| format!("\u{1e}{}", song(Some(track)))).collect();
-    known.join("|") + &tracks
+    known.join("\u{1d}") + &tracks
 }
 
 fn songs(read: impl IntoIterator<Item = Option<Song>>) -> String {

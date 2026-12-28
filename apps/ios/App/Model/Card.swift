@@ -34,10 +34,19 @@ final class Card: ObservableObject {
   /// The service it's from.
   var source: Service? { item.link?.service }
 
-  /// The address to copy: where it was found, or else where it's from. None for a song only known by its name.
+  /// The address to copy: its own until a service is chosen, and then the one there, none while it's looked for.
   var link: String? {
-    if let opening, opening.how != .search { return opening.url }
-    return item.url.isEmpty ? nil : item.url
+    guard service != nil else { return item.url.isEmpty ? nil : item.url }
+    return opening.map { sharedAddressOf(item: item, opening: $0, missing: missing) }
+  }
+
+  /// What was chosen for one the service doesn't have.
+  private var missing: Missing {
+    switch tools.choices.now.notFound {
+    case .ask: .ask
+    case .original: .original
+    case .search: .search
+    }
   }
 
   /// Looks for it in its service, unless that's known.
@@ -85,12 +94,6 @@ final class Card: ObservableObject {
 
   /// Opens it where it was found, or does what was chosen for one that isn't there: the core tells what that is.
   private func open() {
-    let missing: Missing =
-      switch tools.choices.now.notFound {
-      case .ask: .ask
-      case .original: .original
-      case .search: .search
-      }
     if let opening, let address = addressOf(item: item, opening: opening, missing: missing) { tools.hands.open(address) }
   }
 

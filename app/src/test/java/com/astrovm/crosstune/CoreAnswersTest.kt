@@ -317,7 +317,7 @@ class CoreAnswersTest {
             song.title, song.artist, song.type.name, song.artworkUrl, song.url, song.trackCount, song.lengthMs, song.album, song.explicit, song.isrc,
             song.upc, song.releaseType, song.instrumentalAlbum
         )
-        return known.joinToString("|") { it?.toString() ?: "-" } + song.tracks.joinToString("") { "\u001e${song(it)}" }
+        return known.joinToString("\u001d") { it?.toString() ?: "-" } + song.tracks.joinToString("") { "\u001e${song(it)}" }
     }
 
     /**

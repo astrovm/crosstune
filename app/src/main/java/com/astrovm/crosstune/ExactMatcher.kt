@@ -797,11 +797,12 @@ internal class ExactMatcher(
 
     /**
      * What Deezer finds for a song or an album. With all of a duet's artists it can list only covers of it, as for "Die With
-     * A Smile" by Lady Gaga and Bruno Mars, so when it's none of those, it's searched for by the first artist.
+     * A Smile" by Lady Gaga and Bruno Mars, so when it's none of those, it's searched for by the first artist. Only what
+     * [canBe] it counts.
      */
-    private suspend fun searchDeezerByName(metadata: MusicMetadata): List<JSONObject> {
+    private suspend fun searchDeezerByName(metadata: MusicMetadata, canBe: (JSONObject) -> Boolean = { true }): List<JSONObject> {
         fun there(found: List<JSONObject>): Boolean {
-            val (song, offered) = asDeezerHasIt(metadata, found)
+            val (song, offered) = asDeezerHasIt(metadata, found.filter(canBe))
             return thoseOnDeezer(song, offered) { matchesSong(song, it) }.isNotEmpty()
         }
         val found = searchDeezer(metadata)
@@ -1034,12 +1035,12 @@ internal class ExactMatcher(
         fun artist(result: JSONObject) = result.optJSONObject("artist")?.optString("name").orEmpty()
         // A solo listing can still supply the band's code. Only TIDAL can confirm it belongs to the band.
         val parts = SongNames.bandName(metadata.artist)?.let { SongNames.narrowName(it).split('/', '&').map { part -> SongNames.wholeArtist(part.trim()) } }.orEmpty()
-        val search = searchDeezerByName(metadata)
-        val ofTheEdition = search.filterNot {
-            val explicit = it.opt("explicit_lyrics") as? Boolean
-            metadata.type == ItemType.TRACK && explicit != null && metadata.explicit != null && explicit != metadata.explicit
+        fun ofTheEdition(result: JSONObject): Boolean {
+            val explicit = result.opt("explicit_lyrics") as? Boolean
+            return metadata.type != ItemType.TRACK || explicit == null || metadata.explicit == null || explicit == metadata.explicit
         }
-        val (song, there) = asDeezerHasIt(metadata, ofTheEdition)
+        val search = searchDeezerByName(metadata, ::ofTheEdition)
+        val (song, there) = asDeezerHasIt(metadata, search.filter(::ofTheEdition))
         val found = thoseOnDeezer(song, there) { found ->
             matchesSong(song, found) ||
                 SongNames.wholeArtist(found.artist) in parts && titledOn(song, found.title, found.album.orEmpty(), found.artist)

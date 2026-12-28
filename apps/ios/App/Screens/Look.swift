@@ -82,6 +82,8 @@ extension Label where Title == Text, Icon == Image {
 
 /// A button for something else there is to do.
 struct OtherButton: ButtonStyle {
+  @Environment(\.isEnabled) private var isEnabled
+
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
       .font(.subheadline.weight(.medium))
@@ -91,7 +93,7 @@ struct OtherButton: ButtonStyle {
       .frame(maxWidth: .infinity, minHeight: 44)
       .foregroundColor(Shade.text.color)
       .background(Shade.high.color, in: Capsule())
-      .opacity(configuration.isPressed ? 0.7 : 1)
+      .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.7 : 1)
       .contentShape(Capsule())
   }
 }

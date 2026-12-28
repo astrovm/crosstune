@@ -20,18 +20,40 @@ final class CardTests: XCTestCase {
     card.openOriginal()
     card.openSearch()
     XCTAssertEqual(world.hands.opened, [PretendWeb.playlist, search])
-    // What's copied is the link there is, not a search.
-    XCTAssertEqual(card.link, PretendWeb.playlist)
+  }
+
+  /// Amazon Music says of no song whether it has it, so there's only its search to open, and to give someone who's there.
+  func testWhatsCopiedIsTheAddressInTheServiceChosen() async throws {
+    let world = World(settings: #"{"service":"AMAZON_MUSIC"}"#)
+    await world.find(PretendWeb.link)
+    let card = try await world.openedCard()
+    card.open(in: .amazonMusic)
+    world.app.copyLink(of: card)
+    XCTAssertEqual(world.hands.opened, ["https://music.amazon.com/search/Song%20Band"])
+    XCTAssertEqual(world.hands.copied, world.hands.opened)
+    // While it's looked for, the only one known is another's, so there's none to copy yet.
+    card.move(to: .tidal)
+    XCTAssertNil(card.link)
+    world.app.copyLink(of: card)
+    XCTAssertEqual(world.hands.copied, world.hands.opened)
+    // It's its own until a service is chosen.
+    card.move(to: nil)
+    XCTAssertEqual(card.link, PretendWeb.link)
   }
 
   func testAMissingOneOpensAsChosen() async throws {
-    for (chosen, opened) in [("Ask", nil), ("Original", PretendWeb.playlist), ("Search", "https://listen.tidal.com/search")] {
+    let search = "https://listen.tidal.com/search"
+    for (chosen, opened, copied) in [
+      ("Ask", nil, PretendWeb.playlist), ("Original", PretendWeb.playlist, PretendWeb.playlist), ("Search", search, search),
+    ] {
       let world = World(settings: #"{"service":"TIDAL","not_found":"\#(chosen)"}"#)
       let card = try await missing(world)
       card.open(in: .tidal)
       XCTAssertFalse(card.opens)
       XCTAssertEqual(world.hands.opened.count, opened == nil ? 0 : 1, chosen)
       if let opened { XCTAssertEqual(world.hands.opened.first?.hasPrefix(opened), true, chosen) }
+      // Copied, it's the link there is, unless it's searched for anyway.
+      XCTAssertEqual(card.link?.hasPrefix(copied), true, chosen)
     }
   }
 

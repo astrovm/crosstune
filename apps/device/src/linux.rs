@@ -68,7 +68,7 @@ impl Players {
     pub async fn control(&self, session: &Session, action: Action) -> Result<(), Error> {
         let id = session.id.as_str();
         if !mpris::is_player(id) {
-            return Err(Error::Failed(format!("{id} isn't a player")));
+            return Err(Error::Failed("it isn't a player".to_string()));
         }
         let bus = self.bus().await?;
         match action {
@@ -99,7 +99,8 @@ impl Players {
                     Some(Jump::By(offset)) => {
                         call(&bus, id, PLAYER, "Seek", &offset, BUTTON_PATIENCE).await
                     }
-                    None => Err(Error::Failed(format!("{id} doesn't say where it is"))),
+                    // Its name on the bus can say whose computer it is, so it isn't told.
+                    None => Err(Error::Failed("it doesn't say where it is".to_string())),
                 }
             }
         }
@@ -514,9 +515,7 @@ mod tests {
         block_on(players.sessions()).unwrap();
         assert_eq!(
             seek(),
-            Err(Error::Failed(
-                "org.mpris.MediaPlayer2.mpv doesn't say where it is".into()
-            ))
+            Err(Error::Failed("it doesn't say where it is".into()))
         );
         assert_eq!(mpv.pressed().len(), 1);
         assert_eq!(
@@ -575,13 +574,11 @@ mod tests {
         };
         assert_eq!(
             press("org.freedesktop.DBus", Action::Next),
-            Err(Error::Failed("org.freedesktop.DBus isn't a player".into()))
+            Err(Error::Failed("it isn't a player".into()))
         );
         assert_eq!(
             press("org.mpris.MediaPlayer2.lost", Action::Seek(1)),
-            Err(Error::Failed(
-                "org.mpris.MediaPlayer2.lost doesn't say where it is".into()
-            ))
+            Err(Error::Failed("it doesn't say where it is".into()))
         );
         for action in [
             Action::Toggle,

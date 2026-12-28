@@ -613,6 +613,31 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.words?.following?.place, over)
   }
 
+  /// Apple Music says how long a song is, when it has the one that's heard.
+  func testASongHeardIsOverOnceItsAsLongAsItLasts() async throws {
+    let named = #"{"title":"Heard","subtitle":"Singer","hub":{"actions":[{"type":"applemusicplay","id":"1109658204"}]}}"#
+    let answers = [
+      ("amp.shazam.com", #"{"matches":[{"id":"1","offset":10}],"track":\#(named)}"#),
+      ("itunes.apple.com/lookup", #"{"results":[{"trackTimeMillis":200000}]}"#),
+    ]
+    let world = World(answers: answers + PretendWeb.answers)
+    world.microphone.hears = [PretendMicrophone.tone]
+    world.app.listen()
+    await until("a card") { world.card != nil }
+    let card = try XCTUnwrap(world.card)
+    let heard = try XCTUnwrap(card.heard)
+    XCTAssertEqual(card.item.song.lengthMs, 200_000)
+    XCTAssertEqual(heard.positionMs, 10_000)
+    world.app.showWords(of: card)
+    await world.clock.pass(190_000 - (world.clock.nowMs - heard.atMs) - 1)
+    world.app.player.look()
+    XCTAssertEqual(world.words?.following?.place, heard)
+    await world.clock.pass(1)
+    world.app.player.look()
+    let over = Place(positionMs: 200_000, atMs: heard.atMs, speed: heard.speed, playing: false)
+    XCTAssertEqual(world.words?.following?.place, over)
+  }
+
   /// A mix or a concert goes on for longer than most songs.
   func testASongHeardLateGoesOnFromThere() async throws {
     let answer = ("amp.shazam.com", #"{"matches":[{"id":"1","offset":630}],"track":{"title":"Heard","subtitle":"Singer"}}"#)

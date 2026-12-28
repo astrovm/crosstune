@@ -458,6 +458,21 @@ class LiveAlbumOnStoresTest {
         }
     }
 
+    /** Deezer may say neither that an album is live, nor who's the guest that a link names. */
+    @Test
+    fun aGuestsSongOpensOnALiveAlbumDeezerDoesNotSayIsLive() {
+        val found = Kept(1, album = "Hits", seconds = 240, artist = "Ann")
+        for ((title, album, seconds) in listOf(
+            Triple("Song (with Bea)", "Hits (Live)", 240), Triple("Song (with Dan)", "Hits (Live)", 240),
+            // The studio's may be as long as this.
+            Triple("Song (with Bea)", "Hits (Live)", 242), Triple("Song (with Bea)", "Best (Live)", 240)
+        )) {
+            val link = MusicMetadata(title, "Ann, Bea", album = album, lengthMs = seconds * 1000L)
+            val isIt = title == "Song (with Bea)" && album == "Hits (Live)" && seconds == 240
+            assertEquals("$link", if (isIt) 1 else null, opened(link, found)[MusicService.DEEZER])
+        }
+    }
+
     /** A store can list a song or an album it doesn't open, before one it does. */
     @Test
     fun aRowWithNoLinkHidesNoOther() = runBlocking {

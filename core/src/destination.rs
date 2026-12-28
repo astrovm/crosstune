@@ -56,6 +56,14 @@ impl Opening {
         }
     }
 
+    /// The address of `item` to copy or share. One the service doesn't have is shared where it's from, unless it's to be searched
+    /// for there anyway.
+    #[must_use]
+    pub fn shared<'a>(&'a self, item: &'a Resolved, missing: Missing) -> &'a str {
+        let missing = if missing == Missing::Ask { Missing::Original } else { missing };
+        self.address(item, missing).unwrap_or(&self.url)
+    }
+
     fn itself(url: &str) -> Self {
         Self { url: without_tracking(url), how: How::Itself, is_unsure: false, is_missing: false, retry: None }
     }

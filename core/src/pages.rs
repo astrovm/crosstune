@@ -8,7 +8,7 @@ use crate::pattern::{Pattern, caseless, pattern};
 use crate::services::ItemType;
 use crate::song::list_of;
 use crate::text::{filled, is_blank, number, short_digit_value, trim};
-use crate::videos::video;
+use crate::videos::linked;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use serde_json::Value;
@@ -313,7 +313,7 @@ pub(crate) fn spotify_embed_explicit(html: &str, count: Option<u64>) -> Option<b
 pub fn youtube(answer: &Value) -> Option<Song> {
     // "hqdefault" has bars above and below; "mqdefault" is the bare frame, whose centre is the cover on a song's own video.
     let artwork = filled(answer.text("thumbnail_url").replace("/hqdefault.", "/mqdefault."));
-    Some(Song { artwork, ..video(&answer.text("title"), &answer.text("author_name"))? })
+    Some(Song { artwork, ..linked(&answer.text("title"), &answer.text("author_name"))? })
 }
 
 /// What kind of video YouTube Music says an answer is about: ATV, a song; OMV, an official video; UGC, someone's upload.
@@ -333,7 +333,7 @@ pub(crate) fn youtube_music_video(answer: &Value, id: &str) -> Option<Song> {
     let kind = music_video_type(playing);
     let is_song = kind.as_deref() == Some("ATV");
     let is_official = is_song || kind.as_deref() == Some("OMV");
-    let named = if is_official { video(&title, &format!("{channel} - Topic")) } else { video(&title, channel) }?;
+    let named = if is_official { linked(&title, &format!("{channel} - Topic")) } else { linked(&title, channel) }?;
     let artwork = playing["thumbnail"]["thumbnails"].as_array().and_then(|sizes| filled(sizes.last()?.text("url")));
     let length_ms = if is_song { clock_ms(&playing.runs("lengthText")) } else { None };
     Some(Song { artwork, length_ms, ..named })
@@ -406,7 +406,7 @@ pub fn youtube_playlist(html: &str) -> Option<Song> {
         let said = &shown["metadata"]["lockupMetadataViewModel"];
         let channel = said["metadata"]["contentMetadataViewModel"]["metadataRows"][0]["metadataParts"][0]["text"].text("content");
         let id = filled(shown.text("contentId"));
-        list.tracks.extend(video(&said["title"].text("content"), &channel).map(|song| Song {
+        list.tracks.extend(linked(&said["title"].text("content"), &channel).map(|song| Song {
             artwork: id.as_ref().map(|id| format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg")),
             url: id.as_ref().map(|id| format!("https://www.youtube.com/watch?v={id}")),
             ..song
@@ -652,6 +652,25 @@ mod tests {
             .map(|album| album.tracks.into_iter().map(|song| (song.title, song.artist)).collect());
         let expected = [("One", "Band"), ("Two", "Various Artists"), ("Three", "Various Artists")];
         assert_eq!(songs, Some(expected.map(|(title, artist)| (title.to_string(), artist.to_string())).to_vec()));
+    }
+
+    #[test]
+    fn a_videos_song_is_named_by_its_title_and_channel() {
+        let answer = json!({"title": "Band - Song (8D Audio)", "author_name": "Label", "thumbnail_url": "https://i.ytimg.com/vi/v1/hqdefault.jpg"});
+        let artwork = Some("https://i.ytimg.com/vi/v1/mqdefault.jpg".to_string());
+        assert_eq!(youtube(&answer), Some(Song { artwork, ..Song::new("Song (8D)", "Band") }));
+        // YouTube Music's own song, or a label's official video, has its artist's name beside it, and an upload whoever's it is.
+        for (kind, title, artist, length_ms) in
+            [("ATV", "One - Two", "Band", Some(185_000)), ("OMV", "One - Two", "Band", None), ("UGC", "Two", "One", None)]
+        {
+            let runs = |text: &str| json!({"runs": [{"text": text}]});
+            let video = json!({"playlistPanelVideoRenderer": {"videoId": "v1", "title": runs("One - Two"), "longBylineText": runs("Band • 9 views"),
+                "lengthText": runs("3:05"), "navigationEndpoint": {"musicVideoType": format!("MUSIC_VIDEO_TYPE_{kind}")},
+                "thumbnail": {"thumbnails": [{"url": "small"}, {"url": "large"}]}}});
+            let song = Song { artwork: Some("large".to_string()), length_ms, ..Song::new(title, artist) };
+            assert_eq!(youtube_music_video(&video, "v1"), Some(song), "{kind}");
+            assert_eq!(youtube_music_video(&video, "v2"), None);
+        }
     }
 
     #[test]

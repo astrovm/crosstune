@@ -111,7 +111,7 @@ impl Finder {
 
     /// A song's lines in the language `into`.
     pub async fn translate(&self, lines: &[String], into: &str) -> Translation {
-        self.translator.translate_song(lines, into, &[], &*self.linguist).await
+        self.translator.translate_song(lines, into, &*self.linguist).await
     }
 
     /// Its cover's address, looked up when nothing says it.

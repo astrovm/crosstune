@@ -188,8 +188,11 @@ fn without_doubles(mut playing: Vec<Playback>) -> Vec<Playback> {
         // Another browser at a song of the same name is no double when the one it speaks for is there.
         let is_spoken_for = |own: &Playback| own.pid.is_some() && own.pid == extension.speaks_for;
         let is_there = playing.iter().any(is_spoken_for);
+        // Each browser has an extension of its own, so no two of them say the same.
         let is_double = |own: &&mut Playback| {
-            is_spoken_for(own) == is_there && same_playback(&extension, own, is_there)
+            !own.session.id.starts_with(PLASMA)
+                && is_spoken_for(own) == is_there
+                && same_playback(&extension, own, is_there)
         };
         // Of two browsers at the song, the one that plays or not as it does.
         let plays = extension.session.playing;
@@ -1602,6 +1605,24 @@ pub mod tests {
                 [firefox, "google-chrome.instance8", plasma]
             );
         }
+    }
+
+    #[test]
+    fn two_browsers_plasma_speaks_for_are_two() {
+        let plasma = |link, speaks_for| browser("Song", "Artist", link, None, Some(speaks_for));
+        let answers = vec![
+            ("plasma-browser-integration", Some(plasma(None, 7))),
+            (
+                "plasma-browser-integration.instance9",
+                Some(plasma(PAGE, 9)),
+            ),
+        ];
+        let sessions = look(&mut Memory::default(), answers, 0);
+        let urls: Vec<Option<&str>> = sessions
+            .iter()
+            .map(|session| session.url.as_deref())
+            .collect();
+        assert_eq!(urls, [None, PAGE]);
     }
 
     #[test]

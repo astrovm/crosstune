@@ -53,6 +53,15 @@ fn id_of(item: &Value) -> u64 {
     item.positive("id").unwrap_or(0)
 }
 
+/// What Deezer found for a song but those it says are explicit where the link is clean, or the other way.
+fn of_its_edition<'a>(song: &Song, found: &'a [Value]) -> Vec<&'a Value> {
+    let is_other = |found: &&Value| {
+        song.item == ItemType::Track
+            && found["explicit_lyrics"].as_bool().zip(song.explicit).is_some_and(|(said, wanted)| said != wanted)
+    };
+    found.iter().filter(|found| !is_other(found)).collect()
+}
+
 /// Whether an item has a page to open.
 fn has_an_id(item: &Value) -> bool {
     item.text("id").parse::<i64>().is_ok_and(|id| id > 0)
@@ -351,13 +360,9 @@ impl Search {
         // A solo listing can still supply the band's code. Only TIDAL can confirm it belongs to the band.
         let band = band_name(&song.artist).map(|band| narrow_name(&band)).unwrap_or_default();
         let parts: Vec<String> = band.split(['/', '&']).filter(|_| !band.is_empty()).map(|part| whole_artist(trim(part))).collect();
-        let search = self.helped(last_call, self.by_name_on_deezer(song, |found| is_on_deezer(song, found))).await?;
-        let is_other_edition = |found: &&Value| {
-            song.item == ItemType::Track
-                && found["explicit_lyrics"].as_bool().zip(song.explicit).is_some_and(|(said, wanted)| said != wanted)
-        };
-        let offered: Vec<&Value> = search.iter().filter(|found| !is_other_edition(found)).collect();
-        let (song, offered) = as_deezer_has_it(song, offered);
+        let search = self.by_name_on_deezer(song, |found| is_on_deezer(song, of_its_edition(song, found)));
+        let search = self.helped(last_call, search).await?;
+        let (song, offered) = as_deezer_has_it(song, of_its_edition(song, &search));
         let song = song.into_owned();
         let is_it = |found: &Song| {
             let is_titled = || is_titled_on(&song, &found.title, album_of(found), &found.artist);

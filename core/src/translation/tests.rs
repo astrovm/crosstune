@@ -31,8 +31,8 @@ fn google() -> Arc<Replay> {
     })
 }
 
-fn translated(web: &Arc<Replay>, song: &[&str], target: &str, known: &[&str], device: &Device) -> Translation {
-    web.run(Translator::new(web.clone(), None).translate_song(&lines(song), target, &lines(known), device))
+fn translated(web: &Arc<Replay>, song: &[&str], target: &str, device: &Device) -> Translation {
+    web.run(Translator::new(web.clone(), None).translate_song(&lines(song), target, device))
 }
 
 fn some(translated: &[&str]) -> Translation {
@@ -57,13 +57,12 @@ fn each_song_is_translated_as_the_app_does() -> std::io::Result<()> {
 fn a_song_the_reader_knows_already_isnt_sent() {
     let web = google();
     let song = ["Cielo nocturno", "Estrellas"];
-    // In the language it would go into, in whatever variety, or in another they know.
-    assert_eq!(translated(&web, &song, "es-AR", &[], &Device::telling("es-MX", 0.9)), Translation::NotNeeded);
-    assert_eq!(translated(&web, &song, "en-US", &["pt", "es"], &Device::telling("es", 0.9)), Translation::NotNeeded);
+    // In the language it would go into, in whatever variety.
+    assert_eq!(translated(&web, &song, "es-AR", &Device::telling("es-MX", 0.9)), Translation::NotNeeded);
     assert!(web.asked().is_empty());
-    assert_eq!(translated(&web, &song, "en-US", &["pt"], &Device::telling("es", 0.9)), some(&["<Cielo nocturno>", "<Estrellas>"]));
+    assert_eq!(translated(&web, &song, "en-US", &Device::telling("es", 0.9)), some(&["<Cielo nocturno>", "<Estrellas>"]));
     // Nor when the device can't tell.
-    assert_eq!(translated(&web, &song, "es-AR", &["es"], &Device::default()), some(&["<Cielo nocturno>", "<Estrellas>"]));
+    assert_eq!(translated(&web, &song, "es-AR", &Device::default()), some(&["<Cielo nocturno>", "<Estrellas>"]));
     assert_eq!(web.asked().len(), 2);
 }
 
@@ -73,7 +72,7 @@ fn a_line_the_reader_knows_in_a_song_they_dont_isnt_sent() {
     let device = Device::knowing(&[("Cielo nocturno", ("es", 1.0))]);
     let song = ["Night sky", "Cielo nocturno", "♪", "Night sky"];
     let sky = Some("<Night sky>".to_string());
-    assert_eq!(translated(&web, &song, "es-AR", &[], &device), Translation::Lines(vec![sky.clone(), None, None, sky]));
+    assert_eq!(translated(&web, &song, "es-AR", &device), Translation::Lines(vec![sky.clone(), None, None, sky]));
     let asked: Vec<_> = web.asked().iter().map(|(_, request)| (asked(request), asked_for(request, "tl"))).collect();
     assert_eq!(asked, [(lines(&["Night sky"]), Some("es-AR".to_string()))]);
 }
@@ -81,11 +80,11 @@ fn a_line_the_reader_knows_in_a_song_they_dont_isnt_sent() {
 #[test]
 fn a_song_no_one_translates_is_a_failure_and_not_words_without_translation() {
     let web = Replay::answering(0, |_| answer(429, "<html>Too many requests</html>", &[]));
-    assert_eq!(translated(&web, &["Night sky"], "es-AR", &[], &Device::default()), Translation::Failed);
+    assert_eq!(translated(&web, &["Night sky"], "es-AR", &Device::default()), Translation::Failed);
     let asked: Vec<bool> = web.asked().iter().map(|(_, request)| request.url.starts_with(GOOGLE_URL)).collect();
     assert_eq!(asked, [true, false]);
     // Nothing to translate asks no one.
-    assert_eq!(translated(&web, &["", "123", "♪"], "es-AR", &[], &Device::default()), Translation::Lines(vec![None; 3]));
+    assert_eq!(translated(&web, &["", "123", "♪"], "es-AR", &Device::default()), Translation::Lines(vec![None; 3]));
     assert!(web.asked().is_empty());
 }
 
@@ -99,7 +98,7 @@ fn a_blank_line_that_cannot_be_asked_again_takes_nothing_from_the_rest() {
             let is_first = asked(request).len() == song.len() && request.url.starts_with(GOOGLE_URL);
             if is_first { answer(200, &rows.to_string(), &[]) } else { answer(429, "<html>Sorry...</html>", &[]) }
         });
-        translated(&web, &song, "es-AR", &[], &Device::default())
+        translated(&web, &song, "es-AR", &Device::default())
     };
     let some = |line: &str| Some(line.to_string());
     assert_eq!(told("", " "), Translation::Lines(vec![some("Cielo"), some("Estrellas"), None, None]));
@@ -115,7 +114,7 @@ fn words_my_memory_says_are_in_the_language_already_are_no_failure() {
             let said = json!({"responseData": {"translatedText": details}, "responseDetails": details, "responseStatus": "403"});
             if request.url.starts_with(GOOGLE_URL) { answer(200, "[]", &[]) } else { answer(status, &said.to_string(), &[]) }
         });
-        translated(&web, &["Hello there"], "en-US", &[], &Device::default())
+        translated(&web, &["Hello there"], "en-US", &Device::default())
     };
     for status in [200, 403] {
         assert_eq!(says(status, "Please select two distinct languages"), Translation::Lines(vec![None]));
@@ -124,7 +123,7 @@ fn words_my_memory_says_are_in_the_language_already_are_no_failure() {
     // Translated, but by an answer that says it's no good.
     let web =
         Replay::answering(0, |_| answer(500, &json!({"responseData": {"translatedText": "Hola"}, "responseStatus": 200}).to_string(), &[]));
-    assert_eq!(translated(&web, &["Hello there"], "es", &[], &Device::default()), Translation::Failed);
+    assert_eq!(translated(&web, &["Hello there"], "es", &Device::default()), Translation::Failed);
 }
 
 #[test]
@@ -133,7 +132,7 @@ fn a_line_that_tells_no_chinese_is_written_as_all_of_its_song_is() {
     // Simplified, by its line sung three times.
     let song = ["我们", "我们", "我们", "龍馬", "你快乐吗"];
     let of = |song: &[&str]| song.iter().map(|line| (*line != "龍馬").then(|| format!("<{line}>"))).collect::<Vec<_>>();
-    assert_eq!(translated(&google(), &song, "zh-TW", &[], &chinese), Translation::Lines(of(&song)));
+    assert_eq!(translated(&google(), &song, "zh-TW", &chinese), Translation::Lines(of(&song)));
 }
 
 #[test]
@@ -147,7 +146,7 @@ fn a_page_s_line_breaks_are_spaces() {
 #[test]
 fn a_translation_no_song_has_is_a_failure() {
     let web = Replay::answering(0, |_| answer(200, &json!([["a".repeat(1024), "en"]]).to_string(), &[]));
-    let sung = |times: usize| translated(&web, &vec!["Night sky"; times], "es-AR", &[], &Device::default());
+    let sung = |times: usize| translated(&web, &vec!["Night sky"; times], "es-AR", &Device::default());
     // Each time it's sung counts.
     assert!(matches!(sung(4096), Translation::Lines(lines) if lines.len() == 4096));
     assert_eq!(sung(4097), Translation::Failed);

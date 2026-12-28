@@ -3,7 +3,7 @@
 use super::rows::{Row, part_on_album};
 use super::same::{
     SAME_RECORDING_MS, SHOWN_MS, album_key, disco_album_key, is_as_long, is_by_the_artist, is_same_album, is_same_recording_length,
-    is_titled, link_length, outside_brackets, with_guests_said, within,
+    is_titled, link_length, matches, outside_brackets, with_guests_said, within,
 };
 use super::videos::is_tag;
 use crate::Song;
@@ -625,8 +625,7 @@ pub(super) fn nearest_concert_first<F>(song: &Song, mut found: Vec<F>, read: imp
 pub(super) fn is_on_its_unmarked_album(song: &Song, found: &Song) -> bool {
     let (name, album, artist) = (&found.title, album_of(found), &found.artist);
     takes_by_its_album(song) == BTreeSet::from([Take::Live])
-        && is_titled(song, name, "")
-        && is_by_the_artist(song, artist, found.length_ms)
+        && matches(song, name, artist, found.length_ms)
         && link_length(song).is_some_and(|wanted| within(found.length_ms, wanted, SHOWN_MS))
         && is_on_an_album_named_so(song, found)
         && song.album.as_deref().is_some_and(|own| says_no_more(album, own))

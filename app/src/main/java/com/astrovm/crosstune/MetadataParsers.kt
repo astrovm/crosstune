@@ -442,7 +442,7 @@ internal object MetadataParsers {
     fun youtube(json: JSONObject): MusicMetadata? {
         // hqdefault is letterboxed to 4:3; mqdefault is the bare 16:9 frame, whose center is the cover on art tracks.
         val artwork = json.textAt("thumbnail_url").replace("/hqdefault.", "/mqdefault.").ifBlank { null }
-        return youtubeVideo(json.textAt("title"), json.textAt("author_name"))?.copy(artworkUrl = artwork)
+        return linkedVideo(json.textAt("title"), json.textAt("author_name"))?.copy(artworkUrl = artwork)
     }
 
     /**
@@ -459,7 +459,7 @@ internal object MetadataParsers {
         val thumbnails = video.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
         val artwork = thumbnails?.optJSONObject(thumbnails.length() - 1)?.let { it.textAt("url").ifBlank { null } }
         val song = type == "ATV"
-        val named = (if (song || type == "OMV") youtubeVideo(title, "$channel - Topic") else youtubeVideo(title, channel)) ?: return null
+        val named = (if (song || type == "OMV") linkedVideo(title, "$channel - Topic") else linkedVideo(title, channel)) ?: return null
         val lengthMs = text("lengthText").takeIf { song }?.let(::clockMs)
         return named.copy(artworkUrl = artwork, lengthMs = lengthMs)
     }
@@ -797,6 +797,34 @@ internal object MetadataParsers {
 
     private val DASHES = TitleDelimiters.tagDashes
 
+    /** The song of a video a link is to, whose recording is the video's: "Song (8D AUDIO)" is no "Song". */
+    private fun linkedVideo(title: String, channel: String): MusicMetadata? {
+        val kept = StringBuilder()
+        var from = 0
+        for (tag in bracketTags(title, TAG_OPENS, TAG_CLOSES)) {
+            val take = takeBesideNoise(title.substring(tag)) ?: continue
+            kept.append(title, from, tag.first).append(take)
+            from = tag.last + 1
+        }
+        return youtubeVideo(kept.append(title, from, title.length).toString(), channel)
+    }
+
+    /**
+     * What a [tag] that says what the video is says of the recording too, "(8D)" for "(8D AUDIO)" and "(Live)" for "(Official Live
+     * Video)". A dance's practice and a short cut have the song's own sound.
+     */
+    private fun takeBesideNoise(tag: String): String? {
+        if (!videoNoiseWords.containsMatchIn(tag)) return null
+        val words = tag.replace(videoNoiseWords, " ").split(' ', ',', ';', ':', '|', '/', '(', ')', '[', ']').filter(String::isNotEmpty)
+            .dropWhile { SongNames.normalize(it).isEmpty() }.dropLastWhile { SongNames.normalize(it) in BESIDE_NOISE }
+        val take = words.joinToString(" ", "(", ")")
+        val told = Takes.sounds(take).isNotEmpty() || Takes.takesInTags(take).any { it != Takes.Take.SHORT && it != Takes.Take.PRACTICE }
+        return take.takeIf { told }
+    }
+
+    /** What only goes with the noise, a sign of no letters too: "(Karaoke with Lyrics)", "(Live Music Video)", "(Live - HD)". */
+    private val BESIDE_NOISE = setOf("", "with", "con", "music")
+
     /** A song from a video's title and channel, which often put "Artist - Song" in the title. */
     fun youtubeVideo(title: String, channel: String): MusicMetadata? = youtubeVideo(title, channel, sessionCaption = false)
 
@@ -981,7 +1009,7 @@ internal object MetadataParsers {
                 ?.optJSONObject("text")?.textAt("content").orEmpty()
             val id = lockup.textAt("contentId").ifBlank { null }
             listOfNotNull(
-                youtubeVideo(metadata?.optJSONObject("title")?.textAt("content").orEmpty(), channel)?.copy(
+                linkedVideo(metadata?.optJSONObject("title")?.textAt("content").orEmpty(), channel)?.copy(
                     artworkUrl = id?.let { "https://i.ytimg.com/vi/$it/mqdefault.jpg" },
                     url = id?.let { "https://www.youtube.com/watch?v=$it" }
                 )

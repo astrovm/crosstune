@@ -6,11 +6,11 @@ use crate::names;
 use crate::notes::{word_list, written_words};
 use crate::pattern::{Pattern, SPACES_START, caseless, pattern};
 use crate::players;
-use crate::takes::{in_brackets, in_tags};
+use crate::takes::{Take, in_brackets, in_tags, sounds};
 use crate::text::delimiters::{DASHES, Pairs, SPACED_DASHES, TAG, TAG_DASHES, VERSION};
 use crate::text::{
     bracket_tags, digit_value, is_blank, is_digit, is_japanese, is_letter, is_line_break, is_space, last_line_start, letter_at,
-    letter_before, line_end, spaces_end, spaces_start, trim,
+    letter_before, line_end, normalize, spaces_end, spaces_start, trim,
 };
 use std::collections::HashMap;
 use std::ops::Range;
@@ -342,6 +342,40 @@ fn without_last_word<'t>(text: &'t str, words: &[&str]) -> Option<&'t str> {
     words.iter().any(|word| text[kept.len()..].eq_ignore_ascii_case(word)).then(|| kept.trim_end_matches(is_blank))
 }
 
+/// The song of a video a link is to, whose recording is the video's: "Song (8D AUDIO)" is no "Song".
+pub(crate) fn linked(title: &str, channel: &str) -> Option<Song> {
+    let mut kept = String::with_capacity(title.len());
+    let mut from = 0;
+    for tag in bracket_tags(title, &TAG) {
+        if let Some(take) = take_beside_noise(&title[tag.clone()]) {
+            kept.push_str(&title[from..tag.start]);
+            kept.push_str(&take);
+            from = tag.end;
+        }
+    }
+    kept.push_str(&title[from..]);
+    video(&kept, channel)
+}
+
+/// What a tag that says what the video is says of the recording too, "(8D)" for "(8D AUDIO)" and "(Live)" for "(Official Live
+/// Video)". A dance's practice and a short cut have the song's own sound.
+fn take_beside_noise(tag: &str) -> Option<String> {
+    /// What only goes with the noise, a sign of no letters too: "(Karaoke with Lyrics)", "(Live Music Video)", "(Live - HD)".
+    const BESIDE_NOISE: [&str; 4] = ["", "with", "con", "music"];
+    if !VIDEO_NOISE.is_in(tag) {
+        return None;
+    }
+    let noiseless = VIDEO_NOISE.replaced(tag, " ");
+    let words = noiseless.split(|letter| " ,;:|/()[]".contains(letter)).filter(|word| !word.is_empty());
+    let mut words: Vec<&str> = words.skip_while(|word| normalize(word).is_empty()).collect();
+    while words.last().is_some_and(|word| BESIDE_NOISE.contains(&normalize(word).as_str())) {
+        words.pop();
+    }
+    let take = format!("({})", words.join(" "));
+    let is_told = !sounds(&take).is_empty() || in_tags(&take, true).iter().any(|take| !matches!(take, Take::Short | Take::Practice));
+    is_told.then_some(take)
+}
+
 /// A song from a video's title and channel, which often put "Artist - Song" in the title.
 pub(crate) fn video(title: &str, channel: &str) -> Option<Song> {
     read(title, channel, false)
@@ -611,6 +645,37 @@ mod tests {
             assert_eq!(video(title, channel), Some(Song::new(song, artist)), "{title}");
         }
         assert_eq!(video("(Official Video)", "Band"), None);
+    }
+
+    /// A link is to the recording its video has, whatever else a tag says of the video.
+    #[test]
+    fn a_linked_videos_song_keeps_its_take() {
+        for (tags, take) in [
+            ("(8D AUDIO)", " (8D)"),
+            ("[Slowed + Reverb Lyrics]", " (Slowed + Reverb)"),
+            ("(Official Live Video)", " (Live)"),
+            ("(Official Live Music Video)", " (Live)"),
+            ("(Official Video - Live in Paris, 2011)", " (Live in Paris 2011)"),
+            ("(Live at Wembley [HD])", " (Live at Wembley)"),
+            ("(Karaoke with Lyrics)", " (Karaoke)"),
+            ("(Karaoke con Letra) [4K]", " (Karaoke)"),
+            ("(Official Video) (Acoustic HD) (Lyrics)", " (Acoustic)"),
+            ("(라이브 뮤직비디오)", " (라이브)"),
+            ("(Live) (Official Video)", " (Live)"),
+            // What says the video alone goes, and so does what its picture is.
+            ("(Official Video)", ""),
+            ("[Lyrics + English Audio]", ""),
+            ("(Dance Practice Video)", ""),
+            ("(Short Official Video)", ""),
+            // Nothing in the tag is of the video, so it stays as written.
+            ("(Live, Paris)", " (Live, Paris)"),
+        ] {
+            let said = format!("Band - Song {tags}");
+            assert_eq!(linked(&said, "Label"), Some(Song::new(&format!("Song{take}"), "Band")), "{said}");
+        }
+        assert_eq!(linked("(Live Video) Band - Song", "Label"), Some(Song::new("Song", "(Live) Band")));
+        // What a player names is kept under the song, as before.
+        assert_eq!(video("Band - Song (8D AUDIO)", "Label"), Some(Song::new("Song", "Band")));
     }
 
     #[test]
