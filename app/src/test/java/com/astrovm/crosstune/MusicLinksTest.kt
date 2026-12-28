@@ -337,6 +337,7 @@ class MusicLinksTest {
             assertEquals(text, album, link(text.format("artist.bandcamp.com/album/record"))?.url)
             assertEquals(text, album, link(text.format(album))?.url)
         }
+        assertEquals(album, link("Record:“artist.bandcamp.com/album/record”")?.url)
         // What closes one address opens the next one's words.
         assertEquals(spotify, link("https://example.com/a'(spotify:track:11dFghVXANMlKmJXsNCbNl)")?.url)
     }

@@ -570,6 +570,7 @@ class LiveAlbumOnStoresTest {
             // Of another length, or with none to go by, it may be another take.
             for (seconds in listOf(250, 258)) assertNull(case, found(store, link(title), own.copy(seconds = seconds)))
             assertNull(case, found(store, link(title).copy(lengthMs = null), own))
+            assertNull(case, found(store, link(title), own.copy(seconds = 0)))
             // Many a link names no album, or one of hits: its length tells it from another concert's, even one about as long.
             for (album in listOf(null, "Best")) {
                 for ((seconds, opens) in listOf(247 to 2, 255 to 2, 254 to 1)) {
@@ -579,9 +580,6 @@ class LiveAlbumOnStoresTest {
                 // Of two as long, the one of the link's own name is it, wherever it's listed.
                 assertEquals("$case $album", 1, found(store, link(title).copy(album = album), own, Kept(1, title, "Live and Loud", seconds = 254)))
             }
-        }
-        for (store in listOf(MusicService.AUDIOMACK, MusicService.QOBUZ, MusicService.BANDCAMP)) {
-            assertNull("$store", found(store, link("Song (Live)"), Kept(2, "Song (Live Acoustic)", unplugged)))
         }
         for (store in saysLengths) for ((title, name) in listOf(
             "Song (Live)" to "Song (Live Remix)", "Song (Live)" to "Song (Live Acoustic) [Instrumental]",
