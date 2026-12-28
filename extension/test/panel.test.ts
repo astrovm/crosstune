@@ -172,7 +172,8 @@ const looks = ({ asked }: Web) => asked.filter(({ url }) => url.startsWith(LRCLI
 // First of all, as the core starts once.
 test("a length told before the core has started is looked for too", async (t) => {
   const starts = Promise.withResolvers<void>();
-  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: WORDS }) });
+  // Without its length the first copy would do.
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 300, syncedLyrics: "[00:10.00]Another" }, { duration: 200, syncedLyrics: WORDS }) });
   const panel = await open(t, known, { kept: starts.promise });
   panel.play({});
   await panel.shows(() => assert.equal(panel.node("title").textContent, `Song ${opened}`));

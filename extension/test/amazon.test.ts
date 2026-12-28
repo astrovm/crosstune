@@ -35,7 +35,7 @@ test("install and update register a single player scoped to Amazon Music", async
         get: async () => ({ ...stored }),
         set: async (entry: typeof stored) => { Object.assign(stored, entry); },
         remove: async (keys: string | string[]) => { for (const key of [keys].flat()) delete stored[key]; },
-      } },
+      }, local: { get: async () => ({}) } },
       permissions: {
         contains: async (request: chrome.permissions.Permissions) => {
           assert.deepEqual(request, { origins: [amazon] });

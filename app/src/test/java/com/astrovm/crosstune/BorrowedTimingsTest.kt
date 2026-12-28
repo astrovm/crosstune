@@ -43,6 +43,21 @@ class BorrowedTimingsTest {
         assertEquals(listOf(line to line), BorrowedTimings.sameLines(listOf(other, line), listOf(line)))
     }
 
+    @Test
+    fun asManyLinesPairUpAsCan() {
+        val words = listOf("one here", "two there", "three now").mapIndexed { at, text -> LyricLine(at.toLong(), text) }
+        fun most(one: List<LyricLine>, other: List<LyricLine>): Int = if (one.isEmpty() || other.isEmpty()) 0 else maxOf(
+            most(one.drop(1), other), most(one, other.drop(1)), if (one.first() == other.first()) 1 + most(one.drop(1), other.drop(1)) else 0
+        )
+        // Every sheet of up to three lines out of three.
+        val sheets = generateSequence(listOf(emptyList<LyricLine>())) { shorter -> shorter.flatMap { sheet -> words.map { sheet + it } } }.take(4).flatten().toList()
+        for (one in sheets) for (other in sheets) {
+            val pairs = BorrowedTimings.sameLines(one, other)
+            assertEquals("$one $other", most(one, other), pairs.size)
+            assertTrue("$one $other", pairs.all { (its, the) -> its == the })
+        }
+    }
+
     /** [lines] timed a second apart from 1 s. */
     private fun timedEachSecond(lines: List<String>) = lines.mapIndexed { i, text -> LyricLine(1_000L * (i + 1), text) }
 
