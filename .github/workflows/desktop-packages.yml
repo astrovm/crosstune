@@ -184,7 +184,11 @@ jobs:
           open /Applications/Crosstune.app
           sleep 10
           screencapture -x "$RUNNER_TEMP/open-macos.png"
-          pkill -x crosstune
+          pgrep -x crosstune
+          # It quits as any app does there.
+          osascript -e 'tell application "System Events" to keystroke "q" using command down'
+          for _ in $(seq 10); do pgrep -x crosstune || break; sleep 1; done
+          ! pgrep -x crosstune
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

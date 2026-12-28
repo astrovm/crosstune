@@ -29,6 +29,11 @@ const ALBUM: &str = r#"{"id":7,"title":"Album","artist":{"id":1,"name":"Band"},"
 
 const SELECT_ALL: &str = if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" };
 
+/// What macOS's menu bar says.
+fn menus(cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| cx.get_menus()).into_iter().flatten().map(|menu| menu.name.to_string()).collect()
+}
+
 /// The words of the song that plays, a line every two seconds from 40 seconds in.
 fn tune() -> String {
     let words = ["Привет, мир", "Это моя песня", "Всё хорошо"];
@@ -1119,6 +1124,7 @@ fn settings_are_chosen_and_kept(cx: &mut TestAppContext) {
         assert_eq!(app.says(setting, cx).as_deref(), Some(said));
     }
     assert!(cx.update(|cx| cx.theme().is_dark()));
+    assert_eq!(menus(cx), ["Crosstune", "Ventana"]);
     // Back to the system's own, the first of a menu that opens at what's chosen.
     app.click("language", cx);
     app.on(cx, |window, cx| {
@@ -1129,6 +1135,7 @@ fn settings_are_chosen_and_kept(cx: &mut TestAppContext) {
     app.pick("Predeterminado del sistema", cx);
     assert_eq!(app.says("language", cx).as_deref(), Some("Language: System default"));
     assert_eq!(Settings::read(&*app.settings).language, None);
+    assert_eq!(menus(cx), ["Crosstune", "Window"]);
     app.click("language", cx);
     app.pick("Español", cx);
     let kept = Settings::read(&*app.settings);

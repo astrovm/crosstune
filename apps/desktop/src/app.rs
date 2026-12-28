@@ -13,6 +13,7 @@ mod words;
 
 use crate::computer::Computer;
 use crate::look;
+use crate::menu;
 use crate::playing::Playing;
 use crate::settings::{LinkOpens, Settings};
 use crate::texts::{Language, Phrase};
@@ -246,7 +247,7 @@ impl Crosstune {
             _follows: vec![typed, system],
             _looks: looks,
         };
-        this.say_in_input(window, cx);
+        this.say_as_chosen(window, cx);
         this
     }
 
@@ -280,7 +281,9 @@ impl Crosstune {
         self.language().say_with(text, &[service.label()])
     }
 
-    fn say_in_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Says in the language chosen what isn't drawn anew each time.
+    fn say_as_chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        menu::show(self.language(), cx);
         let asks = self.text(Phrase::SpotifyLinkPlaceholder);
         self.input.update(cx, |input, cx| input.set_placeholder(asks, window, cx));
     }
@@ -291,7 +294,7 @@ impl Crosstune {
         change(&mut self.settings);
         self.settings.keep(&*self.tools.settings);
         look::show(&self.settings, window, cx);
-        self.say_in_input(window, cx);
+        self.say_as_chosen(window, cx);
         self.read_as_chosen(cx);
         let service = self.settings.service();
         if service != before {

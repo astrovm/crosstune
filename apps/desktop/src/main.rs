@@ -6,6 +6,7 @@ mod computer;
 mod finder;
 mod icons;
 mod look;
+mod menu;
 mod one;
 #[cfg(test)]
 mod phrases;
@@ -66,6 +67,9 @@ fn main() {
     });
     app.run(move |cx| {
         gpui_kit::init(cx);
+        if cfg!(target_os = "macos") {
+            menu::listen(cx);
+        }
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(440.), px(760.)), cx)),
             window_min_size: Some(size(px(340.), px(420.))),
