@@ -105,6 +105,26 @@ class LiveAlbumOnStoresTest {
         assertEquals(everywhere(1), opened(studio, Kept(1, album = "Hits"), Kept(2, album = "Hits (Live)")))
     }
 
+    /** Deezer names the album of a concert as the studio one's: only the link's own length tells they're the same. */
+    @Test
+    fun aSongOnItsLiveAlbumIsKnownByItsLengthWhereOnlyOneSaysTheAlbumIsLive() {
+        fun opened(link: MusicMetadata, vararg songs: Kept) = runBlocking { matcher(*songs).find(MusicService.DEEZER, link)?.substringAfterLast('/')?.toInt() }
+        val concert = live.copy(lengthMs = 240_000)
+        assertEquals(1, opened(concert, Kept(1, album = "Hits", seconds = 240)))
+        assertNull(opened(concert, Kept(1, album = "Hits", seconds = 243)))
+        assertNull(opened(concert, Kept(1, album = "Best", seconds = 240)))
+        assertNull(opened(concert, Kept(1, album = "Hits (Instrumental)", seconds = 240)))
+        assertNull(opened(concert, Kept(1, album = "Hits (Studio)", seconds = 240)))
+        // The store may be the one to say so, and any album may do for a link that says none.
+        val plain = studio.copy(lengthMs = 240_000)
+        assertEquals(1, opened(plain, Kept(1, album = "Hits (Live)", seconds = 240)))
+        assertNull(opened(plain, Kept(1, album = "Hits (Live)", seconds = 260)))
+        // With no album said there's no telling: the only one of that name opens.
+        assertEquals(1, opened(plain, Kept(1, album = null, seconds = 260)))
+        assertEquals(1, opened(concert, Kept(1, album = null, seconds = 240)))
+        assertEquals(1, opened(plain.copy(album = null), Kept(1, album = "Best", seconds = 245)))
+    }
+
     /** Opus' hit was recorded at a concert, and Apple doesn't say so. Its name has the word itself. */
     @Test
     fun aNameWithTheWordLiveCanLeaveOutThatItIsLive() {

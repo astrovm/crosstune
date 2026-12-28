@@ -44,13 +44,15 @@ interface Options {
   language?: string;
   /** The language the browser tells of the words, each time it's asked. */
   sung?: string | (() => Promise<string | undefined>);
+  /** Settles once the browser gives what the core kept, which starts the core. Only the first panel of all waits for it. */
+  kept?: Promise<void>;
 }
 
 /** The core outlives a panel here, so each test plays a song of its own. */
 let opened = 0;
 
 /** The panel, open in a browser of its own. */
-async function open(t: TestContext, web: Web, { access = true, layers = {}, language = "en-US", sung }: Options = {}) {
+async function open(t: TestContext, web: Web, { access = true, layers = {}, language = "en-US", sung, kept }: Options = {}) {
   const nodes = new Map<string, Node>();
   const node = (id: string): Node => {
     const known = nodes.get(id) ?? new Node();
@@ -94,7 +96,10 @@ async function open(t: TestContext, web: Web, { access = true, layers = {}, lang
       storage: {
         local: { get: async (defaults: object) => ({ ...defaults, ...layers }), set: async (change: object) => void browser.saved.push(change) },
         session: {
-          get: async (keys: string[] | null) => Object.fromEntries((keys ?? []).flatMap((key) => (key in session ? [[key, session[key]]] : []))),
+          get: async (keys: string[] | null) => {
+            if (keys === null) await kept;
+            return Object.fromEntries((keys ?? []).flatMap((key) => (key in session ? [[key, session[key]]] : [])));
+          },
           set: async () => {},
         },
         onChanged: { addListener: (told: typeof changed) => { changed = told; } },
@@ -163,6 +168,20 @@ const LINES = ["One", "Two", "Three"];
 
 /** How many times LRCLIB was asked. */
 const looks = ({ asked }: Web) => asked.filter(({ url }) => url.startsWith(LRCLIB)).length;
+
+// First of all, as the core starts once.
+test("a length told before the core has started is looked for too", async (t) => {
+  const starts = Promise.withResolvers<void>();
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: WORDS }) });
+  const panel = await open(t, known, { kept: starts.promise });
+  panel.play({});
+  await panel.shows(() => assert.equal(panel.node("title").textContent, `Song ${opened}`));
+  panel.play({ lengthMs: 200_000 });
+  await settled();
+  assert.equal(looks(known), 0);
+  starts.resolve();
+  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+});
 
 test("the words of what plays follow its own player", async (t) => {
   const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: WORDS }) });

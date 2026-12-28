@@ -389,4 +389,10 @@ class SyncedLyricsTest {
         assertEquals(null, clock.copy(playing = false).untilMs(51_000) { 5_000 })
         assertEquals(null, clock.copy(speed = 0f).untilMs(51_000) { 5_000 })
     }
+
+    @Test
+    fun aLineWhoseOnlyTimedWordsAreANoteKeepsItsOwnWordsAndItsEnd() {
+        val line = LyricLine(1_000, "Hello there (Repeat 2 times)", listOf(TimedWord(1_000, "(Repeat "), TimedWord(1_200, "2 times)")), endMs = 3_000)
+        assertEquals(LyricLine(1_000, "Hello there", emptyList(), endMs = 3_000), withoutPerformanceNotes(line))
+    }
 }

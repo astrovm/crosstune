@@ -52,6 +52,11 @@ class LyricsFinderTest {
 
     private fun finder() = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0)
 
+    @Test
+    fun wordsWithNowhereToBeKeptHadNoAccentsToGain() {
+        assertNull(runBlocking { finder().beforeAccents(MusicMetadata("Song", "Band"), listOf(LyricLine(1_000, "Hello"))) })
+    }
+
     private fun found(song: MusicMetadata) = runBlocking { finder().lyricsOf(song) }
 
     private fun words(song: MusicMetadata) = (found(song) as? Lyrics.Found)?.words

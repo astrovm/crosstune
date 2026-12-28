@@ -923,6 +923,18 @@ Singing to the morning light</div>"""
         }
         assertEquals(ChordFinder.Chords.None, chords(river, english))
         assertTrue(fake.requestedUrls.none { ".shtml" in it })
+        // Nor are songs whose row has no page: a number past its last, or no number it could be.
+        for (row in listOf("r7", "r99999999999")) {
+            fake.handler = { request ->
+                if (request.url.encodedPath == "/busca.php") {
+                    FakeSpotify.html(request, laCuerdaSearch(Triple("walkers", "The Walkers", listOf(LaCuerdaSong("River Road", "R-1", "river_road")))).replace("id='r000'", "id='$row'"))
+                } else {
+                    answer(request, mapOf("https://www.ultimate-guitar.com/search.php" to ugSearch(), "https://www.ufret.jp/search.php" to "", "https://music.163.com/api/search/get" to "{}"))
+                }
+            }
+            assertEquals(row, ChordFinder.Chords.None, chords(river, english))
+            assertTrue(row, fake.requestedUrls.none { ".shtml" in it })
+        }
         // Nor are songs it doesn't say the artist of.
         fake.handler = { request ->
             if (request.url.encodedPath == "/busca.php") {

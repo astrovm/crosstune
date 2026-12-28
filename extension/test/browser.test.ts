@@ -36,7 +36,7 @@ test("a body is sent as what it is, with no cookies and without the headers a br
     seen.push(request);
     request.setEncoding("utf8").on("data", (part: string) => (text += part)).on("end", () => response.end());
   });
-  const headers = ["User-Agent", "Phone", "Referer", "https://example.com/", "Sec-Fetch-Mode", "navigate", "X-Key", "1"];
+  const headers = ["User-Agent", "Phone", "Referer", "https://example.com/", "Sec-Fetch-Mode", "navigate", "X-Key", "1", "X-Last"];
   await send(asking(url, { headers })).done;
   await send(asking(url, { json: '{"a":1}' })).done;
   await send(asking(url, { form: "q=1" })).done;
@@ -44,6 +44,7 @@ test("a body is sent as what it is, with no cookies and without the headers a br
   assert.deepEqual(seen.map((request) => request.headers["content-type"]), [undefined, "application/json; charset=utf-8", "application/x-www-form-urlencoded"]);
   assert.equal(text, '{"a":1}q=1');
   assert.equal(seen[0]?.headers["x-key"], "1");
+  assert.equal(seen[0]?.headers["x-last"], "");
   assert.notEqual(seen[0]?.headers["user-agent"], "Phone");
   assert.equal(seen[0]?.headers.referer, undefined);
 });

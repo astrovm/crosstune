@@ -7457,6 +7457,18 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongChatGptNamesIsLeftOutWhenItsSearchFails() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val model = searchingModel(openAi)
+        val answer = fake.handler
+        fake.handler = { request -> if ("Hush" in request.url.toString()) FakeSpotify.html(request, "", code = 500) else answer(request) }
+        openAi.reply = { _ -> 200 to FakeOpenAi.stream("""[{"title":"Hush","artist":"Band"},{"title":"Moon","artist":"Luna"}]""") }
+        model.searchSongs("songs about a quiet night")
+        until("named") { model.uiState.songsFromChatGpt > 0 }
+        assertEquals(listOf("Moon"), model.uiState.songSearch.map { it.title })
+    }
+
+    @Test
     fun aDescriptionIsAlsoAskedOfChatGptAndItsSongsLeadAsAPlaylist() {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val model = searchingModel(openAi)

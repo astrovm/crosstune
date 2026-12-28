@@ -430,6 +430,13 @@ class TakesTest {
     }
 
     @Test
+    fun notesInNoTagAreOneNoteAndNoneIsNone() {
+        assertEquals(setOf("live", "remastered"), Takes.notesApart("(Live) [Remastered]"))
+        assertEquals(setOf("studio"), Takes.notesApart("—Studio"))
+        assertEquals(emptySet<String>(), Takes.notesApart(""))
+    }
+
+    @Test
     fun eachWayOfWritingADiscoNoteLeavesTheSameAlbum() {
         for (album in listOf("Album (ディスコ版)", "Album - Ｄｉｓｃｏ　Ｖｅｒ．", "Album [Disco Mix]", "Album (プロモーション用ディスコ版)")) {
             assertEquals(album, "album", Takes.withoutDiscoNote(album))

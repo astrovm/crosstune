@@ -42,13 +42,18 @@ final class ShareViewControllerTests: XCTestCase {
     let item = NSExtensionItem()
     item.attributedContentText = NSAttributedString(string: text)
     let context = FakeContext([item])
+    let (controller, handover) = try await controller(in: context, opens: opens)
+    return (controller, context, handover)
+  }
+
+  private func controller(in context: FakeContext?, opens: Bool) async throws -> (TestController, FakeHandover) {
     let handover = FakeHandover(opens: opens)
     let controller = TestController()
     controller.context = context
     controller.handover = handover
     controller.loadViewIfNeeded()
-    for _ in 1...200 where context.closed == 0 && controller.notice == nil { try await Task.sleep(for: .milliseconds(10)) }
-    return (controller, context, handover)
+    for _ in 1...200 where context?.closed != 1 && controller.notice == nil { try await Task.sleep(for: .milliseconds(10)) }
+    return (controller, handover)
   }
 
   func testOpensCrosstuneAndGoesAway() async throws {
@@ -76,6 +81,15 @@ final class ShareViewControllerTests: XCTestCase {
     XCTAssertEqual(handover.copied, [])
     controller.notice?.close()
     XCTAssertEqual(context.closed, 1)
+  }
+
+  func testSaysSoWhenNothingItReadsIsShared() async throws {
+    for context in [FakeContext(["text"]), nil] {
+      let (controller, handover) = try await controller(in: context, opens: true)
+      XCTAssertEqual(controller.notice?.kind, .notMusic)
+      XCTAssertEqual(handover.opened, [])
+      XCTAssertEqual(handover.copied, [])
+    }
   }
 
   func testAsksIOSOnceHoweverOftenItComesOnScreen() {

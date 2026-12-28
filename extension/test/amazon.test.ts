@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HOST_PERMISSIONS } from "../src/hosts.ts";
-import { CORE_URL, web } from "./support.ts";
+import { CORE_URL, settled, web } from "./support.ts";
 
 const amazon = "https://music.amazon.com/*";
 
@@ -12,6 +12,10 @@ test("install and update register a single player scoped to Amazon Music", async
   type Sender = { id: string; tab: { id: number }; url?: string };
   let receive = (_report: Report, _sender: Sender) => {};
   let navigate = (_detail: { frameId: number; tabId: number; transitionQualifiers: string[] }) => {};
+  type Move = { frameId: number; tabId: number; url: string; timeStamp: number };
+  const leaves: ((_move: Move) => void)[] = [];
+  let moves = (_move: Move) => {};
+  const sentAway: unknown[] = [];
   let removeTab = (_id: number) => {};
   let revoked = async (_access: chrome.permissions.Permissions) => {};
   const stored: Record<string, { title: string }> = {};
@@ -39,9 +43,13 @@ test("install and update register a single player scoped to Amazon Music", async
         },
         onRemoved: { addListener: (fn: typeof revoked) => { revoked = fn; } },
       },
-      webNavigation: { onBeforeNavigate: event, onHistoryStateUpdated: event, onCommitted: { addListener: (fn: typeof navigate) => { navigate = fn; } } },
+      webNavigation: {
+        onBeforeNavigate: { addListener: (fn: typeof moves) => void leaves.push(fn) }, onHistoryStateUpdated: { addListener: (fn: typeof moves) => { moves = fn; } },
+        onCommitted: { addListener: (fn: typeof navigate) => { navigate = fn; } },
+      },
       tabs: {
         onRemoved: { addListener: (fn: typeof removeTab) => { removeTab = fn; } }, query: async (filter: chrome.tabs.QueryInfo) => filter.url ? [] : openTabs,
+        update: async (...asked: unknown[]) => void sentAway.push(asked),
         sendMessage: async (id: number, message: object) => {
           if (closed) throw new Error("Already closed");
           stopped.push([id, message]);
@@ -67,6 +75,14 @@ test("install and update register a single player scoped to Amazon Music", async
   const amazonTab = { id: "extension", tab: { id: 3 }, url: "https://music.amazon.com/albums/test" };
   const otherTab = { ...amazonTab, tab: { id: 4 }, url: "https://music.youtube.com/" };
   const report = { type: "crosstune-song", song: player };
+
+  await t.test("a tab stays where it is when the core can't start", async () => {
+    const link = { frameId: 0, tabId: 9, url: "https://open.spotify.com/track/1", timeStamp: 1 };
+    for (const leave of leaves) leave(link);
+    moves({ ...link, url: "https://open.spotify.com/track/2" });
+    await settled();
+    assert.deepEqual(sentAway, []);
+  });
 
   await t.test("revoking Amazon access clears only its sessions and rejects later reports", async () => {
     receive(report, amazonTab);
