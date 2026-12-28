@@ -57,6 +57,31 @@ final class SongWordsTests: XCTestCase {
     XCTAssertEqual(words.brought?.line, 5)
   }
 
+  func testAnotherRecordingsWordsShownOfflineAreLookedForAgain() async {
+    await found(words())
+    world.phone.cutOff("://")
+    var longer = songNamed(title: "Tune", artist: "Singer")
+    longer.lengthMs = 300_000
+    let words = SongWords(song: longer, tools: world.tools, following: nil) { _, _ in }
+    for _ in 1...200 where words.lines.isEmpty { await world.clock.pass(100) }
+    XCTAssertEqual(words.lines.first?.text, "Привет, мир")
+    let asked = world.phone.asked
+    world.phone.cutOff()
+    await world.clock.pass(50_000)
+    XCTAssertEqual(world.phone.asked, asked)
+    await world.clock.pass(10_000)
+    await until("it's asked again") { world.phone.asked > asked }
+    // Nobody looks for the ones of a page that's closed.
+    world.phone.cutOff("://")
+    let closed = SongWords(song: longer, tools: world.tools, following: nil) { _, _ in }
+    for _ in 1...200 where closed.lines.isEmpty { await world.clock.pass(100) }
+    closed.close()
+    await settle()
+    let last = world.phone.asked
+    await world.clock.pass(61_000)
+    XCTAssertEqual(world.phone.asked, last)
+  }
+
   func testOtherWordsLeaveNothingOfTheFirst() async throws {
     let words = words()
     await found(words)

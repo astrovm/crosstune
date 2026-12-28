@@ -168,11 +168,7 @@ impl Players {
                 updated: timeline.LastUpdatedTime()?.UniversalTime,
             };
             let playing = info.PlaybackStatus()? == Status::Playing;
-            let speed = info
-                .PlaybackRate()
-                .and_then(|rate| rate.Value())
-                .ok()
-                .filter(|rate| *rate > 0.0);
+            let speed = smtc::speed(info.PlaybackRate().and_then(|rate| rate.Value()).ok());
             let name = self.name(app);
             Ok(Session {
                 id: id.into(),
@@ -320,7 +316,11 @@ mod tests {
             if let Some(own) = own {
                 return own.clone();
             }
-            assert!(started.elapsed() < Duration::from_secs(20), "{sessions:?}");
+            // What else plays on this computer is nobody's to read in a log.
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "{title} isn't listed"
+            );
             thread::sleep(Duration::from_millis(100));
         }
     }

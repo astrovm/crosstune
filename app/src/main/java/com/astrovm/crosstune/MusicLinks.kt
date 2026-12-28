@@ -53,10 +53,11 @@ internal object MusicLinks {
 
     /**
      * Stops at quotes, angle brackets and CJK brackets, which share text often wraps links in. An apostrophe with more of the
-     * address after it is no quote: ".../don't-stop-me-now/1440806041", ".../rock-'n'-roll/1".
+     * address after it is no quote: ".../don't-stop-me-now/1440806041", ".../rock-'n'-roll/1". A letter of another script is no
+     * more of it, as Korean says "'https://…'를".
      */
     private val urlRegex = phoneRegex(
-        """https?://[^\s"'<>「」『』（）【】]++(?:(?<=[\p{L}\p{N}-])'(?=[\p{L}\p{N}/-])[^\s"'<>「」『』（）【】]++)*+""",
+        """https?://[^\s"'<>“”„‘’«»「」『』（）【】]++(?:(?<=[\p{L}\p{N}-])['’](?=[a-zÀ-ɏ0-9/-])[^\s"'<>“”„‘’«»「」『』（）【】]++)*+""",
         RegexOption.IGNORE_CASE
     )
     private val spotifyIdRegex = phoneRegex("""^[A-Za-z0-9]{22}$""")
@@ -100,7 +101,7 @@ internal object MusicLinks {
     private fun parseLine(line: String): LinkInput? {
         val urls = urlRegex.matchesIn(line).toList()
         // With a blank in it, it's no address alone: what's written beside one is no part of it.
-        if (urls.isEmpty()) return line.trim().takeIf { it.none(Char::isWhitespace) }?.let(::parseOne) ?: parseWords(line)
+        if (urls.isEmpty()) return line.trim().takeIf { it.none(Char::isWhitespace) }?.let { parseOne(it.trimEnd(*URL_END)) } ?: parseWords(line)
         var from = 0
         for (url in urls) {
             val words = line.substring(from, url.range.first)
@@ -286,10 +287,10 @@ internal object MusicLinks {
     private val URL_END = charArrayOf('.', ',', ';', ':', '!', '?', ')', ']', '}', '。', '、')
 
     /** The same around a word, which can have its own start too. */
-    private val WORD_ENDS = URL_END + charArrayOf('(', '[', '{', '\'')
+    private val WORD_ENDS = URL_END + charArrayOf('(', '[', '{', '\'', '‘', '’')
 
     /** What share text wraps a link in, an apostrophe aside. */
-    private const val QUOTES = "\"<>「」『』（）【】"
+    private const val QUOTES = "\"<>“”„«»「」『』（）【】"
 
     /** Short-link landing pages sometimes redirect with JavaScript; the target URL is still in the HTML. */
     fun fromPage(html: String): MusicLink? {

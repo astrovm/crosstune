@@ -424,6 +424,35 @@ mod tests {
         }
     }
 
+    /// The recorded links can't show it: what a request is sent with besides its address is no part of it there.
+    #[test]
+    fn tidal_is_asked_with_its_webs_key() -> Result<(), Trouble> {
+        let web = Replay::answering(0, |_| answer(200, r#"{"items":[{"id":1}]}"#, &[]));
+        let apis = Apis::new(web.clone(), "AR");
+        assert_eq!(web.run(apis.tidal_tracks_by_isrc("GBARL9300135"))?.len(), 1);
+        assert_eq!(web.run(apis.tidal_albums_by_upc("724384960650"))?.len(), 1);
+        let asked: Vec<_> = web.asked().into_iter().map(|(_, request)| (request.url, request.headers)).collect();
+        let key = vec![("x-tidal-token".to_string(), TIDAL_TOKEN.to_string())];
+        assert_eq!(
+            asked,
+            [
+                (format!("{TIDAL_API}/tracks?isrc=GBARL9300135&limit=100&countryCode=AR"), key.clone()),
+                (format!("{TIDAL_API}/albums?upc=724384960650&countryCode=AR"), key),
+            ]
+        );
+        Ok(())
+    }
+
+    /// The same signature any OAuth 1.0 library gives for these fields.
+    #[test]
+    fn audiomack_is_asked_as_its_website_asks_it() {
+        let asked = [("q", "lose yourself"), ("show", "songs"), ("limit", "10")];
+        let signed = signed("GET", "https://api.audiomack.com/v1/search", &asked, "abc", 1_700_000_000);
+        let said = |name: &str| signed.iter().find(|(asked, _)| asked == name).map(|(_, value)| value.as_str());
+        assert_eq!(said("oauth_signature"), Some("dfreO/7OGDNPsk6qznX8JJ1+4P0="));
+        assert_eq!((said("oauth_consumer_key"), said("oauth_nonce"), said("q")), (Some(AUDIOMACK_KEY), Some("abc"), Some("lose yourself")));
+    }
+
     /// The recorded links can't show it: which seconds a request is signed with is no part of its address there.
     #[test]
     fn audiomack_is_asked_with_the_time_in_seconds() -> Result<(), Trouble> {

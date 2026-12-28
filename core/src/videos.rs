@@ -6,7 +6,7 @@ use crate::names;
 use crate::notes::written_words;
 use crate::pattern::{Pattern, SPACES_START, caseless, pattern};
 use crate::players;
-use crate::text::delimiters::{Pairs, SPACED_DASHES, TAG, TAG_DASHES, VERSION};
+use crate::text::delimiters::{DASHES, Pairs, SPACED_DASHES, TAG, TAG_DASHES, VERSION};
 use crate::text::{
     bracket_tags, digit_value, is_blank, is_digit, is_japanese, is_letter, is_line_break, is_space, last_line_start, letter_at,
     letter_before, line_end, spaces_end, spaces_start, trim,
@@ -258,6 +258,52 @@ fn song_read_whole(text: &str) -> Option<(&str, &str)> {
     None
 }
 
+/// The artist and the song of a title as Korean labels write a video's: "BTS (방탄소년단) 'Dynamite' Official MV", "BLACKPINK - 'How You
+/// Like That' M/V". Only the word for its video right after them tells that the quotes hold the whole song.
+fn quoted_song(title: &str) -> Option<(String, &str)> {
+    const QUOTES: [(char, char); 4] = [('\'', '\''), ('"', '"'), ('‘', '’'), ('“', '”')];
+    let mut said = title.trim_end_matches(is_blank);
+    // Past what says which of its videos it is, "Official MV (side A)".
+    for tag in bracket_tags(title, &TAG).into_iter().rev() {
+        if tag.end != said.len() {
+            break;
+        }
+        said = title[..tag.start].trim_end_matches(is_blank);
+    }
+    let said = without_last_word(said, &["mv", "m/v"])?;
+    let said = without_last_word(said, &["official"]).unwrap_or(said);
+    let (open, close) = QUOTES.into_iter().find(|&(_, close)| said.ends_with(close))?;
+    let said = said.strip_suffix(close)?;
+    let starts_a_word = |at: usize| letter_before(said, at).is_none_or(|before| is_blank(before) || TAG.closes.contains(&before));
+    let (at, _) = said.match_indices(open).find(|&(at, _)| starts_a_word(at))?;
+    let (artist, song) = (&said[..at], trim(&said[at + open.len_utf8()..]));
+    names_one(song)
+        .then(|| (without_hangul_name(trim(artist.trim_end_matches(|letter| is_blank(letter) || DASHES.contains(&letter)))), song))
+}
+
+/// An artist's name without the one in Hangul beside it, which other services leave out: "BTS (방탄소년단)", "aespa 에스파", "지코 (ZICO)".
+fn without_hangul_name(artist: &str) -> String {
+    let has_hangul = |text: &str| text.contains(|letter| matches!(letter, '가'..='힣'));
+    let is_latin = |text: &str| text.contains(|letter: char| letter.is_ascii_alphabetic());
+    let mut kept = artist.to_string();
+    for tag in bracket_tags(artist, &TAG).into_iter().rev() {
+        if has_hangul(&artist[tag.clone()]) {
+            kept.replace_range(tag, " ");
+        }
+    }
+    let words: Vec<&str> = kept.split(is_blank).filter(|word| !word.is_empty() && !has_hangul(word)).collect();
+    let name = words.join(" ");
+    let is_a_tag = bracket_tags(&name, &TAG).first().is_some_and(|tag| tag.len() == name.len());
+    let name = if is_a_tag { &name[1..name.len() - 1] } else { &name };
+    if is_latin(name) { name.to_string() } else { artist.to_string() }
+}
+
+/// A text without its last word and the spaces before it, when it's one of `words`.
+fn without_last_word<'t>(text: &'t str, words: &[&str]) -> Option<&'t str> {
+    let kept = text.trim_end_matches(|letter| !is_blank(letter));
+    words.iter().any(|word| text[kept.len()..].eq_ignore_ascii_case(word)).then(|| kept.trim_end_matches(is_blank))
+}
+
 /// A song from a video's title and channel, which often put "Artist - Song" in the title.
 pub(crate) fn video(title: &str, channel: &str) -> Option<Song> {
     read(title, channel, false)
@@ -286,11 +332,19 @@ fn named_with(title: &str, channel: &str, session_caption: bool) -> Song {
         let artist = trim(&artist);
         return Song::new(trim(&song), if artist.is_empty() { author } else { artist });
     }
+    if let Some((artist, song)) = quoted_song(title) {
+        return Song::new(song, if artist.is_empty() { author } else { &artist });
+    }
     // Topic channels title songs by name alone, so a dash there is part of it, "Song - Remastered 2011"; anywhere, a dash
     // before only such a tag is. The tag is read past what a full-width bracket says of the video.
     let read = without_video_noise(title, &VERSION);
     let untagged = names::without_video_tags(&read);
-    let is_edition = separator(title).and_then(|dash| is_an_edition(&title[dash.end..]));
+    // On the artist's own channel it's their song named so, "Pavement - Stereo".
+    let is_its_song = |dash: &Range<usize>| {
+        ["mono", "stereo"].iter().any(|name| trim(&title[dash.end..]).eq_ignore_ascii_case(name))
+            && names::same(&title[..dash.start], author)
+    };
+    let is_edition = separator(title).and_then(|dash| if is_its_song(&dash) { Some(false) } else { is_an_edition(&title[dash.end..]) });
     let tag_only = is_edition.unwrap_or_else(|| untagged != read && !SPACED_DASHES.iter().any(|dash| untagged.contains(dash)));
     let splits = !channel.ends_with(TOPIC) && (!tag_only || session_caption);
     let Some(dash) = separator(title).filter(|_| splits) else { return Song::new(title, author) };
@@ -418,7 +472,48 @@ mod tests {
             ("Band - Song (Official Video) [HD]", "BandVEVO", "Song", "Band"),
             ("Song - Remastered 2011", "Band - Topic", "Song - Remastered 2011", "Band"),
             ("Song - Remastered 2011", "Band", "Song - Remastered 2011", "Band"),
+            // Korean labels put the song in quotes right before the word for its video.
+            ("BTS (방탄소년단) 'Dynamite' Official MV", "Label", "Dynamite", "BTS"),
+            ("ILLIT (아일릿) ‘Magnetic’ Official MV", "Label", "Magnetic", "ILLIT"),
+            ("BLACKPINK - '뚜두뚜두 (DDU-DU DDU-DU)' M/V", "Label", "뚜두뚜두 (DDU-DU DDU-DU)", "BLACKPINK"),
+            ("Stray Kids \"神메뉴(God's Menu)\" M/V", "Label", "神메뉴(God's Menu)", "Stray Kids"),
+            ("NewJeans (뉴진스)“Ditto” official mv (side A) [4K]", "Label", "Ditto", "NewJeans"),
+            ("Guns N' Roses – 'Don't Cry'  MV ", "Label", "Don't Cry", "Guns N' Roses"),
+            ("'Song' MV", "Label", "Song", "Label"),
+            // The artist goes by their name in Latin letters alone, when there is one.
+            ("aespa 에스파 'Supernova' MV", "Label", "Supernova", "aespa"),
+            ("지코 (ZICO) '아무노래' MV", "Label", "아무노래", "ZICO"),
+            ("Band (밴드 the Band) 'Song' MV", "Label", "Song", "Band"),
+            ("밴드 (Band 밴드) 'Song' MV", "Label", "Song", "밴드 (Band 밴드)"),
+            // The first letter and the last of each alphabet, and what comes after it.
+            ("A 가 'Song' MV", "Label", "Song", "A"),
+            ("Z 힣 'Song' MV", "Label", "Song", "Z"),
+            ("a (가) 'Song' MV", "Label", "Song", "a"),
+            ("z (힣) 'Song' MV", "Label", "Song", "z"),
+            ("Band \u{d7a4} 'Song' MV", "Label", "Song", "Band \u{d7a4}"),
+            ("밴드 [ 'Song' MV", "Label", "Song", "밴드 ["),
+            ("밴드 { 'Song' MV", "Label", "Song", "밴드 {"),
+            ("(G)I-DLE ((여자)아이들) 'TOMBOY' MV", "Label", "TOMBOY", "(G)I-DLE"),
+            ("(여자)아이들 'TOMBOY' MV", "Label", "TOMBOY", "(여자)아이들"),
+            ("아이유 'Palette' MV", "Label", "Palette", "아이유"),
+            ("B1A4(비원에이포) 'Solo Day' M/V", "Label", "Solo Day", "B1A4"),
+            ("이달의 소녀 [LOONA] 'Star' MV", "Label", "Star", "LOONA"),
+            ("(A) x (B) 'Star' MV", "Label", "Star", "(A) x (B)"),
+            ("Band 'Song' Official MV Teaser", "Label", "Band 'Song' Official MV Teaser", "Label"),
+            ("Band 'Song' Dance Practice", "Label", "Band 'Song' Dance Practice", "Label"),
+            ("Band 'Song'", "Label", "Band 'Song'", "Label"),
+            ("Band 'Song MV", "Label", "Band 'Song MV", "Label"),
+            ("Band Song' MV", "Label", "Band Song' MV", "Label"),
+            ("Band' Song' MV", "Label", "Band' Song' MV", "Label"),
+            ("The 'In' Crowd MV", "Label", "The 'In' Crowd MV", "Label"),
+            ("Band ' ' MV", "Label", "Band ' ' MV", "Label"),
+            ("Band 'Song” MV", "Label", "Band 'Song” MV", "Label"),
+            ("Band 'Song' (side A)", "Label", "Band 'Song' (side A)", "Label"),
+            ("MV", "Label", "MV", "Label"),
+            ("Official MV", "Label", "Official MV", "Label"),
             // A song can be named for how it sounds.
+            ("Pavement - Stereo (Official Video)", "Pavement", "Stereo", "Pavement"),
+            ("Courtney Love - Mono", "Courtney Love", "Mono", "Courtney Love"),
             ("Band & Guest - Stereo Love (Official Music Video)", "Label", "Stereo Love", "Band & Guest"),
             ("Band - Stereo Hearts (feat. Guest)", "Label", "Stereo Hearts (feat. Guest)", "Band"),
             ("Band - Stereo Hearts ft. Guest", "Label", "Stereo Hearts ft. Guest", "Band"),

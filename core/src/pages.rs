@@ -365,16 +365,18 @@ pub(crate) fn youtube_music_page(answer: &Value, item: ItemType) -> Option<Song>
     let cover = header.search(&mut |value| value["thumbnails"].as_array().and_then(|sizes| sizes.last()));
     let mut album = Song::of(ItemType::Album, title, artist);
     album.artwork = cover.and_then(|cover| filled(cover.text("url")));
-    let mut names = Vec::new();
+    let mut rows = Vec::new();
     each_object(answer, &mut |value| {
         let row = &value["musicResponsiveListItemRenderer"];
-        let name = row["flexColumns"][0]["musicResponsiveListItemFlexColumnRenderer"].runs("text");
+        let [name, by] = [0, 1].map(|at| row["flexColumns"][at]["musicResponsiveListItemFlexColumnRenderer"].runs("text"));
         if !trim(&name).is_empty() {
-            names.push(name);
+            rows.push((name, by));
         }
         row.is_object()
     });
-    album.tracks = list_of(names.iter().map(|name| Song::new(trim(name), artist)));
+    // A song of a collection has its own artist beside its name, where one of the album's artist can say nothing.
+    let credit = |by: &str| Some(trim(by)).filter(|by| !by.is_empty()).unwrap_or(artist).to_string();
+    album.tracks = list_of(rows.iter().map(|(name, by)| Song::new(trim(name), &credit(by))));
     Some(album)
 }
 
@@ -637,6 +639,19 @@ mod tests {
         assert_eq!(without_entities("&eacute; &amp &; &#1114112; &#99999999999;"), "&eacute; &amp &; &#1114112; &#99999999999;");
         // A letter as the two halves UTF-16 has of it, and one alone.
         assert_eq!(without_entities("&#55356;&#xDFB5; &#55356;"), "🎵 \u{fffd}");
+    }
+
+    #[test]
+    fn a_collections_songs_have_their_own_artists() {
+        let column = |text: &str| json!({"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": text}]}}});
+        let row = |columns: &[&str]| json!({"musicResponsiveListItemRenderer": {"flexColumns": columns.iter().map(|text| column(text)).collect::<Vec<Value>>()}});
+        let header = json!({"title": {"runs": [{"text": "Film"}]}, "straplineTextOne": {"runs": [{"text": "Various Artists"}]}});
+        let rows = [row(&["One", "Band", "9 plays"]), row(&["Two", " ", "9 plays"]), row(&["Three"]), row(&["", "Band"])];
+        let page = json!({"header": {"musicResponsiveHeaderRenderer": header}, "rows": rows});
+        let songs = youtube_music_page(&page, ItemType::Album)
+            .map(|album| album.tracks.into_iter().map(|song| (song.title, song.artist)).collect());
+        let expected = [("One", "Band"), ("Two", "Various Artists"), ("Three", "Various Artists")];
+        assert_eq!(songs, Some(expected.map(|(title, artist)| (title.to_string(), artist.to_string())).to_vec()));
     }
 
     #[test]

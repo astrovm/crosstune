@@ -551,6 +551,46 @@ class LiveAlbumOnStoresTest {
         )) assertEquals("$title: $name", everywhere(1), opened(MusicMetadata(title, "Band"), Kept(1, name)))
     }
 
+    /** One store calls an unplugged concert's songs "(Live)", and another "(Live Acoustic)". */
+    @Test
+    fun aConcertsSongOpensWhereAStoreSaysItsAcousticToo() = runBlocking {
+        val saysLengths = listOf(MusicService.APPLE_MUSIC, MusicService.DEEZER, MusicService.TIDAL, MusicService.SPOTIFY, MusicService.SOUNDCLOUD)
+        val unplugged = "Unplugged In New York"
+        fun link(title: String) = MusicMetadata(title, "Band", album = unplugged, lengthMs = 254_000)
+        suspend fun found(store: MusicService, link: MusicMetadata, vararg songs: Kept): Int? =
+            matcher(*songs).find(store, link)?.substringAfterLast('/')?.toInt()
+        val another = Kept(1, "Song (Live)", "Live and Loud", seconds = 221)
+        for (store in saysLengths) for ((title, name) in listOf(
+            "Song (Live)" to "Song (Live Acoustic)", "Song - Live" to "Song (Live) [Acoustic]", "Song (Live Acoustic)" to "Song (Live)"
+        )) {
+            val case = "$store $title: $name"
+            val own = Kept(2, name, "$unplugged (Live Acoustic)", seconds = 254)
+            for (seconds in listOf(251, 254, 257)) assertEquals(case, 2, found(store, link(title), another, own.copy(seconds = seconds)))
+            // Of another length, of another album, or with no length to go by, it may be another take.
+            for (seconds in listOf(250, 258)) assertNull(case, found(store, link(title), own.copy(seconds = seconds)))
+            assertNull(case, found(store, link(title), own.copy(album = "Best (Live Acoustic)")))
+            assertNull(case, found(store, link(title).copy(album = null), own))
+            assertNull(case, found(store, link(title).copy(lengthMs = null), own))
+        }
+        for (store in saysLengths) for ((title, name) in listOf(
+            "Song (Live)" to "Song (Live Remix)", "Song (Live)" to "Song (Live Acoustic) [Instrumental]",
+            "Song (Live)" to "Other (Live Acoustic)", "Song (Live Remix)" to "Song (Live)", "Song (Acoustic)" to "Song (Live)", "Song" to "Song (Live Acoustic)"
+        )) assertNull("$store $title: $name", found(store, link(title), Kept(1, name, unplugged, seconds = 254)))
+        // TIDAL's own name for what the link's code is, or Deezer's, may be the other of the two.
+        val titles = listOf("Song (Live)", "Song (Live Acoustic)")
+        for (title in titles) for (onDeezer in titles) for (onTidal in titles) for (isrc in listOf(null, "X2")) {
+            fun kept(name: String) = listOf(another, Kept(2, name, "$unplugged (Live Acoustic)", seconds = 254))
+            fake.handler = { request -> FakeSpotify.html(request, answer(request, kept(if (request.url.host == "api.tidal.com") onTidal else onDeezer))) }
+            val matcher = ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, null)
+            assertEquals("$title $isrc: $onDeezer, $onTidal", "https://tidal.com/browse/track/2", matcher.find(MusicService.TIDAL, link(title).copy(isrc = isrc)))
+        }
+        // An album that says it's a concert says so for its songs. TIDAL is asked by the recording's code, not by its album.
+        for (store in saysLengths - MusicService.TIDAL) for ((album, id) in listOf(unplugged to 1, "Hits (Live)" to 1, "Hits" to null)) {
+            val link = link("Song (Live)").copy(album = album)
+            assertEquals("$store $album", id, found(store, link, Kept(1, "Song (Acoustic)", album, seconds = 254)))
+        }
+    }
+
     /** They're for the piano in the first place, whichever album they're on. */
     @Test
     fun aPieceOnAnAlbumOfPianoWorksOpens() {

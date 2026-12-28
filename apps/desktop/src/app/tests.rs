@@ -1335,6 +1335,30 @@ fn a_song_that_does_not_play_is_only_read(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn another_recordings_words_shown_offline_are_looked_for_again(cx: &mut TestAppContext) {
+    let app = App::open("kept-words", "", cx);
+    let plays = |title: &str, seconds: u64, cx: &mut TestAppContext| {
+        app.desk.plays(vec![Session { title: title.to_string(), duration_ms: Some(seconds * 1000), ..session(false) }]);
+        app.look(cx);
+        app.pass(Duration::from_secs(8), cx);
+    };
+    plays("Tune", 200, cx);
+    plays("Heard", 200, cx);
+    app.web.go_offline(true);
+    plays("Tune", 300, cx);
+    let first = |cx: &mut TestAppContext| app.lines(cx).first().map(|line| line.text.clone());
+    assert_eq!(first(cx).as_deref(), Some("Привет, мир"));
+    app.web.go_offline(false);
+    let own =
+        r#"[{"trackName":"Tune","artistName":"Singer","duration":300,"syncedLyrics":"[00:19.00] One line\n[04:22.00] Another line"}]"#;
+    app.web.answer("lrclib.net/api/search?track_name=Tune", 200, own);
+    app.pass(Duration::from_secs(40), cx);
+    assert_eq!(first(cx).as_deref(), Some("Привет, мир"));
+    app.pass(Duration::from_secs(30), cx);
+    assert_eq!(first(cx).as_deref(), Some("One line"));
+}
+
+#[gpui_kit::test]
 fn the_words_jump_for_whom_nothing_should_move(cx: &mut TestAppContext) {
     let app = App::open("still", "", cx);
     cx.update(|cx| cx.set_reduce_motion(true));

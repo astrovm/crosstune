@@ -70,7 +70,7 @@ const GOOGLE_SEARCH: &str = "https://www.google.com/search";
 /// What ends a sentence around a link rather than the link.
 const URL_END: [char; 11] = ['.', ',', ';', ':', '!', '?', ')', ']', '}', '。', '、'];
 /// What share text wraps a link in, an apostrophe aside.
-const QUOTES: [char; 11] = ['"', '<', '>', '「', '」', '『', '』', '（', '）', '【', '】'];
+const QUOTES: [char; 16] = ['"', '<', '>', '“', '”', '„', '«', '»', '「', '」', '『', '』', '（', '）', '【', '】'];
 const SHORT_HOSTS: [&str; 6] =
     ["spotify.link", "link.deezer.com", "deezer.page.link", "dzr.page.link", "on.soundcloud.com", "share.google"];
 const INVIDIOUS: [&str; 6] =
@@ -96,9 +96,12 @@ const DOMAINS: [(&str, Service); 11] = [
 ];
 
 /// Stops at quotes, angle brackets and CJK brackets, which share text often wraps links in. An apostrophe with more of the address
-/// after it is no quote: ".../don't-stop-me-now/1440806041", ".../rock-'n'-roll/1".
+/// after it is no quote: ".../don't-stop-me-now/1440806041", ".../rock-'n'-roll/1". A letter of another script is no more of it, as
+/// Korean says "'https://…'를".
 static URL: LazyLock<Pattern> = LazyLock::new(|| {
-    caseless(r#"https?://[^\s"'<>「」『』（）【】]++(?:(?<=[\p{L}\p{N}-])'(?=[\p{L}\p{N}/-])[^\s"'<>「」『』（）【】]++)*+"#)
+    caseless(
+        r#"https?://[^\s"'<>“”„‘’«»「」『』（）【】]++(?:(?<=[\p{L}\p{N}-])['’](?=[a-zÀ-ɏ0-9/-])[^\s"'<>“”„‘’«»「」『』（）【】]++)*+"#,
+    )
 });
 static GOOGLE_HOST: LazyLock<Pattern> = LazyLock::new(|| pattern(r"(www\.)?google\.[a-z]{2,3}(\.[a-z]{2})?"));
 static SPOTIFY_IN_PAGE: LazyLock<Pattern> =
@@ -150,7 +153,7 @@ fn first_in_line(line: &str) -> Option<(&str, Input)> {
     if urls.is_empty() {
         // With a blank in it, it's no address alone: what's written beside one is no part of it.
         let alone = Some(trim(line)).filter(|line| !line.contains(is_blank));
-        return alone.and_then(link_at).or_else(|| first_in_words(line));
+        return alone.and_then(|line| link_at(line.trim_end_matches(URL_END))).or_else(|| first_in_words(line));
     }
     let mut from = 0;
     for url in urls {
@@ -164,7 +167,7 @@ fn first_in_line(line: &str) -> Option<(&str, Input)> {
 
 /// The first of some words that's a link, without what a sentence puts around it.
 fn first_in_words(words: &str) -> Option<(&str, Input)> {
-    let around = |letter: char| URL_END.contains(&letter) || matches!(letter, '(' | '[' | '{' | '\'');
+    let around = |letter: char| URL_END.contains(&letter) || matches!(letter, '(' | '[' | '{' | '\'' | '‘' | '’');
     words.split(|letter| is_blank(letter) || QUOTES.contains(&letter)).find_map(|word| link_at(word.trim_matches(around)))
 }
 

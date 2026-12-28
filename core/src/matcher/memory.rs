@@ -270,6 +270,9 @@ impl Memory {
             return None;
         }
         let Some(held_at) = outage.and_then(|outage| outage.retry?.held_at_ms) else { return self.holds.get(key).copied() };
+        if !self.holds.contains_key(key) {
+            make_room(&mut self.holds);
+        }
         let hold = *self.holds.entry(key.to_string()).or_insert_with(|| held_at.min(now));
         if hold < held_at {
             // Keep the corrected start so the next restart counts the time spent waiting here.
@@ -287,6 +290,7 @@ impl Memory {
         if !can_start || retry.is_some_and(|retry| retry.held_at_ms.is_some()) {
             return None;
         }
+        make_room(&mut self.holds);
         self.holds.insert(key.to_string(), now);
         let lookup = waiting(now);
         self.save(key, saved, &Saved { url: None, retry: lookup.retry }, now);
@@ -446,6 +450,24 @@ mod tests {
         let Err(before) = memory.before("1", previous(retry(None), None), HALF_AN_HOUR, START) else { panic!("it's looked for") };
         memory.after("1", before, found("https://a.b/own", true).into(), START);
         assert_eq!(memory.missing.len(), 1);
+    }
+
+    #[test]
+    fn what_waits_for_names_doesnt_fill_the_memory() {
+        let mut memory = Memory::default();
+        let mut wait_for = |key: usize, held_at: Option<u64>| {
+            let key = key.to_string();
+            if let Err(before) = memory.before(&key, held_at.and_then(|at| previous(retry(Some(at)), None)), HALF_AN_HOUR, START) {
+                memory.after(&key, before, nameless(found("https://a.b/fan", false)), START);
+            }
+            memory.holds.len()
+        };
+        assert_eq!((0..MOST).map(|key| wait_for(key, None)).last(), Some(MOST));
+        assert_eq!(wait_for(MOST, None), 1);
+        // Nor what was waited for before the app started again.
+        assert_eq!((MOST + 1..2 * MOST).map(|key| wait_for(key, Some(START))).last(), Some(MOST));
+        assert_eq!(wait_for(2 * MOST - 1, Some(START)), MOST);
+        assert_eq!(wait_for(2 * MOST, Some(START)), 1);
     }
 
     #[test]

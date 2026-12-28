@@ -119,6 +119,53 @@ internal object MetadataParsers {
     }
 
     /**
+     * The artist and the song of a title as Korean labels write a video's: "BTS (방탄소년단) 'Dynamite' Official MV",
+     * "BLACKPINK - 'How You Like That' M/V". Only the word for its video right after them tells that the quotes hold the
+     * whole song.
+     */
+    private fun quotedSong(title: String): Pair<String, String>? {
+        val named = withoutLastWord(title, wordsEnd(title), VIDEO_WORDS) ?: return null
+        val said = withoutLastWord(named, named.length, OFFICIAL) ?: named
+        val open = QUOTES[said.lastOrNull()]
+        val at = (0 until said.lastIndex).firstOrNull { said[it] == open && (it == 0 || said[it - 1].isWhitespace() || said[it - 1] in TAG_CLOSES) }
+        val song = at?.let { said.substring(it + 1, said.lastIndex).trim() }?.takeIf(::namesASong) ?: return null
+        return withoutHangulName(said.substring(0, at).trimEnd { it.isWhitespace() || it in TitleDelimiters.DASHES }.trimStart()) to song
+    }
+
+    /**
+     * An artist's name without the one in Hangul beside it, which other services leave out: "BTS (방탄소년단)", "aespa 에스파",
+     * "지코 (ZICO)".
+     */
+    private fun withoutHangulName(artist: String): String {
+        val tags = bracketTags(artist, TAG_OPENS, TAG_CLOSES).filter { hasHangul(artist.substring(it)) }
+        val kept = tags.foldRight(artist) { tag, name -> name.replaceRange(tag, " ") }
+        val name = kept.map { if (it.isWhitespace()) ' ' else it }.joinToString("").split(' ').filterNot { it.isEmpty() || hasHangul(it) }.joinToString(" ")
+        val inATag = bracketTags(name, TAG_OPENS, TAG_CLOSES).firstOrNull() == name.indices
+        return (if (inATag) name.substring(1, name.lastIndex) else name).takeIf(::hasLatin) ?: artist
+    }
+
+    private fun hasHangul(text: String) = text.any { it in '가'..'힣' }
+
+    private fun hasLatin(text: String) = text.any { it in 'a'..'z' || it in 'A'..'Z' }
+
+    /** Where [title] ends before what says which of a song's videos it is, "Official MV (side A)". */
+    private fun wordsEnd(title: String): Int {
+        fun end(before: Int) = (before downTo 1).firstOrNull { !title[it - 1].isWhitespace() } ?: 0
+        return bracketTags(title, TAG_OPENS, TAG_CLOSES).foldRight(end(title.length)) { tag, end -> if (tag.last + 1 == end) end(tag.first) else end }
+    }
+
+    /** [text] to [end] without its last word and the spaces before it, when it's one of [words]. */
+    private fun withoutLastWord(text: String, end: Int, words: Set<String>): String? {
+        val start = (end downTo 1).firstOrNull { text[it - 1].isWhitespace() } ?: 0
+        return if (text.substring(start, end).lowercase() in words) text.substring(0, start).trimEnd() else null
+    }
+
+    private val VIDEO_WORDS = setOf("mv", "m/v")
+    private val OFFICIAL = setOf("official")
+    /** What a song in quotes closes with, and opens with. */
+    private val QUOTES = mapOf('\'' to '\'', '"' to '"', '’' to '‘', '”' to '“')
+
+    /**
      * Whether [song], in 「」 or 『』, names one: anything but spaces and the bar that parts a title, "「|」\nQ", whose
      * "|" main named only once a line cut it off from what followed. A letter past U+FFFF is two chars, and neither is a
      * space or a bar, so it names one too: "「𠮷」".
@@ -412,8 +459,11 @@ internal object MetadataParsers {
         fun collect(value: Any?) {
             when (value) {
                 is JSONObject -> value.optJSONObject("musicResponsiveListItemRenderer")?.let { row ->
-                    val name = row.optJSONArray("flexColumns")?.optJSONObject(0)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text").runsText().trim()
-                    if (name.isNotEmpty()) songs += MusicMetadata(name, artist)
+                    fun column(at: Int) = row.optJSONArray("flexColumns")?.optJSONObject(at)
+                        ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text").runsText().trim()
+                    // A song of a collection has its own artist beside its name, where one of the album's artist can say nothing.
+                    val name = column(0)
+                    if (name.isNotEmpty()) songs += MusicMetadata(name, column(1).ifEmpty { artist })
                 } ?: value.keys().forEach { collect(value.opt(it)) }
                 is JSONArray -> (0 until value.length()).forEach { collect(value.opt(it)) }
             }
@@ -740,6 +790,7 @@ internal object MetadataParsers {
         // Japanese videos name the song in brackets after the artist, whatever follows them:
         // "YOASOBI「アイドル」 Official Music Video".
         bracketedSong(rawTitle)?.let { (artist, song) -> return MusicMetadata(song.trim(), artist.trim().ifEmpty { author }) }
+        quotedSong(rawTitle)?.let { (artist, song) -> return MusicMetadata(song, artist.ifEmpty { author }) }
         // Topic channels title songs by name alone, so a dash there is part of it, e.g. "Song - Remastered 2011";
         // anywhere, a dash before only such a tag is. Any dash between spaces may set the tag apart, so "Artist – Song –
         // Remastered 2011" and "Artist — Song — Remastered 2011" still have their artist's dash. The tag is read past what
@@ -747,7 +798,7 @@ internal object MetadataParsers {
         val read = withoutVideoNoise(rawTitle, TitleDelimiters.versionOpens, TitleDelimiters.versionCloses)
         val untagged = SongNames.withoutVideoTags(read)
         val dash = artistSeparatorRange(rawTitle)
-        val tagOnly = dash?.let { isAnEdition(rawTitle.removeRange(0..it.last)) } ?: (untagged != read && SPACED_DASHES.none { it in untagged })
+        val tagOnly = dash?.let { isAnEdition(rawTitle, it, author) } ?: (untagged != read && SPACED_DASHES.none { it in untagged })
         val separator = dash.takeUnless { channel.endsWith(TOPIC) || tagOnly && !sessionCaption }
         if (separator == null) return MusicMetadata(rawTitle, author)
         val left = rawTitle.substring(0, separator.first).trim()
@@ -756,6 +807,15 @@ internal object MetadataParsers {
         if (tagOnly) return MusicMetadata(rawTitle, author)
         return creditedVideoName(rawTitle, author, left, right)
     }
+
+    /** The same for what follows [dash]. On the artist's own channel it's their song named so, "Pavement - Stereo". */
+    private fun isAnEdition(title: String, dash: IntRange, author: String): Boolean? {
+        val after = title.substring(dash.last + 1)
+        val itsSong = after.trim().lowercase() in SOUND_NAMES && SongNames.same(title.substring(0, dash.first), author)
+        return if (itsSong) false else isAnEdition(after)
+    }
+
+    private val SOUND_NAMES = setOf("mono", "stereo")
 
     /**
      * Whether what follows a dash is an edition, "2009 Stereo Mix" or "En Vivo Remasterizado", or else a song named with a word of

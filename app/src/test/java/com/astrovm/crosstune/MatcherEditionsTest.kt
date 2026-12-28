@@ -542,6 +542,19 @@ class MatcherEditionsTest {
         }
     }
 
+    /** The word can be the song's own, as in Coldplay's "Speed of Sound", which its video has after the artist's name. */
+    @Test
+    fun aSongNamedForItsSpeedHasItsOwnVideo() {
+        for (title in listOf("Speed Of Sound", "Speed Of Sound (Remastered 2020)", "Speed Of Sound (Sped Up)")) {
+            fun opened(note: String) = opensVideo(title, "Band", "Band - Speed Of Sound $note".trim())
+            val own = if (title.endsWith("(Sped Up)")) listOf("(Sped Up)", "[Sped Up] (Official Audio)", "- Sped Up") else listOf("", "(Official Video)", "[HD] - Official Video")
+            for (note in own) assertEquals("$title: $note", true, opened(note))
+            for (note in listOf("(Speed Up)", "- Slowed + Reverb", "[8D Audio]", "Nightcore")) assertEquals("$title: $note", false, opened(note))
+        }
+        assertEquals(true, opensVideo("Speed Of Sound (Live)", "Band", "Band - Speed Of Sound (Live)"))
+        assertEquals(false, opensVideo("Speed Of Sound (Live)", "Band", "Band - Speed Of Sound (Live) [Slowed]"))
+    }
+
     /** A concert's album says it's one, and the song's own name can too, in words that name no take: "(MTV Unplugged)". */
     @Test
     fun aConcertsVideoOpensByTheNoteItsLinkHasToo() {

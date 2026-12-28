@@ -21,6 +21,53 @@ class MetadataParsersTest {
         assertEquals(song, MetadataParsers.creditedSong(artist))
     }
 
+    /** Korean labels put the song in quotes right before the word for its video, on a channel that isn't the artist's. */
+    @Test
+    fun aSongInQuotesBeforeItsVideosWordIsNamedByThem() {
+        for ((title, song, artist) in listOf(
+            Triple("BTS (방탄소년단) 'Dynamite' Official MV", "Dynamite", "BTS"),
+            Triple("ILLIT (아일릿) ‘Magnetic’ Official MV", "Magnetic", "ILLIT"),
+            Triple("BLACKPINK - '뚜두뚜두 (DDU-DU DDU-DU)' M/V", "뚜두뚜두 (DDU-DU DDU-DU)", "BLACKPINK"),
+            Triple("Stray Kids \"神메뉴(God's Menu)\" M/V", "神메뉴(God's Menu)", "Stray Kids"),
+            Triple("NewJeans (뉴진스)“Ditto” official mv (side A) [4K]", "Ditto", "NewJeans"),
+            Triple("Guns N' Roses – 'Don't Cry'  MV ", "Don't Cry", "Guns N' Roses"),
+            Triple("'Song' MV", "Song", "Label"),
+            // The artist goes by their name in Latin letters alone, when there is one.
+            Triple("aespa 에스파 'Supernova' MV", "Supernova", "aespa"),
+            Triple("지코 (ZICO) '아무노래' MV", "아무노래", "ZICO"),
+            Triple("Band (밴드 the Band) 'Song' MV", "Song", "Band"),
+            Triple("밴드 (Band 밴드) 'Song' MV", "Song", "밴드 (Band 밴드)"),
+            // The first letter and the last of each alphabet, and what comes after it.
+            Triple("A 가 'Song' MV", "Song", "A"),
+            Triple("Z 힣 'Song' MV", "Song", "Z"),
+            Triple("a (가) 'Song' MV", "Song", "a"),
+            Triple("z (힣) 'Song' MV", "Song", "z"),
+            Triple("Band \uD7A4 'Song' MV", "Song", "Band \uD7A4"),
+            Triple("밴드 [ 'Song' MV", "Song", "밴드 ["),
+            Triple("밴드 { 'Song' MV", "Song", "밴드 {"),
+            Triple("(G)I-DLE ((여자)아이들) 'TOMBOY' MV", "TOMBOY", "(G)I-DLE"),
+            Triple("(여자)아이들 'TOMBOY' MV", "TOMBOY", "(여자)아이들"),
+            Triple("아이유 'Palette' MV", "Palette", "아이유"),
+            Triple("B1A4(비원에이포) 'Solo Day' M/V", "Solo Day", "B1A4"),
+            Triple("이달의 소녀 [LOONA] 'Star' MV", "Star", "LOONA"),
+            Triple("(A) x (B) 'Star' MV", "Star", "(A) x (B)"),
+        )) assertEquals(title, MusicMetadata(song, artist), MetadataParsers.youtubeVideo(title, "Label"))
+        for (title in listOf(
+            "Band 'Song' Official MV Teaser",
+            "Band 'Song' Dance Practice",
+            "Band 'Song'",
+            "Band 'Song MV",
+            "Band Song' MV",
+            "Band' Song' MV",
+            "The 'In' Crowd MV",
+            "Band ' ' MV",
+            "Band 'Song” MV",
+            "Band 'Song' (side A)",
+            "MV",
+            "Official MV",
+        )) assertEquals(title, MusicMetadata(title, "Label"), MetadataParsers.youtubeVideo(title, "Label"))
+    }
+
     /** "Stereo" and "mono" are an edition's words, and a song's too: "Stereo Love" by whoever is before the dash. */
     @Test
     fun aSongNamedForItsSoundIsNoEdition() {
@@ -35,6 +82,9 @@ class MetadataParsersTest {
             Triple("Band - Long Live Remastered", "Long Live Remastered", "Band"),
             Triple("Band - アイドル Stereo", "アイドル Stereo", "Band"),
         )) assertEquals(title, MusicMetadata(song, artist), MetadataParsers.youtubeVideo(title, "Label"))
+        // On the artist's own channel it's their song named so, and an edition of another on anyone's.
+        assertEquals(MusicMetadata("Stereo", "Pavement"), MetadataParsers.youtubeVideo("Pavement - Stereo (Official Video)", "Pavement"))
+        assertEquals(MusicMetadata("Mono", "Courtney Love"), MetadataParsers.youtubeVideo("Courtney Love - Mono", "Courtney Love"))
         for (title in listOf(
             "Song - 2009 Stereo Mix", "Song - Mono", "Song - Mono (Film OST)", "Song - Mono ft. Guest", "Song - Digital Stereo Remaster Deluxe",
             "Song - Remastered Tonight", "Song - En Vivo Remasterizado 2020", "Song - Live Remastered", "Song ft. Guest - Live - Mono",

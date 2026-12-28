@@ -6,6 +6,8 @@ import Foundation
 final class SongWords: ObservableObject {
   /// Someone scrolling reads somewhere else: the words wait this long before they follow the song again.
   static let readingForMs: Int64 = 5_000
+  /// Kept words of another recording, shown as no site answered, are looked for again this much later.
+  static let lookAgainMs: UInt64 = 60_000
 
   /// Where the song that plays is.
   struct Following: Equatable {
@@ -104,6 +106,10 @@ final class SongWords: ObservableObject {
         take(better)
       }
       lookIfOutdated()
+      if first.isFallback {
+        await clock.sleep(ms: Self.lookAgainMs)
+        if !Task.isCancelled { look() }
+      }
     }
   }
 

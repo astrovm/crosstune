@@ -993,13 +993,17 @@ internal class ExactMatcher(
     private fun hasTidalId(item: JSONObject) = (item.optString("id").toLongOrNull() ?: 0L) > 0
 
     /** TIDAL's copies of the recording [isrc] that are the song by its name and artist. The code says which take it is, so any album has it. */
-    private suspend fun copiesOnTidal(metadata: MusicMetadata, isrc: String): List<JSONObject> =
-        apis.tidalTracksByIsrc(isrc).filter { item ->
+    private suspend fun copiesOnTidal(metadata: MusicMetadata, isrc: String): List<JSONObject> {
+        val names = listOfNotNull(metadata, byItsOtherLiveName(metadata))
+        return apis.tidalTracksByIsrc(isrc).filter { item ->
             // Only the requested recording can inherit the edition Deezer gave for that code.
             val checkCode = metadata.isrc != null || metadata.explicit != null
             val sameCode = !checkCode || (item.code("isrc") ?: isrc).equals(isrc, ignoreCase = true)
-            hasTidalId(item) && sameCode && editionRank(metadata, item) < RANK_IF_NONE_FAILED && ServiceApis.tidalTrack(item)?.let { matchesOn(metadata, it.title, "", it.artist, durationMs(item)) } == true
+            hasTidalId(item) && sameCode && editionRank(metadata, item) < RANK_IF_NONE_FAILED && ServiceApis.tidalTrack(item)?.let { copy ->
+                names.any { matchesOn(it, copy.title, "", copy.artist, durationMs(item)) }
+            } == true
         }
+    }
 
     /**
      * Deezer's songs or albums by the link's name and artist: [named], as [byWholeCredit] has them, with the evidence of
@@ -1972,7 +1976,7 @@ internal class ExactMatcher(
         fun another(title: String) = Takes.saysAnotherVersionThanLive(SongNames.withoutFeaturing(SongNames.narrow(title)))
         fun unsaid(take: Takes.Take) = !namesTake(metadata.title, take) && take !in Takes.looseTakes(metadata.title)
         val adds = another(name) && (!another(metadata.title) || Takes.takesInTags(name).any { it != Takes.Take.LIVE && unsaid(it) })
-        return adds || Takes.sounds(name) != Takes.sounds(metadata.title)
+        return adds || Takes.sounds(name, SongNames.bareTitle(metadata.title)) != Takes.sounds(metadata.title)
     }
 
     /** [name] is another version than the live take a live link names, so no row of the link's live take. */
@@ -3022,7 +3026,9 @@ internal class ExactMatcher(
         /** The takes that any word of the title, or its album, can name. */
         val mayBeOn: Set<Takes.Take> = emptySet(),
         /** What the title says was done to its sound. Labels sell "Song (Sped Up)" next to the song. */
-        val sounds: Set<String> = emptySet()
+        val sounds: Set<String> = emptySet(),
+        /** The song's own name, without the title's notes. */
+        val name: String = ""
     )
 
     /** These labels name a new performance, even when it runs as long as the original. */
@@ -3074,7 +3080,7 @@ internal class ExactMatcher(
         val text = title.trim()
         return RequestedRecording(Takes.liveAtEnd(text), numberedPart(text), SongNames.normalize(text), liveArrangement(text),
             notesAConcert = Takes.notesAConcert(text), mayBeOn = Takes.looseTakes(text) + Takes.takesInTags(text) + onAlbumOf,
-            sounds = Takes.sounds(text))
+            sounds = Takes.sounds(text), name = SongNames.bareTitle(text))
     }
 
     /**
@@ -3089,7 +3095,7 @@ internal class ExactMatcher(
         return RequestedRecording(named.live, named.part, named.title, named.arrangement, onAlbum, album + inSongsWords(onAlbum),
             studioAlbum = onAlbum.isEmpty() && album.isNotBlank(), notesAConcert = named.notesAConcert,
             atAConcert = Takes.Take.LIVE in onAlbum && !Takes.hasUnpluggedTag(album) && !Takes.namesUnpluggedShow(album.trim(), link.artist),
-            sounds = named.sounds)
+            sounds = named.sounds, name = named.name)
     }
 
     /** The [takes] an album says, as a song's own name would say them. */
@@ -3154,7 +3160,7 @@ internal class ExactMatcher(
         val part = wanted.part?.number
         val keepsPart = part == null || part == (numberedPartBeforeNotes(name) ?: partOnAlbum(name, album))?.number
         if (wanted.arrangement != null && wanted.arrangement != rowTakes(fullName, album, artist, listOf(artist))) return false
-        if (!keepsRerecording(wanted, fullName, album) || !wanted.sounds.containsAll(Takes.sounds(fullName))) return false
+        if (!keepsRerecording(wanted, fullName, album) || !wanted.sounds.containsAll(Takes.sounds(fullName, wanted.name))) return false
         return keepsPart && (!wanted.live || saysLive(name) || liveAlbum(album, name, artist)) && isTheAlbumsTake(wanted, name, album, artist)
     }
 
@@ -4267,8 +4273,24 @@ internal class ExactMatcher(
         titledOn(metadata, name, album, artist) && byTheArtist(metadata, artist, lengthMs)
 
     /** The same, with all a store says of what it [found]. */
-    private fun matchesSong(song: MusicMetadata, found: MusicMetadata): Boolean =
-        matchesOn(song, found.title, found.album.orEmpty(), found.artist, found.lengthMs)
+    private fun matchesSong(song: MusicMetadata, found: MusicMetadata): Boolean {
+        fun isIt(song: MusicMetadata) = matchesOn(song, found.title, found.album.orEmpty(), found.artist, found.lengthMs)
+        return isIt(song) || asLongOnItsAlbum(song, found) && byItsOtherLiveName(song)?.let(::isIt) == true
+    }
+
+    /**
+     * The live [song] by the name of a store that says it was acoustic too, "Song (Live Acoustic)" for "Song (Live)" on
+     * "Unplugged", or that leaves it out.
+     */
+    private fun byItsOtherLiveName(song: MusicMetadata): MusicMetadata? = when (Takes.takesInTags(song.title)) {
+        setOf(Takes.Take.LIVE) -> song.copy(title = "${song.title} (Acoustic)")
+        setOf(Takes.Take.LIVE, Takes.Take.ACOUSTIC) -> song.copy(title = "${SongNames.bareTitle(song.title)} (Live)")
+        else -> null
+    }
+
+    /** Whether a store's song is on an album of the [link]'s album's name, and as long, as the album may have the song twice. */
+    private fun asLongOnItsAlbum(link: MusicMetadata, found: MusicMetadata): Boolean =
+        link.linkLengthMs?.let { sameRecordingLength(found.lengthMs, it) } == true && onAnAlbumNamedSo(link, found.album)
 
     /**
      * Whether a store's song is the one on [link]'s live album, by an album the store doesn't say is live: "Song" on "Hits" for

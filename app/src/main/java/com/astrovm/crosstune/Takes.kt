@@ -246,8 +246,12 @@ internal object Takes {
      * What [title]'s notes say was done to its sound. Whatever was changed so is another recording, and neither its takes nor
      * its other notes say so: "Song (Acoustic) [Sped Up]" is acoustic too. A guest's name says nothing of it.
      */
-    fun sounds(title: String): Set<String> =
-        tagsOf(SongNames.withoutFeaturing(SongNames.narrow(title))).flatMap(SongNames::wordList).filter { it in SOUNDS }.toSet()
+    fun sounds(title: String): Set<String> = sounds(title, "")
+
+    /** The same, but for the name of the [song] itself where a video has it after its artist's: "Coldplay - Speed Of Sound". */
+    fun sounds(title: String, song: String): Set<String> =
+        tagsOf(SongNames.withoutFeaturing(SongNames.narrow(title))).filterNot { SongNames.same(SongNames.bareTitle(it.trimStart(*TitleDelimiters.DASHES.toCharArray())), song) }
+            .flatMap(SongNames::wordList).filter { it in SOUNDS }.toSet()
 
     /**
      * [title] says it's another version, a cover, karaoke, a remix, by a word or a mark anywhere in it, but not for the word

@@ -310,13 +310,13 @@ class MusicLinksTest {
         for (text in listOf(link, "Listen: '$link' now", "'$link'", "\"$link\"")) {
             assertEquals(text, link, MusicLinks.extractFirstUrl(text))
         }
-        for (slug in listOf("rock-'n'-roll", "don't-stop-believin'")) {
+        for (slug in listOf("rock-'n'-roll", "don't-stop-believin'", "l'été-d'Œuvre")) {
             val album = "https://music.apple.com/us/album/$slug/1440806041?i=1440806768"
             assertEquals(album, MusicLinks.extractFirstUrl("'$album' https://www.deezer.com/track/1"))
         }
         // One that ends a word closes a quote.
         val short = "https://www.deezer.com/track/3135556"
-        for (text in listOf("'$short'", "'$short', 'https://other.example/a'", "$short' and", "$short'")) assertEquals(text, short, MusicLinks.extractFirstUrl(text))
+        for (text in listOf("'$short'", "'$short', 'https://other.example/a'", "$short' and", "$short'", "'$short'를 들어봐", "先に'$short'を再生して https://youtu.be/dQw4w9WgXcQ")) assertEquals(text, short, MusicLinks.extractFirstUrl(text))
         // However many there are, reading them takes no more of the phone's memory.
         val long = "https://a.example/" + "a'".repeat(50_000) + "b"
         assertEquals(long, MusicLinks.extractFirstUrl(long))
@@ -325,8 +325,12 @@ class MusicLinksTest {
     @Test
     fun linksWrappedInQuotesOrBracketsAreFound() {
         val spotify = "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl"
-        listOf("\"$spotify\"", "'$spotify'", "<$spotify>", "「$spotify」", "Listen: $spotify。")
-            .forEach { assertEquals(it, spotify, link(it)?.url) }
+        listOf("\"$spotify\"", "'$spotify'", "<$spotify>", "「$spotify」", "Listen: $spotify。", "“$spotify”", "‘$spotify’", "„$spotify“", "«$spotify»")
+            .forEach {
+                assertEquals(it, spotify, link(it)?.url)
+                assertEquals(it, spotify, link("$it https://www.deezer.com/track/3135556")?.url)
+                assertEquals(it, spotify, link(it.replace("https://", ""))?.url)
+            }
         // What closes one address opens the next one's words.
         assertEquals(spotify, link("https://example.com/a'(spotify:track:11dFghVXANMlKmJXsNCbNl)")?.url)
     }
@@ -336,6 +340,8 @@ class MusicLinksTest {
         assertEquals("https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl", link("open.spotify.com/track/11dFghVXANMlKmJXsNCbNl")?.url)
         assertEquals("https://www.youtube.com/watch?v=4NRXx6U8ABQ", link("www.youtube.com/watch?v=4NRXx6U8ABQ")?.url)
         assertEquals(LinkInput.ShortLink("https://spotify.link/AbCdEf"), MusicLinks.parse("spotify.link/AbCdEf"))
+        // A sentence's end is no part of one alone either.
+        assertEquals("https://soundcloud.com/theweeknd/blinding-lights", link("soundcloud.com/theweeknd/blinding-lights.")?.url)
         assertNull(MusicLinks.parse("example.com/track/11dFghVXANMlKmJXsNCbNl"))
         assertNull(MusicLinks.parse("g.co/kgs/AbC123"))
         assertNull(MusicLinks.parse("just some words"))

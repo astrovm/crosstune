@@ -13,7 +13,7 @@ use crate::services::ItemType;
 use crate::takes::{
     Take, after_dashes, album_versions, has_unplugged_tag, in_brackets, in_tags, in_tags_by, is_live_tag, live_at_end, loose, names_disco,
     names_only_live, names_unplugged_show, notes_a_concert, notes_apart, requests_disco, says_another, says_another_besides_live,
-    says_another_than_live, says_in_concert, says_live, says_live_on_album, sounds, without_added_songs,
+    says_another_than_live, says_in_concert, says_live, says_live_on_album, sounds, sounds_but_in, without_added_songs,
 };
 use crate::text::delimiters::{CLOSES, DASHES, OPENS};
 use crate::text::{is_blank, is_digit, is_letter, letter_at, letter_before, narrow, normalize, trim};
@@ -197,7 +197,8 @@ pub(super) fn names_take(title: &str, take: Take) -> bool {
 pub(super) fn is_another_than_the_live_link(name: &str, song: &Song) -> bool {
     let is_another = |title: &str| says_another_than_live(&without_featuring(&narrow(title)));
     let is_unsaid = |take: &Take| *take != Take::Live && !names_take(&song.title, *take) && !loose(&song.title).contains(take);
-    is_another(name) && (!is_another(&song.title) || in_tags(name, true).iter().any(is_unsaid)) || sounds(name) != sounds(&song.title)
+    is_another(name) && (!is_another(&song.title) || in_tags(name, true).iter().any(is_unsaid))
+        || sounds_but_in(name, &bare_title(&song.title)) != sounds(&song.title)
 }
 
 /// Whether a name is another version than the live take a live link names.
@@ -466,6 +467,8 @@ pub(super) struct Recording {
     pub(super) live: bool,
     pub(super) part: Option<NumberedPart>,
     title: String,
+    /// The song's own name, without the title's notes.
+    name: String,
     /// A live remix asks for both labels. Neither the concert alone nor a different live arrangement will do.
     arrangement: Option<BTreeSet<Take>>,
     /// The takes only the link's album says it is: "Song" on "Hits (Live)". The studio recording has the same name, and often lasts
@@ -524,7 +527,27 @@ pub(super) fn album_of(found: &Song) -> &str {
 
 /// Whether a store's song is what's asked for, by its names and one of its artists.
 pub(super) fn is_named(song: &Song, found: &Song) -> bool {
-    matches_on(song, &found.title, album_of(found), &found.artist, found.length_ms)
+    let is_it = |song: &Song| matches_on(song, &found.title, album_of(found), &found.artist, found.length_ms);
+    is_it(song) || is_as_long_on_its_album(song, found) && by_its_other_live_name(song).is_some_and(|other| is_it(&other))
+}
+
+/// The live song by the name of a store that says it was acoustic too, "Song (Live Acoustic)" for "Song (Live)" on "Unplugged", or
+/// that leaves it out.
+pub(super) fn by_its_other_live_name(song: &Song) -> Option<Song> {
+    let takes = in_tags(&song.title, true);
+    let title = if takes == BTreeSet::from([Take::Live]) {
+        format!("{} (Acoustic)", song.title)
+    } else if takes == BTreeSet::from([Take::Live, Take::Acoustic]) {
+        format!("{} (Live)", bare_title(&song.title))
+    } else {
+        return None;
+    };
+    Some(Song { title, ..song.clone() })
+}
+
+/// Whether a store's song is on an album of the link's album's name, and as long, as the album may have the song twice.
+fn is_as_long_on_its_album(song: &Song, found: &Song) -> bool {
+    link_length(song).is_some_and(|wanted| is_same_recording_length(found.length_ms, wanted)) && is_on_an_album_named_so(song, found)
 }
 
 /// Whether a store's song is the one on the link's live album, by an album the store doesn't say is live: "Song" on "Hits" for
@@ -630,6 +653,7 @@ impl Recording {
             live,
             part,
             title: normalize(title),
+            name: bare_title(title),
             arrangement,
             on_album: BTreeSet::new(),
             album: String::new(),
@@ -725,7 +749,7 @@ impl Recording {
         });
         self.arrangement.as_ref().is_none_or(|takes| *takes == row_takes(full, album, artist, &[artist]))
             && self.is_no_rerecording(full, album)
-            && sounds(full).is_subset(&self.sounds)
+            && sounds_but_in(full, &self.name).is_subset(&self.sounds)
             && is_the_part
             && (!self.live || says_live(name) || is_live_album(album, name, artist))
             && self.is_the_albums_take(name, album, artist)
@@ -891,6 +915,47 @@ mod tests {
         assert_eq!(first("Song (Live)", Some("Hits")), ["Hits", "Hits (Live)", "Best", "Live at Home", "LIVE AT HOME (Remastered)"]);
         for (title, album) in [("Song", Some("Hits")), ("Song", None), ("Song (Live)", None), ("Song (Live)", Some("Live at Work"))] {
             assert_eq!(first(title, album), as_found, "{title} on {album:?}");
+        }
+    }
+
+    #[test]
+    fn a_concerts_song_is_it_where_a_store_says_its_acoustic_too() {
+        let on = |title: &str, album: &str, seconds: u64| Song {
+            album: Some(album.to_string()),
+            length_ms: Some(seconds * 1000),
+            ..Song::new(title, "Band")
+        };
+        let unplugged = "Unplugged In New York";
+        let theirs = "Unplugged In New York (Live Acoustic)";
+        for (title, name, album, seconds, is_it) in [
+            ("Song (Live)", "Song (Live Acoustic)", theirs, 254, true),
+            ("Song - Live", "Song (Live) [Acoustic]", unplugged, 254, true),
+            ("Song (Live Acoustic)", "Song (Live)", theirs, 254, true),
+            ("Song (Live)", "Song (Live Acoustic)", theirs, 257, true),
+            // Of another length or album, it may be another take.
+            ("Song (Live)", "Song (Live Acoustic)", theirs, 258, false),
+            ("Song (Live Acoustic)", "Song (Live)", theirs, 250, false),
+            ("Song (Live)", "Song (Live Acoustic)", "Best (Live Acoustic)", 254, false),
+            ("Song (Live)", "Song (Live Remix)", unplugged, 254, false),
+            ("Song (Live)", "Song (Live Acoustic) [Instrumental]", unplugged, 254, false),
+            ("Song (Live)", "Other (Live Acoustic)", unplugged, 254, false),
+            ("Song (Live Remix)", "Song (Live)", unplugged, 254, false),
+            ("Song (Acoustic)", "Song (Live)", unplugged, 254, false),
+            ("Song", "Song (Live Acoustic)", unplugged, 254, false),
+        ] {
+            assert_eq!(is_named(&on(title, unplugged, 254), &on(name, album, seconds)), is_it, "{title}: {name} on {album}, {seconds}");
+        }
+        // An album that says it's a concert says so for its songs.
+        for (album, is_it) in [(unplugged, true), ("Hits (Live)", true), ("Hits", false)] {
+            assert_eq!(is_named(&on("Song (Live)", album, 254), &on("Song (Acoustic)", album, 254)), is_it, "{album}");
+        }
+        let own = on("Song (Live Acoustic)", theirs, 254);
+        let link = on("Song (Live)", unplugged, 254);
+        for unknown in [Song { album: None, ..link.clone() }, Song { length_ms: None, ..link.clone() }] {
+            assert!(!is_named(&unknown, &own), "{unknown:?}");
+        }
+        for unsaid in [Song { album: None, ..own.clone() }, Song { length_ms: None, ..own }] {
+            assert!(!is_named(&link, &unsaid), "{unsaid:?}");
         }
     }
 

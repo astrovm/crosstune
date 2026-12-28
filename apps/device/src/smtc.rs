@@ -43,6 +43,11 @@ impl Timeline {
     }
 }
 
+/// The speed a player [said] it plays at, of which some say none, and some one that no song has.
+pub fn speed(said: Option<f64>) -> Option<f64> {
+    said.filter(|rate| *rate > 0.0)
+}
+
 /// [position_ms] into a song whose timeline starts at [start], in ticks.
 pub fn place(start: i64, position_ms: u64) -> i64 {
     i64::try_from(position_ms)
@@ -319,6 +324,14 @@ mod tests {
     fn a_place_to_go_to_counts_from_the_start_too() {
         assert_eq!(place(10 * SECOND, 20_000), 30 * SECOND);
         assert_eq!(place(0, u64::MAX), i64::MAX);
+    }
+
+    #[test]
+    fn only_a_speed_a_song_can_have_is_one() {
+        assert_eq!(speed(Some(1.25)), Some(1.25));
+        for said in [None, Some(0.0), Some(-1.0), Some(f64::NAN)] {
+            assert_eq!(speed(said), None, "{said:?}");
+        }
     }
 
     #[test]

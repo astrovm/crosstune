@@ -135,6 +135,19 @@ class TitlesAgainstMainTest {
     }
 
     @Test
+    fun aSongNamedForItsSoundIsItsOwnChannels() {
+        val rule = BETTER.single { it.name == "a song named for its sound is its own channel's" }
+        fun applies(title: String, here: String, main: String) = rule.applies(reading(title, here = here, main = main, field = "youtubeVideo"))
+        fun name(song: String, artist: String) = "$song${TitleFuzz.PART}$artist"
+        for (song in listOf("Stereo", "Mono", "MONO")) {
+            assertTrue(song, applies("Band - $song", name(song, "Band"), name("Band - $song", "Band")))
+            assertFalse(song, applies("Band - $song", name("Band - $song", "Band"), name(song, "Band")))
+            assertFalse(song, applies("Song - $song", name(song, "Song"), name("Song - $song", "Band")))
+        }
+        assertFalse(applies("Band - Demo", name("Demo", "Band"), name("Band - Demo", "Band")))
+    }
+
+    @Test
     fun aRareKanjiIsReadAsTheCommonOne() {
         val rule = BETTER.single { it.name == "a rare kanji is read as any other" }
         fun applies(title: String, here: String) = rule.applies(reading(title, here = here, main = title, field = "youtubeVideo"))
@@ -427,6 +440,12 @@ class TitlesAgainstMainTest {
                 val here = song(reading.here()).orEmpty()
                 halves(reading.here(), reading.main()) && isAnEdition(song(reading.main()).orEmpty()) ||
                     halves(reading.main(), reading.here()) && SOUND.containsMatchIn(here) && !isAnEdition(here)
+            },
+            // On its artist's own channel "Pavement - Stereo" is their song "Stereo". Main took it for a song's edition.
+            Better("a song named for its sound is its own channel's", SONGS) { reading ->
+                val (here, main) = listOf(reading.here(), reading.main()).map { it.orEmpty().split(TitleFuzz.PART) }
+                halves(reading.main(), reading.here()) && here.first().trim().lowercase() in setOf("mono", "stereo") &&
+                    SongNames.same(here.last(), main.last())
             },
             Better("a dash inside wide brackets does not split artist and song", SONGS) { reading ->
                 val main = reading.main()?.split(TitleFuzz.PART)?.takeIf { it.size == 2 } ?: return@Better false

@@ -4,8 +4,9 @@ use super::{
     DEEPEST, FIRST_WORDS, JOINS, Kinds, LIVE_PAIRS, MARKS, PAIRS, Take, in_tags, is_live, is_number, is_of_each, others_of, pair_of,
     parts_at_dashes, tags_of, take_of, words_of,
 };
-use crate::names::{artist_names, bare_title, says_another_version, without_edition_tag, without_featuring};
+use crate::names::{artist_names, bare_title, same, says_another_version, without_edition_tag, without_featuring};
 use crate::notes::{LIVE_WORDS, NORMALIZED_LIVE_MARKS, word_list, written_words};
+use crate::text::delimiters::DASHES;
 use crate::text::{is_blank, narrow, normalize, trim};
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -324,8 +325,14 @@ pub fn video_recording_notes(name: &str) -> BTreeSet<String> {
 /// What a title's notes say was done to its sound. Whatever was changed so is another recording, and neither its takes nor its
 /// other notes say so: "Song (Acoustic) [Sped Up]" is acoustic too. A guest's name says nothing of it.
 pub(crate) fn sounds(title: &str) -> BTreeSet<String> {
+    sounds_but_in(title, "")
+}
+
+/// The same, but for the name of the `song` itself where a video has it after its artist's: "Coldplay - Speed Of Sound".
+pub(crate) fn sounds_but_in(title: &str, song: &str) -> BTreeSet<String> {
     let own = without_featuring(&narrow(title));
-    tags_of(&own).into_iter().flat_map(word_list).filter(|word| is(word, &SOUNDS)).collect()
+    let notes = tags_of(&own).into_iter().filter(|tag| !same(&bare_title(tag.trim_start_matches(DASHES)), song));
+    notes.flat_map(word_list).filter(|word| is(word, &SOUNDS)).collect()
 }
 
 /// Whether a title says it's another version, a cover, karaoke or a remix, by a word or a mark anywhere in it, but not for

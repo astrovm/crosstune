@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 /// Someone scrolling reads somewhere else: the words wait this long before they follow the song again.
 const READING_FOR: Duration = Duration::from_secs(5);
 const GLIDE: Duration = Duration::from_millis(350);
+/// Kept words of another recording, shown as no site answered, are looked for again this much later.
+const LOOK_AGAIN: Duration = Duration::from_secs(60);
 /// How far down the window the line being sung is, as part of its height.
 const SUNG_AT: f32 = 0.35;
 const LETTERS: f32 = 20.;
@@ -174,12 +176,17 @@ impl Sheet {
                 async move { finder.lyrics.first_look(&song).await }
             });
             let first = first.await;
+            let is_fallback = first.is_fallback;
             let _ = this.update(cx, |this, cx| this.found(first.lyrics.clone(), cx));
             if !first.is_final {
                 let better = cx.background_spawn(async move { finder.lyrics.retimed(&song, first.lyrics).await }).await;
                 let _ = this.update(cx, |this, cx| this.found(better, cx));
             }
             let _ = this.update(cx, |this, cx| this.look_if_outdated(cx));
+            if is_fallback {
+                cx.background_executor().timer(LOOK_AGAIN).await;
+                let _ = this.update(cx, |this, cx| this.look(cx));
+            }
         }));
         cx.notify();
     }

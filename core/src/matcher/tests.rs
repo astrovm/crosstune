@@ -686,23 +686,72 @@ fn a_changed_copy_of_a_song_is_not_it() {
 }
 
 #[test]
-fn a_concerts_song_opens_over_another_concerts() {
-    let row = |id: u64, title: &str, album: &str, seconds: u64| {
-        json!({"id": id, "title": title, "artist": {"name": "Band"}, "artists": [{"name": "Band"}], "album": {"title": album}, "duration": seconds,
-            "isrc": format!("X{id}"), "popularity": 100 - id, "link": format!("https://www.deezer.com/track/{id}")})
+fn a_song_named_for_its_speed_has_its_own_video() {
+    let opened = |title: &str, video: &str| opened_on_youtube(&song(title), &[], &[(video, "Band")]);
+    for title in ["Speed Of Sound", "Speed Of Sound (Remastered 2020)", "Speed Of Sound (Sped Up)"] {
+        let sped = title.ends_with("(Sped Up)");
+        let notes =
+            if sped { ["(Sped Up)", "[Sped Up] (Official Audio)", "- Sped Up"] } else { ["", "(Official Video)", "[HD] - Official Video"] };
+        for note in notes {
+            let video = format!("Band - Speed Of Sound {note}");
+            assert_eq!(opened(title, &video).as_deref(), Some("video 0"), "{title}: {video}");
+        }
+        for note in ["(Speed Up)", "- Slowed + Reverb", "[8D Audio]", "Nightcore"] {
+            assert_eq!(opened(title, &format!("Band - Speed Of Sound {note}")), None, "{title}: {note}");
+        }
+    }
+    assert_eq!(opened("Speed Of Sound (Live)", "Band - Speed Of Sound (Live)").as_deref(), Some("video 0"));
+    assert_eq!(opened("Speed Of Sound (Live)", "Band - Speed Of Sound (Live) [Slowed]"), None);
+}
+
+/// A band's song as Deezer lists it, and as TIDAL has it under its code.
+fn listed(id: u64, title: &str, album: &str, seconds: u64) -> Value {
+    json!({"id": id, "title": title, "artist": {"name": "Band"}, "artists": [{"name": "Band"}], "album": {"title": album}, "duration": seconds,
+        "isrc": format!("X{id}"), "popularity": 100 - id, "link": format!("https://www.deezer.com/track/{id}")})
+}
+
+/// The numbers of the songs Deezer and TIDAL open.
+fn on_deezer_and_tidal(link: &Song, on_deezer: &[Value], on_tidal: &[Value]) -> [Option<String>; 2] {
+    let (rows, copies) = (on_deezer.to_vec(), on_tidal.to_vec());
+    let web = Replay::answering(0, move |request| {
+        let is_asked = |row: &&Value| row["isrc"].as_str().is_some_and(|isrc| request.url.contains(&format!("isrc={isrc}&")));
+        let copies: Vec<&Value> = copies.iter().filter(is_asked).collect();
+        json(&if request.url.contains("tidal.com") { json!({"items": copies}) } else { json!({"data": rows}) })
+    });
+    [Service::Deezer, Service::Tidal].map(|service| match web.run(matcher(&web).lookup(service, link, None, None)).found {
+        Match::Found { url, .. } => url.rsplit('/').next().map(str::to_string),
+        _ => None,
+    })
+}
+
+/// One service calls an unplugged concert's songs "(Live)", and another "(Live Acoustic)".
+#[test]
+fn a_concerts_song_opens_where_a_store_says_its_acoustic_too() {
+    let link = |title: &str| Song { album: Some("Unplugged".to_string()), length_ms: Some(254_000), ..song(title) };
+    let another = listed(1, "Song (Live)", "Live and Loud", 221);
+    let own = |title: &str| listed(2, title, "Unplugged (Live Acoustic)", 254);
+    let opened = |link: &Song, there: &str, on_tidal: &str| {
+        on_deezer_and_tidal(link, &[another.clone(), own(there)], &[another.clone(), own(on_tidal)]).map(Option::unwrap_or_default)
     };
+    let titles = ["Song (Live)", "Song (Live Acoustic)"];
+    for title in titles {
+        for there in titles {
+            for on_tidal in titles {
+                assert_eq!(opened(&link(title), there, on_tidal), ["2", "2"], "{title}: {there}, {on_tidal}");
+                // By its own code, too.
+                let coded = Song { isrc: Some("X2".to_string()), ..link(title) };
+                assert_eq!(opened(&coded, there, on_tidal), ["2", "2"], "{title}: {there}, {on_tidal}");
+            }
+        }
+    }
+    assert_eq!(opened(&link("Song (Live)"), "Song (Live Acoustic)", "Song (Live Remix)"), ["2", "1"]);
+}
+
+#[test]
+fn a_concerts_song_opens_over_another_concerts() {
+    let row = listed;
     let opened = |album: &str, rows: &[Value]| {
-        let rows = rows.to_vec();
-        let web = Replay::answering(0, move |request| {
-            let is_asked = |row: &&Value| row["isrc"].as_str().is_some_and(|isrc| request.url.contains(&format!("isrc={isrc}&")));
-            let copies: Vec<&Value> = rows.iter().filter(is_asked).collect();
-            json(&if request.url.contains("tidal.com") { json!({"items": copies}) } else { json!({"data": rows}) })
-        });
-        let link = Song { album: Some(album.to_string()), length_ms: Some(240_000), ..song("Song") };
-        [Service::Deezer, Service::Tidal].map(|service| match web.run(matcher(&web).lookup(service, &link, None, None)).found {
-            Match::Found { url, .. } => url.rsplit('/').next().map(str::to_string),
-            _ => None,
-        })
+        on_deezer_and_tidal(&Song { album: Some(album.to_string()), length_ms: Some(240_000), ..song("Song") }, rows, rows)
     };
     let everywhere = |id: &str| [Some(id.to_string()), Some(id.to_string())];
     let paris = row(1, "Song (Live)", "Live at Paris", 247);

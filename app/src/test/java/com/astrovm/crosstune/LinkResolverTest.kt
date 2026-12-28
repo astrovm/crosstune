@@ -274,15 +274,17 @@ class LinkResolverTest {
 
     @Test
     fun youTubeMusicsAlbumAndArtistPagesAreNamedByTheirHeaders() {
-        val song = { title: String -> """{"musicResponsiveListItemRenderer":{"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$title"}]}}}]}}""" }
+        val column = { text: String -> """{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$text"}]}}}""" }
+        val song = { title: String -> """{"musicResponsiveListItemRenderer":{"flexColumns":[${column(title)},${column(if (title == "Duet") "Duo" else " ")}]}}""" }
         respond(
             // Text comes in pieces, put back together as they come.
             """{"header":{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"Pocket "},{"text":"Park"}]},"straplineTextOne":{"runs":[{"text":"Miki Matsubara"}]},
             "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://yt3/small"},{"url":"https://yt3/big"}]}}}}},
-            "contents":{"shelf":{"contents":[${song("真夜中のドア")},${song("Cross My Heart")}]}}}"""
+            "contents":{"shelf":{"contents":[${song("真夜中のドア")},${song("Cross My Heart")},${song("Duet")}]}}}"""
         )
         assertEquals(
-            MusicMetadata("Pocket Park", "Miki Matsubara", ItemType.ALBUM, "https://yt3/big", listOf(MusicMetadata("真夜中のドア", "Miki Matsubara", album = "Pocket Park"), MusicMetadata("Cross My Heart", "Miki Matsubara", album = "Pocket Park"))),
+            MusicMetadata("Pocket Park", "Miki Matsubara", ItemType.ALBUM, "https://yt3/big", listOf(MusicMetadata("真夜中のドア", "Miki Matsubara", album = "Pocket Park"), MusicMetadata("Cross My Heart", "Miki Matsubara", album = "Pocket Park"),
+                MusicMetadata("Duet", "Duo", album = "Pocket Park"))),
             (resolve("https://music.youtube.com/browse/MPREb_yB069tmn6yf") as Resolution.Resolved).metadata
         )
         assertTrue(fake.requestBodies.last().contains("\"browseId\":\"MPREb_yB069tmn6yf\""))
