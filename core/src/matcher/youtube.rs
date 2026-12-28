@@ -7,7 +7,7 @@ use super::recordings::{Disco, adds_a_version_to_a_live_link, album_in_a_songs_w
 use super::rows::{BETWEEN, Row, all_show_the_same, grouped, of_edition};
 use super::same::{
     SAME_LENGTH_MS, album_key, as_long_first, is_by_the_artist, is_same_recording_length, is_titled, matches, matches_loosely,
-    of_whole_credit, whole_credit, within,
+    of_whole_credit, whole_credit, with_guests_said, within,
 };
 use super::search::{Search, distinct};
 use super::songs::only;
@@ -131,7 +131,9 @@ impl Search {
             if row.id.is_none() || !asked.recording.is_row(row) || adds_a_version_to_a_live_link(&row.name, song) {
                 return false;
             }
-            let named = if asked.length.is_some() { with_notes_after_guests(&row.name) } else { row.name.clone() };
+            let (song, name) = with_guests_said(song, &row.name, row.artist(), row.length);
+            let song = &*song;
+            let named = if asked.length.is_some() { with_notes_after_guests(&name) } else { name.into_owned() };
             let title = if other_label && asked.disco.is_titled(&named) { &song.title } else { &named };
             if loose {
                 return matches_loosely(song, title, row.artist(), row.length);

@@ -103,15 +103,15 @@ final class AppMutationExclusions {
         place("CrosstuneWidget.kt", "CrosstuneWidgetKt", "WidgetContent$lambda$0$1$0", 340, 348, "Spacer(GlanceModifier.width(6.dp))", "Spacer(GlanceModifier.width(6.dp))", "56364e69ce0d"),
         place("CrosstuneWidget.kt", "CrosstuneWidgetKt", "WidgetContent$lambda$0$1$0$0", 323, "Spacer(GlanceModifier.width(10.dp))", "7327ce4842a0"),
         place("Destinations.kt", "DestinationStore", "_init_$lambda$1", 89, "private val isInstalled: (String) -> Boolean = { true }", "b9debf6c6cf1"),
-        place("ExactMatcher.kt", "ExactMatcher", "beforeTrailingWord", 3421, "if (start < 1 || !isPatternSpace(this[start - 1]) || !endsWi", "7644b9f900ca"),
-        place("ExactMatcher.kt", "ExactMatcher", "deezerNames", 3734, "val artistId = deezerArtistId(first) ?: return emptyList()", "8459e35a3ae5"),
-        place("ExactMatcher.kt", "ExactMatcher", "deezerSongRow", 2737, "val credited = maxOf(eligible.minOfOrNull { SongNames.artist", "0e05299756a3"),
-        place("ExactMatcher.kt", "ExactMatcher", "equivalentAlbumReleases", 2805, 2808, "if (live || !names.appleFound) return emptySet()", "if (primary != null && group.size > 1) {", "0def2fb07959"),
-        place("ExactMatcher.kt", "ExactMatcher", "anotherScriptSong", 3985, "if (row.name.none { it.isLetter() && it.code > 0x7f }) retur", "e61c493eb8e2"),
-        place("ExactMatcher.kt", "ExactMatcher", "knownVideoFitsSource", 2213, "if (videoNamesDifferentEdition(row.name, names)) return fals", "3decf0d8e206"),
-        place("ExactMatcher.kt", "ExactMatcher", "pickedFrom", 3347, "val off = row.lengthMs?.let { length -> search.names.lengths", "12178e5a0917"),
-        place("ExactMatcher.kt", "ExactMatcher", "titleIn", 4223, "letters.any { it.code > 0x7f } -> letters in SongNames.norma", "3a91acb7472c"),
-        place("ExactMatcher.kt", "ExactMatcher", "withoutLatinCredit", 4049, 4052, "if (open < 1 || !title.endsWith(')')) return title", "if (')' in credit) return title", "d1fb5e6de38c"),
+        place("ExactMatcher.kt", "ExactMatcher", "beforeTrailingWord", 3437, "if (start < 1 || !isPatternSpace(this[start - 1]) || !endsWi", "7644b9f900ca"),
+        place("ExactMatcher.kt", "ExactMatcher", "deezerNames", 3750, "val artistId = deezerArtistId(first) ?: return emptyList()", "8459e35a3ae5"),
+        place("ExactMatcher.kt", "ExactMatcher", "deezerSongRow", 2753, "val credited = maxOf(eligible.minOfOrNull { SongNames.artist", "0e05299756a3"),
+        place("ExactMatcher.kt", "ExactMatcher", "equivalentAlbumReleases", 2821, 2824, "if (live || !names.appleFound) return emptySet()", "if (primary != null && group.size > 1) {", "0def2fb07959"),
+        place("ExactMatcher.kt", "ExactMatcher", "anotherScriptSong", 4001, "if (row.name.none { it.isLetter() && it.code > 0x7f }) retur", "e61c493eb8e2"),
+        place("ExactMatcher.kt", "ExactMatcher", "knownVideoFitsSource", 2229, "if (videoNamesDifferentEdition(row.name, names)) return fals", "3decf0d8e206"),
+        place("ExactMatcher.kt", "ExactMatcher", "pickedFrom", 3363, "val off = row.lengthMs?.let { length -> search.names.lengths", "12178e5a0917"),
+        place("ExactMatcher.kt", "ExactMatcher", "titleIn", 4239, "letters.any { it.code > 0x7f } -> letters in SongNames.norma", "3a91acb7472c"),
+        place("ExactMatcher.kt", "ExactMatcher", "withoutLatinCredit", 4065, 4068, "if (open < 1 || !title.endsWith(')')) return title", "if (')' in credit) return title", "d1fb5e6de38c"),
         place("Feedback.kt", "ComposableSingletons$FeedbackKt", "lambda_1839583395$lambda$0", 410, "icon = { AppIcon(R.drawable.ic_feedback, contentDescription ", "272452b6a07a"),
         place("Feedback.kt", "FeedbackKt", "SendDialog$lambda$2$1", 534, 535, "else AppIcon(R.drawable.ic_send, contentDescription = null, ", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "6c4be8956ddf"),
         place("Feedback.kt", "Report", "getComment", 81, "val comment: String = \"\",", "836aaa691467"),
@@ -213,8 +213,8 @@ final class AppMutationExclusions {
         place("MainActivity.kt", "MainActivity$Companion", "setLyricsBusyPauseMs$app", 559, "internal var lyricsBusyPauseMs: Long = LYRICS_BUSY_PAUSE_MS", "b5266f46ab10"),
         place("MainViewModel.kt", "MainViewModel", "getUiState$delegate", 212, "var uiState by screen", "8520981b0128"),
         place("MainViewModel.kt", "MainViewModel$watchPlayingNow$2", "invokeSuspend", 539, "launch { followUnnamed(source, previousUnnamed) }", "ef5dd26ba560"),
-        place("MetadataParsers.kt", "MetadataParsers", "beforeDescription", 621, "val at = spotifyPageSeparators.maxOf { page.lastIndexOf(it) ", "7deb40d22b42"),
-        place("MetadataParsers.kt", "MetadataParsers", "beforeItInJapanese", 881, 883, "val dash = artistSeparator(title).takeIf { it > 0 } ?: retur", "val artist = first.indices.firstOrNull { japanese(first.code", "c98b97ee290a"),
+        place("MetadataParsers.kt", "MetadataParsers", "beforeDescription", 622, "val at = spotifyPageSeparators.maxOf { page.lastIndexOf(it) ", "7deb40d22b42"),
+        place("MetadataParsers.kt", "MetadataParsers", "beforeItInJapanese", 882, 884, "val dash = artistSeparator(title).takeIf { it > 0 } ?: retur", "val artist = first.indices.firstOrNull { japanese(first.code", "c98b97ee290a"),
         place("Milkdrop.kt", "MilkdropBehind", "onVisibilityAggregated", 942, "super.onVisibilityAggregated(isVisible)", "e98483c5e9ee"),
         place("Milkdrop.kt", "MilkdropBehind", "surfaceCreated$lambda$0", 923, "val drawing = GlThread(surface, renderer, frames = FrameSize", "9f3672d5b12d"),
         place("Milkdrop.kt", "MilkdropView", "onVisibilityAggregated", 895, "super.onVisibilityAggregated(isVisible)", "e98483c5e9ee"),
@@ -307,21 +307,21 @@ final class AppMutationExclusions {
         place("ShizukuShell.kt", "ShizukuShell", "getRoot", 18, "override val root = false", "9ceff5833344"),
         place("SmallKanaTokenizer.kt", "SmallKanaTokenizer", "adjectiveCrossing", 326, "val first = maxOf(0, at - known.longestSearch + 1)", "b91ea617a91a"),
         place("SmallKanaTokenizer.kt", "SmallKanaTokenizer", "crossingWord", 310, 312, "val limit = maxOf(0, at - known.longestSearch + 1)", "while (first > limit && Readings.isKana(text[first - 1])) f", "f5a557027443"),
-        place("SongNames.kt", "SongNames", "addNote", 1392, "while (notes.isNotEmpty() && notes.last().first >= from) not", "770e6784ecba"),
+        place("SongNames.kt", "SongNames", "addNote", 1416, "while (notes.isNotEmpty() && notes.last().first >= from) not", "770e6784ecba"),
         place("SongNames.kt", "SongNames", "beginsWith", 187, "private fun CutTitle.beginsWith(at: Int, letter: Char) = at ", "b9615d8ecdff"),
-        place("SongNames.kt", "SongNames", "bracketedGuestEnd", 1843, "if (close < 0) return null", "49b9244aab4e"),
-        place("SongNames.kt", "SongNames", "firstListArtist", 1863, "for (at in (firstContent + 1) until lastContent) {", "1b4da2f5d6ec"),
-        place("SongNames.kt", "SongNames", "isSign", 370, "if (code < ASCII_END || Character.isWhitespace(code) || isLe", "f27f02d00f4f"),
-        place("SongNames.kt", "SongNames", "mayNameEdition", 295, 299, "if (letter.code > 127) return true", "return false", "8e935ecc4a46"),
-        place("SongNames.kt", "SongNames", "titleWordsMatch", 1342, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
-        place("SongNames.kt", "SongNames", "wordsMatch", 1316, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
-        place("SongNames.kt", "SongNames$RecordingNotes", "<init>", 1446, 1460, "private val lastWord = IntArray(tokens.size + 1) { -1 }", "for (at in 0..text.length) {", "5e08543ea89e"),
-        place("SongNames.kt", "SongNames$RecordingNotes", "<init>", 1471, "unknown[i + 1] = unknown[i] + if (known(i)) 0 else 1", "d4c6d512ca85"),
-        place("SongNames.kt", "SongNames$RecordingNotes", "descriptor", 1521, "if (ending <= first || tokens[ending].letters !in NOTE_ENDS)", "0684a4c42a0a"),
-        place("SongNames.kt", "SongNames$RecordingNotes", "language", 1535, "return version > first && versionLabels[version] && language", "c2074310e8b3"),
-        place("SongNames.kt", "SongNames$RecordingNotes", "languageUnknown_delegate$lambda$0", 1452, "for (i in tokens.indices) counts[i + 1] = counts[i] + if (kn", "b67e80608a5f"),
-        place("SongNames.kt", "SongNames$RecordingNotes", "location", 1516, "private fun location(lead: Int, end: Int) = lead + 2 < end &", "d09fbd883bae"),
-        place("SongNames.kt", "SongNames$TrailingMarks", "<init>", 1143, "for (at in text.indices.reversed()) stop[at] = if (text[at] ", "c8e5d523f5c2"),
+        place("SongNames.kt", "SongNames", "bracketedGuestEnd", 1867, "if (close < 0) return null", "49b9244aab4e"),
+        place("SongNames.kt", "SongNames", "firstListArtist", 1887, "for (at in (firstContent + 1) until lastContent) {", "1b4da2f5d6ec"),
+        place("SongNames.kt", "SongNames", "isSign", 395, "if (code < ASCII_END || Character.isWhitespace(code) || isLe", "f27f02d00f4f"),
+        place("SongNames.kt", "SongNames", "mayNameEdition", 320, 324, "if (letter.code > 127) return true", "return false", "8e935ecc4a46"),
+        place("SongNames.kt", "SongNames", "titleWordsMatch", 1366, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
+        place("SongNames.kt", "SongNames", "wordsMatch", 1340, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "<init>", 1470, 1484, "private val lastWord = IntArray(tokens.size + 1) { -1 }", "for (at in 0..text.length) {", "5e08543ea89e"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "<init>", 1495, "unknown[i + 1] = unknown[i] + if (known(i)) 0 else 1", "d4c6d512ca85"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "descriptor", 1545, "if (ending <= first || tokens[ending].letters !in NOTE_ENDS)", "0684a4c42a0a"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "language", 1559, "return version > first && versionLabels[version] && language", "c2074310e8b3"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "languageUnknown_delegate$lambda$0", 1476, "for (i in tokens.indices) counts[i + 1] = counts[i] + if (kn", "b67e80608a5f"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "location", 1540, "private fun location(lead: Int, end: Int) = lead + 2 < end &", "d09fbd883bae"),
+        place("SongNames.kt", "SongNames$TrailingMarks", "<init>", 1167, "for (at in text.indices.reversed()) stop[at] = if (text[at] ", "c8e5d523f5c2"),
         place("SongRecognizers.kt", "RecognizeSongActivity", "onCreate", 60, "super.onCreate(savedInstanceState)", "eb4f52b99eca"),
         place("SongRecognizers.kt", "SongRecognizer", "getPackageName", 13, "internal data class SongRecognizer(val packageName: String, ", "37be369d7295"),
         place("SungTiming.kt", "SpokenWords", "plain", 73, "if (letter < '\\u0250') Normalizer.normalize(letter.toString(", "78f00648ca05"),
@@ -479,8 +479,8 @@ final class AppMutationExclusions {
             // A page's title is trimmed, so a spaced dash never starts it, and of two dashes found at one place either is the last.
             // A dash or a Japanese letter at the very start leaves no song before it, which is none too.
             case "MetadataParsers.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MetadataParsers") &&
-                change.equals("changed conditional boundary") && (method.equals("beforeDescription") && mutation.getLineNumber() == 621 ||
-                    method.equals("beforeItInJapanese") && (mutation.getLineNumber() == 881 || mutation.getLineNumber() == 883));
+                change.equals("changed conditional boundary") && (method.equals("beforeDescription") && mutation.getLineNumber() == 622 ||
+                    method.equals("beforeItInJapanese") && (mutation.getLineNumber() == 882 || mutation.getLineNumber() == 884));
             // No letters add 0.001 to 0.006 columns, as none is that narrow, so a start is never just that far past the best.
             // The offset at a letter's end is set again right after its loop. Only letters and digits are keyed, and both
             // ends of the full-width range are marks.
@@ -563,52 +563,52 @@ final class AppMutationExclusions {
                 // A lead, and the marks and years before it, are known words, and so is a place. With one word after the
                 // lead or none, as many words are unknown at the note's end as at its start, which is asked before this.
                 // Only `lead + 2 < end`: which word is read as a place, at lead + 1, does tell.
-                case "location" -> line == 1516 && (change.equals(boundary) && index == 7 || change.equals("Replaced integer addition with subtraction") && index == 5);
+                case "location" -> line == 1540 && (change.equals(boundary) && index == 7 || change.equals("Replaced integer addition with subtraction") && index == 5);
                 // A note's last word that's also its first is one of NOTE_ENDS, which holds no word of NOTE_DESCRIPTORS,
                 // and a possessive's owner comes before it.
-                case "descriptor" -> change.equals(boundary) && line == 1521;
+                case "descriptor" -> change.equals(boundary) && line == 1545;
                 // No language is named "version" or "ver", so a note's one word is never both.
-                case "language" -> change.equals(boundary) && line == 1535;
+                case "language" -> change.equals(boundary) && line == 1559;
                 // lastWord and possessive keep -1 at 0 only for a place before the first word. Left 0 instead, it's still
                 // at or before any first word, `ending <= first` and `version > first` read the same, and `owner ==
                 // first + 1` holds for neither. And a word lastWord gives as 0 when `ending >= first` is a number, never
                 // a recording's end. Only an empty text skips the loop over its places, and it has no word whose start
                 // reads nonspace at 0.
-                case "<init>" -> change.equals("negated conditional") && (line == 1446 && index == 376 || line == 1447 && index == 409)
-                    || change.equals(boundary) && line == 1460 && index == 473
+                case "<init>" -> change.equals("negated conditional") && (line == 1470 && index == 376 || line == 1471 && index == 409)
+                    || change.equals(boundary) && line == 1484 && index == 473
                     // The unknown words' counts too are only compared for being equal, as languageUnknown's below.
-                    || change.equals("Replaced integer addition with subtraction") && line == 1471 && index == 595;
+                    || change.equals("Replaced integer addition with subtraction") && line == 1495 && index == 595;
                 // Its counts are only compared for being equal: counted down, two places' counts are equal just when no
                 // unknown word is between them, as counted up.
-                case "languageUnknown_delegate$lambda$0" -> change.equals("Replaced integer addition with subtraction") && line == 1452 && index == 55;
+                case "languageUnknown_delegate$lambda$0" -> change.equals("Replaced integer addition with subtraction") && line == 1476 && index == 55;
                 default -> false;
             };
         }
         // Where what follows each place stops is read only past an em dash, at 1 or later. The loop's last pass, and a
         // one-letter text's only one, set it at 0 alone.
-        if (owner.equals("com/astrovm/crosstune/SongNames$TrailingMarks")) return method.equals("<init>") && change.equals(boundary) && line == 1143;
+        if (owner.equals("com/astrovm/crosstune/SongNames$TrailingMarks")) return method.equals("<init>") && change.equals(boundary) && line == 1167;
         if (!owner.equals("com/astrovm/crosstune/SongNames")) return false;
         return switch (method) {
             // Word sets of one size that hold each other are equal, so which is called the shorter changes nothing.
-            case "titleWordsMatch" -> change.equals(boundary) && line == 1342;
-            case "wordsMatch" -> change.equals(boundary) && line == 1316;
+            case "titleWordsMatch" -> change.equals(boundary) && line == 1366;
+            case "wordsMatch" -> change.equals(boundary) && line == 1340;
             // U+0080 is a control: no letter, digit or space, and dropped by normalize read either way, so it's no sign.
-            case "isSign" -> change.equals(boundary) && line == 370;
+            case "isSign" -> change.equals(boundary) && line == 395;
             // Each bracket that opens starts one note at most, so no note starts where the one before it did.
-            case "addNote" -> change.equals(boundary) && line == 1392;
+            case "addNote" -> change.equals(boundary) && line == 1416;
             // It only saves work: each caller then matches a pattern, or letters, that needs that letter first at that place.
             case "beginsWith" -> change.startsWith("replaced boolean return with true") && line == 187;
             // A quick look that only rules a tag out, as the full pattern decides: looking on more often finds the same.
             // U+007F is no letter, a range that loses its first letter makes more word starts, and a tag's text always
             // has a space, a bracket or a dash that starts a word and isn't one of "amorst".
-            case "mayNameEdition" -> change.equals(boundary) && (line == 295 || line == 297 && (index == 53 || index == 71 || index == 89))
-                || change.equals("negated conditional") && line == 296 && index == 45
+            case "mayNameEdition" -> change.equals(boundary) && (line == 320 || line == 322 && (index == 53 || index == 71 || index == 89))
+                || change.equals("negated conditional") && line == 321 && index == 45
                 // Never ruling a tag out leaves every title to the full pattern.
-                || change.startsWith("replaced boolean return with true") && line == 299;
+                || change.startsWith("replaced boolean return with true") && line == 324;
             // A closing bracket is looked for past the marker, so it's never at 0.
-            case "bracketedGuestEnd" -> change.equals(boundary) && line == 1843;
+            case "bracketedGuestEnd" -> change.equals(boundary) && line == 1867;
             // The last letter that's no space or separator is no separator, so looking at it too finds none.
-            case "firstListArtist" -> change.equals(boundary) && line == 1863;
+            case "firstListArtist" -> change.equals(boundary) && line == 1887;
             default -> false;
         };
     }
@@ -662,28 +662,28 @@ final class AppMutationExclusions {
         String boundary = "changed conditional boundary";
         return switch (method) {
             // U+007F is no letter, so a letter past 0x7f and one at 0x7f or past are the same letters.
-            case "anotherScriptSong" -> change.equals(boundary) && line == 3985;
+            case "anotherScriptSong" -> change.equals(boundary) && line == 4001;
             // SongNames.normalize keeps only letters and digits, so U+007F is never among them.
-            case "titleIn" -> change.equals(boundary) && line == 4223;
+            case "titleIn" -> change.equals(boundary) && line == 4239;
             // Of two equal offsets, either is the smallest.
-            case "pickedFrom" -> change.equals(boundary) && line == 3347;
+            case "pickedFrom" -> change.equals(boundary) && line == 3363;
             // Java's empty set and Kotlin's are the same empty set to every caller.
             // A lone row at the primary edition is as live as it, as every row read here has a length: anotherScriptRows
             // only reads rows with one, and appleSongRow's chooseNamedRecording has already picked a lone row.
-            case "equivalentAlbumReleases" -> change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) && line == 2805 ||
-                change.equals(boundary) && line == 2808;
+            case "equivalentAlbumReleases" -> change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) && line == 2821 ||
+                change.equals(boundary) && line == 2824;
             // Of two rows that credit as few artists, either credits the fewest.
-            case "deezerSongRow" -> change.equals(boundary) && line == 2737;
+            case "deezerSongRow" -> change.equals(boundary) && line == 2753;
             // Java's empty list and Kotlin's are the same empty list to every caller.
-            case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && line == 3734;
+            case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && line == 3750;
             // The title is trimmed by SongNames.bareTitle first, so the word starts at 1 only after a space that isn't there.
-            case "beforeTrailingWord" -> change.equals(boundary) && line == 3421;
+            case "beforeTrailingWord" -> change.equals(boundary) && line == 3437;
             // Each reader of the videos this lets through checks videoNamesDifferentEdition again with the same titles.
-            case "knownVideoFitsSource" -> change.equals("replaced boolean return with true for " + MATCHER + method) && line == 2213;
+            case "knownVideoFitsSource" -> change.equals("replaced boolean return with true for " + MATCHER + method) && line == 2229;
             // Each spelling is listed whole beside its cut, and blank ones are dropped. So the title left whole, a blank cut in
             // its place, and the lone space before a credit at 1 add nothing.
             case "withoutLatinCredit" -> (change.equals(boundary) || change.equals("replaced return value with \"\" for " + MATCHER + method)) &&
-                line == 4049 || change.equals("replaced return value with \"\" for " + MATCHER + method) && (line == 4050 || line == 4052);
+                line == 4065 || change.equals("replaced return value with \"\" for " + MATCHER + method) && (line == 4066 || line == 4068);
             default -> false;
         };
     }

@@ -12,6 +12,7 @@ use crate::text::{
     bracket_tags, digit_value, is_blank, is_digit, is_japanese, is_letter, is_line_break, is_space, last_line_start, letter_at,
     letter_before, line_end, spaces_end, spaces_start, trim,
 };
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -313,10 +314,14 @@ fn without_hangul_name(artist: &str) -> String {
     }
     kept.push_str(&artist[from..]);
     let words: Vec<&str> = kept.split(is_blank).filter(|word| !word.is_empty()).collect();
+    let mut times: HashMap<&str, usize> = HashMap::new();
+    for word in &words {
+        *times.entry(word).or_default() += 1;
+    }
     // A number after a word in Hangul is said again in that name.
     let is_its_number = |at: usize| {
         let is_after_it = at.checked_sub(1).is_some_and(|before| has_hangul(words[before]));
-        is_after_it && words[at].chars().all(is_digit) && words.iter().filter(|word| **word == words[at]).count() > 1
+        is_after_it && words[at].chars().all(is_digit) && times.get(words[at]).is_some_and(|times| *times > 1)
     };
     let own: Vec<&str> = (0..words.len()).filter(|&at| !has_hangul(words[at]) && !is_its_number(at)).map(|at| words[at]).collect();
     let name = own.join(" ");

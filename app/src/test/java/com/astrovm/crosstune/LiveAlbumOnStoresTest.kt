@@ -420,7 +420,7 @@ class LiveAlbumOnStoresTest {
             val own = Kept(2, "Song $version", album = album, seconds = 425, version = version)
             for (songs in listOf(arrayOf(another, own), arrayOf(own, another))) {
                 val found = matcher(*songs).find(MusicService.DEEZER, studio.copy(album = link, lengthMs = 425_000))
-                assertEquals("$version", opens, found?.substringAfterLast('/')?.takeIf { it == "2" })
+                assertEquals("$version", opens, found?.substringAfterLast('/'))
             }
         }
     }

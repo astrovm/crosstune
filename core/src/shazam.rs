@@ -6,6 +6,7 @@ mod spectrum;
 
 use crate::Song;
 use crate::json::{self, Json};
+use crate::links::link_for;
 use crate::text::filled;
 use crate::web::asking;
 use crate::web_access::{Outside, Request, Trouble};
@@ -151,6 +152,7 @@ fn read(said: &Value) -> Option<Heard> {
     let track = &said["track"];
     let title = filled(track.text("title"))?;
     let action = track["hub"].objects("actions").find(|action| action["type"] == "applemusicplay");
+    let apple_music_id = action.and_then(|action| filled(action.text("id")));
     let matched = &said["matches"][0];
     // An offset that won't fit the clock is unknown, and so is a rate, or one that never goes on.
     let offset = matched.number("offset").map(|seconds| seconds * 1000.0).filter(|ms| (0.0..i64::MAX as f64).contains(ms));
@@ -158,9 +160,11 @@ fn read(said: &Value) -> Option<Heard> {
     Some(Heard {
         song: Song {
             artwork: filled(track["images"].text("coverart")),
+            // As a link to its page on Shazam opens: the very song named, with an address to share.
+            url: apple_music_id.as_ref().and_then(|id| link_for(&format!("https://www.shazam.com/song/{id}"))).map(|link| link.url),
             ..Song::new(&title, &filled(track.text("subtitle")).unwrap_or_default())
         },
-        apple_music_id: action.and_then(|action| filled(action.text("id"))),
+        apple_music_id,
         offset_ms: offset.map(|ms| ms as u64),
         match_id: filled(matched.text("id")).filter(|id| id.len() <= LONGEST_ID),
         speed: speed.unwrap_or(1.0),

@@ -938,6 +938,37 @@ class MatcherEditionsTest {
         assertEquals(listOf(null, null, null), opensOfAnother("ソーダ feat. Guest", "コーラ feat. Guest"))
     }
 
+    private data class Guested(val title: String, val artist: String, val name: String, val credit: String, val seconds: Int, val isIt: Boolean)
+
+    /** Spotify names a guest by "with", which others name by "feat.", or only credit. */
+    @Test
+    fun aGuestSaidByWithIsOneTheCreditsName() {
+        val both = "Ann, Bea & Cam"
+        for (case in listOf(
+            Guested("Song (with Bea)", both, "Song", "Ann", 243, true),
+            Guested("Song", "Ann", "Song (With Bea & Cam)", both, 243, true),
+            Guested("Song [with Bea] (Remix)", both, "Song (feat. Bea) [Remix]", both, 300, true),
+            Guested("Song (with Bea)", "Ann", "Song (with Bea)", both, 300, true),
+            // Sung anew with a guest, it's another recording, as "with" anyone no one credits, or with an orchestra.
+            Guested("Song (with Bea)", both, "Song", "Ann", 244, false),
+            Guested("Song (with Dan)", both, "Song", both, 240, false),
+            Guested("Song (with Strings)", "Ann, Strings", "Song", "Ann, Strings", 240, false),
+            Guested("Song (with The Royal Philharmonic Orchestra)", "Ann, Royal Philharmonic Orchestra", "Song", "Ann", 240, false),
+            Guested("Song (with !)", "Ann", "Song", "Ann", 240, false),
+            Guested("Song (with Bea)", both, "Song (Live)", both, 240, false),
+        )) {
+            val link = MusicMetadata(case.title, case.artist, lengthMs = case.seconds * 1000L)
+            val onYouTube = opens(link, listOf(row(case.name, "${case.credit} • Hits • 4:00", "song0000000")), emptyList(), "")
+            assertEquals("$case", if (case.isIt) "song0000000" else null, onYouTube)
+            serve(emptyList(), emptyList(), "", deezer = """[{"id":1,"title":"${case.name}","artist":{"name":"${case.credit}"},"duration":240,"link":"https://www.deezer.com/track/1"}]""")
+            val onDeezer = runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.DEEZER, link) }
+            assertEquals("$case", if (case.isIt) "https://www.deezer.com/track/1" else null, onDeezer)
+        }
+        // A queue takes a song that has all the words of the other's.
+        val link = MusicMetadata("Old Song (with Bea)", both, lengthMs = 240_000)
+        assertEquals("song0000000", queue(link, listOf(row("The Old Song", "Ann • Hits • 4:00", "song0000000")), ""))
+    }
+
     /** Issue #1250: for a plain link, an unmarked row as long as it beats a disco version's row listed before it. */
     @Test
     fun anUnmarkedRowAsLongAsTheLinkBeatsAnEarlierDiscoRow() {

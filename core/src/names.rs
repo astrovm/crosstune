@@ -31,7 +31,7 @@ pub(crate) use artists::{
 pub use artists::{compatible_artists, could_match_part, lead_inside, same_artist};
 pub use china::as_china_writes;
 pub use covers::{Covered, cover_of};
-pub use editions::{bare_title, without_edition_tag, without_featuring};
+pub use editions::{album_with_its_edition, bare_title, without_edition_tag, without_featuring};
 pub(crate) use editions::{without_guests, without_video_tags};
 pub use evidence::whole_title;
 pub use instrumentals::{album_of_instrumentals, says_instrumental, sung_along};

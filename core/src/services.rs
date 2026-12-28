@@ -1,7 +1,7 @@
 //! The music services Crosstune opens things in and reads links from.
 
 use crate::Song;
-use crate::names::without_edition_tag;
+use crate::names::{album_with_its_edition, without_edition_tag};
 use crate::pattern::{Pattern, SPACES_START, pattern};
 use crate::text::{is_blank, trim};
 use crate::web;
@@ -162,7 +162,8 @@ impl Service {
 /// and then find nothing.
 #[must_use]
 pub fn search_query(song: &Song) -> String {
-    let title = without_edition_tag(&song.title);
+    let title = if song.item == ItemType::Album { album_with_its_edition(&song.title) } else { song.title.clone() };
+    let title = without_edition_tag(&title);
     let parts = [title.as_str(), &song.artist].into_iter().filter(|part| !part.chars().all(is_blank));
     parts.collect::<Vec<_>>().join(" ")
 }
@@ -176,6 +177,10 @@ mod tests {
         let query = search_query(&Song::new("Back in Black (Remastered 2003)", "AC/DC"));
         assert_eq!(query, "Back in Black AC/DC");
         assert_eq!(search_query(&Song::new("Song", " ")), "Song");
+        // Only an album says a remaster by words alone.
+        for (item, words) in [(ItemType::Album, "Hits Band"), (ItemType::Track, "Hits Remastered 2007 Band")] {
+            assert_eq!(search_query(&Song::of(item, "Hits Remastered 2007", "Band")), words);
+        }
         assert_eq!(Service::Spotify.search_url(&query), "https://open.spotify.com/search/Back%20in%20Black%20AC%20DC");
         assert_eq!(Service::YoutubeMusic.search_url(&query), "https://music.youtube.com/search?q=Back%20in%20Black%20AC%2FDC");
         let hosts: std::collections::BTreeSet<_> = Service::ALL.iter().map(|service| service.search_url("x")).collect();

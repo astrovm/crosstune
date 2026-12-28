@@ -70,9 +70,11 @@ async function onNavigation(details: chrome.webNavigation.WebNavigationBaseCallb
     // Only the page it comes to tells a link opened anew from one gone Back to, and a tab that went Back is let be.
     if (sent.includes(url)) await comesToItsPage(seen);
     if (!isStill()) return;
-    // Firefox names a page gone Back to by the address it came to, and Chrome by the one it has since.
+    // Firefox names a page gone Back to by the address it came to, and Chrome by the one it has since. One that's no music page, as
+    // where a site asks for consent, isn't kept: nothing is looked for there.
     const page = seen.page ?? url;
-    await keepTab({ [key]: [...new Set([page, seen.now ?? page, ...sent])].slice(0, MAX_SENT) }, isStill);
+    const left = [page, seen.now ?? page].filter(isWatched);
+    await keepTab({ [key]: [...new Set([...left, ...sent])].slice(0, MAX_SENT) }, isStill);
     if (isStill()) await chrome.tabs.update(tabId, { url: destination.url });
   } catch {
     // The tab is gone or the browser refused; the link stays as it was.

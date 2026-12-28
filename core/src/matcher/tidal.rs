@@ -9,7 +9,7 @@ use super::recordings::{
 use super::same::{as_long_first, is_as_long, matches, of_whole_credit, opening_first, whole_credit};
 use super::search::{Search, distinct, is_deezer_busy, or_gone};
 use super::songs::only;
-use super::stores::{as_deezer_has_it, link_to, read_on_deezer, those_on_deezer};
+use super::stores::{as_deezer_has_it, is_on_deezer, link_to, read_on_deezer, those_on_deezer};
 use crate::Song;
 use crate::apis::tidal_track;
 use crate::json::Json;
@@ -351,8 +351,7 @@ impl Search {
         // A solo listing can still supply the band's code. Only TIDAL can confirm it belongs to the band.
         let band = band_name(&song.artist).map(|band| narrow_name(&band)).unwrap_or_default();
         let parts: Vec<String> = band.split(['/', '&']).filter(|_| !band.is_empty()).map(|part| whole_artist(trim(part))).collect();
-        let kind = if song.item == ItemType::Track { "track" } else { "album" };
-        let search = self.helped(last_call, self.search_deezer(kind, &search_query(song))).await?;
+        let search = self.helped(last_call, self.by_name_on_deezer(song, |found| is_on_deezer(song, found))).await?;
         let is_other_edition = |found: &&Value| {
             song.item == ItemType::Track
                 && found["explicit_lyrics"].as_bool().zip(song.explicit).is_some_and(|(said, wanted)| said != wanted)

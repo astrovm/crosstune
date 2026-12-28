@@ -3,13 +3,17 @@
 use super::recordings::is_another_than_the_live_link;
 use crate::Song;
 use crate::names::{
-    artists, artists_of, band_name, bare_title, lead_inside, same, same_version, whole_artist, without_guests, words_match,
+    album_with_its_edition, artists, artists_of, band_name, bare_title, lead_inside, same, same_version, whole_artist, without_guests,
+    words_match,
 };
+use crate::pattern::{Pattern, caseless};
 use crate::services::ItemType;
 use crate::takes::{Take, has_unplugged_tag, in_tags, says_live, without_disco_note};
-use crate::text::delimiters::Pairs;
+use crate::text::delimiters::{Pairs, TAG, class};
 use crate::text::{bracket_tags, is_blank, is_letter, narrow, normalize, trim};
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
+use std::sync::LazyLock;
 use unicode_script::{Script, UnicodeScript};
 
 /// How far another release of a song, such as a remaster or a video's, may be from its length.
@@ -18,6 +22,15 @@ pub(super) const SAME_LENGTH_MS: u64 = 8_000;
 pub(super) const SAME_RECORDING_MS: u64 = 3_000;
 /// How far a row's length, shown to the second, may be from the recording's, rounded either way.
 pub(super) const SHOWN_MS: u64 = 1_000;
+
+/// Guests a title names by "with", as Spotify does: "STAY (with Justin Bieber)".
+static BY_WITH: LazyLock<Pattern> = LazyLock::new(|| {
+    let (opens, closes) = (class(TAG.opens), class(TAG.closes));
+    caseless(&format!(r"[{opens}]\s*with\s+([^\s{opens}{closes}][^{opens}{closes}]*)[{closes}]"))
+});
+/// Who a song is recorded anew with: "Burning Love (with The Royal Philharmonic Orchestra)" is another than "Burning Love".
+static PLAYERS: LazyLock<Pattern> =
+    LazyLock::new(|| caseless(r"\b(?:orchest|orquest|orkest|philharmon|filarm|symphon|sinf[oó]n|choir|chorus|quartet|strings)"));
 
 /// How long the link says its song is, if it says: a length of 0 is a link that didn't.
 pub(super) fn link_length(song: &Song) -> Option<u64> {
@@ -161,11 +174,32 @@ pub(super) fn is_by_the_artist(song: &Song, artist: &str, length: Option<u64>) -
     song.item == ItemType::Artist || Wanted::of([song.artist.as_str()], None).shares_lead(artist, None, link_length(song), length)
 }
 
+/// What's asked for and what a store names, each with the guests it names by "with" said by "feat.", as other services do. That's
+/// when both credit them, or one does and both last as long: "Song (with Guest)" can be sung anew, years after "Song".
+pub(super) fn with_guests_said<'s>(song: &'s Song, name: &'s str, artist: &str, length: Option<u64>) -> (Cow<'s, Song>, Cow<'s, str>) {
+    let are_credited = |guests: &str| {
+        let names = individual_leads(guests);
+        let is_as_long = link_length(song).is_some_and(|wanted| is_same_recording_length(length, wanted));
+        let [ours, theirs] = [&song.artist, artist].map(|credit| !names.is_empty() && names.is_subset(&artists(credit)));
+        !PLAYERS.is_in(guests) && (ours && theirs || is_as_long && (ours || theirs))
+    };
+    let said = |title: &str| {
+        let (tag, guests) = BY_WITH.all_with_group(title).into_iter().next()?;
+        are_credited(guests).then(|| format!("{}(feat. {guests}){}", &title[..tag.start], &title[tag.end..]))
+    };
+    let title = said(&song.title).map(|title| Song { title, ..song.clone() });
+    (title.map_or(Cow::Borrowed(song), Cow::Owned), said(name).map_or(Cow::Borrowed(name), Cow::Owned))
+}
+
 /// Whether something found is titled as what's asked for, or its album says what its name leaves out: "Song" on "Hits (Live)" for "Song
 /// (Live)". Not when it says one take more, as "Song (Remix) [Instrumental]" for "Song (Remix)", or "Song (Instrumental)" there.
 pub(super) fn is_titled(song: &Song, name: &str, album: &str) -> bool {
     let is_it = same(&song.title, name) || same_version(&song.title, name, album) && !says_another_take(name, song);
-    is_it && (song.item != ItemType::Album || signs_alone(&song.title) == signs_alone(name))
+    if song.item != ItemType::Album {
+        return is_it;
+    }
+    let is_it = is_it || same(&album_with_its_edition(&song.title), &album_with_its_edition(name));
+    is_it && signs_alone(&song.title) == signs_alone(name)
 }
 
 /// Whether a name says a take the link's title doesn't.
@@ -180,15 +214,17 @@ fn says_another_take(name: &str, song: &Song) -> bool {
 /// Whether something found is what's asked for: the same name and at least one artist in common, so remixes, covers and
 /// deluxe editions don't win by rank. Whole names are compared: "Sia" isn't "Asia".
 pub(super) fn matches(song: &Song, name: &str, artist: &str, length: Option<u64>) -> bool {
-    is_titled(song, name, "") && is_by_the_artist(song, artist, length)
+    let (song, name) = with_guests_said(song, name, artist, length);
+    is_titled(&song, &name, "") && is_by_the_artist(&song, artist, length)
 }
 
 /// The same words, and an artist of the song's, or a lead's name written inside a lead's: "Randy" for "Randy Nota Loca". A
 /// guest that is not a solo credit still leads neither, unless the leads are in different scripts and the length fits. A live
 /// link's is live too: "Live Forever" has the words of "Live Forever (Live)", and is another recording.
 pub(super) fn matches_loosely(song: &Song, name: &str, artist: &str, length: Option<u64>) -> bool {
+    let (song, name) = with_guests_said(song, name, artist, length);
     let (theirs, ours) = (artists(artist), artists(&song.artist));
-    let is_named = words_match(name, &song.title) && (says_live(name) || !says_live(&song.title));
+    let is_named = words_match(&name, &song.title) && (says_live(&name) || !says_live(&song.title));
     if ours.is_empty() || !is_named || !lead_inside(artist, &song.artist) {
         return false;
     }
@@ -197,7 +233,7 @@ pub(super) fn matches_loosely(song: &Song, name: &str, artist: &str, length: Opt
     }
     let unshared =
         |credit: &str| individual_leads(credit).into_iter().filter(|name| !(theirs.contains(name) && ours.contains(name))).collect();
-    could_be_another_script(link_length(song), length) && !are_in_one_script(&unshared(artist), &unshared(&song.artist))
+    could_be_another_script(link_length(&song), length) && !are_in_one_script(&unshared(artist), &unshared(&song.artist))
 }
 
 /// Whether `name` is one of the song's artists, as the account an upload is on.
@@ -223,10 +259,11 @@ pub(super) fn whole_credit<C: AsRef<str>>(song: &Song, credits: impl IntoIterato
 /// song. One whose leads are in another script may be all of it written another way, so it stays.
 pub(super) fn of_whole_credit<T>(found: Vec<T>, whole: Option<&str>, artist: impl Fn(&T) -> String) -> Vec<T> {
     let Some(whole) = whole else { return found };
-    let name = whole_artist(whole);
+    // Signs alone, as "!!!", are a name too.
+    let name = Some(whole_artist(whole)).filter(|name| !name.is_empty()).unwrap_or_else(|| signs_alone(whole));
     let holds_it = |one: &T| {
         let credit = artist(one);
-        artists_of(&credit, Some(whole)).contains(&name)
+        names_or_signs(&credit, Some(whole)).contains(&name)
             || !are_in_one_script(&lead_artists(&credit, None), &BTreeSet::from([name.clone()]))
     };
     found.into_iter().filter(holds_it).collect()
@@ -371,6 +408,10 @@ mod tests {
         assert!(is_it("Ann feat. Randy", "愛 feat. Randy"));
         assert!(!is_it("Ann", "Bea"));
         assert!(!is_it("", "Bea"));
+        // A guest said by "with" is no word of its title.
+        let link = Song { length_ms: Some(240_000), ..Song::new("Old Song (with Bea)", "Ann, Bea") };
+        assert!(matches_loosely(&link, "The Old Song", "Ann", Some(240_000)));
+        assert!(!matches_loosely(&link, "The Old Song", "Ann", None));
     }
 
     #[test]

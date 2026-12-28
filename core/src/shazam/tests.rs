@@ -239,8 +239,9 @@ fn only_the_fingerprint_is_sent() {
 #[test]
 fn a_match_names_the_song() {
     let cover = Some("https://example.com/iris.jpg".to_string());
+    let url = Some("https://music.apple.com/us/song/1109658204".to_string());
     let iris = Heard {
-        song: Song { artwork: cover, ..Song::new("Iris", "The Goo Goo Dolls") },
+        song: Song { artwork: cover, url, ..Song::new("Iris", "The Goo Goo Dolls") },
         apple_music_id: Some("1109658204".to_string()),
         offset_ms: None,
         match_id: Some("238534".to_string()),

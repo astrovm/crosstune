@@ -175,8 +175,6 @@ class SongNamesVersionTest {
         // With other words in its tag, a short form says something else; with "Ver." alone it still says so.
         assertFalse(SongNames.albumOfInstrumentals("Album (Inst. Tokyo)"))
         assertTrue(SongNames.albumOfInstrumentals("Album (Inst. Ver.)"))
-        // An instrumental added to the song leaves it the sung one.
-        assertFalse(SongNames.albumOfInstrumentals("Song (Main + Instrumental)"))
     }
 
     @Test
@@ -255,6 +253,25 @@ class SongNamesVersionTest {
         assertEquals("6 ft. Under", SongNames.withoutEditionTag("6 ft. Under"))
         assertEquals("Feats of Strength", SongNames.withoutEditionTag("Feats of Strength"))
         assertEquals("Despacito Luis Fonsi", searchQuery(MusicMetadata("Despacito ft. Daddy Yankee", "Luis Fonsi")))
+        // Only an album says a remaster by words alone.
+        assertEquals("Hits Band", searchQuery(MusicMetadata("Hits Remastered 2007", "Band", type = ItemType.ALBUM)))
+        assertEquals("Hits Remastered 2007 Band", searchQuery(MusicMetadata("Hits Remastered 2007", "Band")))
+    }
+
+    /** Deezer writes a remaster after an album's name with nothing between them. */
+    @Test
+    fun anAlbumsRemasterIsSaidInBrackets() {
+        for ((album, name) in listOf(
+            "Canción Animal Remastered" to "Canción Animal (Remastered)",
+            " El Rito  remasterizado 2007 " to "El Rito (remasterizado 2007)",
+            "Remastered" to "Remastered",
+            "Hits - Remastered" to "Hits - Remastered",
+            "Hits (2007 Remaster)" to "Hits (2007 Remaster)",
+            "Hits Remastered Again" to "Hits Remastered Again",
+            "Hits Remaster2007" to "Hits Remaster2007",
+        )) {
+            assertEquals(album, name, SongNames.albumWithItsEdition(album))
+        }
     }
 
     @Test

@@ -44,6 +44,17 @@ static EDITION_TAG: LazyLock<Pattern> = LazyLock::new(|| {
     ))
 });
 
+/// A remaster said by words alone after an album's name.
+static REMASTERED_LAST: LazyLock<Pattern> = LazyLock::new(|| caseless(r"(?<=\S)\s++remaster(?:ed|iz(?:ed|ado|ada))?(?:\s++\d{4})?$"));
+
+/// An album's name with its remaster in brackets, as other services write it: Deezer has "Canción Animal Remastered".
+#[must_use]
+pub fn album_with_its_edition(album: &str) -> String {
+    let name = trim(album);
+    let last = REMASTERED_LAST.find(name).filter(|_| without_edition_tag(name) == name);
+    last.map_or_else(|| album.to_string(), |last| format!("{} ({})", &name[..last.start], trim(&name[last])))
+}
+
 /// `title` without its guests, "(feat. A)" or "ft. A".
 #[must_use]
 pub fn without_featuring(title: &str) -> String {
@@ -480,6 +491,21 @@ impl<'t> TrailingMarks<'t> {
 mod tests {
     use super::*;
     use crate::text::narrow;
+
+    #[test]
+    fn an_albums_remaster_is_said_in_brackets() {
+        for (album, name) in [
+            ("Canción Animal Remastered", "Canción Animal (Remastered)"),
+            (" El Rito  remasterizado 2007 ", "El Rito (remasterizado 2007)"),
+            ("Remastered", "Remastered"),
+            ("Hits - Remastered", "Hits - Remastered"),
+            ("Hits (2007 Remaster)", "Hits (2007 Remaster)"),
+            ("Hits Remastered Again", "Hits Remastered Again"),
+            ("Hits Remaster2007", "Hits Remaster2007"),
+        ] {
+            assert_eq!(album_with_its_edition(album), name, "{album}");
+        }
+    }
 
     #[test]
     fn guests_leave_the_name() {

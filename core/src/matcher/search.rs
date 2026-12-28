@@ -1,8 +1,12 @@
 //! What the matcher asks with, and how a store's failing is told from its having nothing.
 
+use super::apple::kind_of;
 use super::{Directory, Guide};
+use crate::Song;
 use crate::apis::Apis;
 use crate::json::Json;
+use crate::names::lead_artist;
+use crate::services::search_query;
 use crate::web::asking;
 use crate::web_access::{Outside, Request, Trouble, within};
 use crate::youtube_music;
@@ -125,6 +129,17 @@ impl Search {
     pub(super) async fn search_deezer(&self, kind: &str, query: &str) -> Result<Vec<Value>, Trouble> {
         let found = self.deezer(&format!("search/{kind}"), &[("q", query), ("limit", "10")]).await?;
         Ok(found.objects("data").cloned().collect())
+    }
+
+    /// What Deezer finds for a song or an album. With all of a duet's artists it can list only covers of it, as for "Die With A
+    /// Smile" by Lady Gaga and Bruno Mars, so when it's none of those, it's searched for by the first artist.
+    pub(super) async fn by_name_on_deezer(&self, song: &Song, is_there: impl Fn(&[Value]) -> bool) -> Result<Vec<Value>, Trouble> {
+        let kind = kind_of(song.item, ["track", "album", "artist"]);
+        let found = self.search_deezer(kind, &search_query(song)).await?;
+        let lead = lead_artist(&song.artist).filter(|_| !is_there(&found));
+        let Some(artist) = lead else { return Ok(found) };
+        let by_lead = self.search_deezer(kind, &search_query(&Song { artist, ..song.clone() })).await?;
+        Ok(if is_there(&by_lead) { by_lead } else { found })
     }
 
     /// What Apple Music finds in the store of `country`, or in the one it takes for its own.

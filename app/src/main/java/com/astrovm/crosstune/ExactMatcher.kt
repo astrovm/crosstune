@@ -716,7 +716,7 @@ internal class ExactMatcher(
     }
 
     private suspend fun findOnDeezer(metadata: MusicMetadata, apple: MusicLink?): String? {
-        val search = searchDeezer(metadata)
+        val search = searchDeezerByName(metadata)
         val (song, there) = asDeezerHasIt(metadata, search)
         val named = byWholeCredit(metadata, thoseOnDeezer(song, there) { matchesSong(song, it) }, opens = {
             asLong(metadata, it, ::durationMs) && it.optString("link").linkTo(MusicService.DEEZER) != null
@@ -793,6 +793,20 @@ internal class ExactMatcher(
     private fun <T> asLong(metadata: MusicMetadata, found: T, lengthMs: (T) -> Long?): Boolean {
         val wanted = metadata.linkLengthMs ?: return true
         return lengthMs(found)?.let { kotlin.math.abs(it - wanted) <= SAME_LENGTH_MS } == true
+    }
+
+    /**
+     * What Deezer finds for a song or an album. With all of a duet's artists it can list only covers of it, as for "Die With
+     * A Smile" by Lady Gaga and Bruno Mars, so when it's none of those, it's searched for by the first artist.
+     */
+    private suspend fun searchDeezerByName(metadata: MusicMetadata): List<JSONObject> {
+        fun there(found: List<JSONObject>): Boolean {
+            val (song, offered) = asDeezerHasIt(metadata, found)
+            return thoseOnDeezer(song, offered) { matchesSong(song, it) }.isNotEmpty()
+        }
+        val found = searchDeezer(metadata)
+        val lead = SongNames.leadArtist(metadata.artist).takeIf { !there(found) } ?: return found
+        return searchDeezer(metadata.copy(artist = lead)).takeIf(::there) ?: found
     }
 
     private suspend fun searchDeezer(metadata: MusicMetadata): List<JSONObject> {
@@ -1020,7 +1034,7 @@ internal class ExactMatcher(
         fun artist(result: JSONObject) = result.optJSONObject("artist")?.optString("name").orEmpty()
         // A solo listing can still supply the band's code. Only TIDAL can confirm it belongs to the band.
         val parts = SongNames.bandName(metadata.artist)?.let { SongNames.narrowName(it).split('/', '&').map { part -> SongNames.wholeArtist(part.trim()) } }.orEmpty()
-        val search = searchDeezer(metadata)
+        val search = searchDeezerByName(metadata)
         val ofTheEdition = search.filterNot {
             val explicit = it.opt("explicit_lyrics") as? Boolean
             metadata.type == ItemType.TRACK && explicit != null && metadata.explicit != null && explicit != metadata.explicit
@@ -1819,13 +1833,15 @@ internal class ExactMatcher(
             val album = if (isSong) details.getOrNull(1).orEmpty() else ""
             if (isSong && !keepsRequestedRecording(recording, name, album, artist)) return null
             if (isSong && addsVersionToLiveLink(name, wanted)) return null
-            val named = if (isSong && wanted.linkLengthMs != null) keepNotesAfterGuests(name) else name
-            val title = if (otherLabel && disco.sameTitle(named)) wanted.title else named
-            val read = MusicMetadata(title, artist, album = album, lengthMs = rowLength(isSong, details))
-            val asItsAlbumSays = titledAsTheAlbum(recording, wanted, title) || namedLive(wanted, read)
-            val same = if (loose) looselyMatches(wanted, title, artist, rowLength(isSong, details))
-            else matches(wanted, if (asItsAlbumSays) wanted.title else title, artist.ifEmpty { named }, albumInSongsWords(title, album, artist),
-                lengthMs = rowLength(isSong, details))
+            val lengthMs = rowLength(isSong, details)
+            val (song, said) = withGuestsSaid(wanted, name, artist, lengthMs)
+            val named = if (isSong && wanted.linkLengthMs != null) keepNotesAfterGuests(said) else said
+            val title = if (otherLabel && disco.sameTitle(named)) song.title else named
+            val read = MusicMetadata(title, artist, album = album, lengthMs = lengthMs)
+            val asItsAlbumSays = titledAsTheAlbum(recording, song, title) || namedLive(song, read)
+            val same = if (loose) looselyMatches(song, title, artist, lengthMs)
+            else matches(song, if (asItsAlbumSays) song.title else title, artist.ifEmpty { named }, albumInSongsWords(title, album, artist),
+                lengthMs = lengthMs)
             if (!same) return null
             return when (wanted.type) {
                 ItemType.TRACK -> item.optJSONObject("playlistItemData")?.nonBlankString("videoId")
@@ -4253,7 +4269,25 @@ internal class ExactMatcher(
     private fun matchesTitle(metadata: MusicMetadata, name: String, album: String = ""): Boolean {
         val titled = SongNames.same(metadata.title, name) ||
             SongNames.sameVersion(metadata.title, name, album) && !saysAnotherTake(name, metadata)
-        return titled && (metadata.type != ItemType.ALBUM || signsAlone(metadata.title) == signsAlone(name))
+        if (metadata.type != ItemType.ALBUM) return titled
+        val edition = titled || SongNames.same(SongNames.albumWithItsEdition(metadata.title), SongNames.albumWithItsEdition(name))
+        return edition && signsAlone(metadata.title) == signsAlone(name)
+    }
+
+    /**
+     * What's asked for and the [name] a store gives, each with the guests it names by "with" said by "feat.", as other
+     * services do. That's when both credit them, or one does and both last as long: "Song (with Guest)" can be sung anew,
+     * years after "Song".
+     */
+    private fun withGuestsSaid(metadata: MusicMetadata, name: String, artist: String, lengthMs: Long?): Pair<MusicMetadata, String> {
+        fun credited(guests: String): Boolean {
+            val names = individualLeads(guests)
+            val (ours, theirs) = listOf(metadata.artist, artist).map { names.isNotEmpty() && SongNames.artists(it).containsAll(names) }
+            val asLong = metadata.linkLengthMs?.let { sameRecordingLength(lengthMs, it) } == true
+            return ours && theirs || asLong && (ours || theirs)
+        }
+        val title = SongNames.sayingGuests(metadata.title, ::credited)
+        return (if (title == metadata.title) metadata else metadata.copy(title = title)) to SongNames.sayingGuests(name, ::credited)
     }
 
     /** Whether [name] says a take the link's title doesn't. */
@@ -4269,8 +4303,10 @@ internal class ExactMatcher(
      * Requires the same name and at least one artist in common, so remixes, covers and deluxe
      * editions don't win by rank. Whole names are compared: "Sia" must not match "Asia".
      */
-    private fun matches(metadata: MusicMetadata, name: String, artist: String, album: String = "", lengthMs: Long? = null): Boolean =
-        matchesTitle(metadata, name, album) && byTheArtist(metadata, artist, lengthMs)
+    private fun matches(metadata: MusicMetadata, name: String, artist: String, album: String = "", lengthMs: Long? = null): Boolean {
+        val (song, named) = withGuestsSaid(metadata, name, artist, lengthMs)
+        return matchesTitle(song, named, album) && byTheArtist(song, artist, lengthMs)
+    }
 
     /**
      * Whether a store's song, album or artist is named as [metadata]. A song whose link's album alone says it's a take,
@@ -4286,8 +4322,10 @@ internal class ExactMatcher(
     }
 
     /** The same, by one of its artists. */
-    private fun matchesOn(metadata: MusicMetadata, name: String, album: String, artist: String, lengthMs: Long? = null): Boolean =
-        titledOn(metadata, name, album, artist) && byTheArtist(metadata, artist, lengthMs)
+    private fun matchesOn(metadata: MusicMetadata, name: String, album: String, artist: String, lengthMs: Long? = null): Boolean {
+        val (song, named) = withGuestsSaid(metadata, name, artist, lengthMs)
+        return titledOn(song, named, album, artist) && byTheArtist(song, artist, lengthMs)
+    }
 
     /** The same, with all a store says of what it [found]. */
     private fun matchesSong(song: MusicMetadata, found: MusicMetadata): Boolean =
@@ -4507,8 +4545,9 @@ internal class ExactMatcher(
      * way, so it can't be told to be a part: it stays, as on main.
      */
     private fun <T> byWholeCredit(found: List<T>, whole: String?, artist: (T) -> String): List<T> {
-        val name = SongNames.wholeArtist(whole ?: return found)
-        return found.filter { name in SongNames.artists(artist(it), whole) || !leadsInOneScript(leadArtists(artist(it)), setOf(name)) }
+        // Signs alone, as "!!!", are a name too.
+        val name = SongNames.wholeArtist(whole ?: return found).ifEmpty { signsAlone(whole) }
+        return found.filter { name in namesOrSigns(artist(it), whole) || !leadsInOneScript(leadArtists(artist(it)), setOf(name)) }
     }
 
     /**
@@ -4518,7 +4557,8 @@ internal class ExactMatcher(
      */
     private fun looselyMatches(metadata: MusicMetadata, name: String, artist: String, lengthMs: Long?): Boolean {
         if (saysLive(metadata.title) && !saysLive(name)) return false
-        if (SongNames.artists(metadata.artist).isEmpty() || !SongNames.wordsMatch(name, metadata.title)) return false
+        val (song, named) = withGuestsSaid(metadata, name, artist, lengthMs)
+        if (SongNames.artists(metadata.artist).isEmpty() || !SongNames.wordsMatch(named, song.title)) return false
         if (!SongNames.leadInside(artist, metadata.artist)) return false
         val solo = SongNames.artists(artist).size == 1 || SongNames.artists(metadata.artist).size == 1
         if (solo || SongNames.leadInside(SongNames.withoutGuests(artist), SongNames.withoutGuests(metadata.artist))) return true

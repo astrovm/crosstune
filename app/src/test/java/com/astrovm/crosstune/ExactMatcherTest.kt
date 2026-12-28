@@ -6990,6 +6990,78 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aBandNamedInSignsIsToldByThemOnTidal() {
+        for ((artist, credit, isIt) in listOf(
+            Triple("!!!", "!!!", true), Triple("!!!", "！！！", true), Triple("!!!", "???", false), Triple("!!!", "Band", false),
+            Triple("Band", "!!!", false),
+        )) {
+            fake.handler = { request ->
+                FakeSpotify.html(
+                    request,
+                    if (request.url.host == "api.deezer.com") {
+                        """{"data":[{"title":"Song","artist":{"name":"$artist"},"isrc":"GB0000000001","duration":255}]}"""
+                    } else {
+                        """{"items":[{"id":2,"title":"Song","artists":[{"name":"$credit"}],"duration":255}]}"""
+                    }
+                )
+            }
+            // By the code the link names, and by the one its name has on Deezer.
+            for (isrc in listOf("GB0000000001", null)) {
+                val link = MusicMetadata("Song", artist, lengthMs = 255_000, isrc = isrc)
+                assertEquals("$artist $credit", if (isIt) "https://tidal.com/browse/track/2" else null, find(MusicService.TIDAL, link))
+            }
+        }
+    }
+
+    /** With all of a duet's artists, Deezer lists covers of it alone, as for "Die With A Smile" by Lady Gaga and Bruno Mars. */
+    @Test
+    fun aDuetDeezerListsOnlyCoversOfIsAskedForByItsFirstArtist() {
+        fun song(id: Int, artist: String) = """{"id":$id,"title":"Song","artist":{"name":"$artist"},"artists":[{"name":"$artist"}],
+            "duration":240,"isrc":"X$id","link":"https://www.deezer.com/track/$id"}"""
+        fun check(credit: String, byAll: String, byLead: String?, searches: Int?, expected: (String) -> ExactMatcher.Match) {
+            for ((service, page) in listOf(MusicService.DEEZER to "https://www.deezer.com/track", MusicService.TIDAL to "https://tidal.com/browse/track")) {
+                val asked = mutableListOf<String>()
+                fake.handler = { request ->
+                    val query = request.url.queryParameter("q")
+                    query?.let(asked::add)
+                    FakeSpotify.html(request, when {
+                        request.url.host == "api.tidal.com" -> """{"items":[${if (request.url.queryParameter("isrc") == "X1") song(1, byAll) else song(2, byLead.orEmpty())}]}"""
+                        query != "Song Ann" || credit == "Ann" -> """{"data":[${song(1, byAll)}]}"""
+                        byLead == null -> """{"error":{"code":700}}"""
+                        else -> """{"data":[${song(2, byLead)}]}"""
+                    })
+                }
+                val found = runBlocking { ExactMatcher(fake.client(), "US").lookFor(service, MusicMetadata("Song", credit, lengthMs = 240_000)) }
+                assertEquals("$service $credit $byAll $byLead", expected(page), found)
+                searches?.let { assertEquals("$service $credit $byAll $byLead", it, asked.size) }
+            }
+        }
+        check("Ann, Bea", "Karaoke Hits", "Ann", searches = 2) { ExactMatcher.Match.Found("$it/2") }
+        // Found at once, by one artist, or not even by the first, there's no more to ask, or to open.
+        check("Ann, Bea", "Bea", "Ann", searches = 1) { ExactMatcher.Match.Found("$it/1") }
+        check("Ann", "Karaoke Hits", "Ann", searches = 1) { ExactMatcher.Match.Missing }
+        check("Ann, Bea", "Karaoke Hits", "Dan", searches = 2) { ExactMatcher.Match.Missing }
+        // Deezer failing isn't its having nothing.
+        check("Ann, Bea", "Karaoke Hits", null, searches = null) { ExactMatcher.Match.Failed }
+    }
+
+    /** Deezer writes a remaster after an album's name with nothing between them. */
+    @Test
+    fun anAlbumRemasteredIsTheAlbum() {
+        for ((title, name, isIt) in listOf(
+            Triple("Hits", "Hits Remastered", true), Triple("Hits Remasterizado 2007", "Hits", true),
+            Triple("Hits Remastered", "Hits Remastered", true), Triple("Hits Remastered", "Hits (2007 Remaster)", true),
+            Triple("Hits (Live)", "Hits Remastered", false), Triple("Hits", "Hits Remixed", false), Triple("÷ Remastered", "+", false),
+        )) {
+            val page = "https://music.apple.com/us/album/1"
+            respond("""{"results":[{"collectionName":"$name","artistName":"Band","collectionViewUrl":"$page"}]}""")
+            assertEquals("$title $name", page.takeIf { isIt }, find(MusicService.APPLE_MUSIC, MusicMetadata(title, "Band", type = ItemType.ALBUM)))
+        }
+        respond("""{"results":[{"trackName":"Hits Remastered","artistName":"Band","trackViewUrl":"https://music.apple.com/us/song/1"}]}""")
+        assertNull(find(MusicService.APPLE_MUSIC, MusicMetadata("Hits", "Band")))
+    }
+
+    @Test
     fun aSongByEitherOfTwoArtistsIsTakenOnAppleDeezerSpotifyAndTidalWhereNoneIsByBoth() {
         // Issue #1474: "川村ミナ/青空バンド" credits two artists, and no song by all of it says otherwise.
         val two = MusicMetadata("Song", "川村ミナ/青空バンド")

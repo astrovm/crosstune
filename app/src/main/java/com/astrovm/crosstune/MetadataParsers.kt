@@ -149,8 +149,9 @@ internal object MetadataParsers {
         val kept = artist.map { if (it.isWhitespace()) ' ' else it }.toCharArray()
         for (tag in bracketTags(artist, TAG_OPENS, TAG_CLOSES)) if (hasHangul(artist.substring(tag))) kept.fill(' ', tag.first, tag.last + 1)
         val words = String(kept).split(' ').filter { it.isNotEmpty() }
+        val times = words.groupingBy { it }.eachCount()
         // A number after a word in Hangul is said again in that name.
-        fun isItsNumber(at: Int) = words.getOrNull(at - 1).orEmpty().let(::hasHangul) && words[at].all(Char::isDigit) && words.count { it == words[at] } > 1
+        fun isItsNumber(at: Int) = words.getOrNull(at - 1).orEmpty().let(::hasHangul) && words[at].all(Char::isDigit) && times.getValue(words[at]) > 1
         val name = words.filterIndexed { at, word -> !hasHangul(word) && !isItsNumber(at) }.joinToString(" ")
         val inATag = bracketTags(name, TAG_OPENS, TAG_CLOSES).firstOrNull() == name.indices
         return (if (inATag) name.substring(1, name.lastIndex) else name).takeIf(::hasLatin) ?: artist

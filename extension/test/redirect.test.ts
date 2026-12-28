@@ -227,8 +227,8 @@ test("a link goes where the settings say, once, and never against whoever browse
   answer(Response.json({ ...track, id: 2 }));
   await goes(...Array<string>(13).fill(FOUND));
   assert.deepEqual([12, 15, 16, 22, 23, 24, 33, 34, 35, 37, 40, 41, 50].map((tab) => tabs[tab]), Array(13).fill(FOUND));
-  // Only a tab that was sent away counts as such.
-  assert.deepEqual(kept["sent:8"], [SONG]);
+  // Only a tab that was sent away counts as such, and only music pages are kept.
+  assert.deepEqual([kept["sent:8"], kept["sent:12"]], [[SONG], []]);
   // Going Back from there lands on the page a short link came to: Chrome names the address that wrote itself last, Firefox its first.
   const LAST = `${ITS}?utm_source=x`;
   assert.deepEqual(kept["sent:34"], [ITS, LAST]);

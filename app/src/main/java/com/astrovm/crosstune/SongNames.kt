@@ -217,6 +217,31 @@ internal object SongNames {
 
     private val guestCredit = phoneRegex("""[$tagOpenClass]\s*(?:feat|ft|featuring)\b\.?\s*([^$tagBracketClass]*)[$tagCloseClass]""", RegexOption.IGNORE_CASE)
 
+    /** Guests a title names by "with", as Spotify does: "STAY (with Justin Bieber)". */
+    private val byWith = phoneRegex("""[$tagOpenClass]\s*with\s+([^\s$tagBracketClass][^$tagBracketClass]*)[$tagCloseClass]""", RegexOption.IGNORE_CASE)
+
+    /** Who a song is recorded anew with: "Burning Love (with The Royal Philharmonic Orchestra)" is another than "Burning Love". */
+    private val players = phoneRegex(
+        """\b(?:orchest|orquest|orkest|philharmon|filarm|symphon|sinf[oó]n|choir|chorus|quartet|strings)""", RegexOption.IGNORE_CASE
+    )
+
+    /** [title] with the guests it names by "with" said by "feat.", as other services do, when they're [credited] with it. */
+    fun sayingGuests(title: String, credited: (String) -> Boolean): String {
+        val tag = byWith.find(title) ?: return title
+        val guests = tag.groupValues[1]
+        return if (players.containsMatchIn(guests) || !credited(guests)) title else title.replaceRange(tag.range, "(feat. $guests)")
+    }
+
+    /** A remaster said by words alone after an album's name. */
+    private val remasteredLast = phoneRegex("""(?<=\S)\s++remaster(?:ed|iz(?:ed|ado|ada))?(?:\s++\d{4})?$""", RegexOption.IGNORE_CASE)
+
+    /** An [album]'s name with its remaster in brackets, as other services write it: Deezer has "Canción Animal Remastered". */
+    fun albumWithItsEdition(album: String): String {
+        val name = album.trim()
+        val last = remasteredLast.find(name)?.takeIf { withoutEditionTag(name) == name } ?: return album
+        return "${name.take(last.range.first)} (${last.value.trim()})"
+    }
+
     /**
      * A trailing tag that names no other recording: "Remastered 2012" and "Mono" anywhere in
      * it, a whole "Album Version" or "Original", or what film or show it's the song of,
@@ -989,11 +1014,10 @@ internal object SongNames {
     /**
      * Whether an [album]'s name says it's of instrumentals, "Album (Instrumentals)", "Album (Off Vocal Ver.)", "专辑 (伴奏版)",
      * "Album (Karaoke Version)", "Album (Backing Tracks)": its recordings are named as the sung ones. "Inst." and "MR", short
-     * for other words too, say so only as a whole tag, "Album (Inst.)", "Album (MR)". One that adds them to its songs,
-     * "Song (Main + Instrumental)", is of the sung ones.
+     * for other words too, say so only as a whole tag, "Album (Inst.)", "Album (MR)".
      */
     fun albumOfInstrumentals(album: String): Boolean {
-        val name = narrow(Takes.withoutAddedSongs(album)).replace(instrumentals, "")
+        val name = narrow(album).replace(instrumentals, "")
         return instrumentalWord.matchesIn(name).any { !shortForm.matches(it.value) } || accompaniment.containsMatchIn(name) ||
             (bracketTag.matchesIn(name) + dashTag.matchesIn(name)).any { onlyInstrumental(it.groupValues[1]) }
     }

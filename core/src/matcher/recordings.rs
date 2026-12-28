@@ -3,7 +3,7 @@
 use super::rows::{Row, part_on_album};
 use super::same::{
     SAME_RECORDING_MS, SHOWN_MS, album_key, disco_album_key, is_as_long, is_by_the_artist, is_same_album, is_same_recording_length,
-    is_titled, link_length, outside_brackets, within,
+    is_titled, link_length, outside_brackets, with_guests_said, within,
 };
 use super::videos::is_tag;
 use crate::Song;
@@ -521,7 +521,8 @@ pub(super) fn takes_by_its_album(song: &Song) -> BTreeSet<Take> {
 
 /// The same, by one of its artists.
 pub(super) fn matches_on(song: &Song, name: &str, album: &str, artist: &str, length: Option<u64>) -> bool {
-    is_titled_on(song, name, album, artist) && is_by_the_artist(song, artist, length)
+    let (song, name) = with_guests_said(song, name, artist, length);
+    is_titled_on(&song, &name, album, artist) && is_by_the_artist(&song, artist, length)
 }
 
 /// The album a store says its song is on, blank when it says none.

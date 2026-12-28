@@ -8,7 +8,7 @@ export * from "../core/pkg/core.js";
 
 initSync({ module: readFileSync(new URL("../core/pkg/core_bg.wasm", import.meta.url)) });
 
-/** Longer than the extension waits, so that a slow service isn't taken for one without the song. */
+/** Longer than the extension gives a whole link. Each service still has only as long as the core waits for it. */
 const PATIENCE_MS = 30_000;
 
 /** `change` is what stands in for the browser's own. */

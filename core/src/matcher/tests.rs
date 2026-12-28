@@ -1,6 +1,7 @@
 //! What the recorded scenes can't show: what's asked again, what's remembered, and what a slow or failed service comes to.
 
 use super::memory::key;
+use super::same::matches;
 use super::*;
 use crate::kept::{DAY_MS, tests::Paper};
 use crate::replay::{Replay, answer};
@@ -778,6 +779,111 @@ fn an_artist_named_in_signs_is_told_by_them() {
     ] {
         assert_eq!(opened(artist, credit), is_it, "{artist} {credit}");
     }
+    // Deezer names the recording, and TIDAL's copies of it are held to all of the credit.
+    let named = |id: u64, artist: &str| {
+        let mut row = listed(id, "Song", "Hits", 240);
+        (row["artist"]["name"], row["artists"][0]["name"]) = (json!(artist), json!(artist));
+        row
+    };
+    for (artist, credit, is_it) in [("!!!", "！！！", true), ("!!!", "???", false), ("!!!", "Band", false), ("Band", "!!!", false)] {
+        let link = Song { artist: artist.to_string(), length_ms: Some(240_000), isrc: Some("X2".to_string()), ..song("Song") };
+        let opens = is_it.then(|| "2".to_string());
+        assert_eq!(on_deezer_and_tidal(&link, &[named(2, artist)], &[named(2, credit)])[1], opens, "{artist} {credit}");
+        // A link that says no recording's code finds it by its name.
+        let unnamed = Song { isrc: None, ..link };
+        assert_eq!(on_deezer_and_tidal(&unnamed, &[named(2, artist)], &[named(2, credit)])[1], opens, "{artist} {credit}");
+    }
+}
+
+/// Spotify names a guest by "with", which others name by "feat.", or only credit.
+#[test]
+fn a_guest_said_by_with_is_one_the_credits_name() {
+    let both = "Ann, Bea & Cam";
+    for (title, artist, name, credit, seconds, is_it) in [
+        ("Song (with Bea)", both, "Song", "Ann", 243, true),
+        ("Song", "Ann", "Song (With Bea & Cam)", both, 243, true),
+        ("Song [with Bea] (Remix)", both, "Song (feat. Bea) [Remix]", both, 300, true),
+        ("Song (with Bea)", "Ann", "Song (with Bea)", both, 300, true),
+        // Sung anew with a guest, it's another recording, as "with" anyone no one credits, or with an orchestra.
+        ("Song (with Bea)", both, "Song", "Ann", 244, false),
+        ("Song (with Dan)", both, "Song", both, 240, false),
+        ("Song (with Strings)", "Ann, Strings", "Song", "Ann, Strings", 240, false),
+        ("Song (with The Royal Philharmonic Orchestra)", "Ann, Royal Philharmonic Orchestra", "Song", "Ann", 240, false),
+        ("Song (with !)", "Ann", "Song", "Ann", 240, false),
+        ("Song (with Bea)", both, "Song (Live)", both, 240, false),
+    ] {
+        let row = json!({"id": 2, "title": name, "artist": {"name": credit}, "artists": [{"name": credit}], "duration": 240, "isrc": "X2",
+            "link": "https://www.deezer.com/track/2"});
+        let link = Song { length_ms: Some(seconds * 1000), ..Song::new(title, artist) };
+        let on_youtube = opened_from(
+            Arc::new(NoOne),
+            &link,
+            youtube_list("song", &[(name, "")], &|_| format!("{credit} • Hits • 4:00")),
+            youtube_list("video", &[], &str::to_string),
+        );
+        let opens = is_it.then(|| "2".to_string());
+        let case = format!("{title}, {artist}, {seconds}: {name}, {credit}");
+        let row = std::slice::from_ref(&row);
+        assert_eq!(on_deezer_and_tidal(&link, row, row), [opens.clone(), opens], "{case}");
+        assert_eq!(on_youtube.is_some(), is_it, "{case}");
+    }
+}
+
+/// With all of a duet's artists, Deezer lists covers of it alone.
+#[test]
+fn a_duet_deezer_lists_only_covers_of_is_asked_for_by_its_first_artist() {
+    let row = |id: u64, artist: &str| {
+        json!({"id": id, "title": "Song", "artist": {"name": artist}, "artists": [{"name": artist}], "duration": 240, "isrc": format!("X{id}"),
+            "link": format!("https://www.deezer.com/track/{id}")})
+    };
+    let looked_up = |credit: &str, item: ItemType, by_all: &str, by_lead: Option<&str>| {
+        let (all, lead) = (row(1, by_all), by_lead.map(|artist| row(2, artist)));
+        let web = Replay::answering(0, move |request| {
+            if request.url.contains("tidal.com") {
+                let isrc = if request.url.contains("isrc=X1") { &all } else { lead.as_ref().unwrap_or(&all) };
+                return json(&json!({"items": [isrc]}));
+            }
+            if request.url.contains("q=Song+Ann&") || request.url.contains("q=Song%20Ann&") {
+                return lead.as_ref().map_or_else(|| json(&json!({"error": {"code": 700}})), |lead| json(&json!({"data": [lead]})));
+            }
+            json(&json!({"data": [all]}))
+        });
+        let link = Song { item, length_ms: Some(240_000), ..Song::new("Song", credit) };
+        let found = [Service::Deezer, Service::Tidal].map(|service| web.run(matcher(&web).lookup(service, &link, None, None)).found);
+        let searches = web.asked().iter().filter(|(_, request)| request.url.contains("api.deezer.com/search")).count();
+        let opened = found.map(|found| match found {
+            Match::Found { url, .. } => url.rsplit('/').next().unwrap_or_default().to_string(),
+            other => format!("{other:?}"),
+        });
+        (opened, searches)
+    };
+    let same = |answer: &str| [answer, answer].map(str::to_string);
+    let track = ItemType::Track;
+    assert_eq!(looked_up("Ann, Bea", track, "Karaoke Hits", Some("Ann")), (same("2"), 4));
+    // Found at once, by one artist, or not even by the first, there's no more to ask, or to open.
+    assert_eq!(looked_up("Ann, Bea", track, "Bea", Some("Ann")), (same("1"), 2));
+    assert_eq!(looked_up("Ann", track, "Karaoke Hits", Some("Ann")).1, 2);
+    assert_eq!(looked_up("Ann, Bea", track, "Karaoke Hits", Some("Dan")), (same("Missing"), 4));
+    // Deezer failing isn't its having nothing.
+    assert_eq!(looked_up("Ann, Bea", track, "Karaoke Hits", None).0, same("Failed"));
+}
+
+/// Deezer writes a remaster after an album's name with nothing between them.
+#[test]
+fn an_album_remastered_is_the_album() {
+    for (title, name, is_it) in [
+        ("Hits", "Hits Remastered", true),
+        ("Hits Remasterizado 2007", "Hits", true),
+        ("Hits Remastered", "Hits Remastered", true),
+        ("Hits Remastered", "Hits (2007 Remaster)", true),
+        ("Hits (Live)", "Hits Remastered", false),
+        ("Hits", "Hits Remixed", false),
+        ("÷ Remastered", "+", false),
+    ] {
+        let album = Song::of(ItemType::Album, title, "Band");
+        assert_eq!(matches(&album, name, "Band", None), is_it, "{title}: {name}");
+        assert!(!matches(&Song::new("Hits", "Band"), "Hits Remastered", "Band", None));
+    }
 }
 
 /// A song has as many lengths as concerts, and only its title says which one a video is of.
@@ -867,6 +973,22 @@ fn on_deezer_and_tidal(link: &Song, on_deezer: &[Value], on_tidal: &[Value]) -> 
         Match::Found { url, .. } => url.rsplit('/').next().map(str::to_string),
         _ => None,
     })
+}
+
+/// Deezer can list a band's song under one part of its name: its code leads to the band's on TIDAL, which says whose it is.
+#[test]
+fn a_band_listed_under_a_part_of_its_name_is_found_on_tidal() {
+    let row = |id: u64, artist: &str| {
+        let mut row = listed(id, "Song", "Hits", 240);
+        row["artist"] = json!({"name": artist});
+        row["artists"] = json!([{"name": artist}]);
+        row
+    };
+    let link = |artist: &str| Song { length_ms: Some(240_000), ..Song::new("Song", artist) };
+    let opened = |credit: &str, listed: &str| on_deezer_and_tidal(&link(credit), &[row(1, listed)], &[row(1, credit)]);
+    assert_eq!(opened("AC/DC", "DC"), [None, Some("1".to_string())]);
+    assert_eq!(opened("AC/DC", "Nobody"), [None, None]);
+    assert_eq!(opened("Ann", "DC"), [None, None]);
 }
 
 /// One service writes the concert after each song's name, in the language it was sung in or by its place, and another only on the album.

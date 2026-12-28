@@ -45,7 +45,7 @@ impl Timeline {
 
 /// The speed a player [said] it plays at, of which some say none, and some one that no song has.
 pub fn speed(said: Option<f64>) -> Option<f64> {
-    said.filter(|rate| *rate > 0.0)
+    said.filter(|rate| rate.is_finite() && *rate > 0.0)
 }
 
 /// [position_ms] into a song whose timeline starts at [start], in ticks.
@@ -352,8 +352,16 @@ mod tests {
 
     #[test]
     fn only_a_speed_a_song_can_have_is_one() {
-        assert_eq!(speed(Some(1.25)), Some(1.25));
-        for said in [None, Some(0.0), Some(-1.0), Some(f64::NAN)] {
+        for said in [0.75, 1.25] {
+            assert_eq!(speed(Some(said)), Some(said));
+        }
+        for said in [
+            None,
+            Some(0.0),
+            Some(-1.0),
+            Some(f64::NAN),
+            Some(f64::INFINITY),
+        ] {
             assert_eq!(speed(said), None, "{said:?}");
         }
     }
