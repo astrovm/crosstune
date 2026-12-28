@@ -158,8 +158,12 @@ impl Translator {
         let rows = self.google_rows(batch, AUTO, target).await?;
         let mut found: Vec<String> = rows.iter().map(|row| row.text.clone()).collect();
         for (asked, from) in misread_as_english(batch, &rows, target) {
-            let again = self.google_again(batch, &asked, &from, target).await?;
-            asked.into_iter().zip(again).for_each(|(at, row)| found[at] = row.text);
+            match self.google_again(batch, &asked, &from, target).await {
+                Ok(again) => asked.into_iter().zip(again).for_each(|(at, row)| found[at] = row.text),
+                Err(trouble) if asked.iter().any(|&at| !is_empty(&found[at])) => return Err(trouble),
+                // They came back blank, so the rest lose nothing without them.
+                Err(_) => {}
+            }
         }
         // Google at times answers a line with nothing, and asked again, translates it. Still nothing, it's left for the next
         // time it's asked.

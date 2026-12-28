@@ -61,9 +61,7 @@ pub fn outcome(id: &str, done: bool) -> Result<(), Error> {
     if done {
         return Ok(());
     }
-    // Its app's name alone, as an id can be the path to it, in someone's own folder.
-    let app = name_in(id);
-    Err(Error::Failed(format!("{app} didn't do it")))
+    Err(Error::Failed(format!("{} didn't do it", name_of(id))))
 }
 
 /// [asked] of what's [kept], which is got again after one that fails, as its service restarted.
@@ -158,6 +156,16 @@ impl<P: Clone + PartialEq> Ids<P> {
     }
 }
 
+/// The name of the app that a session's [id] is of, without its number, and without its path, which can be in someone's own folder.
+pub fn name_of(id: &str) -> &str {
+    name_in(id.rsplit_once('#').map_or(id, |(app, _)| app))
+}
+
+/// The app [id] without the folders it's in, which can have any name.
+pub fn without_folders(id: &str) -> &str {
+    id.rsplit('\\').next().unwrap_or(id)
+}
+
 /// A name for the app [id] when Windows has none for it: "Spotify" for "Spotify.exe" or "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify".
 pub fn name_in(id: &str) -> &str {
     let name = id.rsplit(['!', '\\']).next().unwrap_or(id);
@@ -182,9 +190,25 @@ mod tests {
 
     #[test]
     fn a_button_that_did_nothing_says_whose_without_where_it_is() {
-        assert_eq!(outcome("Spotify.exe", true), Ok(()));
-        let refused = Error::Failed("Player didn't do it".to_string());
-        assert_eq!(outcome(r"C:\Users\Someone\Player.exe", false), Err(refused));
+        assert_eq!(outcome("Spotify.exe#1", true), Ok(()));
+        for (id, name) in [
+            (r"C:\Users\Someone\Player.exe#1", "Player"),
+            ("MSEdge#12", "MSEdge"),
+            ("Player#2.exe#1", "Player#2"),
+            ("Player", "Player"),
+        ] {
+            let refused = Error::Failed(format!("{name} didn't do it"));
+            assert_eq!(outcome(id, false), Err(refused));
+        }
+    }
+
+    #[test]
+    fn a_folder_says_nothing_of_the_app_in_it() {
+        assert_eq!(without_folders(r"C:\Zen\Music\player.exe"), "player.exe");
+        assert_eq!(
+            without_folders("Microsoft.MicrosoftEdge_8wekyb3d8bbwe!App"),
+            "Microsoft.MicrosoftEdge_8wekyb3d8bbwe!App"
+        );
     }
 
     #[test]

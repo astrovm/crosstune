@@ -151,8 +151,8 @@ fn first_in(text: &str) -> Option<(&str, Input)> {
 fn first_in_line(line: &str) -> Option<(&str, Input)> {
     let urls = URL.all_in(line);
     if urls.is_empty() {
-        // With a blank in it, it's no address alone: what's written beside one is no part of it.
-        let alone = Some(trim(line)).filter(|line| !line.contains(is_blank));
+        // With a blank in it, it's no address alone: what's written beside one is no part of it. Nor is it in quotes or brackets.
+        let alone = Some(trim(line)).filter(|line| !line.contains(is_blank) && !line.starts_with(is_put_before));
         return alone.and_then(|line| link_at(line.trim_end_matches(URL_END))).or_else(|| first_in_words(line));
     }
     let mut from = 0;
@@ -165,9 +165,14 @@ fn first_in_line(line: &str) -> Option<(&str, Input)> {
     first_in_words(&line[from..])
 }
 
+/// Whether a sentence puts `letter` before a link, and it's no part of it.
+fn is_put_before(letter: char) -> bool {
+    QUOTES.contains(&letter) || matches!(letter, '(' | '[' | '{' | '\'' | '‘' | '’')
+}
+
 /// The first of some words that's a link, without what a sentence puts around it.
 fn first_in_words(words: &str) -> Option<(&str, Input)> {
-    let around = |letter: char| URL_END.contains(&letter) || matches!(letter, '(' | '[' | '{' | '\'' | '‘' | '’');
+    let around = |letter: char| URL_END.contains(&letter) || is_put_before(letter);
     words.split(|letter| is_blank(letter) || QUOTES.contains(&letter)).find_map(|word| link_at(word.trim_matches(around)))
 }
 

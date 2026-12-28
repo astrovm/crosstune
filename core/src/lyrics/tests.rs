@@ -606,6 +606,12 @@ fn offline_a_recording_as_long_lends_its_words_first() {
     }
     let look = web.run(finder.first_look(&Song { length_ms: None, ..song() }));
     assert_eq!((words(&look.lyrics), look.is_fallback), (Some("Unknown"), false));
+    // Nearer, words that don't say when they're sung still can't be followed.
+    let read = Found { words: "Read".to_string(), ..Found::from(LRCLIB) };
+    finder.keep(&Song { length_ms: Some(300_500), ..song() }, &Lyrics::Found(read.clone()));
+    assert_eq!(shown(Some(300_600)).as_deref(), Some("Live"));
+    let look = web.run(finder.first_look(&Song { length_ms: Some(303_200), ..song() }));
+    assert_eq!(words(&look.lyrics), Some("Read"));
 }
 
 /// Their letters alone, they'd all be one song with no name, by one band with none.

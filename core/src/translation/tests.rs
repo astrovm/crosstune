@@ -89,6 +89,25 @@ fn a_song_no_one_translates_is_a_failure_and_not_words_without_translation() {
     assert!(web.asked().is_empty());
 }
 
+/// One of two languages is asked for again from the song's own, and one Google had nothing for has nothing to lose by it.
+#[test]
+fn a_blank_line_that_cannot_be_asked_again_takes_nothing_from_the_rest() {
+    let song = ["밤하늘", "별빛", "Good 밤", "Good 별"];
+    let told = |third: &'static str, fourth: &'static str| {
+        let web = Replay::answering(0, move |request| {
+            let rows = json!([["Cielo", "ko"], ["Estrellas", "ko"], [third, "en"], [fourth, "en"]]);
+            let is_first = asked(request).len() == song.len() && request.url.starts_with(GOOGLE_URL);
+            if is_first { answer(200, &rows.to_string(), &[]) } else { answer(429, "<html>Sorry...</html>", &[]) }
+        });
+        translated(&web, &song, "es-AR", &[], &Device::default())
+    };
+    let some = |line: &str| Some(line.to_string());
+    assert_eq!(told("", " "), Translation::Lines(vec![some("Cielo"), some("Estrellas"), None, None]));
+    // Those that came back as they were may be translated by the other service, which has no answer here either.
+    assert_eq!(told("", "Good 별"), Translation::Failed);
+    assert_eq!(told("Good 밤", "Good 별"), Translation::Failed);
+}
+
 #[test]
 fn words_my_memory_says_are_in_the_language_already_are_no_failure() {
     let says = |status: u16, details: &'static str| {

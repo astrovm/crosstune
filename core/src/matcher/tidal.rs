@@ -3,7 +3,9 @@
 //! Not on Deezer, or under another code, it may still be on TIDAL, so none found is searched for there.
 
 use super::apple::{deezer_artist, deezer_length};
-use super::recordings::{ELSEWHERE, album_of, by_its_other_live_name, far_from_its_album, is_named, is_titled_on, matches_on};
+use super::recordings::{
+    ELSEWHERE, album_of, far_from_its_album, is_named, is_titled_on, matches_acoustic, matches_on, nearest_concert_first,
+};
 use super::same::{as_long_first, is_as_long, matches, of_whole_credit, opening_first, whole_credit};
 use super::search::{Search, distinct, is_deezer_busy, or_gone};
 use super::songs::only;
@@ -279,7 +281,9 @@ impl Search {
         // Another concert's copy can be more played: the code of the one on the link's album tells them apart.
         let far = far_from_its_album(song, |found| read_on_deezer(found).album);
         let on_deezer: Vec<(String, usize)> = deezer.named.iter().filter_map(|found| Some((code(found, "isrc")?, far(found)))).collect();
-        let mut copies = most_played(copies);
+        // The code says which take it is, so any album has it.
+        let read = |copy: &Value| Song { album: None, ..tidal_track(copy).unwrap_or_default() };
+        let mut copies = nearest_concert_first(&deezer.song, most_played(copies), read);
         copies.sort_by_cached_key(|copy| {
             let isrc = code(copy, "isrc").unwrap_or_default();
             let its = on_deezer.iter().filter(|(code, _)| code.eq_ignore_ascii_case(&isrc));
@@ -319,15 +323,16 @@ impl Search {
     /// TIDAL's copies of a recording that are the song by its name and artist. The code says which take it is, so any album has it.
     async fn copies_on_tidal(&self, song: &Song, isrc: String) -> Result<Vec<Value>, Trouble> {
         let mut copies = self.apis.tidal_tracks_by_isrc(&isrc).await?;
-        let names: Vec<Song> = [Some(song.clone()), by_its_other_live_name(song)].into_iter().flatten().collect();
         // Only the requested recording can inherit the edition Deezer gave for that code.
         let checks_code = song.isrc.is_some() || song.explicit.is_some();
         copies.retain(|copy| {
             has_an_id(copy)
                 && (!checks_code || code(copy, "isrc").is_none_or(|code| code.to_lowercase() == isrc.to_lowercase()))
                 && edition_rank(song, copy) < IF_NONE_FAILED
-                && tidal_track(copy)
-                    .is_some_and(|found| names.iter().any(|song| matches_on(song, &found.title, "", &found.artist, deezer_length(copy))))
+                && tidal_track(copy).is_some_and(|found| {
+                    let (name, artist, length) = (&found.title, &found.artist, deezer_length(copy));
+                    matches_on(song, name, "", artist, length) || matches_acoustic(song, name, "", artist, length)
+                })
         });
         Ok(copies)
     }

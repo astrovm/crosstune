@@ -331,6 +331,12 @@ class MusicLinksTest {
                 assertEquals(it, spotify, link("$it https://www.deezer.com/track/3135556")?.url)
                 assertEquals(it, spotify, link(it.replace("https://", ""))?.url)
             }
+        // An artist's own address could start with anything.
+        val album = "https://artist.bandcamp.com/album/record"
+        for (text in listOf("“%s”", "‘%s’", "„%s“", "«%s»", "\"%s\"", "'%s'", "<%s>", "「%s」", "(%s)", "[%s]", "{%s}", "(“%s”)", " “%s”. ")) {
+            assertEquals(text, album, link(text.format("artist.bandcamp.com/album/record"))?.url)
+            assertEquals(text, album, link(text.format(album))?.url)
+        }
         // What closes one address opens the next one's words.
         assertEquals(spotify, link("https://example.com/a'(spotify:track:11dFghVXANMlKmJXsNCbNl)")?.url)
     }

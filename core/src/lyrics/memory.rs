@@ -199,7 +199,8 @@ fn saved(song: &Song, mut kept: impl FnMut(u32) -> Option<String>) -> Saved {
 }
 
 /// The words of the newest of `entries`, the longest unused first, kept for the song: the very recording's own come first, kept under
-/// an older version or not, and then those of the nearest to its length of any as long, which another app may name otherwise.
+/// an older version or not, and then those of any as long, which another app may name otherwise: the ones that say when they're sung
+/// first, and of them the nearest to its length.
 fn under_name(song: &Song, entries: &[(&str, &str)]) -> Option<Found> {
     let (name, recording) = (name_key(song), recording_key(song));
     let is_named = |of: &str| of.strip_prefix(name.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('\0'));
@@ -215,7 +216,8 @@ fn under_name(song: &Song, entries: &[(&str, &str)]) -> Option<Found> {
         length.zip(song.length_ms).map(|(one, other)| one.abs_diff(other)).filter(|gap| *gap <= SAME_LENGTH_MS)
     };
     // The newest of those as near.
-    let nearest = || kept.iter().rev().filter_map(|entry| Some((gap(entry)?, entry))).min_by_key(|(gap, _)| *gap).map(|(_, entry)| entry);
+    let as_long = || kept.iter().rev().filter_map(|entry| Some(((entry.1.lines.is_empty(), gap(entry)?), entry)));
+    let nearest = || as_long().min_by_key(|(order, _)| *order).map(|(_, entry)| entry);
     let its_own = kept.iter().rfind(|(of, _)| *of == recording);
     let (of, words) = its_own.or_else(nearest).or(kept.last())?.clone();
     // A different recording can lend its words. Its instrumental votes apply to that recording, unless both are on the one

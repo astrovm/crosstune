@@ -82,7 +82,7 @@ impl Players {
         let id = session.id.as_str();
         let player = lock(&self.read).player(id);
         let Some(player) = player else {
-            let app = smtc::name_in(id);
+            let app = smtc::name_of(id);
             return Err(Error::Failed(format!("{app} isn't a player")));
         };
         let pressed = match action {
@@ -172,7 +172,7 @@ impl Players {
             let name = self.name(app);
             Ok(Session {
                 id: id.into(),
-                browser: is_browser(&[app, &name]),
+                browser: is_browser(&[smtc::without_folders(app), &name]),
                 app: name,
                 title: properties.Title()?.to_string(),
                 artist: properties.Artist()?.to_string(),

@@ -284,6 +284,55 @@ fn a_song_can_be_opened_before_its_known_where(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url().as_deref(), Some(LINK));
 }
 
+/// The look there is goes on, rather than starting over.
+#[gpui_kit::test]
+fn open_pressed_while_its_looked_for_waits_for_that_look(cx: &mut TestAppContext) {
+    // Nobody can say, so each look asks for it anew.
+    let app = App::open("once", r#"{"service":"APPLE_MUSIC"}"#, cx);
+    app.type_in(LINK, cx);
+    app.web.slow_down(1_000);
+    // How often the web is asked until it opens, and how long that takes, pressed this long after the look starts.
+    let mut opened_after = |pressed_ms: Option<u64>| {
+        cx.update(|cx| cx.open_url("about:blank"));
+        let before = app.web.asked_for("://");
+        app.app.update(cx, |this, cx| {
+            if let Some(card) = this.card() {
+                (card.opening, card.opens) = (None, pressed_ms.is_none());
+            }
+            this.look_for_opening(cx);
+        });
+        let mut ms = 0;
+        while cx.opened_url().as_deref() == Some("about:blank") {
+            if pressed_ms == Some(ms) {
+                app.app.update(cx, |this, cx| this.open_in(Service::AppleMusic, cx));
+            }
+            assert!(ms < 60_000, "never opened");
+            cx.executor().advance_clock(Duration::from_millis(100));
+            cx.run_until_parked();
+            ms += 100;
+        }
+        (app.web.asked_for("://") - before, ms)
+    };
+    let unpressed = opened_after(None);
+    assert!(unpressed.0 > 0 && unpressed.1 >= 1_000, "{unpressed:?}");
+    for ms in [100, 900] {
+        assert_eq!(opened_after(Some(ms)), unpressed, "{ms}");
+    }
+    // Another service has nothing to wait for, so it's looked in at once.
+    cx.update(|cx| cx.open_url("about:blank"));
+    app.app.update(cx, |this, cx| {
+        if let Some(card) = this.card() {
+            (card.opening, card.opens) = (None, false);
+        }
+        this.look_for_opening(cx);
+    });
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+    app.app.update(cx, |this, cx| this.open_in(Service::Deezer, cx));
+    app.settle(cx);
+    assert_eq!(cx.opened_url().as_deref(), Some(LINK));
+}
+
 #[gpui_kit::test]
 fn one_asked_to_open_does_so_when_its_found_and_no_later(cx: &mut TestAppContext) {
     let app = App::open("soon", r#"{"service":"DEEZER"}"#, cx);

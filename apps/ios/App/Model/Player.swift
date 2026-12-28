@@ -92,3 +92,26 @@ final class Player: ObservableObject {
   /// Where in the song it is now.
   var positionMs: Int64? { playing?.positionMs(nowMs: tools.clock.nowMs) }
 }
+
+/// Where the slider of a player is held, as part of the song it's held in. SwiftUI may tell of it in the middle of an update,
+/// where its own state can't change.
+@MainActor
+final class HeldPlace {
+  private var place: (song: Song, at: Double)?
+
+  /// Where it's held in a song that plays, which another one's place says nothing of.
+  func at(in song: Song) -> Double? {
+    place.flatMap { isSameRecording(one: $0.song, other: song) ? $0.at : nil }
+  }
+
+  /// Moved in a song, it's still of the one it was held in first, whichever plays by now.
+  func move(to at: Double, in song: Song) {
+    place = (place?.song ?? song, at)
+  }
+
+  /// Where it was held, when it was.
+  func letGo() -> (song: Song, at: Double)? {
+    defer { place = nil }
+    return place
+  }
+}

@@ -74,6 +74,12 @@ struct MainButton: ButtonStyle {
   }
 }
 
+extension Label where Title == Text, Icon == Image {
+  /// What more than one screen's main button says.
+  static var retry: Self { Self(Phrase.retryButton.text, systemImage: "arrow.clockwise") }
+  static var openSettings: Self { Self(Phrase.openSettingsButton.text, systemImage: "gearshape") }
+}
+
 /// A button for something else there is to do.
 struct OtherButton: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {

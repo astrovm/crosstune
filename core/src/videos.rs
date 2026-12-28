@@ -6,6 +6,7 @@ use crate::names;
 use crate::notes::written_words;
 use crate::pattern::{Pattern, SPACES_START, caseless, pattern};
 use crate::players;
+use crate::takes::in_tags;
 use crate::text::delimiters::{DASHES, Pairs, SPACED_DASHES, TAG, TAG_DASHES, VERSION};
 use crate::text::{
     bracket_tags, digit_value, is_blank, is_digit, is_japanese, is_letter, is_line_break, is_space, last_line_start, letter_at,
@@ -260,9 +261,10 @@ fn song_read_whole(text: &str) -> Option<(&str, &str)> {
 
 /// The artist and the song of a title as Korean labels write a video's: "BTS (방탄소년단) 'Dynamite' Official MV", "BLACKPINK - 'How You
 /// Like That' M/V". Only the word for its video right after them tells that the quotes hold the whole song.
-fn quoted_song(title: &str) -> Option<(String, &str)> {
+fn quoted_song(title: &str) -> Option<(String, String)> {
     const QUOTES: [(char, char); 4] = [('\'', '\''), ('"', '"'), ('‘', '’'), ('“', '”')];
-    let mut said = title.trim_end_matches(is_blank);
+    let title = without_handle(title.trim_end_matches(is_blank));
+    let mut said = title;
     // Past what says which of its videos it is, "Official MV (side A)".
     for tag in bracket_tags(title, &TAG).into_iter().rev() {
         if tag.end != said.len() {
@@ -270,6 +272,7 @@ fn quoted_song(title: &str) -> Option<(String, &str)> {
         }
         said = title[..tag.start].trim_end_matches(is_blank);
     }
+    let notes = trim(&title[said.len()..]);
     let said = without_last_word(said, &["mv", "m/v"])?;
     let said = without_last_word(said, &["official"]).unwrap_or(said);
     let (open, close) = QUOTES.into_iter().find(|&(_, close)| said.ends_with(close))?;
@@ -277,7 +280,9 @@ fn quoted_song(title: &str) -> Option<(String, &str)> {
     let starts_a_word = |at: usize| letter_before(said, at).is_none_or(|before| is_blank(before) || TAG.closes.contains(&before));
     let (at, _) = said.match_indices(open).find(|&(at, _)| starts_a_word(at))?;
     let (artist, song) = (&said[..at], trim(&said[at + open.len_utf8()..]));
-    names_one(song)
+    // One that says which recording it's of is the song's: "MV (Live)".
+    let song = if in_tags(notes, true).is_empty() || !names_one(song) { song.to_string() } else { format!("{song} {notes}") };
+    names_one(&song)
         .then(|| (without_hangul_name(trim(artist.trim_end_matches(|letter| is_blank(letter) || DASHES.contains(&letter)))), song))
 }
 
@@ -285,17 +290,24 @@ fn quoted_song(title: &str) -> Option<(String, &str)> {
 fn without_hangul_name(artist: &str) -> String {
     let has_hangul = |text: &str| text.contains(|letter| matches!(letter, '가'..='힣'));
     let is_latin = |text: &str| text.contains(|letter: char| letter.is_ascii_alphabetic());
-    let mut kept = artist.to_string();
-    for tag in bracket_tags(artist, &TAG).into_iter().rev() {
-        if has_hangul(&artist[tag.clone()]) {
-            kept.replace_range(tag, " ");
-        }
+    let (mut kept, mut from) = (String::new(), 0);
+    for tag in bracket_tags(artist, &TAG).into_iter().filter(|tag| has_hangul(&artist[tag.clone()])) {
+        kept.push_str(&artist[from..tag.start]);
+        kept.push(' ');
+        from = tag.end;
     }
+    kept.push_str(&artist[from..]);
     let words: Vec<&str> = kept.split(is_blank).filter(|word| !word.is_empty() && !has_hangul(word)).collect();
     let name = words.join(" ");
     let is_a_tag = bracket_tags(&name, &TAG).first().is_some_and(|tag| tag.len() == name.len());
     let name = if is_a_tag { &name[1..name.len() - 1] } else { &name };
     if is_latin(name) { name.to_string() } else { artist.to_string() }
+}
+
+/// A title without the channel's handle that some labels end it with: "ITZY "WANNABE" M/V @ITZY".
+fn without_handle(title: &str) -> &str {
+    let kept = title.trim_end_matches(|letter| !is_blank(letter));
+    if title[kept.len()..].starts_with('@') { kept.trim_end_matches(is_blank) } else { title }
 }
 
 /// A text without its last word and the spaces before it, when it's one of `words`.
@@ -333,7 +345,7 @@ fn named_with(title: &str, channel: &str, session_caption: bool) -> Song {
         return Song::new(trim(&song), if artist.is_empty() { author } else { artist });
     }
     if let Some((artist, song)) = quoted_song(title) {
-        return Song::new(song, if artist.is_empty() { author } else { &artist });
+        return Song::new(&song, if artist.is_empty() { author } else { &artist });
     }
     // Topic channels title songs by name alone, so a dash there is part of it, "Song - Remastered 2011"; anywhere, a dash
     // before only such a tag is. The tag is read past what a full-width bracket says of the video.
@@ -479,7 +491,18 @@ mod tests {
             ("Stray Kids \"神메뉴(God's Menu)\" M/V", "Label", "神메뉴(God's Menu)", "Stray Kids"),
             ("NewJeans (뉴진스)“Ditto” official mv (side A) [4K]", "Label", "Ditto", "NewJeans"),
             ("Guns N' Roses – 'Don't Cry'  MV ", "Label", "Don't Cry", "Guns N' Roses"),
+            // What says which recording it is stays the song's.
+            ("Band - 'Song' Official MV (Live)", "Label", "Song (Live)", "Band"),
+            ("Band - 'Song' M/V [4K] (Instrumental) ", "Label", "Song (Instrumental)", "Band"),
+            ("Band - 'Song' MV (Performance ver.)", "Label", "Song", "Band"),
+            ("Band - ' ' MV (Live)", "Label", "' ' MV (Live)", "Band"),
             ("'Song' MV", "Label", "Song", "Label"),
+            // Some end with their channel's handle.
+            ("ITZY “LOCO” M/V @ITZY", "Label", "LOCO", "ITZY"),
+            ("ITZY \"달라달라(DALLA DALLA)\" M/V (side A)  @ITZY ", "Label", "달라달라(DALLA DALLA)", "ITZY"),
+            ("Band 'Song' M/V Band", "Label", "Band 'Song' M/V Band", "Label"),
+            ("Band 'Song' M/V x@Band", "Label", "Band 'Song' M/V x@Band", "Label"),
+            ("@Band", "Label", "@Band", "Label"),
             // The artist goes by their name in Latin letters alone, when there is one.
             ("aespa 에스파 'Supernova' MV", "Label", "Supernova", "aespa"),
             ("지코 (ZICO) '아무노래' MV", "Label", "아무노래", "ZICO"),
@@ -499,6 +522,7 @@ mod tests {
             ("B1A4(비원에이포) 'Solo Day' M/V", "Label", "Solo Day", "B1A4"),
             ("이달의 소녀 [LOONA] 'Star' MV", "Label", "Star", "LOONA"),
             ("(A) x (B) 'Star' MV", "Label", "Star", "(A) x (B)"),
+            ("Band (밴드) and (그룹) Group 'Star' MV", "Label", "Star", "Band and Group"),
             ("Band 'Song' Official MV Teaser", "Label", "Band 'Song' Official MV Teaser", "Label"),
             ("Band 'Song' Dance Practice", "Label", "Band 'Song' Dance Practice", "Label"),
             ("Band 'Song'", "Label", "Band 'Song'", "Label"),

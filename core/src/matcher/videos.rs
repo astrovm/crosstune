@@ -243,6 +243,13 @@ impl Judge<'_> {
             && !self.names.titles.iter().any(|title| says_take(title))
     }
 
+    /// Whether a video is too short for a link to a concert's song: a song has as many lengths as concerts, and one of another
+    /// is titled alike. A longer one can hold the applause.
+    pub(super) fn is_of_a_shorter_concert(&self, row: &Row) -> bool {
+        self.link_says_live()
+            && self.asked.length.zip(row.length).is_some_and(|(wanted, length)| wanted.saturating_sub(length) > SAME_LENGTH_MS)
+    }
+
     pub(super) fn is_a_different_recording(&self, row: &Row) -> bool {
         self.is_another_edition_of_a_video(&row.name) || self.is_too_short(row)
     }

@@ -123,13 +123,18 @@ internal object MetadataParsers {
      * "BLACKPINK - 'How You Like That' M/V". Only the word for its video right after them tells that the quotes hold the
      * whole song.
      */
-    private fun quotedSong(title: String): Pair<String, String>? {
-        val named = withoutLastWord(title, wordsEnd(title), VIDEO_WORDS) ?: return null
+    private fun quotedSong(video: String): Pair<String, String>? {
+        val title = withoutHandle(video)
+        val end = wordsEnd(title)
+        val named = withoutLastWord(title, end, VIDEO_WORDS) ?: return null
         val said = withoutLastWord(named, named.length, OFFICIAL) ?: named
         val open = QUOTES[said.lastOrNull()]
         val at = (0 until said.lastIndex).firstOrNull { said[it] == open && (it == 0 || said[it - 1].isWhitespace() || said[it - 1] in TAG_CLOSES) }
         val song = at?.let { said.substring(it + 1, said.lastIndex).trim() }?.takeIf(::namesASong) ?: return null
-        return withoutHangulName(said.substring(0, at).trimEnd { it.isWhitespace() || it in TitleDelimiters.DASHES }.trimStart()) to song
+        // A note that says which recording it's of is the song's: "MV (Live)".
+        val notes = title.substring(end).trim().takeIf { Takes.takesInTags(it).isNotEmpty() }
+        val artist = said.substring(0, at).trimEnd { it.isWhitespace() || it in TitleDelimiters.DASHES }.trimStart()
+        return withoutHangulName(artist) to listOfNotNull(song, notes).joinToString(" ")
     }
 
     /**
@@ -137,9 +142,9 @@ internal object MetadataParsers {
      * "지코 (ZICO)".
      */
     private fun withoutHangulName(artist: String): String {
-        val tags = bracketTags(artist, TAG_OPENS, TAG_CLOSES).filter { hasHangul(artist.substring(it)) }
-        val kept = tags.foldRight(artist) { tag, name -> name.replaceRange(tag, " ") }
-        val name = kept.map { if (it.isWhitespace()) ' ' else it }.joinToString("").split(' ').filterNot { it.isEmpty() || hasHangul(it) }.joinToString(" ")
+        val kept = artist.map { if (it.isWhitespace()) ' ' else it }.toCharArray()
+        for (tag in bracketTags(artist, TAG_OPENS, TAG_CLOSES)) if (hasHangul(artist.substring(tag))) kept.fill(' ', tag.first, tag.last + 1)
+        val name = String(kept).split(' ').filterNot { it.isEmpty() || hasHangul(it) }.joinToString(" ")
         val inATag = bracketTags(name, TAG_OPENS, TAG_CLOSES).firstOrNull() == name.indices
         return (if (inATag) name.substring(1, name.lastIndex) else name).takeIf(::hasLatin) ?: artist
     }
@@ -152,6 +157,13 @@ internal object MetadataParsers {
     private fun wordsEnd(title: String): Int {
         fun end(before: Int) = (before downTo 1).firstOrNull { !title[it - 1].isWhitespace() } ?: 0
         return bracketTags(title, TAG_OPENS, TAG_CLOSES).foldRight(end(title.length)) { tag, end -> if (tag.last + 1 == end) end(tag.first) else end }
+    }
+
+    /** [title] without the channel's handle that some labels end it with: "ITZY "WANNABE" M/V @ITZY". */
+    private fun withoutHandle(title: String): String {
+        val said = title.trimEnd()
+        val word = said.indexOfLast(Char::isWhitespace) + 1
+        return if (said.startsWith("@", word)) said.substring(0, word) else title
     }
 
     /** [text] to [end] without its last word and the spaces before it, when it's one of [words]. */

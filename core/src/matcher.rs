@@ -103,13 +103,14 @@ pub trait Directory: Shared {
 }
 
 /// Whether Crosstune can look an item up in a service itself. A playlist is someone's own, and is never anywhere else.
-/// Spotify songs are found through ListenBrainz, Qobuz's artists aren't told apart, and Presto Music only lists albums.
+/// Spotify songs are found through ListenBrainz, YouTube only opens the songs found on YouTube Music, Qobuz's artists aren't told
+/// apart, and Presto Music only lists albums.
 #[must_use]
 pub fn can_match(target: Service, item: ItemType) -> bool {
     match target {
         Service::PrestoMusic => item == ItemType::Album,
         Service::Qobuz => matches!(item, ItemType::Album | ItemType::Track),
-        Service::Spotify => item == ItemType::Track,
+        Service::Spotify | Service::Youtube => item == ItemType::Track,
         Service::AmazonMusic => false,
         _ => item != ItemType::Playlist,
     }

@@ -106,6 +106,7 @@ class LiveAlbumOnStoresTest {
     @Test
     fun theSongOfTheLinksConcertOpensOverAnotherConcerts() {
         fun on(album: String, title: String = "Song") = MusicMetadata(title, "Band", album = album, lengthMs = 240_000)
+        val untold = setOf(MusicService.AUDIOMACK, MusicService.QOBUZ, MusicService.BANDCAMP)
         val paris = Kept(1, "Song (Live)", "Live at Paris", 247, plays = 90)
         val wembley = Kept(2, album = "Live at Wembley", seconds = 240, plays = 10)
         val named = wembley.copy(name = "Song (Live)", album = "Live At Wembley (Remastered)")
@@ -114,8 +115,9 @@ class LiveAlbumOnStoresTest {
         assertEquals(everywhere(2), opened(on("Live at Wembley", "Song (Live)"), paris, named))
         assertEquals(everywhere(2), opened(on("Live at Wembley").copy(lengthMs = null), paris, wembley))
         assertEquals(everywhere(2), opened(on("Hits (Acoustic)"), Kept(1, "Song (Acoustic)", "Best", 247, plays = 90), Kept(2, album = "Hits (Acoustic)", seconds = 240)))
-        // With none on the link's album, the first is as good a guess as before.
-        assertEquals(everywhere(1), opened(on("Live at Rome"), paris, named))
+        // With none on the link's album, the one as long as the link, where a store says how long it is, and else the first.
+        assertEquals(stores.associateWith { if (it in untold) 1 else 2 }, opened(on("Live at Rome"), paris, named))
+        assertEquals(everywhere(1), opened(on("Live at Rome"), paris, named.copy(seconds = 247)))
         // Concerts can go by one album's name, each by its own note, which an edition doesn't change.
         val hits = "Hits (Live at Wembley)"
         val deluxe = "$hits [Deluxe Edition]"
@@ -128,7 +130,6 @@ class LiveAlbumOnStoresTest {
         // A studio song is on many albums, and any of them has it.
         assertEquals(everywhere(1), opened(on("Hits"), Kept(1, album = "Best", seconds = 240, plays = 90), Kept(2, album = "Hits", seconds = 240)))
         // One of another length on that album is another take of the concert's, where a store says how long it is.
-        val untold = setOf(MusicService.AUDIOMACK, MusicService.QOBUZ, MusicService.BANDCAMP)
         assertEquals(stores.associateWith { if (it in untold) 2 else 1 }, opened(on("Live at Wembley"), paris, wembley.copy(seconds = 400)))
     }
 
@@ -566,16 +567,33 @@ class LiveAlbumOnStoresTest {
             val case = "$store $title: $name"
             val own = Kept(2, name, "$unplugged (Live Acoustic)", seconds = 254)
             for (seconds in listOf(251, 254, 257)) assertEquals(case, 2, found(store, link(title), another, own.copy(seconds = seconds)))
-            // Of another length, of another album, or with no length to go by, it may be another take.
+            // Of another length, or with none to go by, it may be another take.
             for (seconds in listOf(250, 258)) assertNull(case, found(store, link(title), own.copy(seconds = seconds)))
-            assertNull(case, found(store, link(title), own.copy(album = "Best (Live Acoustic)")))
-            assertNull(case, found(store, link(title).copy(album = null), own))
             assertNull(case, found(store, link(title).copy(lengthMs = null), own))
+            // Many a link names no album, or one of hits: its length tells it from another concert's, even one about as long.
+            for (album in listOf(null, "Best")) {
+                for ((seconds, opens) in listOf(247 to 2, 255 to 2, 254 to 1)) {
+                    val near = Kept(1, title, "Live and Loud", seconds, plays = 90)
+                    assertEquals("$case $album $seconds", opens, found(store, link(title).copy(album = album), near, own))
+                }
+                // Of two as long, the one of the link's own name is it, wherever it's listed.
+                assertEquals("$case $album", 1, found(store, link(title).copy(album = album), own, Kept(1, title, "Live and Loud", seconds = 254)))
+            }
+        }
+        for (store in listOf(MusicService.AUDIOMACK, MusicService.QOBUZ, MusicService.BANDCAMP)) {
+            assertNull("$store", found(store, link("Song (Live)"), Kept(2, "Song (Live Acoustic)", unplugged)))
         }
         for (store in saysLengths) for ((title, name) in listOf(
             "Song (Live)" to "Song (Live Remix)", "Song (Live)" to "Song (Live Acoustic) [Instrumental]",
+            "Song (Live Acoustic) [Sped Up]" to "Song (Live)", "Song (Live Acoustic) - Slowed + Reverb" to "Song (Live)",
+            "Song (Live Acoustic) [Nightcore]" to "Song (Live)", "Song (Live Acoustic) (Part 2)" to "Song (Live)",
+            "Song (Live) [Sped Up]" to "Song (Live Acoustic)", "Song (Live) (Part 2)" to "Song (Live Acoustic)",
             "Song (Live)" to "Other (Live Acoustic)", "Song (Live Remix)" to "Song (Live)", "Song (Acoustic)" to "Song (Live)", "Song" to "Song (Live Acoustic)"
         )) assertNull("$store $title: $name", found(store, link(title), Kept(1, name, unplugged, seconds = 254)))
+        // All else a title says still counts, whichever of the two says it was acoustic.
+        for (store in saysLengths) for (note in listOf("[Sped Up]", "(Part 2)")) for ((title, name) in listOf(
+            "Song (Live Acoustic) $note" to "Song (Live) $note", "Song (Live) $note" to "Song (Live Acoustic) $note"
+        )) assertEquals("$store $title: $name", 2, found(store, link(title), Kept(2, name, unplugged, seconds = 254)))
         // TIDAL's own name for what the link's code is, or Deezer's, may be the other of the two.
         val titles = listOf("Song (Live)", "Song (Live Acoustic)")
         for (title in titles) for (onDeezer in titles) for (onTidal in titles) for (isrc in listOf(null, "X2")) {

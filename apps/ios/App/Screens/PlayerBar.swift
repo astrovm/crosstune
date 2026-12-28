@@ -5,19 +5,7 @@ struct PlayerBar: View {
   @ObservedObject var player: Player
   let showSong: () -> Void
   @Environment(\.verticalSizeClass) private var height
-  @State private var held = Held()
-
-  /// Where the slider is held, as part of the song it's held in. SwiftUI may tell of it in the middle of an update, where its
-  /// own state can't change.
-  @MainActor
-  private final class Held {
-    var place: (song: Song, at: Double)?
-
-    /// Where it's held in a song that plays, which another one's place says nothing of.
-    func at(in song: Song) -> Double? {
-      place.flatMap { isSameRecording(one: $0.song, other: song) ? $0.at : nil }
-    }
-  }
+  @State private var held = HeldPlace()
 
   var body: some View {
     if let playing = player.playing { bar(of: playing) }
@@ -72,14 +60,13 @@ struct PlayerBar: View {
   private func slider(_ song: Song, _ lengthMs: UInt64) -> some View {
     let length = Double(lengthMs)
     let now = held.at(in: song) ?? Double(player.positionMs ?? 0) / length
-    let place = Binding(get: { held.at(in: song) ?? now }, set: { held.place = (held.place?.song ?? song, $0) })
+    let place = Binding(get: { held.at(in: song) ?? now }, set: { held.move(to: $0, in: song) })
     return Slider(value: place, in: 0...1) { isHeld in
-      guard !isHeld, let place = held.place else { return }
-      held.place = nil
+      guard !isHeld, let place = held.letGo() else { return }
       player.seek(toMs: UInt64(place.at * length), in: place.song)
     }
     // Gone from under the finger, as with nothing left to play, it may never say it was let go of.
-    .onDisappear { held.place = nil }
+    .onDisappear { _ = held.letGo() }
     .controlSize(.mini)
     .accessibilityLabel(song.title)
     .accessibilityValue(Phrase.playerPosition.text(Self.time(now * length), Self.time(length)))

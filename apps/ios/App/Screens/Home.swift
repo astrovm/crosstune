@@ -75,7 +75,7 @@ struct Home: View {
     case .problem(let why, let way):
       StateView(icon: "exclamationmark.circle", says: why.text) {
         if let way {
-          Button((way == .openSettings ? Phrase.openSettingsButton : .retryButton).text) { app.leave(by: way) }
+          Button { app.leave(by: way) } label: { way == .openSettings ? Label.openSettings : .retry }
             .buttonStyle(MainButton())
             .accessibilityIdentifier("retry")
         }
@@ -132,13 +132,13 @@ private struct WhatPlays: View {
         }
       case .notAsked:
         StateView(icon: "music.note", title: Phrase.followHelpTitle.text, says: Phrase.playerFollowAllow.text) {
-          Button(Phrase.followTurnOn.text) { Task { await player.turnOn() } }
+          Button { Task { await player.turnOn() } } label: { Label(Phrase.followTurnOn.text, systemImage: "power") }
             .buttonStyle(MainButton())
             .accessibilityIdentifier("turn-on")
         }
       case .refused:
         StateView(icon: "music.note", title: Phrase.followHelpTitle.text, says: Phrase.playerFollowAllow.text) {
-          Button(Phrase.openSettingsButton.text, action: app.openSettings)
+          Button(action: app.openSettings) { Label.openSettings }
             .buttonStyle(MainButton())
             .accessibilityIdentifier("allow")
         }

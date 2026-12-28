@@ -114,7 +114,11 @@ struct CardPage: View {
     Text(Phrase.notFoundOn.text(serviceLabel(service: service))).accessibilityIdentifier("missing")
     if let source = card.source {
       Button { card.openOriginal() } label: {
-        Text(Phrase.openInCustom.text(serviceLabel(service: source))).frame(maxWidth: .infinity)
+        HStack(spacing: 8) {
+          Text(Phrase.openInCustom.text(serviceLabel(service: source)))
+          Image(systemName: "arrow.up.forward").accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity)
       }
       .buttonStyle(MainButton())
       .accessibilityIdentifier("original")

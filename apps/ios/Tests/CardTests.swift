@@ -81,6 +81,30 @@ final class CardTests: XCTestCase {
     XCTAssertEqual(world.hands.opened, [card.opening?.url])
   }
 
+  /// The look there is goes on, rather than starting over.
+  func testOpenPressedWhileItsLookedForWaitsForThatLook() async throws {
+    let world = World(settings: #"{"service":"TIDAL"}"#)
+    // Nobody can say, so each card looks for it anew.
+    await world.find(PretendWeb.album)
+    let item = try await world.openedCard().item
+    world.phone.slowDown("://", byMs: 1_000)
+    func asked(pressed: Bool) async throws -> Int {
+      let (before, opened) = (world.phone.asked, world.hands.opened.count)
+      let card = Card(item: item, opens: true, tools: world.tools)
+      await until("it's asked for") { world.phone.asked > before }
+      if pressed { card.open(in: .tidal) }
+      XCTAssertTrue(card.opens)
+      while world.hands.opened.count == opened {
+        await world.clock.pass(100)
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      return world.phone.asked - before
+    }
+    let unpressed = try await asked(pressed: false)
+    let pressed = try await asked(pressed: true)
+    XCTAssertEqual(pressed, unpressed)
+  }
+
   func testOneLeftDoesNotOpenLater() async throws {
     let world = World(settings: #"{"service":"TIDAL"}"#)
     let card = try await missing(world)

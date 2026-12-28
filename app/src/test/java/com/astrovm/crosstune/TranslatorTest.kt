@@ -333,6 +333,30 @@ class TranslatorTest {
         assertEquals(listOf("[Em đẹp lắm]", "[Nơi ấy em chờ (I'm in love)]"), translate(listOf("Em đẹp lắm", "Nơi ấy em chờ (I'm in love)")))
     }
 
+    /** One of two languages is asked for again from the song's own, and one Google had nothing for has nothing to lose by it. */
+    @Test
+    fun aBlankLineThatCannotBeAskedForInTheSongsLanguageTakesNothingFromTheRest() {
+        val song = listOf("밤하늘", "별빛", "Good 밤", "Good 별")
+        fun told(third: String, fourth: String, turnedAway: (Request) -> Response): List<String?>? {
+            // None is kept from the time before.
+            cacheFile = File(folder.newFolder(), "translations.json")
+            google = { request ->
+                if (asked(request).size < song.size) turnedAway(request)
+                else FakeSpotify.html(request, """[["Cielo","ko"],["Estrellas","ko"],["$third","en"],["$fourth","en"]]""")
+            }
+            return translate(song)
+        }
+        for (turnedAway in listOf<(Request) -> Response>(
+            { request -> FakeSpotify.html(request, "<html>Sorry...</html>", code = 429) }, { throw IOException("offline") }, { request -> FakeSpotify.html(request, "[]") }
+        )) {
+            assertEquals(listOf("Cielo", "Estrellas", null, null), told("", " ", turnedAway))
+            assertEquals(emptyList<String>(), myMemoryAsked())
+        }
+        // Those that came back as they were may be translated by the other service.
+        myMemory()
+        assertEquals("[Good 밤]", told("", "Good 별") { request -> FakeSpotify.html(request, "[]") }?.get(2))
+    }
+
     @Test
     fun aBlankLineGoogleDoesntAnswerWhenAskedAgainIsLeftOut() {
         var asks = 0

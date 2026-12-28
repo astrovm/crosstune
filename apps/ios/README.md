@@ -23,4 +23,4 @@ open apps/ios/Crosstune.xcodeproj
 
 `prepare.sh` writes the project from `project.yml`, so change that and not the project. Run it again after adding a file or a text.
 
-The **iOS app** workflow ([`apps-ios.yml`](../../.github/workflows/apps-ios.yml)) does the same, runs the tests in the simulator of an iPhone and an iPad, and fails when a line of the app isn't tested. A run keeps pictures of the screens and an app for iPhones for a week. That app isn't signed, so no iPhone installs it as it is.
+The **iOS app** workflow ([`apps-ios.yml`](../../.github/workflows/apps-ios.yml)) does the same, runs the tests in the simulator of an iPhone and an iPad, and fails when a line of the app isn't tested, but for the few files that only call iOS for what no test can do, such as the microphone (`ONLY_IOS` in [`coverage.py`](../../scripts/ios/coverage.py)). A run keeps pictures of the screens and an app for iPhones for a week. That app isn't signed, so no iPhone installs it as it is.

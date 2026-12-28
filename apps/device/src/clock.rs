@@ -78,9 +78,8 @@ impl Clock {
                 if !self.live {
                     told += self.gone?;
                 }
-            } else {
-                let moved = position - before.said.position_ms.unwrap_or(0.0);
-                self.live |= (moved - time).abs() < LIVE_WITHIN;
+            } else if let Some(was) = before.said.position_ms {
+                self.live |= (position - was - time).abs() < LIVE_WITHIN;
             }
         }
         if self.live && position % WHOLE == 0.0 {
@@ -355,6 +354,19 @@ mod tests {
         assert_eq!(
             told([(0, silent), (1000, at(60_010.0)), (2000, at(60_010.0))]),
             [None, Some(60_010), Some(61_010)]
+        );
+    }
+
+    #[test]
+    fn a_player_that_starts_to_say_near_the_start_was_not_seen_to_move() {
+        let silent = Said {
+            position_ms: None,
+            ..at(0.0)
+        };
+        let there = (1..4).map(|look| (look * 1000, at(1_100.0)));
+        assert_eq!(
+            told([(0, silent)].into_iter().chain(there)),
+            [None, Some(1_100), Some(2_100), Some(3_100)]
         );
     }
 

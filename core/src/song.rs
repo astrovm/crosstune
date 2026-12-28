@@ -79,7 +79,7 @@ impl Song {
     }
 }
 
-/// A list's songs, as many of the first as there's room for.
+/// A list's songs, as many as there's room for.
 pub(crate) fn list_of(songs: impl IntoIterator<Item = Song>) -> Vec<Song> {
     as_many_as_fit(songs, Song::bytes)
 }
@@ -114,6 +114,9 @@ mod tests {
             assert_eq!(list.len(), most);
             assert!(list.iter().all(|kept| *kept == song));
         }
+        // One there's no room for leaves it to the rest.
+        let (long, song) = (Song::new(&mebi.repeat(32), "Band"), Song::new("Song", "Band"));
+        assert_eq!(list_of([song.clone(), long, song.clone()]), [song.clone(), song]);
     }
 
     #[test]

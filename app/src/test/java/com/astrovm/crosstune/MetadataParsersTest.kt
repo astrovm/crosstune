@@ -31,7 +31,15 @@ class MetadataParsersTest {
             Triple("Stray Kids \"神메뉴(God's Menu)\" M/V", "神메뉴(God's Menu)", "Stray Kids"),
             Triple("NewJeans (뉴진스)“Ditto” official mv (side A) [4K]", "Ditto", "NewJeans"),
             Triple("Guns N' Roses – 'Don't Cry'  MV ", "Don't Cry", "Guns N' Roses"),
+            // What says which recording it is stays the song's.
+            Triple("Band - 'Song' Official MV (Live)", "Song (Live)", "Band"),
+            Triple("Band - 'Song' M/V [4K] (Instrumental) ", "Song (Instrumental)", "Band"),
+            Triple("Band - 'Song' MV (Performance ver.)", "Song", "Band"),
+            Triple("Band - ' ' MV (Live)", "' ' MV (Live)", "Band"),
             Triple("'Song' MV", "Song", "Label"),
+            // Some end with their channel's handle.
+            Triple("ITZY “LOCO” M/V @ITZY", "LOCO", "ITZY"),
+            Triple("ITZY \"달라달라(DALLA DALLA)\" M/V (side A)  @ITZY ", "달라달라(DALLA DALLA)", "ITZY"),
             // The artist goes by their name in Latin letters alone, when there is one.
             Triple("aespa 에스파 'Supernova' MV", "Supernova", "aespa"),
             Triple("지코 (ZICO) '아무노래' MV", "아무노래", "ZICO"),
@@ -51,6 +59,7 @@ class MetadataParsersTest {
             Triple("B1A4(비원에이포) 'Solo Day' M/V", "Solo Day", "B1A4"),
             Triple("이달의 소녀 [LOONA] 'Star' MV", "Star", "LOONA"),
             Triple("(A) x (B) 'Star' MV", "Star", "(A) x (B)"),
+            Triple("Band (밴드) and (그룹) Group 'Star' MV", "Star", "Band and Group"),
         )) assertEquals(title, MusicMetadata(song, artist), MetadataParsers.youtubeVideo(title, "Label"))
         for (title in listOf(
             "Band 'Song' Official MV Teaser",
@@ -65,6 +74,9 @@ class MetadataParsersTest {
             "Band 'Song' (side A)",
             "MV",
             "Official MV",
+            "Band 'Song' M/V Band",
+            "Band 'Song' M/V x@Band",
+            "@Band",
         )) assertEquals(title, MusicMetadata(title, "Label"), MetadataParsers.youtubeVideo(title, "Label"))
     }
 

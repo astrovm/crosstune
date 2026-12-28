@@ -1137,11 +1137,12 @@ class MatcherEditionsTest {
     }
 
     @Test
-    fun aLiveNameAlonePicksNeitherOfTwoAlbumsNamedWithSigns() {
+    fun aLiveNameAndItsLengthPickTheFirstOfTwoAlbumsNamedWithSigns() {
         val link = song.copy(title = "Song (Live)", album = null)
         val divide = row(link.title, "Artist • ÷ • 4:00", "divide00000")
         val plus = row(link.title, "Artist • + • 4:00", "plus0000000")
-        assertEquals(null, opens(link, listOf(plus, divide), emptyList(), ""))
+        assertEquals("plus0000000", opens(link, listOf(plus, divide), emptyList(), ""))
+        assertEquals(null, opens(link.copy(lengthMs = null), listOf(plus, divide), emptyList(), ""))
         assertEquals("divide00000", opens(link.copy(album = "÷"), listOf(plus, divide), emptyList(), ""))
     }
 

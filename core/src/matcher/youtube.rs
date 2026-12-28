@@ -94,10 +94,6 @@ impl Search {
             // YouTube has answered, so what's slow after it are the stores that could name the song.
             return self.within(last_call.saturating_sub(self.now()), song).await.unwrap_or(Err(Trouble::Unhelped));
         }
-        // Only songs can be opened in the YouTube app, and it would just be a search for the rest.
-        if target == Service::Youtube {
-            return Ok(Answer::default());
-        }
         let (tab, page) = if song.item == ItemType::Album { (ALBUMS, MUSIC_ALBUM) } else { (ARTISTS, MUSIC_ARTIST) };
         let found = self.search_youtube(&search_query(song), tab, "en").await?;
         // The second line is "Album • Artist • 2012".
@@ -420,6 +416,7 @@ fn playable_videos<'v>(judge: Judge<'_>, rows: &[Row], listed: &'v [Row], confli
         (conflicting.is_empty() || judge.is_a_video_as_long(video, conflicting))
             && (!is_ambiguous || judge.is_a_sure_video(video))
             && !judge.is_too_short(video)
+            && !judge.is_of_a_shorter_concert(video)
             && (!is_another_first || linked.is_none_or(|linked| video.length.is_none() || within(video.length, linked, SAME_LENGTH_MS)))
     };
     listed.iter().filter(could_be).collect()

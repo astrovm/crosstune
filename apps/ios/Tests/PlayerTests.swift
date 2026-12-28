@@ -222,4 +222,24 @@ final class PlayerTests: XCTestCase {
     XCTAssertEqual(player.playing?.song.title, "Tune")
     XCTAssertEqual(world.player.pressed, ["seek 90.0", "seek 60.0"])
   }
+
+  /// The next song starts with the slider still held in the one before.
+  func testAPlaceHeldInOneSongIsNoneOfAnother() throws {
+    let held = HeldPlace()
+    let (tune, other) = (songNamed(title: "Tune", artist: "Singer"), songNamed(title: "Other", artist: "Singer"))
+    XCTAssertNil(held.at(in: tune))
+    XCTAssertNil(held.letGo())
+    held.move(to: 0.25, in: tune)
+    XCTAssertEqual(held.at(in: tune), 0.25)
+    XCTAssertNil(held.at(in: other))
+    held.move(to: 0.5, in: other)
+    XCTAssertEqual(held.at(in: tune), 0.5)
+    XCTAssertNil(held.at(in: other))
+    let place = try XCTUnwrap(held.letGo())
+    XCTAssertEqual(place.song, tune)
+    XCTAssertEqual(place.at, 0.5)
+    XCTAssertNil(held.at(in: tune))
+    held.move(to: 0.75, in: other)
+    XCTAssertEqual(held.at(in: other), 0.75)
+  }
 }

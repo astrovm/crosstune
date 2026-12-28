@@ -43,12 +43,13 @@ final class Card: ObservableObject {
   /// Looks for it in its service, unless that's known.
   private func look() {
     looking?.cancel()
+    looking = nil
     guard let service else { return }
     let before = opening
     looking = Task {
       let found = await tools.core.opening(service: service, item: item, before: before)
       guard !Task.isCancelled else { return }
-      opening = found
+      (opening, looking) = (found, nil)
       if opens {
         opens = false
         open()
@@ -74,10 +75,12 @@ final class Card: ObservableObject {
 
   /// Opens it in a service, as soon as it's found there.
   func open(in service: Service) {
+    // One that's looked for there already goes on, as another look would start over.
+    let isLookedFor = self.service == service && looking != nil
     if self.service != service { (self.service, opening) = (service, nil) }
     if let opening, !opening.isUnsure { return open() }
     opens = true
-    look()
+    if !isLookedFor { look() }
   }
 
   /// Opens it where it was found, or does what was chosen for one that isn't there: the core tells what that is.

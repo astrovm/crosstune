@@ -522,15 +522,20 @@ impl Crosstune {
 
     /// Opens the card's item in a service, as soon as it's found there.
     fn open_in(&mut self, service: Service, cx: &mut Context<Self>) {
+        let is_looking = self.waits.opening.is_some();
         let Some(card) = self.card() else { return };
-        if card.service != Some(service) {
+        let is_another = card.service != Some(service);
+        if is_another {
             (card.service, card.opening) = (Some(service), None);
         }
         if card.opening.as_ref().is_some_and(|opening| !opening.is_unsure) {
             self.open(cx);
         } else {
             card.opens = true;
-            self.look_for_opening(cx);
+            // One that's looked for there already goes on, as another look would start over.
+            if is_another || !is_looking {
+                self.look_for_opening(cx);
+            }
         }
         cx.notify();
     }

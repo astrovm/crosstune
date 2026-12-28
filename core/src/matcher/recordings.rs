@@ -2,8 +2,8 @@
 
 use super::rows::{Row, part_on_album};
 use super::same::{
-    SHOWN_MS, album_key, disco_album_key, is_as_long, is_by_the_artist, is_same_album, is_same_recording_length, is_titled, link_length,
-    outside_brackets, within,
+    SAME_RECORDING_MS, SHOWN_MS, album_key, disco_album_key, is_as_long, is_by_the_artist, is_same_album, is_same_recording_length,
+    is_titled, link_length, outside_brackets, within,
 };
 use super::videos::is_tag;
 use crate::Song;
@@ -527,27 +527,48 @@ pub(super) fn album_of(found: &Song) -> &str {
 
 /// Whether a store's song is what's asked for, by its names and one of its artists.
 pub(super) fn is_named(song: &Song, found: &Song) -> bool {
-    let is_it = |song: &Song| matches_on(song, &found.title, album_of(found), &found.artist, found.length_ms);
-    is_it(song) || is_as_long_on_its_album(song, found) && by_its_other_live_name(song).is_some_and(|other| is_it(&other))
+    is_named_alike(song, found) || is_named_acoustic(song, found)
 }
 
-/// The live song by the name of a store that says it was acoustic too, "Song (Live Acoustic)" for "Song (Live)" on "Unplugged", or
-/// that leaves it out.
-pub(super) fn by_its_other_live_name(song: &Song) -> Option<Song> {
-    let takes = in_tags(&song.title, true);
-    let title = if takes == BTreeSet::from([Take::Live]) {
-        format!("{} (Acoustic)", song.title)
-    } else if takes == BTreeSet::from([Take::Live, Take::Acoustic]) {
-        format!("{} (Live)", bare_title(&song.title))
-    } else {
-        return None;
-    };
-    Some(Song { title, ..song.clone() })
+fn is_named_alike(song: &Song, found: &Song) -> bool {
+    matches_on(song, &found.title, album_of(found), &found.artist, found.length_ms)
 }
 
-/// Whether a store's song is on an album of the link's album's name, and as long, as the album may have the song twice.
-fn is_as_long_on_its_album(song: &Song, found: &Song) -> bool {
-    link_length(song).is_some_and(|wanted| is_same_recording_length(found.length_ms, wanted)) && is_on_an_album_named_so(song, found)
+/// Whether it's named as [`matches_acoustic`] says. Only its length tells it's not another take, as a link may name no album, or
+/// one of hits.
+fn is_named_acoustic(song: &Song, found: &Song) -> bool {
+    recordings_gap(song, found).is_some() && matches_acoustic(song, &found.title, album_of(found), &found.artist, found.length_ms)
+}
+
+/// Whether a store's name is the live song's once both say it was acoustic too, where one says it and the other only that it's live:
+/// "Song (Live Acoustic)" for "Song (Live)" on "Unplugged", or the other way. All else they say has to match.
+pub(super) fn matches_acoustic(song: &Song, name: &str, album: &str, artist: &str, length: Option<u64>) -> bool {
+    let is_only_live = |title: &str| in_tags(title, true) == BTreeSet::from([Take::Live]);
+    let with_it = |title: &str| format!("{title} (Acoustic)");
+    if is_only_live(&song.title) {
+        return matches_on(&Song { title: with_it(&song.title), ..song.clone() }, name, album, artist, length);
+    }
+    is_only_live(name) && matches_on(song, &with_it(name), album, artist, length)
+}
+
+/// How far a store's length is from the link's, when it may be the same recording by it.
+fn recordings_gap(song: &Song, found: &Song) -> Option<u64> {
+    let gap = link_length(song)?.abs_diff(found.length_ms?);
+    (gap <= SAME_RECORDING_MS).then_some(gap)
+}
+
+/// What a store found for a concert's song, with those named so that may be the same recording first, the nearest one first:
+/// another concert's goes by the same name, and can last about as long. Of two as near, the one of the link's own name comes
+/// first.
+pub(super) fn nearest_concert_first<F>(song: &Song, mut found: Vec<F>, read: impl Fn(&F) -> Song) -> Vec<F> {
+    if says_live(&song.title) || takes_by_its_album(song).contains(&Take::Live) {
+        found.sort_by_cached_key(|one| {
+            let one = read(one);
+            let gap = recordings_gap(song, &one).filter(|_| is_named(song, &one));
+            gap.map_or((u64::MAX, false), |gap| (gap, !is_named_alike(song, &one)))
+        });
+    }
+    found
 }
 
 /// Whether a store's song is the one on the link's live album, by an album the store doesn't say is live: "Song" on "Hits" for
@@ -580,7 +601,7 @@ pub(super) fn on_its_live_album(song: &Song, found: &Song) -> Option<Song> {
 /// one is live, it's asked for by its own name for the album, and is one of those, as another concert's may be as long. One the
 /// link's album allows comes first, when it may be the same recording by its length, or is on that album.
 pub(super) fn as_the_store_has_it<F>(song: &Song, mut found: Vec<F>, read: impl Fn(&F) -> Song) -> (Cow<'_, Song>, Vec<F>) {
-    found = its_take_first(song, found, |found| read(found).album);
+    found = its_take_first(song, nearest_concert_first(song, found, &read), |found| read(found).album);
     let Some(wanted) = link_length(song) else { return (Cow::Borrowed(song), found) };
     let is_the_links = |found: &Song| {
         is_named(song, found)
@@ -932,12 +953,16 @@ mod tests {
             ("Song - Live", "Song (Live) [Acoustic]", unplugged, 254, true),
             ("Song (Live Acoustic)", "Song (Live)", theirs, 254, true),
             ("Song (Live)", "Song (Live Acoustic)", theirs, 257, true),
-            // Of another length or album, it may be another take.
+            // Of another length, it may be another take, whatever its album.
             ("Song (Live)", "Song (Live Acoustic)", theirs, 258, false),
             ("Song (Live Acoustic)", "Song (Live)", theirs, 250, false),
-            ("Song (Live)", "Song (Live Acoustic)", "Best (Live Acoustic)", 254, false),
+            ("Song (Live)", "Song (Live Acoustic)", "Best (Live Acoustic)", 254, true),
+            ("Song (Live)", "Song (Live Acoustic)", "Best (Live Acoustic)", 258, false),
             ("Song (Live)", "Song (Live Remix)", unplugged, 254, false),
             ("Song (Live)", "Song (Live Acoustic) [Instrumental]", unplugged, 254, false),
+            ("Song (Live Acoustic) [Sped Up]", "Song (Live)", unplugged, 254, false),
+            ("Song (Live Acoustic) (Part 2)", "Song (Live)", unplugged, 254, false),
+            ("Song (Live Acoustic) [Sped Up]", "Song (Live) [Sped Up]", unplugged, 254, true),
             ("Song (Live)", "Other (Live Acoustic)", unplugged, 254, false),
             ("Song (Live Remix)", "Song (Live)", unplugged, 254, false),
             ("Song (Acoustic)", "Song (Live)", unplugged, 254, false),
@@ -951,12 +976,33 @@ mod tests {
         }
         let own = on("Song (Live Acoustic)", theirs, 254);
         let link = on("Song (Live)", unplugged, 254);
-        for unknown in [Song { album: None, ..link.clone() }, Song { length_ms: None, ..link.clone() }] {
-            assert!(!is_named(&unknown, &own), "{unknown:?}");
-        }
-        for unsaid in [Song { album: None, ..own.clone() }, Song { length_ms: None, ..own }] {
-            assert!(!is_named(&link, &unsaid), "{unsaid:?}");
-        }
+        assert!(is_named(&Song { album: None, ..link.clone() }, &own));
+        assert!(is_named(&link, &Song { album: None, ..own.clone() }));
+        assert!(!is_named(&Song { length_ms: None, ..link.clone() }, &own));
+        assert!(!is_named(&link, &Song { length_ms: None, ..own }));
+    }
+
+    #[test]
+    fn a_concerts_song_comes_first_by_its_length() {
+        let on = |title: &str, seconds: u64| Song { length_ms: Some(seconds * 1000), ..Song::new(title, "Band") };
+        let ordered = |link: &Song, rows: &[(&str, u64)]| {
+            let found = rows.iter().map(|(title, seconds)| on(title, *seconds)).collect();
+            let found = nearest_concert_first(link, found, Song::clone);
+            found.into_iter().map(|one| (one.title, one.length_ms.unwrap_or_default() / 1000)).collect::<Vec<_>>()
+        };
+        let [far, near, alike] = [221, 247, 257].map(|seconds| ("Song (Live)", seconds));
+        let [acoustic, as_long] = ["Song (Live Acoustic)", "Song (Live)"].map(|title| (title, 253));
+        let said = |rows: &[(&str, u64)]| rows.iter().map(|(title, seconds)| ((*title).to_string(), *seconds)).collect::<Vec<_>>();
+        let link = on("Song (Live)", 254);
+        // The others stay as the store has them. As near, the link's own name counts.
+        assert_eq!(ordered(&link, &[near, far, alike, acoustic, as_long]), said(&[as_long, acoustic, alike, near, far]));
+        let another = ("Song (Mono)", 254);
+        assert_eq!(ordered(&link, &[another, near, alike]), said(&[alike, another, near]));
+        assert_eq!(ordered(&Song { length_ms: None, ..link }, &[alike, as_long]), said(&[alike, as_long]));
+        // Its album may be all that says so. A studio song's other releases can be a second longer.
+        let on_album = |album: &str| Song { album: Some(album.to_string()), ..on("Song", 254) };
+        assert_eq!(ordered(&on_album("Hits (Live)"), &[alike, as_long]), said(&[as_long, alike]));
+        assert_eq!(ordered(&on_album("Hits"), &[alike, as_long]), said(&[alike, as_long]));
     }
 
     #[test]

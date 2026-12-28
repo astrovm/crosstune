@@ -238,6 +238,22 @@ fn a_set_with_no_songs_listed_opens_as_the_album_it_may_be() {
     assert_eq!(open(set, Service::AmazonMusic), search("https://music.amazon.com/search/Record%20Band", true));
 }
 
+/// YouTube is only asked for songs, so it can't say it lacks an album or an artist.
+#[test]
+fn an_album_or_an_artist_opens_youtubes_search_whatever_was_chosen() {
+    let from_deezer = item(crate::links::link_for(DEEZER));
+    let web = Replay::answering(0, |request| panic!("asked {}", request.url));
+    let results = "https://www.youtube.com/results?search_query=";
+    for (kind, search) in [(ItemType::Album, "Record%20Band"), (ItemType::Artist, "Record%20Band")] {
+        let of = Resolved { song: Song::of(kind, "Record", "Band"), ..from_deezer.clone() };
+        let found = web.run(opening(&matcher(&web), Service::Youtube, &of, None));
+        assert_eq!((found.how, found.is_missing, found.is_unsure), (How::Search, false, false), "{kind:?}");
+        for chosen in [Missing::Ask, Missing::Original, Missing::Search] {
+            assert_eq!(found.address(&of, chosen), Some(format!("{results}{search}").as_str()), "{kind:?} {chosen:?}");
+        }
+    }
+}
+
 #[test]
 fn one_that_is_missing_opens_as_was_chosen() {
     let from_deezer = item(crate::links::link_for(DEEZER));

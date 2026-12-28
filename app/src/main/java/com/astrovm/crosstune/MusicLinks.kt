@@ -100,8 +100,11 @@ internal object MusicLinks {
      */
     private fun parseLine(line: String): LinkInput? {
         val urls = urlRegex.matchesIn(line).toList()
-        // With a blank in it, it's no address alone: what's written beside one is no part of it.
-        if (urls.isEmpty()) return line.trim().takeIf { it.none(Char::isWhitespace) }?.let { parseOne(it.trimEnd(*URL_END)) } ?: parseWords(line)
+        // With a blank in it, it's no address alone: what's written beside one is no part of it. Nor is it in quotes or brackets.
+        if (urls.isEmpty()) {
+            val alone = line.trim().takeIf { it.none(Char::isWhitespace) && PUT_BEFORE.none(it::startsWith) }
+            return alone?.let { parseOne(it.trimEnd(*URL_END)) } ?: parseWords(line)
+        }
         var from = 0
         for (url in urls) {
             val words = line.substring(from, url.range.first)
@@ -288,6 +291,9 @@ internal object MusicLinks {
 
     /** The same around a word, which can have its own start too. */
     private val WORD_ENDS = URL_END + charArrayOf('(', '[', '{', '\'', '‘', '’')
+
+    /** What a sentence puts before a link that's no part of it. */
+    private val PUT_BEFORE = QUOTES + "([{'‘’"
 
     /** What share text wraps a link in, an apostrophe aside. */
     private const val QUOTES = "\"<>“”„«»「」『』（）【】"

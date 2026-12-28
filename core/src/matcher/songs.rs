@@ -35,7 +35,7 @@ impl Judge<'_> {
         self.asked.song
     }
 
-    fn link_says_live(&self) -> bool {
+    pub(super) fn link_says_live(&self) -> bool {
         says_live(&self.song().title)
     }
 
@@ -63,7 +63,10 @@ impl Judge<'_> {
             return Some(row);
         }
         if self.link_says_live() {
-            return only(rows.iter().filter(|row| row.is_live())).copied();
+            // One recording can be on two albums. Another concert's song has the same name.
+            let live = || rows.iter().copied().filter(|row| row.is_live());
+            let is_as_long = |row: &&Row| self.asked.length.is_some_and(|wanted| is_same_recording_length(row.length, wanted));
+            return only(live()).or_else(|| live().find(is_as_long));
         }
         let length = first.length?;
         // A different release may carry the same studio recording. A version or time disagreement is evidence against that.

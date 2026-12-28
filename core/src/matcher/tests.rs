@@ -73,12 +73,16 @@ fn only_what_a_service_can_look_up_is_looked_up() {
     let matched = |target| items.map(|item| can_match(target, item));
     assert_eq!(matched(Service::Deezer), [true, true, true, false]);
     assert_eq!(matched(Service::Spotify), [true, false, false, false]);
+    assert_eq!(matched(Service::Youtube), [true, false, false, false]);
+    assert_eq!(matched(Service::YoutubeMusic), [true, true, true, false]);
     assert_eq!(matched(Service::Qobuz), [true, true, false, false]);
     assert_eq!(matched(Service::PrestoMusic), [false, true, false, false]);
     assert_eq!(matched(Service::AmazonMusic), [false; 4]);
     let web = Replay::answering(0, |_| Err(Trouble::Network));
     let matcher = matcher(&web);
-    for (target, item) in [(Service::AmazonMusic, Track), (Service::Qobuz, Artist), (Service::PrestoMusic, Playlist)] {
+    for (target, item) in
+        [(Service::AmazonMusic, Track), (Service::Qobuz, Artist), (Service::Youtube, Album), (Service::PrestoMusic, Playlist)]
+    {
         let song = Song { item, ..song("Song") };
         assert_eq!(web.run(matcher.lookup(target, &song, None, None)), Match::Missing.into());
     }
@@ -95,6 +99,11 @@ fn a_miss_is_only_worth_saying_where_the_song_would_have_been_found() {
     let missing = |song: &Song| Service::ALL.into_iter().filter(|target| can_be_missing(*target, song)).collect::<Vec<_>>();
     let sure = [Service::AppleMusic, Service::Deezer, Service::Qobuz, Service::Youtube, Service::YoutubeMusic];
     assert!(missing(&song).iter().all(|target| sure.contains(target)) && missing(&song).len() == sure.len(), "{:?}", missing(&song));
+    // YouTube is never asked for an album or an artist, so it can't say it has none.
+    for item in [ItemType::Album, ItemType::Artist] {
+        let missing = missing(&Song { item, ..song.clone() });
+        assert!(missing.contains(&Service::YoutubeMusic) && !missing.contains(&Service::Youtube), "{item:?}: {missing:?}");
+    }
     let mix = Song { item: ItemType::Playlist, ..song.clone() };
     assert_eq!(missing(&mix), Service::ALL);
     assert_eq!(missing(&Song { tracks: vec![song], ..mix }), []);
@@ -611,6 +620,10 @@ fn opened_on_youtube(link: &Song, songs: &[(&str, &str)], videos: &[(&str, &str)
 fn opened_with(guide: Arc<dyn Guide>, link: &Song, songs: &[(&str, &str)], videos: &[(&str, &str)]) -> Option<String> {
     let songs = youtube_list("song", songs, &|album| format!("Band • {album} • 4:00"));
     let videos = youtube_list("video", videos, &|channel| format!("{channel} • 1M views • 4:00"));
+    opened_from(guide, link, songs, videos)
+}
+
+fn opened_from(guide: Arc<dyn Guide>, link: &Song, songs: Value, videos: Value) -> Option<String> {
     let web = Replay::answering(0, move |request| match &request.url {
         url if url.contains("music.youtube.com") => {
             json(if request.json.as_deref().unwrap_or_default().contains(youtube_music::VIDEOS) { &videos } else { &songs })
@@ -656,6 +669,51 @@ fn a_live_link_opens_no_studio_song_with_live_in_its_name() {
     ] {
         assert_eq!(is_opened(title, artist, video), expected, "{title} by {artist}: {video}");
     }
+}
+
+/// Another concert's song goes by the same name, can be listed first and last about as long. One recording can be on two albums.
+#[test]
+fn a_concerts_song_opens_by_its_length_when_the_link_names_no_album() {
+    let opened = |link: &Song, rows: &[(&str, &str)]| {
+        let songs = youtube_list("song", rows, &|details| format!("Band • {details}"));
+        opened_from(Arc::new(NoOne), link, songs, youtube_list("video", &[], &str::to_string))
+    };
+    let link = |title: &str, seconds: u64| Song { length_ms: Some(seconds * 1000), ..song(title) };
+    let concerts = [
+        ("Song (Live From Red Rocks / 1983)", "The Virtual Road • 5:40"),
+        ("Song (Live at Live Aid, 13th July 1985)", "Live Aid (Live) • 5:25"),
+        ("Song (Live)", "Under A Blood Red Sky • 5:19"),
+    ];
+    assert_eq!(opened(&link("Song - Live", 318), &concerts).as_deref(), Some("song 2"));
+    assert_eq!(opened(&link("Song - Live", 326), &concerts).as_deref(), Some("song 1"));
+    let twice =
+        [("Song (Ao Vivo)", "Hits • 3:07"), ("Song (Ao Vivo)", "Prenda Minha • 3:02"), ("Song (Ao Vivo)", "Prenda Minha Ao Vivo • 3:02")];
+    let of_brazil = |seconds: u64| link("Song - Ao Vivo", seconds);
+    assert_eq!(opened(&of_brazil(181), &twice).as_deref(), Some("song 1"));
+    assert_eq!(opened(&of_brazil(186), &twice).as_deref(), Some("song 0"));
+    // As long as none of them, or with no length to go by, it's not clear which.
+    assert_eq!(opened(&of_brazil(191), &twice[..2]).as_deref(), Some("song 0"));
+    assert_eq!(opened(&of_brazil(178), &twice[1..]), None);
+    assert_eq!(opened(&song("Song - Ao Vivo"), &twice), None);
+    // Two on one album are that concert's either way.
+    let of_one = [("Song (Ao Vivo)", "Prenda Minha • 3:02"), ("Song (Ao Vivo)", "Prenda Minha • 3:40")];
+    assert_eq!(opened(&song("Song - Ao Vivo"), &of_one).as_deref(), Some("song 0"));
+}
+
+/// A song has as many lengths as concerts, and only its title says which one a video is of.
+#[test]
+fn a_shorter_video_of_a_concert_isnt_the_links() {
+    let opens = |title: &str, video: &str, seconds: u64| {
+        let link = Song { length_ms: Some(seconds * 1000), ..song(title) };
+        opened_on_youtube(&link, &[], &[(video, "Band")]).is_some()
+    };
+    let (live, another) = ("Song (Live)", "Song (Live And Loud, Seattle / 1993)");
+    // Every video is 4:00 here. A longer one than the link can hold the applause.
+    for (seconds, is_it) in [(200, true), (240, true), (248, true), (249, false), (281, false)] {
+        assert_eq!(opens(live, another, seconds), is_it, "{seconds}");
+        assert!(opens("Song", "Song (Official Video)", seconds), "{seconds}");
+    }
+    assert!(opened_on_youtube(&song(live), &[], &[(another, "Band")]).is_some());
 }
 
 /// Another concert's song goes by the same name, and can be found first, last about as long and be played more.
@@ -745,6 +803,30 @@ fn a_concerts_song_opens_where_a_store_says_its_acoustic_too() {
         }
     }
     assert_eq!(opened(&link("Song (Live)"), "Song (Live Acoustic)", "Song (Live Remix)"), ["2", "1"]);
+    // Many a link names no album, or one of hits: its length tells it from another concert's, even one about as long.
+    for (title, name) in [("Song (Live)", "Song (Live Acoustic)"), ("Song (Live Acoustic)", "Song (Live)")] {
+        for album in [None, Some("Best".to_string())] {
+            let link = Song { album, ..link(title) };
+            assert_eq!(opened(&link, name, name), ["2", "2"], "{link:?}");
+            let first = |rows: &[Value]| on_deezer_and_tidal(&link, rows, rows).map(Option::unwrap_or_default);
+            for (seconds, opens) in [(247, "2"), (255, "2"), (254, "1")] {
+                let rows = [listed(1, title, "Live and Loud", seconds), own(name)];
+                assert_eq!(first(&rows), [opens; 2], "{link:?}, {seconds}");
+            }
+        }
+    }
+    // TIDAL's copy goes by its code, whatever album it's on there.
+    let rows = |album: &str| [listed(1, "Song (Live)", "Live and Loud", 255), listed(2, "Song (Live)", album, 254)];
+    let link_alone = Song { album: None, ..link("Song (Live)") };
+    assert_eq!(on_deezer_and_tidal(&link_alone, &rows("Unplugged"), &rows("Karaoke Hits"))[1].as_deref(), Some("2"));
+    // All else a title says still counts, whichever of the two says it was acoustic.
+    for note in ["[Sped Up]", "- Slowed + Reverb", "[Nightcore]", "(Part 2)"] {
+        for (title, plain) in [("Song (Live Acoustic)", "Song (Live)"), ("Song (Live)", "Song (Live Acoustic)")] {
+            let (title, there) = (format!("{title} {note}"), format!("{plain} {note}"));
+            let only = |name: &str| on_deezer_and_tidal(&link(&title), &[own(name)], &[own(name)]).map(|id| id.is_some());
+            assert_eq!([only(plain), only(&there)], [[false; 2], [true; 2]], "{title}");
+        }
+    }
 }
 
 #[test]
@@ -757,8 +839,9 @@ fn a_concerts_song_opens_over_another_concerts() {
     let paris = row(1, "Song (Live)", "Live at Paris", 247);
     let wembley = |seconds: u64| row(2, "Song", "Live at Wembley", seconds);
     assert_eq!(opened("Live at Wembley", &[paris.clone(), wembley(240)]), everywhere("2"));
-    // With none on the link's album, or only one of another length, the first is as good a guess as before.
-    assert_eq!(opened("Live at Rome", &[paris.clone(), wembley(240)]), everywhere("1"));
+    // With none on the link's album, the one as long as the link, and with none as long, the first.
+    assert_eq!(opened("Live at Rome", &[paris.clone(), wembley(240)]), everywhere("2"));
+    assert_eq!(opened("Live at Rome", &[paris.clone(), wembley(247)]), everywhere("1"));
     assert_eq!(opened("Live at Wembley", &[paris, wembley(400)]), everywhere("1"));
     // Concerts can go by one album's name, each by its own note, which an edition doesn't change.
     let on = |id: u64, album: &str| row(id, "Song", album, 240);

@@ -28,6 +28,8 @@ pub struct Pretend {
     /// Those given a single time, before any of the others.
     once: Mutex<Vec<(String, String)>>,
     offline: Mutex<bool>,
+    /// How many milliseconds each answer takes.
+    pace: Mutex<u64>,
     /// What it was asked for.
     asked: Mutex<Vec<String>>,
     /// Whose clock it waits by.
@@ -37,7 +39,14 @@ pub struct Pretend {
 impl Pretend {
     pub fn answering(clock: BackgroundExecutor, answers: &[(&str, &str)]) -> Self {
         let answers = answers.iter().map(|(at, answer)| (at.to_string(), 200, answer.to_string())).collect();
-        Self { answers: Mutex::new(answers), once: Mutex::default(), offline: Mutex::default(), asked: Mutex::default(), clock }
+        Self {
+            answers: Mutex::new(answers),
+            once: Mutex::default(),
+            offline: Mutex::default(),
+            pace: Mutex::default(),
+            asked: Mutex::default(),
+            clock,
+        }
     }
 
     /// Answers this from now on, whatever it did before.
@@ -58,6 +67,11 @@ impl Pretend {
     pub fn go_offline(&self, offline: bool) {
         *lock(&self.offline) = offline;
     }
+
+    /// Takes so long to answer from now on.
+    pub fn slow_down(&self, ms: u64) {
+        *lock(&self.pace) = ms;
+    }
 }
 
 impl Outside for Pretend {
@@ -70,8 +84,14 @@ impl Outside for Pretend {
         let at = once.iter().position(|(at, _)| request.url.contains(at));
         let (status, body) = at.map_or((status, body), |at| (200, once.remove(at).1));
         let answer = Answer { status, url: request.url, headers: Vec::new(), body };
-        let is_offline = *lock(&self.offline);
-        Box::pin(std::future::ready(if is_offline { Err(Trouble::Network) } else { Ok(answer) }))
+        let answer = if *lock(&self.offline) { Err(Trouble::Network) } else { Ok(answer) };
+        let ms = *lock(&self.pace);
+        Box::pin(async move {
+            if ms > 0 {
+                self.sleep(ms).await;
+            }
+            answer
+        })
     }
 
     fn sleep(&self, ms: u64) -> Waiting<'_, ()> {

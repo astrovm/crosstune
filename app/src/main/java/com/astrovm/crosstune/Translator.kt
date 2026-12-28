@@ -93,8 +93,11 @@ internal class Translator(
         val found = rows.map { it.first }.toMutableList()
         for ((asked, from) in misreadAsEnglish(batch, rows, target)) {
             if (asked.isEmpty()) continue
-            val again = googleRows(asked.map { batch[it] }, from, target) ?: return false
-            asked.forEachIndexed { at, i -> found[i] = again[at].first }
+            val lines = asked.map { batch[it] }
+            // Of those that came back blank, the rest lose nothing.
+            val again = if (asked.any { found[it].isNotBlank() }) googleRows(lines, from, target) ?: return false
+            else answeredOr(null) { googleRows(lines, from, target) }.orEmpty()
+            asked.zip(again).forEach { (i, row) -> found[i] = row.first }
         }
         // Google at times answers a line with nothing, and asked again, translates it. Still
         // nothing, it's left for the next time it's asked.

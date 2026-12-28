@@ -388,6 +388,10 @@ class LyricsFinderTest {
                 // None is as long: the newest.
                 assertEquals("Unknown", shown(401_000))
                 assertEquals("Unknown", shown(303_001))
+                // Nearer, words that don't say when they're sung still can't be followed.
+                cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(song.copy(lengthMs = 300_500))}", """{"words":"Read","lines":[]}""")
+                assertEquals("Live", shown(300_600))
+                assertEquals("Read", (finder.lyricsOf(song.copy(lengthMs = 303_200)) as Lyrics.Found).words)
             }
         } finally {
             file.delete()

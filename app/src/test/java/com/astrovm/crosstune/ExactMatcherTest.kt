@@ -522,17 +522,20 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun aLiveNameDoesNotProveWhichOfTwoLiveRowsIsTheSong() = runBlocking {
-        // Both titles say the row is live. Neither row is on Apple's album, so neither has better evidence.
+    fun aLiveSongAsLongOnTwoAlbumsIsOneRecording() = runBlocking {
+        // Both titles say the row is live. A concert's song is on its own album and on collections, and either row is it.
         val title = "Song (Live from Budokan)"
         val song = MusicMetadata(title, "Artist", lengthMs = 90_000)
         val studio = youTubeMusicRow(title, "Artist • Hits • 1:30", videoId = "studio00000")
         val live = youTubeMusicRow(title, "Artist • Live at Budokan • 1:30", videoId = "budokan0000")
         for (rows in listOf(listOf(live, studio), listOf(studio, live))) {
             namesAndTabs(songs = rows, apple = mapOf("US" to appleSong(title, "Artist", 90_000, album = "Album")))
-            assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+            val first = if (rows.first() == live) "budokan0000" else "studio00000"
+            assertEquals("https://music.youtube.com/watch?v=$first", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
             assertEquals("https://music.youtube.com/watch?v=budokan0000",
                 matcher("US").find(MusicService.YOUTUBE_MUSIC, song.copy(album = "Live at Budokan")))
+            // With no length in the link, neither row has better evidence.
+            assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song.copy(lengthMs = null)))
         }
         val sameRecording = youTubeMusicRow(title, "Artist • Hits • 1:30", videoId = "budokan0000")
         namesAndTabs(songs = listOf(sameRecording, live), apple = mapOf("US" to appleSong(title, "Artist", 90_000, album = "Album")))
@@ -8208,6 +8211,54 @@ class ExactMatcherTest {
         assertTrue(fake.requestedUrls.isEmpty())
         // It isn't there, which says so, rather than a search that failed and is asked again.
         assertEquals(ExactMatcher.Match.Missing, runBlocking { matcher().lookFor(MusicService.YOUTUBE, album) })
+        // Nobody asked YouTube, so nobody is told it isn't there: its search opens.
+        assertTrue(canMatchExactly(MusicService.YOUTUBE, ItemType.TRACK) && canBeMissing(MusicService.YOUTUBE, song))
+        for (type in listOf(ItemType.ALBUM, ItemType.ARTIST)) {
+            assertFalse("$type", canMatchExactly(MusicService.YOUTUBE, type) || canBeMissing(MusicService.YOUTUBE, album.copy(type = type)))
+            assertTrue("$type", canMatchExactly(MusicService.YOUTUBE_MUSIC, type) && canBeMissing(MusicService.YOUTUBE_MUSIC, album.copy(type = type)))
+        }
+    }
+
+    /** Another concert's song goes by the same name, can be listed first and last about as long. One recording can be on two albums. */
+    @Test
+    fun aConcertsSongOpensByItsLengthWhenTheLinkNamesNoAlbum() {
+        fun opened(title: String, seconds: Long?, vararg songs: Pair<String, String>) = runBlocking {
+            namesAndTabs(songs = songs.mapIndexed { at, (name, details) -> youTubeMusicRow(name, "Band • $details", videoId = "song$at") })
+            matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, "Band", lengthMs = seconds?.times(1000)))?.substringAfter("v=")
+        }
+        val concerts = arrayOf(
+            "Song (Live From Red Rocks / 1983)" to "The Virtual Road • 5:40", "Song (Live at Live Aid, 13th July 1985)" to "Live Aid (Live) • 5:25",
+            "Song (Live)" to "Under A Blood Red Sky • 5:19"
+        )
+        assertEquals("song2", opened("Song - Live", 318, *concerts))
+        assertEquals("song1", opened("Song - Live", 326, *concerts))
+        val (best, own, again) = listOf("Hits • 3:07", "Prenda Minha • 3:02", "Prenda Minha Ao Vivo • 3:02").map { "Song (Ao Vivo)" to it }
+        assertEquals("song1", opened("Song - Ao Vivo", 181, best, own, again))
+        assertEquals("song0", opened("Song - Ao Vivo", 186, best, own, again))
+        // As long as none of them, or with no length to go by, it's not clear which.
+        assertEquals("song0", opened("Song - Ao Vivo", 191, best, own))
+        assertNull(opened("Song - Ao Vivo", 178, own, again))
+        assertNull(opened("Song - Ao Vivo", null, best, own, again))
+        // Two on one album are that concert's either way.
+        assertEquals("song0", opened("Song - Ao Vivo", null, own, "Song (Ao Vivo)" to "Prenda Minha • 3:40"))
+    }
+
+    /** A song has as many lengths as concerts, and only its title says which one a video is of. */
+    @Test
+    fun aShorterVideoOfAConcertIsNotTheLinks() {
+        fun opened(title: String, video: String, lengthMs: Long?, length: String? = "4:00") = runBlocking {
+            val details = listOfNotNull("Band", "1M views", length).joinToString(" • ")
+            namesAndTabs(videos = listOf(youTubeMusicRow(video, details, videoId = "video000000")))
+            matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, "Band", lengthMs = lengthMs)) != null
+        }
+        val another = "Song (Live And Loud, Seattle / 1993)"
+        // A longer one than the link can hold the applause.
+        for ((seconds, isIt) in listOf(200L to true, 240L to true, 248L to true, 249L to false, 281L to false)) {
+            assertEquals("$seconds", isIt, opened("Song (Live)", another, seconds * 1000))
+            assertTrue("$seconds", opened("Song", "Song (Official Video)", seconds * 1000))
+        }
+        assertTrue(opened("Song (Live)", another, null))
+        assertTrue(opened("Song (Live)", another, 281_000, length = null))
     }
 
     @Test

@@ -14,7 +14,7 @@ struct WordsView: View {
     case .instrumental, .likelyInstrumental: StateView(icon: "music.note", says: Phrase.lyricsInstrumental.text)
     case .unavailable:
       StateView(icon: "exclamationmark.circle", says: Phrase.errorServiceUnavailable.text) {
-        Button(Phrase.retryButton.text, action: words.look).buttonStyle(MainButton()).accessibilityIdentifier("retry")
+        Button(action: words.look) { Label.retry }.buttonStyle(MainButton()).accessibilityIdentifier("retry")
       }
     case .found:
       LinesView(words: words, sung: words.sung, choices: choices)

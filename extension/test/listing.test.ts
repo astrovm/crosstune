@@ -71,6 +71,16 @@ test("each store listing names every site the lyrics are looked for on, and tran
   for (const [locale, { description }] of Object.entries(listing)) namesEverySite(description, `listing.json's ${locale}`);
 });
 
+test("each store listing says who's asked for a song that goes to another service than its own search", () => {
+  const listing: Record<string, { description: string }> = JSON.parse(read("store/listing.json"));
+  for (const [locale, { description }] of Object.entries(listing)) {
+    const said = description.split(/[.。।]/u).filter((sentence) => sentence.includes("ListenBrainz"));
+    assert.equal(said.length, 1, locale);
+    // TIDAL's search needs an account, so Deezer's finds the song's code.
+    for (const name of ["Spotify", "MusicBrainz", "TIDAL", "Deezer"]) assert.ok(said[0]?.includes(name), `${locale}: ${name}`);
+  }
+});
+
 test("the stores' answers, README and every privacy page name them too", () => {
   namesEverySite(read("store/README.md"), "extension/store/README.md");
   const readme = read("../README.md");
