@@ -141,10 +141,14 @@ internal object MetadataParsers {
     private fun saysLanguageSung(notes: String): Boolean =
         Takes.inBrackets(notes).map(SongNames::words).any { words -> words.any { it in SAYS_VERSION } && words.any { it in SUNG_IN } }
 
-    /** A video's [artist] without the series some labels say first, "[STATION] aespa": what's in square brackets before a name. */
+    /**
+     * A video's [artist] without the series some labels say first, "[STATION] aespa": what's in square brackets before a name.
+     * "[Karaoke]" is no series, and stays, so the sung song isn't opened for it.
+     */
     private fun withoutSeries(artist: String): String {
         val tag = bracketTags(artist, TAG_OPENS, TAG_CLOSES).firstOrNull()
-        val after = if (tag?.first == 0 && artist[0] == '[') artist.substring(tag.last + 1) else artist
+            ?.takeIf { it.first == 0 && artist[0] == '[' && !saysAnotherSound(artist.substring(it)) }
+        val after = tag?.let { artist.substring(it.last + 1) }.orEmpty()
         return if (after.isNotEmpty() && after[0].isWhitespace()) after.trimStart() else artist
     }
 
@@ -157,11 +161,23 @@ internal object MetadataParsers {
         val times = words.groupingBy { it }.eachCount()
         // A number after a word in Hangul is said again in that name.
         fun isItsNumber(at: Int) = words.getOrNull(at - 1).orEmpty().let(::hasHangul) && words[at].all(Char::isDigit) && times.getValue(words[at]) > 1
-        val own = words.filterIndexed { at, word -> !hasHangul(word) && !isItsNumber(at) }
-        if (own.firstOrNull() in JOINS_ARTISTS || own.lastOrNull() in JOINS_ARTISTS) return artist
-        val name = own.joinToString(" ")
+        val own = words.indices.filter { !hasHangul(words[it]) && !isItsNumber(it) }
+        if (own.isEmpty() || joinsAnother(words, own)) return artist
+        val name = own.joinToString(" ") { words[it] }
         val inATag = bracketTags(name, TAG_OPENS, TAG_CLOSES).firstOrNull() == name.indices
         return (if (inATag) name.substring(1, name.lastIndex) else name).takeIf(::hasLatin) ?: artist
+    }
+
+    /**
+     * Whether an artist's [words] join one who's named in Hangul alone to the places of the others, [own]: "Crush X 태연". The "X" can
+     * be the name's own last or first word, which its name in Hangul says too: "MONSTA X 몬스타엑스".
+     */
+    private fun joinsAnother(words: List<String>, own: List<Int>): Boolean {
+        val before = words.take(own.first()).joinToString("")
+        val after = words.drop(own.last() + 1).joinToString("")
+        fun joins(word: String, saysX: Boolean) = word in ONLY_JOINS || !saysX && word.equals("X", ignoreCase = true)
+        return before.isNotEmpty() && joins(words[own.first()], before.startsWith(X_IN_HANGUL)) ||
+            after.isNotEmpty() && joins(words[own.last()], after.endsWith(X_IN_HANGUL))
     }
 
     /** The words of an [artist]'s name but for the tags in Hangul, a tag right after a word in Hangul apart from it. */
@@ -201,8 +217,11 @@ internal object MetadataParsers {
     private val OFFICIAL = setOf("official")
     private val SAYS_VERSION = setOf("ver", "version")
 
-    /** What's between two artists' names in a video's title. */
-    private val JOINS_ARTISTS = setOf("X", "x", "×", "&")
+    /** What's between two artists' names in a video's title, as "X" is when it's in neither's. */
+    private val ONLY_JOINS = setOf("×", "&")
+
+    /** "X" as names in Hangul say it, "몬스타엑스". */
+    private const val X_IN_HANGUL = "엑스"
 
     /** The languages a song is sung in, as Korean labels write them after a video's name: "MV (Chinese ver.)", "MV (JPN Ver.)". */
     private val SUNG_IN = setOf(
@@ -832,16 +851,19 @@ internal object MetadataParsers {
 
     /**
      * What a [tag] that says what the video is says of the recording too, "(8D)" for "(8D AUDIO)" and "(Live)" for "(Official Live
-     * Video)". A dance's practice and a short cut have the song's own sound.
+     * Video)".
      */
     private fun takeBesideNoise(tag: String): String? {
         if (!videoNoiseWords.containsMatchIn(tag)) return null
         val words = tag.replace(videoNoiseWords, " ").split(' ', ',', ';', ':', '|', '/', '(', ')', '[', ']').filter(String::isNotEmpty)
             .dropWhile { SongNames.normalize(it).isEmpty() }.dropLastWhile { SongNames.normalize(it) in BESIDE_NOISE }
         val take = words.joinToString(" ", "(", ")")
-        val told = Takes.sounds(take).isNotEmpty() || Takes.takesInTags(take).any { it != Takes.Take.SHORT && it != Takes.Take.PRACTICE }
-        return take.takeIf { told }
+        return take.takeIf(::saysAnotherSound)
     }
+
+    /** Whether a [tag] says the recording isn't the song's own: a dance's practice and a short cut have its sound. */
+    private fun saysAnotherSound(tag: String): Boolean =
+        Takes.sounds(tag).isNotEmpty() || Takes.takesInTags(tag).any { it != Takes.Take.SHORT && it != Takes.Take.PRACTICE }
 
     /** What only goes with the noise, a sign of no letters too: "(Karaoke with Lyrics)", "(Live Music Video)", "(Live - HD)". */
     private val BESIDE_NOISE = setOf("", "with", "con", "music")
