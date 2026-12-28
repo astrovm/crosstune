@@ -56,8 +56,7 @@ fn id_of(item: &Value) -> u64 {
 /// What Deezer found for a song but those it says are explicit where the link is clean, or the other way.
 fn of_its_edition<'a>(song: &Song, found: &'a [Value]) -> Vec<&'a Value> {
     let is_other = |found: &&Value| {
-        song.item == ItemType::Track
-            && found["explicit_lyrics"].as_bool().zip(song.explicit).is_some_and(|(said, wanted)| said != wanted)
+        song.item == ItemType::Track && found["explicit_lyrics"].as_bool().zip(song.explicit).is_some_and(|(said, wanted)| said != wanted)
     };
     found.iter().filter(|found| !is_other(found)).collect()
 }

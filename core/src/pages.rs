@@ -656,7 +656,8 @@ mod tests {
 
     #[test]
     fn a_videos_song_is_named_by_its_title_and_channel() {
-        let answer = json!({"title": "Band - Song (8D Audio)", "author_name": "Label", "thumbnail_url": "https://i.ytimg.com/vi/v1/hqdefault.jpg"});
+        let answer =
+            json!({"title": "Band - Song (8D Audio)", "author_name": "Label", "thumbnail_url": "https://i.ytimg.com/vi/v1/hqdefault.jpg"});
         let artwork = Some("https://i.ytimg.com/vi/v1/mqdefault.jpg".to_string());
         assert_eq!(youtube(&answer), Some(Song { artwork, ..Song::new("Song (8D)", "Band") }));
         // YouTube Music's own song, or a label's official video, has its artist's name beside it, and an upload whoever's it is.
