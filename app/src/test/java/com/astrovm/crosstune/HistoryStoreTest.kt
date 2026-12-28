@@ -89,7 +89,7 @@ class HistoryStoreTest {
             }
         }
         // The artist rules apply to every destination, past every kind's own floor.
-        assertEquals(listOf(40, 32, 32), listOf(SONG_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
+        assertEquals(listOf(40, 32, 40), listOf(SONG_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
         store.replace(entries)
         // Kept now, each stays.
         assertEquals(entries, HistoryStore(preferences).load())
@@ -115,21 +115,20 @@ class HistoryStoreTest {
     }
 
     @Test
-    fun recentChecksAppleAlbumLinksAgainOnlyForDeezerAndTidal() {
-        val found = PreparedLink("https://example.com/found", exact = true, matchingEnabled = true)
-        val answers = listOf("DEEZER", "TIDAL", "YOUTUBE_MUSIC").associateWith { found }
+    fun recentLooksUpAlbumsAgainFoundOrMissedBeforeTheirLatestRule() {
+        val answers = listOf("DEEZER", "TIDAL", "YOUTUBE_MUSIC").associateWith { PreparedLink("https://example.com/found", it != "DEEZER", matchingEnabled = true) }
         val album = entry(1, ItemType.ALBUM, MusicService.APPLE_MUSIC).copy(destinationLinks = answers)
         val song = entry(2, ItemType.TRACK, MusicService.APPLE_MUSIC).copy(destinationLinks = answers)
         store.replace(listOf(album, song))
         val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         val kept = stored.getJSONObject(0).getJSONObject("destinations")
-        assertEquals(listOf(36, 36, 32), answers.keys.map { kept.getJSONObject(it).getInt("matcher") })
+        assertEquals(listOf(40, 40, 40), answers.keys.map { kept.getJSONObject(it).getInt("matcher") })
         assertEquals(SONG_MATCH_VERSION, stored.getJSONObject(1).getJSONObject("destinations").getJSONObject("TIDAL").getInt("matcher"))
-        for (version in listOf(32, 35)) {
-            listOf("DEEZER", "TIDAL").forEach { kept.getJSONObject(it).put("matcher", version) }
+        for (version in listOf(32, 36)) {
+            answers.keys.forEach { kept.getJSONObject(it).put("matcher", version) }
             preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
             val loaded = HistoryStore(preferences).load()
-            val expected = mapOf("DEEZER" to version, "TIDAL" to version, "YOUTUBE_MUSIC" to null)
+            val expected = answers.mapValues { version }
             assertEquals(expected, loaded.first().destinationLinks.mapValues { it.value.olderMatcher })
             assertEquals(answers, loaded.last().destinationLinks)
         }

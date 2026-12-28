@@ -30,6 +30,15 @@ class SyncedLyricsTest {
         assertEquals(listOf(LyricLine(0, "作曲 : Someone")), SyncedLyrics.parse("[00:00.00-1] 作曲 : Someone"))
     }
 
+    /** As LRCLIB has some copies of "Tum Hi Ho", which had only their first line. */
+    @Test
+    fun aStampWithoutItsDotIsRead() {
+        assertEquals(
+            listOf(LyricLine(1_500, "First"), LyricLine(15_550, "Second"), LyricLine(62_345, "Third")),
+            SyncedLyrics.parse("[00:01.50] First\n[00:1555] Second\n[01:02345] Third")
+        )
+    }
+
     @Test
     fun aLineNotMatchedToATimeIsNotRushedNorRushesTheOneBefore() {
         val unmatched = LyricLine(LyricLine.UNMATCHED_CUE, "Another line of words")

@@ -2,8 +2,8 @@
 
 use super::rows::{Row, part_on_album};
 use super::same::{
-    SAME_RECORDING_MS, SHOWN_MS, album_key, disco_album_key, is_as_long, is_by_the_artist, is_same_album, is_same_recording_length,
-    is_titled, link_length, matches, outside_brackets, with_guests_said, within,
+    SAME_RECORDING_MS, SHOWN_MS, album_key, closest_first, disco_album_key, is_as_long, is_by_the_artist, is_same_album,
+    is_same_recording_length, is_titled, link_length, matches, outside_brackets, with_guests_said, within,
 };
 use super::videos::is_tag;
 use crate::Song;
@@ -663,8 +663,10 @@ pub(super) fn on_its_live_album(song: &Song, found: &Song) -> Option<Song> {
 
 /// What a store is asked for, and which of what it found may be that. When it finds the song only on the link's album and says that
 /// one is live, it's asked for by its own name for the album, and is one of those, as another concert's may be as long. One the
-/// link's album allows comes first, when it may be the same recording by its length, or is on that album.
+/// link's album allows comes first, when it may be the same recording by its length, or is on that album. So does the album closest
+/// to the link's.
 pub(super) fn as_the_store_has_it<F>(song: &Song, mut found: Vec<F>, read: impl Fn(&F) -> Song) -> (Cow<'_, Song>, Vec<F>) {
+    found = closest_first(song, found, |found| read(found).title);
     found = its_take_first(song, nearest_concert_first(song, found, &read), |found| read(found).album);
     let Some(wanted) = link_length(song) else { return (Cow::Borrowed(song), found) };
     let is_the_links = |found: &Song| {

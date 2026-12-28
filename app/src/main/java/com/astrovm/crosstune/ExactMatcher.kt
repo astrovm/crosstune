@@ -91,7 +91,7 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 33 prefers the audio recording to a video on Spotify.
  * Version 34 checks Apple's romanized credit and rules out an added part or a much longer namesake on YouTube.
  * Version 35 checks tied Deezer and TIDAL releases against the Apple album link (Issue #1509).
- * Version 36 checks the ordered tracks when Apple returns several editions for every barcode; 37 recognizes TVバージョン/TVヴァージョン and fullwidth tags on YouTube; 38 rejects foreign-kanji rows beside a named song row and yields competing another-script titles to the artist's own matching video; 39 rejects disjoint-kanji rows against known store kanji titles and unrelated pure-kana rows against unambiguous Japanese romaji titles (Issue #983); 40 opens the take the link's album says it is, "Song" on "Hits (Live)", on every service, not the studio song of the same name.
+ * Version 36 checks the ordered tracks when Apple returns several editions for every barcode; 37 recognizes TVバージョン/TVヴァージョン and fullwidth tags on YouTube; 38 rejects foreign-kanji rows beside a named song row and yields competing another-script titles to the artist's own matching video; 39 rejects disjoint-kanji rows against known store kanji titles and unrelated pure-kana rows against unambiguous Japanese romaji titles (Issue #983); 40 opens the take the link's album says it is, "Song" on "Hits (Live)", on every service, not the studio song of the same name, and an album a store says is remastered or says more of, "Hits (Deluxe) [Live]" for "Hits (Deluxe)".
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
 // FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
@@ -124,18 +124,16 @@ internal fun isTidalArtist(service: MusicService?, type: ItemType): Boolean =
  */
 internal const val FIRST_TIDAL_ARTIST_MATCH_VERSION = 22
 
-// Apple albums check the storefront. All albums going to TIDAL now check the barcode it returns.
-internal const val BARCODE_ALBUM_MATCH_VERSION = 35
-internal const val APPLE_ALBUM_MATCH_VERSION = 36
+/** The latest rule for an album, on any service. */
+internal const val ALBUM_MATCH_VERSION = 40
 
 private fun MusicLink?.checksAppleAlbum(target: MusicService?): Boolean =
     this?.service == MusicService.APPLE_MUSIC && type == ItemType.ALBUM && (target == MusicService.DEEZER || target == MusicService.TIDAL)
 
 /** The latest rule that applies to what was found for an item of [type] on [service]. */
-internal fun matchVersion(service: MusicService?, type: ItemType, link: MusicLink? = null): Int {
+internal fun matchVersion(service: MusicService?, type: ItemType): Int {
     val scoped = when {
-        link.checksAppleAlbum(service) -> APPLE_ALBUM_MATCH_VERSION
-        isTidalAlbum(service, type) -> BARCODE_ALBUM_MATCH_VERSION
+        service != null && type == ItemType.ALBUM -> ALBUM_MATCH_VERSION
         service != null && type == ItemType.TRACK -> SONG_MATCH_VERSION
         isTidalArtist(service, type) -> FIRST_TIDAL_ARTIST_MATCH_VERSION
         else -> BASE_MATCH_VERSION
@@ -457,7 +455,7 @@ internal class ExactMatcher(
      */
     private fun cacheKey(kind: String, target: MusicService?, metadata: MusicMetadata, link: MusicLink? = null): String {
         val edition = if (metadata.requestsDisco()) "/disco" else ""
-        val version = matchVersion(target, metadata.type, link)
+        val version = matchVersion(target, metadata.type)
         val store = link?.takeIf { it.checksAppleAlbum(target) }?.let { "store=${it.region ?: "us"}/${metadata.explicit}" }
         val album = metadata.album?.takeIf { target != null }?.let { albumKeyPart(it, metadata, edition.isNotEmpty()) }
         return (listOf("$kind@$version$edition", target?.name.orEmpty(), metadata.type.name, keyPart(metadata.title), keyPart(metadata.artist), metadata.url.orEmpty()) +
@@ -797,8 +795,9 @@ internal class ExactMatcher(
 
     /**
      * What Deezer finds for a song or an album. With all of a duet's artists it can list only covers of it, as for "Die With
-     * A Smile" by Lady Gaga and Bruno Mars, so when it's none of those, it's searched for by the first artist. Only what
-     * [canBe] it counts.
+     * A Smile" by Lady Gaga and Bruno Mars, so when it's none of those, a song is searched for by the first artist. That finds an
+     * orchestra's recordings with another conductor too, so only one as long as the link, and by nobody it doesn't name, counts.
+     * Only what [canBe] it does.
      */
     private suspend fun searchDeezerByName(metadata: MusicMetadata, canBe: (JSONObject) -> Boolean = { true }): List<JSONObject> {
         fun there(found: List<JSONObject>): Boolean {
@@ -806,8 +805,13 @@ internal class ExactMatcher(
             return thoseOnDeezer(song, offered) { matchesSong(song, it) }.isNotEmpty()
         }
         val found = searchDeezer(metadata)
+        val length = metadata.linkLengthMs?.takeIf { metadata.type == ItemType.TRACK } ?: return found
         val lead = SongNames.leadArtist(metadata.artist).takeIf { !there(found) } ?: return found
-        return searchDeezer(metadata.copy(artist = lead)).takeIf(::there) ?: found
+        val own = SongNames.artists(metadata.artist)
+        val byLead = searchDeezer(metadata.copy(artist = lead)).filter {
+            sameRecordingLength(durationMs(it), length) && own.containsAll(SongNames.artists(readOnDeezer(it).artist))
+        }
+        return byLead.takeIf(::there) ?: found
     }
 
     private suspend fun searchDeezer(metadata: MusicMetadata): List<JSONObject> {
@@ -4271,8 +4275,21 @@ internal class ExactMatcher(
         val titled = SongNames.same(metadata.title, name) ||
             SongNames.sameVersion(metadata.title, name, album) && !saysAnotherTake(name, metadata)
         if (metadata.type != ItemType.ALBUM) return titled
-        val edition = titled || SongNames.same(SongNames.albumWithItsEdition(metadata.title), SongNames.albumWithItsEdition(name))
-        return edition && signsAlone(metadata.title) == signsAlone(name)
+        return (titled || theSameAlbum(metadata.title, name)) && signsAlone(metadata.title) == signsAlone(name)
+    }
+
+    /** Whether two albums' names are the same but for a remaster's note. */
+    private fun theSameAlbum(one: String, other: String): Boolean =
+        SongNames.same(SongNames.albumWithItsEdition(one), SongNames.albumWithItsEdition(other))
+
+    /**
+     * What a store [found] for an album's link, those that say the least more than the link first, each in the order found: "(Super
+     * Deluxe Edition)" says all that "(Deluxe Edition)" does, and so does "(20th Anniversary Deluxe Edition)".
+     */
+    private fun <T> closestFirst(link: MusicMetadata, found: List<T>, name: (T) -> String): List<T> {
+        if (link.type != ItemType.ALBUM) return found
+        val own = SongNames.words(link.title)
+        return found.sortedBy { one -> name(one).let { if (theSameAlbum(link.title, it)) 0 else (SongNames.words(it) - own).size } }
     }
 
     /**
@@ -4293,13 +4310,14 @@ internal class ExactMatcher(
 
     /**
      * Whether [name] says a take the link's title doesn't. A store can say more of an album than another does, as "[Live]" or "[2019
-     * Remix & Remaster]" after "(Deluxe Edition)", so only one without its singer or its band is another.
+     * Remix & Remaster]" after "(Deluxe Edition)", so only one without its singer or its band is another, or one recorded anew.
      */
     private fun saysAnotherTake(name: String, metadata: MusicMetadata): Boolean {
         val own = Takes.takesInTags(metadata.title) + setOfNotNull(Takes.Take.LIVE.takeIf { Takes.hasUnpluggedTag(metadata.title) })
         val more = Takes.takesInTags(name) - own
         return when {
-            metadata.type == ItemType.ALBUM -> more.any { it in AS_LONG_AS_THE_SONG }
+            metadata.type == ItemType.ALBUM ->
+                OWN_VERSION.containsMatchIn(name) && !OWN_VERSION.containsMatchIn(metadata.title) || more.any { it in AS_LONG_AS_THE_SONG }
             saysLive(metadata.title) -> anotherVersionThanLiveLink(name, metadata)
             else -> more.isNotEmpty()
         }
@@ -4464,10 +4482,12 @@ internal class ExactMatcher(
     /**
      * What a store is asked for, [song], and which of what it [found] may be that. When it finds the song only on the link's album
      * and says that one is live, it's asked for by its own name for the album, and is one of those, as another concert's may be as
-     * long. One the link's album allows comes first, when it may be the same recording by its length, or is on that album.
+     * long. One the link's album allows comes first, when it may be the same recording by its length, or is on that album. So does
+     * the album closest to the link's.
      */
     private fun <T> asTheStoreHasIt(song: MusicMetadata, found: List<T>, read: (T) -> MusicMetadata): Pair<MusicMetadata, List<T>> {
-        val ordered = itsTakeFirst(song, nearestConcertFirst(song, found, read)) { read(it).album }
+        val closest = closestFirst(song, found) { read(it).title }
+        val ordered = itsTakeFirst(song, nearestConcertFirst(song, closest, read)) { read(it).album }
         val length = song.linkLengthMs ?: return song to ordered
         fun isTheLinks(one: MusicMetadata) = matchesSong(song, one) &&
             (sameRecordingLength(one.lengthMs, length) || asLong(song, one) { it.lengthMs } && onAnAlbumNamedSo(song, one.album))
@@ -4889,6 +4909,9 @@ internal class ExactMatcher(
         private const val FEWEST_NO_PARTS = 100
         /** What comes before how many parts there are: "Part 2 of 3", "Pt. 2/3". */
         private val OF_ALL_PARTS = setOf("of", "/")
+
+        /** An album recorded anew, as "1989 (Taylor's Version)". */
+        private val OWN_VERSION = phoneRegex("['’]s version\\b", RegexOption.IGNORE_CASE)
 
         /** The takes with no singer, or nobody else. They last as long as the song, so its length says nothing of which it is. */
         private val AS_LONG_AS_THE_SONG = setOf(Takes.Take.INSTRUMENTAL, Takes.Take.KARAOKE, Takes.Take.A_CAPPELLA)

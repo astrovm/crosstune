@@ -326,7 +326,7 @@ fn named(name: &str) -> String {
 pub(super) fn key(kind: &str, target: Option<Service>, song: &Song, link: Option<&Link>) -> String {
     let text = |text: &Option<String>| text.clone().unwrap_or_default();
     let mut parts = vec![
-        format!("{kind}@{}{}", match_version(target, song.item, link), disco_note(song)),
+        format!("{kind}@{}{}", match_version(target, song.item), disco_note(song)),
         target.map_or("", Service::key).to_string(),
         song.item.path().to_uppercase(),
         named(&song.title),

@@ -4,7 +4,7 @@ use super::recordings::{AS_LONG_AS_THE_SONG, is_another_than_the_live_link};
 use crate::Song;
 use crate::names::{
     album_with_its_edition, artists, artists_of, band_name, bare_title, lead_inside, same, same_version, whole_artist, without_guests,
-    words_match,
+    word_set, words_match,
 };
 use crate::pattern::{Pattern, caseless};
 use crate::services::ItemType;
@@ -31,6 +31,8 @@ static BY_WITH: LazyLock<Pattern> = LazyLock::new(|| {
 /// Who a song is recorded anew with: "Burning Love (with The Royal Philharmonic Orchestra)" is another than "Burning Love".
 static PLAYERS: LazyLock<Pattern> =
     LazyLock::new(|| caseless(r"\b(?:orchest|orquest|orkest|philharmon|filarm|symphon|sinf[oó]n|choir|chorus|quartet|strings)"));
+/// An album recorded anew, as "1989 (Taylor's Version)".
+static OWN_VERSION: LazyLock<Pattern> = LazyLock::new(|| caseless(r"['’]s version\b"));
 
 /// How long the link says its song is, if it says: a length of 0 is a link that didn't.
 pub(super) fn link_length(song: &Song) -> Option<u64> {
@@ -57,6 +59,19 @@ pub(super) fn as_long_first<T>(song: &Song, found: Vec<T>, length: impl Fn(&T) -
     let (mut as_long, others): (Vec<T>, Vec<T>) = found.into_iter().partition(|one| is_as_long(song, length(one)));
     as_long.extend(others);
     as_long
+}
+
+/// What a store found for an album's link, those that say the least more than the link first, each in the order found: "(Super Deluxe
+/// Edition)" says all that "(Deluxe Edition)" does, and so does "(20th Anniversary Deluxe Edition)".
+pub(super) fn closest_first<T>(song: &Song, mut found: Vec<T>, name: impl Fn(&T) -> String) -> Vec<T> {
+    if song.item == ItemType::Album {
+        let own = word_set(&song.title);
+        found.sort_by_cached_key(|one| {
+            let name = name(one);
+            if is_the_same_album(&song.title, &name) { 0 } else { word_set(&name).difference(&own).count() }
+        });
+    }
+    found
 }
 
 pub(super) fn has_several_recordings(lengths: &[u64]) -> bool {
@@ -198,12 +213,16 @@ pub(super) fn is_titled(song: &Song, name: &str, album: &str) -> bool {
     if song.item != ItemType::Album {
         return is_it;
     }
-    let is_it = is_it || same(&album_with_its_edition(&song.title), &album_with_its_edition(name));
-    is_it && signs_alone(&song.title) == signs_alone(name)
+    (is_it || is_the_same_album(&song.title, name)) && signs_alone(&song.title) == signs_alone(name)
+}
+
+/// Whether two albums' names are the same but for a remaster's note.
+fn is_the_same_album(one: &str, other: &str) -> bool {
+    same(&album_with_its_edition(one), &album_with_its_edition(other))
 }
 
 /// Whether a name says a take the link's title doesn't. A store can say more of an album than another does, as "[Live]" or "[2019
-/// Remix & Remaster]" after "(Deluxe Edition)", so only one without its singer or its band is another.
+/// Remix & Remaster]" after "(Deluxe Edition)", so only one without its singer or its band is another, or one recorded anew.
 fn says_another_take(name: &str, song: &Song) -> bool {
     let is_album = song.item == ItemType::Album;
     if !is_album && says_live(&song.title) {
@@ -211,7 +230,8 @@ fn says_another_take(name: &str, song: &Song) -> bool {
     }
     let own = in_tags(&song.title, true);
     let is_said = |take: &Take| own.contains(take) || *take == Take::Live && has_unplugged_tag(&song.title);
-    in_tags(name, true).iter().any(|take| !is_said(take) && (!is_album || AS_LONG_AS_THE_SONG.contains(take)))
+    is_album && OWN_VERSION.is_in(name) && !OWN_VERSION.is_in(&song.title)
+        || in_tags(name, true).iter().any(|take| !is_said(take) && (!is_album || AS_LONG_AS_THE_SONG.contains(take)))
 }
 
 /// Whether something found is what's asked for: the same name and at least one artist in common, so remixes, covers and
@@ -414,11 +434,30 @@ mod tests {
             (abbey, "Abbey Road (Super Deluxe Edition) [Instrumental]", false),
             ("Hits (Live)", "Hits (Live) [Karaoke]", false),
             ("Hits (Instrumental)", "Hits (Instrumental) [Deluxe]", true),
+            // Recorded anew, too.
+            ("1989 (Deluxe)", "1989 (Taylor's Version) [Deluxe]", false),
+            ("1989 (Deluxe)", "1989 (Taylor’s version) [Deluxe]", false),
+            ("1989 (Taylor's Version)", "1989 (Taylor’s Version) [Deluxe]", true),
         ] {
             let album = Song { item: ItemType::Album, ..Song::new(title, "Ann") };
             assert_eq!(is_titled(&album, name, ""), is_it, "{title}: {name}");
         }
         assert!(!is_titled(&Song::new(abbey, "Ann"), "Abbey Road (Super Deluxe Edition) [2019 Remix & Remaster]", ""));
+    }
+
+    #[test]
+    fn an_album_that_says_the_least_more_than_the_link_comes_first() {
+        let order = |item: ItemType, title: &str, found: &[&str]| {
+            closest_first(&Song { item, ..Song::new(title, "Ann") }, found.to_vec(), ToString::to_string).join(", ")
+        };
+        let (larger, own) = ("In Utero (20th Anniversary Super Deluxe Edition)", "In Utero (20th Anniversary Deluxe Edition)");
+        let link = "In Utero (Deluxe Edition)";
+        assert_eq!(order(ItemType::Album, link, &[larger, own]), [own, larger].join(", "));
+        assert_eq!(order(ItemType::Album, link, &[larger, own, link]), [link, own, larger].join(", "));
+        // A remaster says no more of an album than its name does, and two of one name stay in the order found.
+        assert_eq!(order(ItemType::Album, "Hits", &["Hits (Remastered)", "Hits"]), "Hits (Remastered), Hits");
+        // Songs are told apart by more than their names.
+        assert_eq!(order(ItemType::Track, link, &[larger, own]), [larger, own].join(", "));
     }
 
     #[test]

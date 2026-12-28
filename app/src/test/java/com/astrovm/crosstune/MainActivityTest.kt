@@ -2788,7 +2788,7 @@ internal class MainActivityTest : MainActivityFixture() {
     fun aRecentTidalAlbumSavedAt21IsLookedUpAgain() {
         val expected = "https://tidal.com/browse/album/8"
         assertRecentAlbumOpens(storedAt = 21, opened = expected, searches = 1)
-        assertEquals(APPLE_ALBUM_MATCH_VERSION, recentRecordsVersion())
+        assertEquals(ALBUM_MATCH_VERSION, recentRecordsVersion())
         assertEquals(expected, openRecentRecord())
         assertEquals(1, recordSearches())
     }
@@ -2849,7 +2849,7 @@ internal class MainActivityTest : MainActivityFixture() {
         fake.handler = ::recordOnTidal
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
-        assertEquals(APPLE_ALBUM_MATCH_VERSION, recentRecordsVersion())
+        assertEquals(ALBUM_MATCH_VERSION, recentRecordsVersion())
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
     }
@@ -2934,7 +2934,7 @@ internal class MainActivityTest : MainActivityFixture() {
         launch()
         val expected = "https://tidal.com/browse/album/8"
         assertEquals(expected, openRecentRecord())
-        assertEquals(BARCODE_ALBUM_MATCH_VERSION, recentRecordsVersion())
+        assertEquals(ALBUM_MATCH_VERSION, recentRecordsVersion())
         assertEquals(1, recordSearches())
         assertEquals(expected, openRecentRecord())
         assertEquals(1, recordSearches())

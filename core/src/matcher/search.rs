@@ -1,12 +1,13 @@
 //! What the matcher asks with, and how a store's failing is told from its having nothing.
 
-use super::apple::kind_of;
+use super::apple::{deezer_artist, deezer_length, kind_of};
+use super::same::{is_same_recording_length, link_length};
 use super::{Directory, Guide};
 use crate::Song;
 use crate::apis::Apis;
 use crate::json::Json;
-use crate::names::lead_artist;
-use crate::services::search_query;
+use crate::names::{artists, lead_artist};
+use crate::services::{ItemType, search_query};
 use crate::web::asking;
 use crate::web_access::{Outside, Request, Trouble, within};
 use crate::youtube_music;
@@ -132,13 +133,17 @@ impl Search {
     }
 
     /// What Deezer finds for a song or an album. With all of a duet's artists it can list only covers of it, as for "Die With A
-    /// Smile" by Lady Gaga and Bruno Mars, so when it's none of those, it's searched for by the first artist.
+    /// Smile" by Lady Gaga and Bruno Mars, so when it's none of those, a song is searched for by the first artist. That finds an
+    /// orchestra's recordings with another conductor too, so only one as long as the link, and by nobody it doesn't name, counts.
     pub(super) async fn by_name_on_deezer(&self, song: &Song, is_there: impl Fn(&[Value]) -> bool) -> Result<Vec<Value>, Trouble> {
         let kind = kind_of(song.item, ["track", "album", "artist"]);
         let found = self.search_deezer(kind, &search_query(song)).await?;
-        let lead = lead_artist(&song.artist).filter(|_| !is_there(&found));
-        let Some(artist) = lead else { return Ok(found) };
-        let by_lead = self.search_deezer(kind, &search_query(&Song { artist, ..song.clone() })).await?;
+        let length = link_length(song).filter(|_| song.item == ItemType::Track);
+        let lead = length.zip(lead_artist(&song.artist)).filter(|_| !is_there(&found));
+        let Some((length, artist)) = lead else { return Ok(found) };
+        let mut by_lead = self.search_deezer(kind, &search_query(&Song { artist, ..song.clone() })).await?;
+        let own = artists(&song.artist);
+        by_lead.retain(|one| is_same_recording_length(deezer_length(one), length) && artists(&deezer_artist(one)).is_subset(&own));
         Ok(if is_there(&by_lead) { by_lead } else { found })
     }
 

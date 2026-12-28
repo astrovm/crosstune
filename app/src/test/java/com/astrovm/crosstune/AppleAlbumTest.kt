@@ -448,12 +448,9 @@ class AppleAlbumTest {
     }
 
     @Test
-    fun onlyAppleAlbumAnswersOnDeezerAndTidalNeedTheTrackListCheck() {
-        val link = checkNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/misfits/$DELUXE"))
-        for (target in targets) assertEquals(36, matchVersion(target, ItemType.ALBUM, link))
-        assertEquals(32, matchVersion(MusicService.YOUTUBE_MUSIC, ItemType.ALBUM, link))
-        assertEquals(35, matchVersion(MusicService.TIDAL, ItemType.ALBUM))
-        assertEquals(32, matchVersion(MusicService.DEEZER, ItemType.ALBUM))
+    fun anAlbumsAnswerIsKeptAtTheAlbumsVersionOnEveryService() {
+        for (target in targets + MusicService.YOUTUBE_MUSIC) assertEquals("$target", 40, matchVersion(target, ItemType.ALBUM))
+        assertEquals(32, matchVersion(null, ItemType.ALBUM))
     }
 
     private companion object {

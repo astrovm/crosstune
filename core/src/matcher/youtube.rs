@@ -6,8 +6,8 @@ use super::judge::{Asked, Judge, Names};
 use super::recordings::{Disco, adds_a_version_to_a_live_link, album_in_a_songs_words, as_the_store_has_it, is_named_live, part_said};
 use super::rows::{BETWEEN, Row, all_show_the_same, grouped, of_edition};
 use super::same::{
-    SAME_LENGTH_MS, album_key, as_long_first, is_by_the_artist, is_same_recording_length, is_titled, matches, matches_loosely,
-    of_whole_credit, whole_credit, with_guests_said, within,
+    SAME_LENGTH_MS, album_key, as_long_first, closest_first, is_by_the_artist, is_same_recording_length, is_titled, matches,
+    matches_loosely, of_whole_credit, whole_credit, with_guests_said, within,
 };
 use super::search::{Search, distinct};
 use super::songs::only;
@@ -109,6 +109,7 @@ impl Search {
         let could_be = named.iter().filter(|(_, row)| asked.fits_a_release(row) && asked.disco.allows(row, false));
         let whole = whole_credit(song, could_be.map(|(_, row)| row.album()));
         let credited = of_whole_credit(named, whole.as_deref(), |(_, row)| row.album().to_string());
+        let credited = closest_first(song, credited, |(_, row)| row.name.clone());
         let first = as_long_first(song, credited, |(_, row)| row.length).into_iter().next();
         Ok(Answer::of(first.map(|(id, _)| format!("{page}{id}"))))
     }

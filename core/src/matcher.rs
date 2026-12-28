@@ -56,8 +56,8 @@ mod versions {
     pub(super) const BASE: u32 = 32;
     /// Every service's songs: the take the link's album says it is, "Song" on "Hits (Live)", not the studio song of the name.
     pub(super) const SONG: u32 = 40;
-    pub(super) const BARCODE_ALBUM: u32 = 35;
-    pub(super) const APPLE_ALBUM: u32 = 36;
+    /// Every service's albums: one a store says is remastered or says more of, "Hits (Deluxe) [Live]" for "Hits (Deluxe)".
+    pub(super) const ALBUM: u32 = 40;
 }
 
 /// Whoever knows more than the services say.
@@ -141,10 +141,9 @@ fn checks_apple_album(link: Option<&Link>, target: Option<Service>) -> bool {
 
 /// The latest rule that applies to what was found for an item on a service.
 #[must_use]
-pub fn match_version(target: Option<Service>, item: ItemType, link: Option<&Link>) -> u32 {
+pub fn match_version(target: Option<Service>, item: ItemType) -> u32 {
     match (target, item) {
-        _ if checks_apple_album(link, target) => versions::APPLE_ALBUM,
-        (Some(Service::Tidal), ItemType::Album) => versions::BARCODE_ALBUM,
+        (Some(_), ItemType::Album) => versions::ALBUM,
         (Some(_), ItemType::Track) => versions::SONG,
         _ => versions::BASE,
     }

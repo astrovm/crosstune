@@ -256,7 +256,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     private fun destinationMatchVersion(link: MusicLink, service: MusicService?): Int {
         // An exact destination for a playlist comes from the album lookup for a set without tracks.
         val type = if (link.type == ItemType.PLAYLIST) ItemType.ALBUM else link.type
-        return matchVersion(service, type, link)
+        return matchVersion(service, type)
     }
 
     private fun destinationService(key: String): MusicService? {

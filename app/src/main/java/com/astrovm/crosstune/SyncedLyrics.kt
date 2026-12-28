@@ -51,9 +51,9 @@ internal object SyncedLyrics {
 
     /**
      * A line's time: "[01:02.34]". NetEase ends the stamp of a line it has no time for with "-1", as in
-     * "[00:00.00-1]", which is no part of the time.
+     * "[00:00.00-1]", which is no part of the time. Some copies leave out the dot, "[01:0234]".
      */
-    private val stamp = phoneRegex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?(?:-\d+)?]""")
+    private val stamp = phoneRegex("""\[(\d{1,3}):(\d{1,2})(?:[.:]?(\d{1,3}))?(?:-\d+)?]""")
 
     /** A word's time in a line, as enhanced LRC writes it: "<01:02.34>". */
     private val wordStamp = phoneRegex("""<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>""")

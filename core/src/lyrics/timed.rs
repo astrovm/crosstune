@@ -26,8 +26,8 @@ const MAX_LINES: usize = 10_000;
 static SYLLABLE: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]"));
 static LATIN_WORD: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[A-Za-z\u00C0-\u024F']+"));
 /// A line's time: "[01:02.34]". NetEase ends the stamp of a line it has no time for with "-1", as in "[00:00.00-1]", which is
-/// no part of the time.
-static STAMP: LazyLock<Pattern> = LazyLock::new(|| pattern(r"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?(?:-\d+)?\]"));
+/// no part of the time. Some copies leave out the dot, "[01:0234]".
+static STAMP: LazyLock<Pattern> = LazyLock::new(|| pattern(r"\[(\d{1,3}):(\d{1,2})(?:[.:]?(\d{1,3}))?(?:-\d+)?\]"));
 /// A word's time in a line, as enhanced LRC writes it: "<01:02.34>".
 static WORD_STAMP: LazyLock<Pattern> = LazyLock::new(|| pattern(r"<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>"));
 /// A line as NetEase times it word by word: "[start,length]" and then "(start,length,0)" before each word.
@@ -332,6 +332,12 @@ mod tests {
         assert_eq!(last_sung_ms(&[Line::new(5, "Sung"), Line::new(Line::UNMATCHED, "Not placed")]), Some(5));
         assert_eq!(last_sung_ms(&[Line::new(5, "(x2)")]), None);
         assert_eq!(last_sung_ms(&[]), None);
+    }
+
+    #[test]
+    fn a_stamp_without_its_dot_is_read() {
+        let lines = [Line::new(1_500, "First"), Line::new(15_550, "Second"), Line::new(62_345, "Third")];
+        assert_eq!(parse("[00:01.50] First\n[00:1555] Second\n[01:02345] Third"), lines);
     }
 
     #[test]
