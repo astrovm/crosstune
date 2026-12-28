@@ -773,12 +773,12 @@ internal class LyricsFinder(
             key.isCachedUnder(names) && RecordingKey.sameInstrumentalAlbum(key, metadata)
         }.mapNotNull { (key, kept) -> fromCache(kept, metadata)?.let { (words) -> key to words } }
         // The very recording's own words come first, kept under an older cache version or not, and then those of any as long,
-        // which another app may name otherwise: the ones that say when they're sung first, of them the nearest to its length, and
-        // the newest of those as near.
+        // which another app may name otherwise: the ones that can follow the song first, of them the nearest to its length, and the
+        // newest of those as near.
         val recording = RecordingKey.everyOfWords(metadata)
         val (key, words) = candidates.lastOrNull { (key) -> key.substringAfter('\u0000') in recording }
             ?: candidates.asReversed().mapNotNull { entry -> gapToKept(metadata, entry.first, entry.second)?.let { it to entry } }
-                .minWithOrNull(compareBy({ (_, entry) -> entry.second.lines.isEmpty() }, { it.first }))?.second
+                .minWithOrNull(compareBy({ (_, entry) -> entry.second.lines.isEmpty() || !fits(entry.second, metadata) }, { it.first }))?.second
             ?: candidates.lastOrNull() ?: return null
         if (key.substringAfter('\u0000') in recording) return words
         // A different recording can lend its words. Its instrumental votes apply to that recording, unless both are

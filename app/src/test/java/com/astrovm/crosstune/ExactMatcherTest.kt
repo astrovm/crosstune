@@ -8249,7 +8249,12 @@ class ExactMatcherTest {
         fun opened(title: String, video: String, lengthMs: Long?, length: String? = "4:00") = runBlocking {
             val details = listOfNotNull("Band", "1M views", length).joinToString(" • ")
             namesAndTabs(videos = listOf(youTubeMusicRow(video, details, videoId = "video000000")))
-            matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, "Band", lengthMs = lengthMs)) != null
+            // Nor is it offered to whoever picks.
+            val (alone, picked) = listOf(matcher(), ExactMatcher(fake.client(), "US", pick = { _, _, _ -> 0 })).map { matcher ->
+                matcher.find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, "Band", lengthMs = lengthMs)) != null
+            }
+            assertEquals("$title: $video, $lengthMs", alone, picked)
+            alone
         }
         val another = "Song (Live And Loud, Seattle / 1993)"
         // A longer one than the link can hold the applause.

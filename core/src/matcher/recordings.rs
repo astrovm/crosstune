@@ -8,12 +8,13 @@ use super::same::{
 use super::videos::is_tag;
 use crate::Song;
 use crate::names::{bare_title, narrow_name, same, same_version, with_guests, without_edition_tag, without_featuring};
-use crate::notes::{LIVE_WORDS, word_list};
+use crate::notes::{LIVE_WORDS, word_list, written_words};
 use crate::services::ItemType;
 use crate::takes::{
-    Take, after_dashes, album_versions, has_unplugged_tag, in_brackets, in_tags, in_tags_by, is_live_tag, live_at_end, loose, names_disco,
-    names_only_live, names_unplugged_show, notes_a_concert, notes_apart, requests_disco, says_another, says_another_besides_live,
-    says_another_than_live, says_in_concert, says_live, says_live_on_album, sounds, sounds_but_in, without_added_songs,
+    Take, after_dashes, album_versions, has_unplugged_tag, in_brackets, in_tags, in_tags_by, is_bare_live, is_live_tag, live_at_end, loose,
+    names_disco, names_only_live, names_unplugged_show, notes_a_concert, notes_apart, requests_disco, says_another,
+    says_another_besides_live, says_another_than_live, says_in_concert, says_live, says_live_on_album, sounds, sounds_but_in,
+    without_added_songs,
 };
 use crate::text::delimiters::{CLOSES, DASHES, OPENS};
 use crate::text::{is_blank, is_digit, is_letter, letter_at, letter_before, narrow, normalize, trim};
@@ -24,6 +25,8 @@ use unicode_normalization::UnicodeNormalization;
 
 /// These labels name a new performance, even when it runs as long as the original.
 static RERECORDINGS: LazyLock<[String; 2]> = LazyLock::new(|| ["From THE FIRST TAKE", "重生版"].map(normalize));
+/// What Deezer has at the end of the name of each song of a concert, in no brackets.
+const LOOSE_SHOW: &str = " MTV Unplugged";
 const LIVE_ALBUM_STARTS: [&str; 3] = ["live at ", "live in ", "live from "];
 /// What Apple Music adds to a release named after its song.
 const RELEASE_KINDS: [&str; 2] = [" - single", " - ep"];
@@ -148,8 +151,9 @@ pub(super) fn album_in_a_songs_words(name: &str, album: &str, artist: &str) -> S
     format!("{album}{}", in_a_songs_words(&takes_of_album(album, name, artist)))
 }
 
+/// One that only has the karaoke too, "Song (Original & Karaoke)", isn't.
 pub(super) fn is_karaoke_album(album: &str) -> bool {
-    word_list(album).iter().any(|word| word == "karaoke")
+    word_list(&without_added_songs(album)).iter().any(|word| word == "karaoke")
 }
 
 /// The takes a row says it is, by its tags and by its album.
@@ -527,7 +531,7 @@ pub(super) fn album_of(found: &Song) -> &str {
 
 /// Whether a store's song is what's asked for, by its names and one of its artists.
 pub(super) fn is_named(song: &Song, found: &Song) -> bool {
-    is_named_alike(song, found) || is_named_acoustic(song, found)
+    is_named_alike(song, found) || is_named_acoustic(song, found) || is_named_live(song, found)
 }
 
 fn is_named_alike(song: &Song, found: &Song) -> bool {
@@ -549,6 +553,43 @@ pub(super) fn matches_acoustic(song: &Song, name: &str, album: &str, artist: &st
         return matches_on(&Song { title: with_it(&song.title), ..song.clone() }, name, album, artist, length);
     }
     is_only_live(name) && matches_on(song, &with_it(name), album, artist, length)
+}
+
+/// Whether it's named as [`matches_live`] says. One concert's song can be told by its place only where both are on its album.
+pub(super) fn is_named_live(song: &Song, found: &Song) -> bool {
+    let is_one_concert = song.album.as_deref().zip(found.album.as_deref()).is_some_and(|(own, album)| is_one_concerts(own, album));
+    recordings_gap(song, found).is_some()
+        && matches_live(song, &found.title, album_of(found), &found.artist, found.length_ms, is_one_concert)
+}
+
+/// Whether a store's name is the song's once each that only says it's from a concert says so as "(Live)": "Luna (En Vivo)" for "Luna"
+/// on "MTV Unplugged", or the other way. All else they say has to match.
+pub(super) fn matches_live(song: &Song, name: &str, album: &str, artist: &str, length: Option<u64>, is_one_concert: bool) -> bool {
+    let (ours, theirs) = (read_as_live(&song.title, is_one_concert), read_as_live(name, is_one_concert));
+    let is_read = ours.is_some() || theirs.is_some();
+    let link = Song { title: ours.unwrap_or_else(|| song.title.clone()), ..song.clone() };
+    is_read && matches_on(&link, theirs.as_deref().unwrap_or(name), album, artist, length)
+}
+
+/// A title that only says it's from a concert, with that said as "(Live)": "Song (En Vivo)" and, when it's known to be the
+/// `one_concert`, "Song (Live from MTV Unplugged, Brooklyn)" and "Song MTV Unplugged".
+fn read_as_live(title: &str, one_concert: bool) -> Option<String> {
+    let title = trim(title);
+    let show = title.len().checked_sub(LOOSE_SHOW.len()).filter(|&at| one_concert && title.is_char_boundary(at));
+    let is_note = |tag: &str| is_bare_live(tag) || one_concert && notes_a_concert(&format!("({tag})"));
+    let note = || title.rfind([in_brackets(title), after_dashes(title)].concat().into_iter().rfind(|tag| is_note(tag))?);
+    let at = show.filter(|&at| title[at..].eq_ignore_ascii_case(LOOSE_SHOW)).or_else(note)?;
+    let name = trim(title[..at].trim_end_matches(OPENS));
+    let says_more = says_another_than_live(title) || numbered_part(title).is_some() || !sounds(title).is_empty();
+    (!name.is_empty() && !says_more).then(|| format!("{name} (Live)"))
+}
+
+/// Whether two albums are one concert's, by a name that holds all the words of the other: "Comfort y Música Para Volar" and "MTV
+/// Unplugged: Comfort y Música para Volar". One word alone, "Live", can be any's.
+fn is_one_concerts(own: &str, album: &str) -> bool {
+    let words = |name: &str| written_words(&without_edition_tag(name)).into_iter().collect::<BTreeSet<String>>();
+    let (own, album) = (words(own), words(album));
+    own == album && !own.is_empty() || own.len().min(album.len()) > 1 && (own.is_subset(&album) || album.is_subset(&own))
 }
 
 /// How far a store's length is from the link's, when it may be the same recording by it.
@@ -980,6 +1021,71 @@ mod tests {
         assert!(is_named(&link, &Song { album: None, ..own.clone() }));
         assert!(!is_named(&Song { length_ms: None, ..link.clone() }, &own));
         assert!(!is_named(&link, &Song { length_ms: None, ..own }));
+    }
+
+    /// One store writes the concert after each song's name, in the language it was sung in or by its place, and another only on the album.
+    #[test]
+    fn a_concerts_song_is_it_however_a_store_says_its_live() {
+        let on = |title: &str, album: Option<&str>, seconds: u64| Song {
+            album: album.map(str::to_string),
+            length_ms: Some(seconds * 1000),
+            ..Song::new(title, "Band")
+        };
+        let (music, show) = (Some("MTV Unplugged: Música de Fondo"), Some("MTV Unplugged"));
+        for (title, album, name, theirs, is_it) in [
+            ("Luna", music, "Luna (En Vivo)", Some("MTV Unplugged Música De Fondo"), true),
+            ("Song", show, "Song (Live from MTV Unplugged, Brooklyn, NY - May 1997)", show, true),
+            ("Song", show, "Song - Live from MTV Unplugged, Brooklyn, NY - May 1997", show, true),
+            ("Song", music, "Song MTV Unplugged", Some("Música De Fondo"), true),
+            ("Song", show, "Song (Unplugged) [2012 Remaster]", show, true),
+            ("Song (You and Me)", show, "Song (You and Me) (En Vivo)", show, true),
+            ("Song (Live at Wembley)", Some("Wembley 1986"), "Song (Live)", Some("Wembley 1986 (Live)"), true),
+            // However it's written, live is live, on any album or none.
+            ("Song (Live)", Some("Hits"), "Song (En Vivo)", Some("Best"), true),
+            ("Song (ライブ)", None, "Song (Ao Vivo)", Some("Best"), true),
+            ("Song", show, "Song (En Vivo)", Some("Best"), true),
+            // A place says which concert it is.
+            ("Song", show, "Song (Live from MTV Unplugged, Brooklyn)", Some("Best"), false),
+            ("Song (Live at Wembley)", Some("Live at Wembley"), "Song (Live in Rio)", Some("Live in Rio"), false),
+            ("Song (Live at Wembley)", Some("Live"), "Song (Live in Rio)", Some("Live in Rio"), false),
+            ("Song", show, "Song MTV Unplugged", None, false),
+            // All else they say has to match.
+            ("Song", show, "Song (You and Me) (En Vivo)", show, false),
+            ("Song", show, "Song (En Vivo) (Remix)", show, false),
+            ("Song", show, "Song (En Vivo) (Part 2)", show, false),
+            ("Song", show, "Song (En Vivo) [Sped Up]", show, false),
+            ("Song", show, "Other (En Vivo)", show, false),
+            ("Song", show, "(En Vivo)", show, false),
+            ("Song", Some("Hits"), "Song (En Vivo)", Some("Hits"), false),
+            ("Song", None, "Song (En Vivo)", None, false),
+        ] {
+            let (one, other) = (on(title, album, 254), on(name, theirs, 257));
+            assert_eq!(is_named(&one, &other), is_it, "{title} on {album:?}: {name} on {theirs:?}");
+            assert_eq!(is_named(&other, &one), is_it, "{name} on {theirs:?}: {title} on {album:?}");
+            assert!(
+                !is_named_live(&one, &on(name, theirs, 258)) && !is_named_live(&one, &Song { length_ms: None, ..other }),
+                "{title}: {name}"
+            );
+        }
+        for (title, read) in [
+            ("Song (En Vivo)", Some("Song (Live)")),
+            ("Song - En Vivo", Some("Song (Live)")),
+            ("Song ((En Vivo))", Some("Song (Live)")),
+            ("Song [Ao Vivo] (En Vivo)", Some("Song [Ao Vivo] (Live)")),
+            ("(En Vivo)", None),
+            ("En Vivo", None),
+        ] {
+            assert_eq!(read_as_live(title, false).as_deref(), read, "{title}");
+        }
+        for (own, album, is_it) in [
+            ("Live", "live", true),
+            ("Live", "Live in Rio", false),
+            ("Best Hits", "The Best Hits (Deluxe Edition)", true),
+            ("Best Hits", "Best Songs", false),
+            ("", "", false),
+        ] {
+            assert_eq!((is_one_concerts(own, album), is_one_concerts(album, own)), (is_it, is_it), "{own}, {album}");
+        }
     }
 
     #[test]

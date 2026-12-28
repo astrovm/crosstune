@@ -612,6 +612,10 @@ fn offline_a_recording_as_long_lends_its_words_first() {
     assert_eq!(shown(Some(300_600)).as_deref(), Some("Live"));
     let look = web.run(finder.first_look(&Song { length_ms: Some(303_200), ..song() }));
     assert_eq!(words(&look.lyrics), Some("Read"));
+    // Nor can words sung past the song's end.
+    let longer = Found { lines: vec![Line::new(1_000, "Longer"), Line::new(330_000, "Longer")], words: "Longer".to_string(), ..read };
+    finder.keep(&Song { length_ms: Some(300_700), ..song() }, &Lyrics::Found(longer));
+    assert_eq!(shown(Some(300_690)).as_deref(), Some("Live"));
 }
 
 /// Their letters alone, they'd all be one song with no name, by one band with none.

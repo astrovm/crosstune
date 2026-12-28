@@ -28,6 +28,17 @@ const WORKS: [&str; 13] = [
 ];
 /// What follows "bonus" where songs are added to an album, and not in a hall's name, as in "Live at Bonus Arena".
 const ADDED: [&str; 12] = ["track", "tracks", "song", "songs", "edition", "version", "disc", "disk", "cd", "dvd", "ep", "album"];
+/// What says that an album has something else too: "(Incl. Instrumental)".
+const INCLUDING: [&str; 6] = ["incl", "including", "includes", "include", "inkl", "inklusive"];
+/// The same, only right before what it has: "(2 Tracks mit Instrumental)", and not "(With You) [Karaoke]".
+const BESIDES: [&str; 6] = ["with", "plus", "mit", "avec", "con", "w"];
+/// What joins two kinds of songs: "(Vocal and Instrumental)". What's "with" another is one, "(Karaoke with Backing Vocals)".
+const BOTH: [&str; 6] = ["and", "plus", "y", "e", "et", "und"];
+/// The song as it is, beside any other take of it: "(Original & Remix)".
+const PLAIN: [&str; 3] = ["main", "original", "originals"];
+/// What only a take that's sung is, beside one without words: "(Radio Edit & Instrumental)".
+const SUNG: [&str; 11] = ["vocal", "vocals", "single", "album", "radio", "club", "extended", "full", "clean", "dirty", "explicit"];
+const KINDS_OF_SONGS: [&str; 10] = ["version", "versions", "ver", "edit", "edits", "edition", "mix", "mixes", "track", "tracks"];
 /// How or where the live take was played is not another arrangement.
 const PRESENTATION: [&str; 6] = ["unplugged", "mtv", "session", "sessions", "concert", "tour"];
 const UNPLUGGED: &str = "unplugged";
@@ -64,8 +75,9 @@ static LIVE_ALBUMS: LazyLock<Vec<String>> = LazyLock::new(|| {
     normalized("live livever liveversion envivo aovivo ライブ ライヴ ライブバージョン ライヴバージョン 现场版 現場版 라이브 라이브버전")
 });
 static UNPLUGGED_MARKS: LazyLock<Vec<String>> = LazyLock::new(|| normalized("unplugged アンプラグド 언플러그드"));
-/// A bonus track, as in "ライブ・ボーナストラック".
-static ADDED_MARKS: LazyLock<Vec<String>> = LazyLock::new(|| normalized("ボーナストラック ボーナスディスク 보너스트랙"));
+/// A bonus track, as in "ライブ・ボーナストラック", or the karaoke that comes with a song, "オリジナル・カラオケ付".
+static ADDED_MARKS: LazyLock<Vec<String>> =
+    LazyLock::new(|| normalized("ボーナストラック ボーナスディスク 보너스트랙 カラオケ付 カラオケ入 カラオケ収録"));
 /// What a take's name may end in that says nothing of the take: "(Unplugged Remix Version)" is a remix.
 static VERSION_ENDINGS: LazyLock<Vec<String>> = LazyLock::new(|| normalized("version versions ver edit バージョン 버전"));
 /// The same takes in other scripts, as a word ends: "アンプラグド・リミックス" is a remix.
@@ -96,11 +108,13 @@ fn own(tag: &str) -> &str {
 #[must_use]
 pub fn says_live(name: &str) -> bool {
     let title = trim(name);
-    live_at_end(title) || live_at_end(&bare_title(title)) || tags_of(title).into_iter().any(|tag| is_live(tag, false))
+    // A place can come first in a tag, "(BBC Radio 1 Live Version)".
+    let is_note = |tag: &str| is_live(tag, false) || live_at_end(tag);
+    live_at_end(title) || live_at_end(&bare_title(title)) || tags_of(title).into_iter().any(is_note)
 }
 
 /// Whether a note is a bare live label, rather than an arbitrary name that starts with a live word.
-fn is_bare_live(note: &str) -> bool {
+pub(crate) fn is_bare_live(note: &str) -> bool {
     let note = normalize(note);
     let is_label = is(&note, &LIVE_WORDS) || is(&note, &LIVE_PAIRS) || is(&note, &["livever", "liveversion"]);
     let suffixes = ["", "版", "バージョン", "버전"].map(normalize);
@@ -132,8 +146,8 @@ pub fn says_live_on_album(album: &str) -> bool {
     (has_unplugged_tag(album) || tags_of(&own).into_iter().any(|tag| is_live(tag, true))) && album_versions(album).is_empty()
 }
 
-/// An album's name without the tags that name what an edition adds to it, "Live EP Bonus Edition" or "Acoustic Bonus Tracks": they
-/// say nothing of the songs it had.
+/// An album's name without the tags that name what it has besides its songs, "Live EP Bonus Edition", "Acoustic Bonus Tracks" or
+/// "Main + Instrumental": they say nothing of the songs themselves.
 #[must_use]
 pub fn without_added_songs(album: &str) -> String {
     let mut own = String::with_capacity(album.len());
@@ -155,13 +169,47 @@ pub fn without_added_songs(album: &str) -> String {
     parts.filter(|(at, part)| *at == 0 || !adds_songs(part)).map(|(_, part)| part).collect()
 }
 
-/// Whether a tag names what an edition adds to an album.
+/// Whether a tag names what an album has besides its songs.
 fn adds_songs(tag: &str) -> bool {
     let tag = narrow(tag);
     let words = word_list(&tag);
     let letters = normalize(&tag);
     let is_added = |(at, word): (usize, &String)| word == "bonus" && words.get(at + 1).is_none_or(|next| is(next, &ADDED));
-    words.iter().enumerate().any(is_added) || ADDED_MARKS.iter().any(|mark| letters.contains(mark.as_str()))
+    words.iter().enumerate().any(is_added)
+        || ADDED_MARKS.iter().any(|mark| letters.contains(mark.as_str()))
+        || starts_with_what_it_has_too(&tag, &words)
+        || has_the_song_and_more(&tag, &words)
+}
+
+fn take_said_by(word: &str) -> Option<Take> {
+    [FIRST_WORDS, TRANSLATED, OF_EVERY_SONG].into_iter().find_map(|kinds| take_of(kinds, word))
+}
+
+fn is_wordless(word: &str) -> bool {
+    matches!(take_said_by(word), Some(Take::Karaoke | Take::Instrumental | Take::ACappella))
+}
+
+/// Whether a tag says there's more before it says any take: "(+ Karaoke)", "(Incl. Acoustic Version)", "(2 Tracks mit Instrumental)".
+/// "(Live with Acoustic Guitar)" is live.
+fn starts_with_what_it_has_too(tag: &str, words: &[String]) -> bool {
+    let is_mark = |letter: char| TAG_OPENS.contains(&letter) || DASHES.contains(&letter) || is_blank(letter);
+    if tag.trim_start_matches(is_mark).starts_with(['+', '&']) {
+        return true;
+    }
+    let said = words.iter().position(|word| is(word, &LIVE_WORDS) || take_said_by(word).is_some()).unwrap_or(words.len());
+    let (before, takes) = words.split_at(said);
+    let is_beside = before.iter().rfind(|word| !is(word, &PLAIN)).is_some_and(|word| is(word, &BESIDES));
+    before.iter().any(|word| is(word, &INCLUDING)) || is_beside && takes.first().is_some_and(|word| is_wordless(word))
+}
+
+/// Whether a tag names the song as it is and another take of it: "(Main + Instrumental)", "(Original Vocals & Karaoke)". One that
+/// names two others, "(Karaoke & Instrumental)", has no other song.
+fn has_the_song_and_more(tag: &str, words: &[String]) -> bool {
+    let is_beside_wordless = words.iter().any(|word| is_wordless(word));
+    let is_song = |word: &String| is(word, &PLAIN) || is_beside_wordless && is(word, &SUNG);
+    let is_the_song = |part: &[String]| part.iter().any(is_song) && part.iter().all(|word| is_song(word) || is(word, &KINDS_OF_SONGS));
+    let has_both = tag.contains(['&', '+']) || words.iter().any(|word| is(word, &BOTH));
+    has_both && word_list(&tag.replace(['&', '+', '/', ',', ';'], " and ")).split(|word| is(word, &BOTH)).any(is_the_song)
 }
 
 /// What each tag of a name's notes says, or all of them when they're no tags, as "—Studio".

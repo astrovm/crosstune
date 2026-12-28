@@ -8,7 +8,7 @@ use crate::names::{
 use crate::services::ItemType;
 use crate::takes::{Take, has_unplugged_tag, in_tags, says_live, without_disco_note};
 use crate::text::delimiters::Pairs;
-use crate::text::{bracket_tags, is_blank, is_letter, narrow, normalize};
+use crate::text::{bracket_tags, is_blank, is_letter, narrow, normalize, trim};
 use std::collections::{BTreeSet, HashSet};
 use unicode_script::{Script, UnicodeScript};
 
@@ -101,6 +101,12 @@ fn could_be_another_script(wanted: Option<u64>, found: Option<u64>) -> bool {
     wanted.zip(found.filter(|&found| found > 0)).is_none_or(|(wanted, found)| is_same_recording_length(Some(found), wanted))
 }
 
+/// A credit's artists, or its signs when it has nothing else, as "!!!" does.
+fn names_or_signs(credit: &str, whole: Option<&str>) -> BTreeSet<String> {
+    let names = artists_of(credit, whole);
+    if names.is_empty() && !trim(credit).is_empty() { [signs_alone(credit)].into() } else { names }
+}
+
 /// The artists a song is known by.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Wanted {
@@ -115,7 +121,7 @@ impl Wanted {
     pub(super) fn of<'c>(credits: impl IntoIterator<Item = &'c str>, whole: Option<&str>) -> Self {
         let mut wanted = Self::default();
         for credit in credits {
-            let names = artists_of(credit, whole);
+            let names = names_or_signs(credit, whole);
             if names.len() == 1 {
                 wanted.solo.extend(names.iter().cloned());
             }
@@ -131,7 +137,7 @@ impl Wanted {
     /// share no script, as "米津玄師" and "Kenshi Yonezu", and the lengths agree. The credit holds `whole`, where known, as
     /// one name.
     pub(super) fn shares_lead(&self, credit: &str, whole: Option<&str>, wanted: Option<u64>, found: Option<u64>) -> bool {
-        let theirs = artists_of(credit, whole);
+        let theirs = names_or_signs(credit, whole);
         let shared: BTreeSet<String> = theirs.intersection(&self.all).cloned().collect();
         if shared.is_empty() {
             return false;

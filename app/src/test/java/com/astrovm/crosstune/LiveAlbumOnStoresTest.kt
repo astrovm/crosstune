@@ -82,6 +82,8 @@ class LiveAlbumOnStoresTest {
         return ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, cache)
     }
 
+    private data class On(val title: String, val album: String?)
+
     /** A song [name]d so on an [album], which [isIt] a link titled [title]'s, or isn't. */
     private data class Named(val title: String, val name: String, val album: String, val isIt: Boolean)
 
@@ -249,7 +251,8 @@ class LiveAlbumOnStoresTest {
         assertEquals(everywhere(1), opened(link, Kept(1, "Song (Live at Wembley)", "Live at Wembley")))
         for (name in listOf("Song", "Song (feat. Guest)", "Song (En Vivo)", "Song (Unplugged)")) {
             // TIDAL is asked by the recording's code, and its album isn't read.
-            assertEquals(name, everywhere(1) + (MusicService.TIDAL to null), opened(link, Kept(1, name, "Live at Wembley")))
+            val onTidal = 1.takeIf { name in listOf("Song (En Vivo)", "Song (Unplugged)") }
+            assertEquals(name, everywhere(1) + (MusicService.TIDAL to onTidal), opened(link, Kept(1, name, "Live at Wembley")))
         }
         for ((title, name, album, isIt) in listOf(
             Named("Song (Demo)", "Song", "Hits (Demo)", true),
@@ -607,6 +610,61 @@ class LiveAlbumOnStoresTest {
         }
     }
 
+    /** One store writes the concert after each song's name, in the language it was sung in or by its place, and another only on the album. */
+    @Test
+    fun aConcertsSongOpensHoweverAStoreSaysItsLive() = runBlocking {
+        val saysLengths = listOf(MusicService.APPLE_MUSIC, MusicService.DEEZER, MusicService.SPOTIFY, MusicService.SOUNDCLOUD, MusicService.YOUTUBE_MUSIC)
+        val music = "MTV Unplugged: Música de Fondo"
+        val show = "MTV Unplugged"
+        suspend fun opens(store: MusicService, ours: On, theirs: On, seconds: Int? = 257): Boolean {
+            val link = MusicMetadata(ours.title, "Band", album = ours.album, lengthMs = 254_000)
+            return matcher(Kept(1, theirs.title, theirs.album.orEmpty(), seconds ?: 0)).find(store, link) != null
+        }
+        for ((ours, theirs, isIt) in listOf(
+            Triple(On("Luna", music), On("Luna (En Vivo)", "MTV Unplugged Música De Fondo"), true),
+            Triple(On("Song", show), On("Song (Live from MTV Unplugged, Brooklyn, NY - May 1997)", show), true),
+            Triple(On("Song", show), On("Song - Live from MTV Unplugged, Brooklyn, NY - May 1997", show), true),
+            Triple(On("Song (You and Me)", show), On("Song (You and Me) (En Vivo)", show), true),
+            Triple(On("Song (Live at Wembley)", "Wembley 1986"), On("Song (Live)", "Wembley 1986 (Live)"), true),
+            // However it's written, live is live, on any album or none.
+            Triple(On("Song (Live)", "Hits"), On("Song (En Vivo)", "Best"), true),
+            Triple(On("Song (ライブ)", null), On("Song (Ao Vivo)", "Best"), true),
+            Triple(On("Song", show), On("Song (En Vivo)", "Best"), true),
+            // A place says which concert it is.
+            Triple(On("Song", show), On("Song (Live from MTV Unplugged, Brooklyn)", "Best"), false),
+            Triple(On("Song (Live at Wembley)", "Live at Wembley"), On("Song (Live in Rio)", "Live in Rio"), false),
+            Triple(On("Song (Live at Wembley)", "Live"), On("Song (Live in Rio)", "Live in Rio"), false),
+            // All else they say has to match.
+            Triple(On("Song", show), On("Song (You and Me) (En Vivo)", show), false),
+            Triple(On("Song", show), On("Song (En Vivo) (Remix)", show), false),
+            Triple(On("Song", show), On("Song (En Vivo) (Part 2)", show), false),
+            Triple(On("Song", show), On("Song (En Vivo) [Sped Up]", show), false),
+            Triple(On("Song", show), On("Other (En Vivo)", show), false),
+            Triple(On("Song", show), On("(En Vivo)", show), false),
+            Triple(On("Song", "Hits"), On("Song (En Vivo)", "Hits"), false),
+            Triple(On("Song", null), On("Song (En Vivo)", null), false),
+        )) for (store in saysLengths) {
+            assertEquals("$store $ours: $theirs", isIt, opens(store, ours, theirs))
+            assertEquals("$store $theirs: $ours", isIt, opens(store, theirs, ours))
+            // YouTube Music's own rule for a tag the link has too lets a release be longer.
+            val isHeldToLength = store != MusicService.YOUTUBE_MUSIC || ours.title == "Song"
+            for (seconds in listOf(258, null)) if (isHeldToLength) assertEquals("$store $ours: $theirs, $seconds", false, opens(store, ours, theirs, seconds))
+        }
+        for (store in saysLengths - MusicService.YOUTUBE_MUSIC) {
+            val (ours, theirs) = On("Song", music) to On("Song MTV Unplugged", "Música De Fondo")
+            assertEquals("$store", true to true, opens(store, ours, theirs) to opens(store, theirs, ours))
+        }
+        // TIDAL is asked by the recording's code, so a place is that concert's on any album, and a link that says live is no plain copy's.
+        for ((link, name, isIt) in listOf(
+            Triple("Song", "Song (En Vivo)", true),
+            Triple("Song", "Song MTV Unplugged", true),
+            Triple("Song", "Song (Live from MTV Unplugged, Brooklyn)", true),
+            Triple("Song", "Song (En Vivo) (Remix)", false),
+            Triple("Song (En Vivo)", "Song (Live)", true),
+            Triple("Song (En Vivo)", "Song", false),
+        )) assertEquals("$link: $name", isIt, opens(MusicService.TIDAL, On(link, show), On(name, show)))
+    }
+
     /** They're for the piano in the first place, whichever album they're on. */
     @Test
     fun aPieceOnAnAlbumOfPianoWorksOpens() {
@@ -732,6 +790,44 @@ class LiveAlbumOnStoresTest {
         for ((own, name, album) in listOf(
             Triple("Karaoke Hits", "Song", "Hits"), Triple("Hits", "Song", "Karaoke Hits"), Triple("Karaoke Hits (Live)", "Song (Live) (Karaoke)", "Best")
         )) assertEquals("$name on $album", 1, opened(stars.copy(album = own), Kept(1, name, album, 240, "Karaoke Stars"))[MusicService.DEEZER])
+    }
+
+    /** A single is often named for all it has: the song, and the song without its words. */
+    @Test
+    fun aSongOpensFromAnAlbumThatHasItsInstrumentalToo() {
+        for ((note, wordless) in listOf("Main + Instrumental" to "Instrumental", "2 Tracks mit Instrumental Version" to "Instrumental",
+            "Original Vocals & Karaoke" to "Karaoke", "Incl. Karaoke Version" to "Karaoke")) {
+            val link = MusicMetadata("Song", "Band", album = "Song ($note)", lengthMs = 240_000)
+            val without = Kept(1, "Song ($wordless)", "Hits", 240)
+            assertEquals(note, everywhere(2), opened(link, without, Kept(2, "Song", "Hits", 240)))
+            assertEquals(note, everywhere(null), opened(link, without))
+            // The album's own songs too, when the store names it so.
+            val own = arrayOf(without.copy(album = "Song ($note)"), Kept(2, "Song", "Song ($note)", 240))
+            assertEquals(note, everywhere(2), opened(link.copy(album = "Hits"), *own))
+        }
+    }
+
+    /** Spotify writes the place after a dash, and YouTube Music in brackets: "Song (BBC Radio 1 Live Version)". */
+    @Test
+    fun aLiveVersionNamedForItsPlaceOpens() {
+        for (note in listOf("BBC Radio 1 Live Version", "Acoustic Live Version", "MTV Unplugged Live Version")) {
+            val tagged = Kept(1, "Song ($note)", "Hits", 240)
+            for (title in listOf("Song - $note", tagged.name)) for (album in listOf(null, "Hits", tagged.name)) {
+                val link = MusicMetadata(title, "Band", album = album, lengthMs = 240_000)
+                assertEquals("$title on $album", everywhere(1), opened(link, Kept(2, "Song", "Hits", 240), tagged))
+                assertEquals("$title on $album", everywhere(null), opened(link, Kept(2, "Song", "Hits", 240)))
+            }
+            assertEquals(note, everywhere(null), opened(MusicMetadata("Song", "Band", album = "Hits", lengthMs = 240_000), tagged))
+        }
+    }
+
+    /** "!!!" has no letters to tell it by, and isn't "???" or a credit that says nothing. */
+    @Test
+    fun anArtistNamedInSignsIsToldByThem() {
+        for ((artist, credit, id) in listOf(Triple("!!!", "!!!", 1), Triple("!!!", "！！！", 1), Triple("!!!", "???", null), Triple("!!!", "Band", null), Triple("Band", "!!!", null))) {
+            val link = MusicMetadata("Song", artist, album = "Hits", lengthMs = 240_000)
+            assertEquals("$artist $credit", id, opened(link, Kept(1, "Song", "Hits", 240, credit))[MusicService.DEEZER])
+        }
     }
 
     /** One tag can say that every song on an album is live and has no voice, or that it's a remaster of recordings without one. */

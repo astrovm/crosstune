@@ -4,7 +4,7 @@
 
 use super::apple::{deezer_artist, deezer_length};
 use super::recordings::{
-    ELSEWHERE, album_of, far_from_its_album, is_named, is_titled_on, matches_acoustic, matches_on, nearest_concert_first,
+    ELSEWHERE, album_of, far_from_its_album, is_named, is_titled_on, matches_acoustic, matches_live, matches_on, nearest_concert_first,
 };
 use super::same::{as_long_first, is_as_long, matches, of_whole_credit, opening_first, whole_credit};
 use super::search::{Search, distinct, is_deezer_busy, or_gone};
@@ -331,7 +331,9 @@ impl Search {
                 && edition_rank(song, copy) < IF_NONE_FAILED
                 && tidal_track(copy).is_some_and(|found| {
                     let (name, artist, length) = (&found.title, &found.artist, deezer_length(copy));
-                    matches_on(song, name, "", artist, length) || matches_acoustic(song, name, "", artist, length)
+                    matches_on(song, name, "", artist, length)
+                        || matches_acoustic(song, name, "", artist, length)
+                        || matches_live(song, name, "", artist, length, true)
                 })
         });
         Ok(copies)

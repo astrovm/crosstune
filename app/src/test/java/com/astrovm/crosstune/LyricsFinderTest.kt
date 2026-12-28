@@ -392,6 +392,9 @@ class LyricsFinderTest {
                 cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(song.copy(lengthMs = 300_500))}", """{"words":"Read","lines":[]}""")
                 assertEquals("Live", shown(300_600))
                 assertEquals("Read", (finder.lyricsOf(song.copy(lengthMs = 303_200)) as Lyrics.Found).words)
+                // Nor can words sung past the song's end.
+                cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(song.copy(lengthMs = 300_700))}", """{"words":"Longer","lines":[[1000,"Longer"],[330000,"Longer"]]}""")
+                assertEquals("Live", shown(300_690))
             }
         } finally {
             file.delete()

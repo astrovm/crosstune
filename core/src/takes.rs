@@ -287,6 +287,85 @@ mod tests {
     }
 
     #[test]
+    fn a_place_can_come_first_in_a_live_tag() {
+        for title in
+            ["Song (BBC Radio 1 Live Version)", "Song - Acoustic Live Version", "Song [MTV Unplugged Live Ver.]", "Song (Radio 1: Live)"]
+        {
+            assert!(says_live(title), "{title}");
+        }
+        for title in ["Song (Long Live)", "Song (BBC Radio 1 Version)", "Song (Alive Version)", "Song (Live Forever Version)"] {
+            assert!(!says_live(title), "{title}");
+        }
+    }
+
+    /// Whichever songs a tag names, the song as it is can be one: then it says nothing of each.
+    #[test]
+    fn an_album_with_the_song_and_another_take_of_it_says_neither() {
+        for tag in [
+            "Main + Instrumental",
+            "Main & Instrumental",
+            "Vocal & Instrumental",
+            "Original Vocals & Karaoke",
+            "Original & Karaoke",
+            "Karaoke + Vocal Version",
+            "Radio Edit & Instrumental",
+            "Extended & Instrumental",
+            "Album and Instrumental",
+            "Clean, Dirty and Instrumental",
+            "Main, Instrumental & Acapella",
+            "Karaoke / Remix / Single Mix + Instrumental",
+            "Original und Karaoke",
+            "Single plus Instrumental",
+            "Remix + Original",
+            "Original Mix & Remix",
+            "Live & Original",
+            "+ Original Karaoke",
+            "+4 Karaoke",
+            "& Instrumental",
+            "Incl. Instrumental",
+            "Including Karaoke Version",
+            "Including Original Karaoke Tracks; 2022 Lacquer Master Sound",
+            "inkl. Karaoke-Version",
+            "Incl. Remix",
+            "2 Track mit Instrumental Version",
+            "Extended with Instrumental",
+            "With Original Karaoke",
+            "オリジナル・カラオケ付",
+        ] {
+            for album in [format!("Hits ({tag})"), format!("Hits - {tag}"), format!("Hits (Deluxe) [{tag}]")] {
+                let own = without_added_songs(&album);
+                assert_eq!(own, if album.contains('[') { "Hits (Deluxe) " } else { "Hits " }, "{album}");
+                assert!(album_versions(&album).is_empty() && !says_live_on_album(&album), "{album}");
+            }
+        }
+        for (tag, takes) in [
+            ("Karaoke Version with Backing Vocals", vec![Take::Karaoke]),
+            ("Instrumental + Backing Vocals", vec![Take::Instrumental]),
+            ("Karaoke + Instrumental Version", vec![Take::Instrumental]),
+            ("Karaoke Version by Main & Band", vec![Take::Karaoke]),
+            ("Instrumental + Slowed", vec![Take::Instrumental]),
+            ("Instrumental, Radio Edit", vec![Take::Instrumental]),
+            ("Instrumental / Radio Edit", vec![Take::Instrumental]),
+            ("Instrumental Version & Remix Version", vec![Take::Remix]),
+            ("Piano & Strings Instrumental", vec![Take::Instrumental]),
+            ("Piano & Vocal", vec![Take::Piano]),
+            ("Remix & Radio Edit", vec![Take::Remix]),
+            ("Original Karaoke", vec![Take::Karaoke]),
+            ("Acoustic, Including Karaoke", vec![Take::Karaoke]),
+            ("Cover with Piano", vec![Take::Cover]),
+            ("With Original Demo", vec![]),
+        ] {
+            let album = format!("Hits ({tag})");
+            assert_eq!(without_added_songs(&album), album);
+            assert_eq!(album_versions(&album).into_iter().collect::<Vec<_>>(), takes, "{tag}");
+        }
+        for tag in ["Live with Acoustic Guitar", "Live, Including Acoustic Songs", "Live with Instrumental Songs"] {
+            assert!(says_live_on_album(&format!("Hits ({tag})")), "{tag}");
+        }
+        assert_eq!(without_added_songs("Main & Karaoke"), "Main & Karaoke");
+    }
+
+    #[test]
     fn a_tag_says_the_take_it_starts_or_ends_with() {
         for (name, takes) in [
             ("Song (Live from Budokan)", vec![Take::Live]),

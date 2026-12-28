@@ -42,12 +42,12 @@ internal object Takes {
      */
     fun saysLive(name: String): Boolean {
         val title = name.trim()
-        val base = SongNames.bareTitle(title)
-        return liveAtEnd(title) || liveAtEnd(base) || tagsOf(title).any { isLiveTag(it) }
+        // A place can come first in a tag, "(BBC Radio 1 Live Version)".
+        return liveAtEnd(title) || liveAtEnd(SongNames.bareTitle(title)) || tagsOf(title).any { isLiveTag(it) || liveAtEnd(it) }
     }
 
     /** A bare note rather than an arbitrary name that starts with a live word. */
-    private fun bareLiveLabel(note: String): Boolean = SongNames.normalize(note) in bareLiveLabels
+    fun bareLiveLabel(note: String): Boolean = SongNames.normalize(note) in bareLiveLabels
 
     /**
      * [name] is a live label and nothing else, as "Live", "En Vivo" or "ライブ" is: almost always a live album's name. Only
@@ -71,8 +71,8 @@ internal object Takes {
             albumVersions(album).isEmpty()
 
     /**
-     * [album]'s name without the tags that name what an edition adds to it, "Live EP Bonus Edition" or "Acoustic Bonus Tracks": they
-     * say nothing of the songs it had.
+     * [album]'s name without the tags that name what it has besides its songs, "Live EP Bonus Edition", "Acoustic Bonus Tracks" or
+     * "Main + Instrumental": they say nothing of the songs themselves.
      */
     fun withoutAddedSongs(album: String): String {
         val own = StringBuilder()
@@ -85,11 +85,37 @@ internal object Takes {
         return partsAtDashes(own.toString()).filterIndexed { at, part -> at == 0 || !addsSongs(part) }.joinToString("")
     }
 
-    /** [tag] names what an edition adds to an album. */
+    /** [album]'s [tag] names what it has besides its songs. */
     private fun addsSongs(tag: String): Boolean {
-        val words = SongNames.wordList(SongNames.narrow(tag))
-        val letters = SongNames.normalize(SongNames.narrow(tag))
-        return words.withIndex().any { (at, word) -> word == "bonus" && (words.getOrNull(at + 1) ?: "track") in ADDED } || ADDED_MARKS.any(letters::contains)
+        val text = SongNames.narrow(tag)
+        val words = SongNames.wordList(text)
+        val letters = SongNames.normalize(text)
+        return words.withIndex().any { (at, word) -> word == "bonus" && (words.getOrNull(at + 1) ?: "track") in ADDED } ||
+            ADDED_MARKS.any(letters::contains) || startsWithWhatItHasToo(text, words) || hasTheSongAndMore(text, words)
+    }
+
+    /**
+     * Whether [tag] says there's more before it says any take: "(+ Karaoke)", "(Incl. Acoustic Version)", "(2 Tracks mit
+     * Instrumental)". "(Live with Acoustic Guitar)" is live.
+     */
+    private fun startsWithWhatItHasToo(tag: String, words: List<String>): Boolean {
+        val own = tag.trimStart { it in TAG_BRACKET_OPENS || it in TitleDelimiters.DASHES || it.isWhitespace() }
+        if (own.startsWith('+') || own.startsWith('&')) return true
+        val before = words.takeWhile { it !in SongNames.liveWords && it !in ALBUM_WORDS }
+        val beside = before.lastOrNull { it !in PLAIN } in BESIDES
+        return before.any(INCLUDING::contains) || beside && ALBUM_WORDS[words.getOrNull(before.size)] in WORDLESS
+    }
+
+    /**
+     * Whether [tag] names the song as it is and another take of it: "(Main + Instrumental)", "(Original Vocals & Karaoke)". One that
+     * names two others, "(Karaoke & Instrumental)", has no other song.
+     */
+    private fun hasTheSongAndMore(tag: String, words: List<String>): Boolean {
+        val ofTheSong = if (words.any { ALBUM_WORDS[it] in WORDLESS }) PLAIN + SUNG else PLAIN
+        val apart = SongNames.wordList(tag.split('&', '+', '/', ',', ';').joinToString(" and ")).joinToString(" ") { if (it in BOTH) "," else it }
+        val namesTheSong = apart.split(',').map { it.trim().split(' ') }
+            .any { part -> part.any(ofTheSong::contains) && part.all { it in ofTheSong || it in KINDS_OF_SONGS } }
+        return namesTheSong && (tag.any { it in "&+" } || words.any(BOTH::contains))
     }
 
     /** A tag of [album] says how a live take was played, as "(Unplugged)" and "(アンプラグド)" do. */
@@ -512,8 +538,25 @@ internal object Takes {
     /** What follows "bonus" where songs are added to an album, and not in a hall's name, as in "Live at Bonus Arena". */
     private val ADDED = setOf("track", "tracks", "song", "songs", "edition", "version", "disc", "disk", "cd", "dvd", "ep", "album")
 
-    /** A bonus track, as in "ライブ・ボーナストラック". */
-    private val ADDED_MARKS = listOf("ボーナストラック", "ボーナスディスク", "보너스트랙").map(SongNames::normalize)
+    /** A bonus track, as in "ライブ・ボーナストラック", or the karaoke that comes with a song, "オリジナル・カラオケ付". */
+    private val ADDED_MARKS = listOf("ボーナストラック", "ボーナスディスク", "보너스트랙", "カラオケ付", "カラオケ入", "カラオケ収録").map(SongNames::normalize)
+
+    /** What says that an album has something else too: "(Incl. Instrumental)". */
+    private val INCLUDING = setOf("incl", "including", "includes", "include", "inkl", "inklusive")
+
+    /** The same, only right before what it has: "(2 Tracks mit Instrumental)", and not "(With You) [Karaoke]". */
+    private val BESIDES = setOf("with", "plus", "mit", "avec", "con", "w")
+
+    /** What joins two kinds of songs: "(Vocal and Instrumental)". What's "with" another is one, "(Karaoke with Backing Vocals)". */
+    private val BOTH = setOf("and", "plus", "y", "e", "et", "und")
+
+    /** The song as it is, beside any other take of it: "(Original & Remix)". */
+    private val PLAIN = setOf("main", "original", "originals")
+
+    /** What only a take that's sung is, beside one without words: "(Radio Edit & Instrumental)". */
+    private val SUNG = setOf("vocal", "vocals", "single", "album", "radio", "club", "extended", "full", "clean", "dirty", "explicit")
+    private val KINDS_OF_SONGS = setOf("version", "versions", "ver", "edit", "edits", "edition", "mix", "mixes", "track", "tracks")
+    private val WORDLESS = setOf(Take.KARAOKE, Take.INSTRUMENTAL, Take.A_CAPPELLA)
 
     /** What can join a new mix and its remaster, or end them, in an album's name: "Remix and Remaster Edition". */
     private val NEW_MIX_JOINS = setOf("and", "edition", "version")

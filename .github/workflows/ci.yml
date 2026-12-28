@@ -242,7 +242,9 @@ jobs:
         run: cargo fmt --check
         working-directory: extension/core
       - name: Lint the Rust
-        run: cargo clippy --locked --release --target wasm32-unknown-unknown
+        run: |
+          cargo clippy --locked --release --target wasm32-unknown-unknown
+          cargo clippy --locked --release --package crosstune-bindgen
         working-directory: extension/core
       # Builds the core first, whose types the checks after it read.
       - run: npm run package

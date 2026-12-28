@@ -45,8 +45,12 @@ impl Clock {
         now: Duration,
     ) -> (Option<u64>, Clock) {
         let in_song = before.filter(|_| still);
+        let is_known = |position: &f64| *position > 0.0 || *position == 0.0 && !said.playing;
         let mut clock = Clock {
-            said,
+            said: Said {
+                position_ms: said.position_ms.filter(is_known),
+                ..said
+            },
             asked: now,
             gone: before.map(|_| 0.0),
             live: in_song.is_some_and(|before| before.live),
@@ -57,7 +61,7 @@ impl Clock {
 
     fn position(&mut self, before: Option<&Clock>) -> Option<f64> {
         let said = &self.said;
-        let position = said.position_ms.filter(|position| *position >= 0.0)?;
+        let position = said.position_ms?;
         if said
             .duration_ms
             .is_some_and(|duration| position > duration + PAST_THE_END)
@@ -66,9 +70,6 @@ impl Clock {
         }
         if !said.playing {
             return Some(position);
-        }
-        if position == 0.0 {
-            return None;
         }
         let mut told = position;
         if let Some(before) = before.filter(|before| before.said.playing) {
@@ -167,6 +168,23 @@ mod tests {
             )]),
             [Some(0)]
         );
+    }
+
+    /// A browser only says its last known place, so the first it knows may come a while after the song began.
+    #[test]
+    fn what_a_player_does_not_know_is_nothing_to_move_from() {
+        for unknown in [0.0, -1.0] {
+            assert_eq!(
+                told([
+                    (0, at(unknown)),
+                    (1100, at(1100.0)),
+                    (2200, at(1100.0)),
+                    (3300, at(1100.0))
+                ]),
+                [None, Some(1100), Some(2200), Some(3300)]
+            );
+        }
+        assert_eq!(told([(0, at(0.5))]), [Some(0)]);
     }
 
     #[test]

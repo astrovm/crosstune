@@ -3,7 +3,7 @@
 use http_client::Url;
 use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{ListenerOptions, Name, Stream};
-use smol::channel::{Receiver, unbounded};
+use smol::channel::{Receiver, bounded};
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use std::sync::Arc;
 /// More than any link has.
 const LONGEST: u64 = 16 * 1024;
 
-/// The most others heard at once. Each says its link and closes, so there's hardly ever a second.
+/// The most others heard at once, and links kept until they're opened. Each says its link and closes, so there's hardly ever a second.
 const MOST: usize = 64;
 
 /// Hands `link`, or nothing, to the Crosstune that's open already and keeps its files in `folder`. With none open, this is the
@@ -20,7 +20,7 @@ const MOST: usize = 64;
 pub fn or_hand_over(folder: &Path, link: &str) -> Option<Receiver<String>> {
     handed_over(folder, link).unwrap_or_else(|error| {
         eprintln!("couldn't tell whether another Crosstune is open: {error}");
-        Some(unbounded().1)
+        Some(bounded(MOST).1)
     })
 }
 
@@ -32,7 +32,7 @@ fn handed_over(folder: &Path, link: &str) -> io::Result<Option<Receiver<String>>
     std::fs::create_dir_all(folder)?;
     // One that crashed can have left its name behind.
     let listener = ListenerOptions::new().name(name(folder)?).try_overwrite(true).create_sync()?;
-    let (tell, handed) = unbounded();
+    let (tell, handed) = bounded(MOST);
     let heard = Arc::new(());
     std::thread::Builder::new().name("links".to_string()).spawn(move || {
         for other in listener.incoming().flatten() {

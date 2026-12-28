@@ -183,6 +183,42 @@ class TakesTest {
     }
 
     @Test
+    fun aPlaceCanComeFirstInALiveTag() {
+        for (title in listOf("Song (BBC Radio 1 Live Version)", "Song - Acoustic Live Version", "Song [MTV Unplugged Live Ver.]", "Song (Radio 1: Live)")) {
+            assertTrue(title, Takes.saysLive(title))
+        }
+        for (title in listOf("Song (Long Live)", "Song (BBC Radio 1 Version)", "Song (Alive Version)", "Song (Live Forever Version)")) assertFalse(title, Takes.saysLive(title))
+    }
+
+    /** Whichever songs a tag names, the song as it is can be one: then it says nothing of each. */
+    @Test
+    fun anAlbumWithTheSongAndAnotherTakeOfItSaysNeither() {
+        for (tag in listOf("Main + Instrumental", "Main & Instrumental", "Vocal & Instrumental", "Original Vocals & Karaoke", "Original & Karaoke",
+            "Karaoke + Vocal Version", "Radio Edit & Instrumental", "Extended & Instrumental", "Album and Instrumental", "Clean, Dirty and Instrumental",
+            "Main, Instrumental & Acapella", "Karaoke / Remix / Single Mix + Instrumental", "Original und Karaoke", "Single plus Instrumental",
+            "Remix + Original", "Original Mix & Remix", "Live & Original", "+ Original Karaoke", "+4 Karaoke", "& Instrumental", "Incl. Instrumental",
+            "Including Karaoke Version", "Including Original Karaoke Tracks; 2022 Lacquer Master Sound", "inkl. Karaoke-Version", "Incl. Remix",
+            "2 Track mit Instrumental Version", "Extended with Instrumental", "With Original Karaoke", "オリジナル・カラオケ付")) {
+            for ((album, own) in mapOf("Hits ($tag)" to "Hits ", "Hits - $tag" to "Hits ", "Hits (Deluxe) [$tag]" to "Hits (Deluxe) ")) {
+                assertEquals(album, own, Takes.withoutAddedSongs(album))
+                assertTrue(album, Takes.albumVersions(album).isEmpty() && !Takes.saysLiveOnAlbum(album))
+            }
+        }
+        for ((tag, take) in listOf("Karaoke Version with Backing Vocals" to Takes.Take.KARAOKE, "Instrumental + Backing Vocals" to Takes.Take.INSTRUMENTAL,
+            "Karaoke + Instrumental Version" to Takes.Take.INSTRUMENTAL, "Karaoke Version by Main & Band" to Takes.Take.KARAOKE,
+            "Instrumental + Slowed" to Takes.Take.INSTRUMENTAL, "Instrumental, Radio Edit" to Takes.Take.INSTRUMENTAL,
+            "Instrumental / Radio Edit" to Takes.Take.INSTRUMENTAL, "Instrumental Version & Remix Version" to Takes.Take.REMIX,
+            "Piano & Strings Instrumental" to Takes.Take.INSTRUMENTAL, "Piano & Vocal" to Takes.Take.PIANO, "Remix & Radio Edit" to Takes.Take.REMIX,
+            "Original Karaoke" to Takes.Take.KARAOKE, "Acoustic, Including Karaoke" to Takes.Take.KARAOKE, "Cover with Piano" to Takes.Take.COVER,
+            "With Original Demo" to null)) {
+            assertEquals(tag, "Hits ($tag)", Takes.withoutAddedSongs("Hits ($tag)"))
+            assertEquals(tag, setOfNotNull(take), Takes.albumVersions("Hits ($tag)"))
+        }
+        for (tag in listOf("Live with Acoustic Guitar", "Live, Including Acoustic Songs", "Live with Instrumental Songs")) assertTrue(tag, Takes.saysLiveOnAlbum("Hits ($tag)"))
+        assertEquals("Main & Karaoke", Takes.withoutAddedSongs("Main & Karaoke"))
+    }
+
+    @Test
     fun anAlbumsNameLosesTheTagsOfTheSongsAnEditionAdds() {
         fun nested(tag: String, depth: Int) = "Hits ${"(".repeat(depth)}$tag Hall${")".repeat(depth)}"
         for ((album, own) in mapOf(

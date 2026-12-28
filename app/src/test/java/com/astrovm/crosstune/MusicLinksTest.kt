@@ -338,6 +338,10 @@ class MusicLinksTest {
             assertEquals(text, album, link(text.format(album))?.url)
         }
         assertEquals(album, link("Record:“artist.bandcamp.com/album/record”")?.url)
+        // A note right after one is no part of it, but one that's all of the text has quotes of its own.
+        for (note in listOf("「private」", "“new”", "（新曲）", "\"")) assertEquals(note, "https://soundcloud.com/theweeknd/blinding-lights", link("soundcloud.com/theweeknd/blinding-lights$note")?.url)
+        assertEquals("1039796877", link(" music.apple.com/us/album/“heroes”/1039796877. ")?.id)
+        assertNull(link("music.apple.com/us/album/“heroes”/1039796877 now"))
         // What closes one address opens the next one's words.
         assertEquals(spotify, link("https://example.com/a'(spotify:track:11dFghVXANMlKmJXsNCbNl)")?.url)
     }

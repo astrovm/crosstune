@@ -84,14 +84,22 @@ fn only_a_texts_link_is_handed_on() {
         (format!(" {id}\n"), id),
         ("Hear 「deezer.com/track/1」, or https://tidal.com/track/2".to_string(), "deezer.com/track/1"),
         ("see (https://www.deezer.com/track/1).".to_string(), "https://www.deezer.com/track/1"),
+        ("soundcloud.com/theweeknd/blinding-lights「private」".to_string(), "soundcloud.com/theweeknd/blinding-lights"),
+        (" music.apple.com/us/album/“heroes”/1039796877. ".to_string(), "music.apple.com/us/album/“heroes”/1039796877"),
         (format!("https://example.com/a\n{long}\n \u{2028} {now_playing} \n"), now_playing),
         (format!("Song\r\n{now_playing}"), now_playing),
     ] {
         assert_eq!(link_in(&text), Some(wanted), "{text:.60}");
         assert_eq!(parse(wanted), parse(&text), "{text:.60}");
     }
-    let nothing =
-        ["", "Meet me at 8", "https://example.com/private", "example.com./private", "Moon by Luna\nhttps://www.google.com/search?q=Sun"];
+    let nothing = [
+        "",
+        "Meet me at 8",
+        "music.apple.com/us/album/“heroes”/1039796877 now",
+        "https://example.com/private",
+        "example.com./private",
+        "Moon by Luna\nhttps://www.google.com/search?q=Sun",
+    ];
     for text in nothing {
         assert_eq!(link_in(text), None, "{text}");
     }

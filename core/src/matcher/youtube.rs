@@ -3,7 +3,7 @@
 use super::Answer;
 use super::apple::{AppleSearch, Failed, explicitness};
 use super::judge::{Asked, Judge, Names};
-use super::recordings::{Disco, adds_a_version_to_a_live_link, album_in_a_songs_words, as_the_store_has_it, part_said};
+use super::recordings::{Disco, adds_a_version_to_a_live_link, album_in_a_songs_words, as_the_store_has_it, is_named_live, part_said};
 use super::rows::{BETWEEN, Row, all_show_the_same, grouped, of_edition};
 use super::same::{
     SAME_LENGTH_MS, album_key, as_long_first, is_by_the_artist, is_same_recording_length, is_titled, matches, matches_loosely,
@@ -138,7 +138,8 @@ impl Search {
             }
             let artist = if row.artist().is_empty() { &named } else { row.artist() };
             let album = album_in_a_songs_words(title, row.album(), row.artist());
-            (is_titled(song, title, &album) || asked.recording.is_titled_as_the_album(song, title))
+            let read = Song { album: Some(row.album().to_string()), length_ms: row.length, ..Song::new(title, artist) };
+            (is_titled(song, title, &album) || asked.recording.is_titled_as_the_album(song, title) || is_named_live(song, &read))
                 && is_by_the_artist(song, artist, row.length)
         };
         let matching = |loose, other_label| rows.iter().filter(|row| is_it(row, loose, other_label)).collect::<Vec<&Row>>();
@@ -509,7 +510,11 @@ fn unsettled(
 }
 
 fn could_be_picked_video(judge: Judge<'_>, video: &Row, left: &Unsettled) -> bool {
-    if judge.is_a_different_recording(video) || judge.has_an_unexpected_part(video.titles()) || judge.is_a_take_the_song_is_not(video) {
+    if judge.is_a_different_recording(video)
+        || judge.is_of_a_shorter_concert(video)
+        || judge.has_an_unexpected_part(video.titles())
+        || judge.is_a_take_the_song_is_not(video)
+    {
         return false;
     }
     if !left.conflicting_lengths.is_empty() {

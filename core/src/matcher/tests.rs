@@ -700,12 +700,71 @@ fn a_concerts_song_opens_by_its_length_when_the_link_names_no_album() {
     assert_eq!(opened(&song("Song - Ao Vivo"), &of_one).as_deref(), Some("song 0"));
 }
 
+/// Spotify writes the place after a dash, and YouTube Music in brackets: "Song (BBC Radio 1 Live Version)".
+#[test]
+fn a_live_version_named_for_its_place_opens() {
+    for note in ["BBC Radio 1 Live Version", "Acoustic Live Version", "MTV Unplugged Live Version"] {
+        let (dashed, tagged) = (format!("Song - {note}"), format!("Song ({note})"));
+        for title in [dashed.as_str(), tagged.as_str()] {
+            for album in [None, Some("Hits".to_string()), Some(tagged.clone())] {
+                let link = Song { album: album.clone(), length_ms: Some(240_000), ..song(title) };
+                let rows = [("Song", "Hits"), (tagged.as_str(), "Hits")];
+                assert_eq!(opened_on_youtube(&link, &rows, &[]).as_deref(), Some("song 1"), "{title} on {album:?}");
+                assert_eq!(opened_on_youtube(&link, &rows[..1], &[]), None, "{title} on {album:?}");
+                let video = format!("Band - {tagged}");
+                assert_eq!(opened_on_youtube(&link, &[], &[(&video, "Band")]).as_deref(), Some("video 0"), "{title} on {album:?}");
+            }
+        }
+        assert_eq!(opened_on_youtube(&song("Song"), &[(&tagged, "Hits")], &[]), None, "{note}");
+    }
+}
+
+/// A single is often named for all it has: the song, and the song without its words.
+#[test]
+fn a_song_opens_from_an_album_that_has_its_instrumental_too() {
+    for note in ["Main + Instrumental", "2 Tracks mit Instrumental Version", "Original Vocals & Karaoke", "Incl. Karaoke Version"] {
+        let link = Song { album: Some(format!("Song ({note})")), length_ms: Some(240_000), ..song("Song") };
+        let wordless = if note.contains("Karaoke") { "Song (Karaoke)" } else { "Song (Instrumental)" };
+        let rows = [listed(1, wordless, "Hits", 240), listed(2, "Song", "Hits", 240)];
+        assert_eq!(on_deezer_and_tidal(&link, &rows, &rows), [Some("2".to_string()), Some("2".to_string())], "{note}");
+        assert_eq!(on_deezer_and_tidal(&link, &rows[..1], &rows[..1]), [None, None], "{note}");
+        // The album's own songs too, when the store names it so.
+        let own = [listed(1, wordless, &format!("Song ({note})"), 240), listed(2, "Song", &format!("Song ({note})"), 240)];
+        let plain = Song { album: Some("Hits".to_string()), ..link };
+        assert_eq!(on_deezer_and_tidal(&plain, &own, &own), [Some("2".to_string()), Some("2".to_string())], "{note}");
+    }
+}
+
+/// "!!!" has no letters to tell it by, and isn't "???" or a credit that says nothing.
+#[test]
+fn an_artist_named_in_signs_is_told_by_them() {
+    let opened = |artist: &str, credit: &str| {
+        let link = Song { artist: artist.to_string(), length_ms: Some(240_000), ..song("Song") };
+        let details = format!("{credit} • Hits • 4:00");
+        let songs = youtube_list("song", &[("Song", "")], &|_| details.clone());
+        opened_from(Arc::new(NoOne), &link, songs, youtube_list("video", &[], &str::to_string)).is_some()
+    };
+    for (artist, credit, is_it) in [
+        ("!!!", "!!!", true),
+        ("!!!", "！！！", true),
+        ("!!!", "???", false),
+        ("!!!", "Band", false),
+        ("Band", "!!!", false),
+        ("  ", " ", false),
+    ] {
+        assert_eq!(opened(artist, credit), is_it, "{artist} {credit}");
+    }
+}
+
 /// A song has as many lengths as concerts, and only its title says which one a video is of.
 #[test]
 fn a_shorter_video_of_a_concert_isnt_the_links() {
     let opens = |title: &str, video: &str, seconds: u64| {
         let link = Song { length_ms: Some(seconds * 1000), ..song(title) };
-        opened_on_youtube(&link, &[], &[(video, "Band")]).is_some()
+        let [alone, picked] =
+            [Arc::new(NoOne) as Arc<dyn Guide>, Arc::new(First)].map(|guide| opened_with(guide, &link, &[], &[(video, "Band")]));
+        assert_eq!(alone, picked, "{title}: {video}, {seconds}");
+        alone.is_some()
     };
     let (live, another) = ("Song (Live)", "Song (Live And Loud, Seattle / 1993)");
     // Every video is 4:00 here. A longer one than the link can hold the applause.
@@ -780,6 +839,26 @@ fn on_deezer_and_tidal(link: &Song, on_deezer: &[Value], on_tidal: &[Value]) -> 
         Match::Found { url, .. } => url.rsplit('/').next().map(str::to_string),
         _ => None,
     })
+}
+
+/// One service writes the concert after each song's name, in the language it was sung in or by its place, and another only on the album.
+#[test]
+fn a_concerts_song_opens_on_youtube_music_however_its_said_live() {
+    let (own, theirs) = ("MTV Unplugged: Hits", "MTV Unplugged Hits");
+    for (title, name, album, is_it) in [
+        ("Song", "Song (En Vivo)", theirs, true),
+        ("Song (En Vivo)", "Song", theirs, true),
+        ("Song (Live)", "Song (En Vivo)", "Best", true),
+        ("Song", "Song (Live from MTV Unplugged, Brooklyn)", theirs, true),
+        ("Song", "Song (Live at Wembley)", "Best", false),
+        ("Song", "Song (En Vivo) (Remix)", theirs, false),
+    ] {
+        // Every row is 4:00 here.
+        for (seconds, opens) in [(243, is_it), (244, false)] {
+            let link = Song { album: Some(own.to_string()), length_ms: Some(seconds * 1000), ..song(title) };
+            assert_eq!(opened_on_youtube(&link, &[(name, album)], &[]).is_some(), opens, "{title}, {seconds}: {name} on {album}");
+        }
+    }
 }
 
 /// One service calls an unplugged concert's songs "(Live)", and another "(Live Acoustic)".
