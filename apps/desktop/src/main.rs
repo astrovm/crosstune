@@ -38,6 +38,19 @@ fn folder() -> Option<PathBuf> {
     ProjectDirs::from("cc", "", "Crosstune").map(|dirs| dirs.data_dir().to_path_buf())
 }
 
+/// The window it opens in.
+fn window(cx: &App) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::centered(None, size(px(440.), px(760.)), cx)),
+        window_min_size: Some(size(px(340.), px(420.))),
+        app_id: Some("cc.crosstune.Crosstune".to_string()),
+        titlebar: Some(TitlebarOptions { title: Some("Crosstune".into()), ..TitleBar::title_bar_options() }),
+        // The app draws its own title bar, on Linux too.
+        window_decorations: Some(WindowDecorations::Client),
+        ..TitleBar::window_options()
+    }
+}
+
 fn main() {
     // Anywhere else, other people who use the computer could read or change what it keeps.
     let Some(folder) = folder() else {
@@ -70,16 +83,7 @@ fn main() {
         if cfg!(target_os = "macos") {
             menu::listen(cx);
         }
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(None, size(px(440.), px(760.)), cx)),
-            window_min_size: Some(size(px(340.), px(420.))),
-            app_id: Some("cc.crosstune.Crosstune".to_string()),
-            titlebar: Some(TitlebarOptions { title: Some("Crosstune".into()), ..TitleBar::title_bar_options() }),
-            // The app draws its own title bar, on Linux too.
-            window_decorations: Some(WindowDecorations::Client),
-            ..TitleBar::window_options()
-        };
-        let opened = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Crosstune::new(tools, window, cx)));
+        let opened = gpui_kit::open_window(window(cx), cx, |window, cx| cx.new(|cx| Crosstune::new(tools, window, cx)));
         cx.spawn(async move |cx| {
             let (window, app) = opened.await.unwrap_or_else(|error| {
                 // With no window, nothing shows that it runs, and nothing closes it.
@@ -102,6 +106,23 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    use gpui_kit::{TestAppContext, WindowDecorations, px, size};
+
+    #[gpui_kit::test]
+    fn the_window_is_one_the_system_knows_as_the_app(cx: &mut TestAppContext) {
+        let window = cx.update(|cx| super::window(cx));
+        // Linux finds the app's name and icon by it.
+        let entry = include_str!("../package/linux/cc.crosstune.Crosstune.desktop");
+        let known_as = entry.lines().find_map(|line| line.strip_prefix("StartupWMClass="));
+        assert!(known_as.is_some() && window.app_id.as_deref() == known_as);
+        let bar = window.titlebar.unwrap_or_default();
+        assert_eq!((bar.title.as_deref(), bar.appears_transparent), (Some("Crosstune"), true));
+        assert_eq!(window.window_decorations, Some(WindowDecorations::Client));
+        // As narrow as a phone, and never so small that nothing fits.
+        let opens = window.window_bounds.map(|bounds| bounds.get_bounds().size);
+        assert_eq!((opens, window.window_min_size), (Some(size(px(440.), px(760.))), Some(size(px(340.), px(420.)))));
+    }
+
     #[test]
     fn the_app_keeps_its_files_in_a_folder_of_its_own() {
         let folder = super::folder();

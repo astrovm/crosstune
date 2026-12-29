@@ -199,7 +199,7 @@ fn a_songs_words_are_found_followed_and_translated() {
     let Lyrics::Found(words) = now(app.retimed(song, first.lyrics)) else { panic!("no words") };
     let showing = Showing::new(Some(200_000));
     showing.look();
-    assert_eq!(showing.lyrics(), None);
+    assert_eq!((showing.lyrics(), showing.sheet().is_timed()), (None, false));
     assert_eq!(showing.found(Lyrics::Found(words.clone())), Changed::Words);
     assert_eq!(showing.lyrics(), Some(Lyrics::Found(words)));
     assert!(!showing.lasts(Some(200_000)) && !showing.is_outdated());
@@ -229,6 +229,9 @@ fn a_word_lights_as_its_sung() {
     let showing = Showing::new(None);
     showing.found(Lyrics::Found(crosstune_core::lyrics::Found { lines: vec![line], ..Default::default() }));
     assert!(showing.lasts(Some(300_000)) && showing.is_outdated());
+    // They're looked for again, for the song as long as it is.
+    showing.look();
+    assert!(!showing.is_outdated());
     let sheet = showing.sheet();
     let place = Place { position_ms: 1_000, at_ms: 0, speed: 1., playing: false };
     let parts = Parts { sung: "One ".to_string(), left: "two".to_string() };

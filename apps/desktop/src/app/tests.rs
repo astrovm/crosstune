@@ -1226,7 +1226,13 @@ fn the_words_follow_what_plays(cx: &mut TestAppContext) {
     assert!(read_at > sung_at + px(200.));
     app.pass(Duration::from_secs(3), cx);
     assert_eq!(app.top_of(16, cx), read_at);
-    app.pass(Duration::from_secs(5), cx);
+    // Five seconds, and no longer.
+    for wait in [2_000, 100] {
+        app.pass(Duration::from_millis(wait), cx);
+        app.on(cx, |window, cx| window.render_frame(cx));
+    }
+    assert!(app.top_of(16, cx) < read_at);
+    app.pass(Duration::from_secs(3), cx);
     assert!(app.top_of(16, cx) < sung_at);
     // A line plays from where it's sung.
     app.click(("line", 18_usize), cx);

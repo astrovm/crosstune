@@ -332,6 +332,19 @@ mod tests {
     }
 
     #[test]
+    fn an_app_is_called_what_the_start_menu_calls_it() {
+        // Every Windows has it, by a name in its own language.
+        let explorer = "Microsoft.Windows.Explorer";
+        let name = start_menu_name(explorer).unwrap();
+        assert!(!name.is_empty() && name != explorer, "{name}");
+        assert_eq!(Players::default().name(explorer), name);
+        // One that isn't there is called by its file.
+        let gone = r"C:\Nowhere\Crosstune Test Player.exe";
+        assert_eq!(start_menu_name(gone), None);
+        assert_eq!(Players::default().name(gone), "Crosstune Test Player");
+    }
+
+    #[test]
     fn reads_a_player_and_presses_its_buttons() {
         let (player, pressed) = play("Crosstune's own").unwrap();
         let players = Players::default();
