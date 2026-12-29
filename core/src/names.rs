@@ -242,6 +242,14 @@ mod tests {
     }
 
     #[test]
+    fn a_name_that_says_no_artist_credits_none() {
+        let unknown = Song::new("Song", "");
+        assert!(names_with_artist("Band - Song", &unknown, "Band"));
+        assert!(!names_with_artist("Various Artists - Song", &unknown, "Various Artists"));
+        assert!(names_with_artist("Band - Song", &Song::new("Song", "Band"), "Various Artists"));
+    }
+
+    #[test]
     fn a_name_is_the_same_however_it_is_written() {
         assert!(same("Édition", "edition (Remastered 2011)") && same("♪♪", "♪ ♪") && !same("♪", "★"));
         assert!(same("Song—Remastered 2011", "Song") && !same("Song (Live)", "Song"));

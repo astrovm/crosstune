@@ -957,6 +957,25 @@ mod tests {
     }
 
     #[test]
+    fn a_live_row_on_a_karaoke_album_is_karaoke_too() {
+        let takes = |name: &str, album: &str| row_takes(name, album, "Band", &["Band"]);
+        let both = BTreeSet::from([Take::Live, Take::Karaoke]);
+        assert_eq!(takes("Song (Live)", "Karaoke Hits"), both);
+        assert_eq!(takes("Song", "Karaoke Hits (Live)"), both);
+        assert_eq!(takes("Song (Live)", "Hits"), BTreeSet::from([Take::Live]));
+        // Of a plain row, its album's name alone says nothing.
+        assert!(takes("Song", "Karaoke Hits").is_empty());
+    }
+
+    #[test]
+    fn a_take_is_said_by_any_of_a_titles_words_or_tags() {
+        for title in ["Song: Live", "Song - Live [Explicit]", "Song (Sped Up)"] {
+            assert!(says_take(title), "{title}");
+        }
+        assert!(!says_take("Song") && !says_take("Song [Explicit]"));
+    }
+
+    #[test]
     fn a_version_of_a_live_versions_own_is_another() {
         let adds = |link: &str, name: &str| adds_a_version_to_a_live_link(name, &Song::new(link, "Band"));
         for (link, name, is_another) in [

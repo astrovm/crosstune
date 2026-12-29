@@ -9,7 +9,7 @@ use crate::web::{address, query};
 use crate::web_access::{Answer as Page, Request};
 use serde_json::Value;
 
-type Said = Result<Page, Trouble>;
+pub(super) type Said = Result<Page, Trouble>;
 
 /// No one who knows more.
 pub(super) struct NoOne;
@@ -39,11 +39,11 @@ impl Directory for NoOne {
     }
 }
 
-fn matcher(web: &Arc<Replay>) -> Matcher {
+pub(super) fn matcher(web: &Arc<Replay>) -> Matcher {
     Matcher::new(web.clone(), Arc::new(NoOne), Arc::new(NoOne), "US")
 }
 
-fn json(value: &Value) -> Said {
+pub(super) fn json(value: &Value) -> Said {
     answer(200, &value.to_string(), &[])
 }
 
@@ -1246,27 +1246,28 @@ fn a_song_known_here_by_its_name_is_no_song_of_another() {
     }
 }
 
+/// YouTube Music's list of one song, which names its artist by their page.
+fn song_with_its_artists_page(name: &str, artist: &str) -> Value {
+    let column = |runs: Value| json!({"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": runs}}});
+    let credit = json!({"text": artist, "navigationEndpoint": {"browseEndpoint": {"browseId": "UCband"}}});
+    let about = json!([credit, {"text": " • "}, {"text": "Album"}, {"text": " • "}, {"text": "4:00"}]);
+    let row = json!({"musicResponsiveListItemRenderer": {
+        "flexColumns": [column(json!([{"text": name}])), column(about)],
+        "playlistItemData": {"videoId": "song"},
+    }});
+    json!({"contents": {"sectionListRenderer": {"contents": [{"musicShelfRenderer": {"contents": [row]}}]}}})
+}
+
 /// When the stores are down, a song may be found by its artist's name in their own script, and by nothing else of it.
 #[test]
 fn an_artists_name_in_two_scripts_makes_no_other_song_theirs() {
     let opened = |link: &str, listed: &str| {
-        let row = |artist: &str| {
-            let column = |runs: Value| json!({"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": runs}}});
-            let credit = json!({"text": artist, "navigationEndpoint": {"browseEndpoint": {"browseId": "UCband"}}});
-            let about = json!([credit, {"text": " • "}, {"text": "Album"}, {"text": " • "}, {"text": "4:00"}]);
-            json!({"musicResponsiveListItemRenderer": {
-                "flexColumns": [column(json!([{"text": listed}])), column(about)],
-                "playlistItemData": {"videoId": "song"},
-            }})
-        };
-        let list =
-            |rows: &[Value]| json!({"contents": {"sectionListRenderer": {"contents": [{"musicShelfRenderer": {"contents": rows}}]}}});
-        let (english, japanese, none) = (list(&[row("Band")]), list(&[row("バンド")]), list(&[]));
+        let (english, japanese) = (song_with_its_artists_page(listed, "Band"), song_with_its_artists_page(listed, "バンド"));
         let web = Replay::answering(0, move |request| {
             let asked = request.json.as_deref().unwrap_or_default();
             match &request.url {
                 url if !url.contains("music.youtube.com") => Err(Trouble::Network),
-                _ if asked.contains(youtube_music::VIDEOS) => json(&none),
+                _ if asked.contains(youtube_music::VIDEOS) => json(&json!({})),
                 _ => json(if asked.contains("\"hl\":\"ja\"") { &japanese } else { &english }),
             }
         });
@@ -1275,6 +1276,50 @@ fn an_artists_name_in_two_scripts_makes_no_other_song_theirs() {
     };
     assert!(opened("Song", "Song") && opened("♪", "♪"));
     assert!(!opened("Song", "Other") && !opened("♪", "★"));
+}
+
+#[test]
+fn a_song_apple_has_with_no_length_has_no_usual_edition() {
+    let usual = |length: Option<u64>| {
+        let found = json!({"results": [{"trackId": 7, "trackName": "Song", "artistName": "Band", "trackTimeMillis": length}]});
+        let web = Replay::answering(0, move |_| json(&found));
+        let names = web.run(matcher(&web).search.names_of(&song("Song"), None));
+        (names.is_on_apple, names.primary_edition.map(|edition| edition.length))
+    };
+    assert_eq!(usual(Some(240_000)), (true, Some(240_000)));
+    assert_eq!(usual(None), (true, None));
+}
+
+#[test]
+fn a_links_edition_is_in_doubt_when_apple_has_two_as_long() {
+    let is_in_doubt = |editions: [(u64, u64); 2], link: Option<u64>| {
+        let found = editions.map(|(id, ms)| json!({"trackId": id, "trackName": "Song", "artistName": "Band", "trackTimeMillis": ms}));
+        let web = Replay::answering(0, move |_| json(&json!({"results": found})));
+        web.run(matcher(&web).search.names_of(&Song { length_ms: link, ..song("Song") }, None)).is_edition_ambiguous
+    };
+    assert!(is_in_doubt([(7, 240_000), (8, 241_000)], Some(240_000)));
+    assert!(!is_in_doubt([(7, 240_000), (8, 300_000)], Some(240_000)));
+    assert!(!is_in_doubt([(7, 240_000), (7, 240_000)], Some(240_000)));
+    assert!(!is_in_doubt([(7, 240_000), (8, 241_000)], None));
+}
+
+/// Only Chinese characters leave it open which of two languages an artist's own is.
+#[test]
+fn an_artist_is_looked_for_in_the_languages_their_name_is_written_in() {
+    for (artist, own) in [("バンド", &["ja"][..]), ("밴드", &["ko"]), ("樂團", &["ja", "zh-TW"])] {
+        let web = Replay::answering(0, |request| {
+            if !request.url.contains("music.youtube.com") {
+                return Err(Trouble::Network);
+            }
+            let is_for_songs = !request.json.as_deref().unwrap_or_default().contains(youtube_music::VIDEOS);
+            json(&if is_for_songs { song_with_its_artists_page("Song", "Band") } else { json!({}) })
+        });
+        let link = Song { length_ms: Some(240_000), ..Song::new("Song", artist) };
+        web.run(matcher(&web).lookup(Service::YoutubeMusic, &link, None, None));
+        let bodies: Vec<Value> = web.asked().iter().filter_map(|(_, request)| crate::json::read(request.json.as_deref()?)).collect();
+        let languages = bodies.iter().filter_map(|body| body["context"]["client"]["hl"].as_str());
+        assert_eq!(languages.filter(|language| *language != "en").collect::<Vec<_>>(), own, "{artist}");
+    }
 }
 
 /// Whoever asks may be on any thread, so what they're given to wait for must go between them.

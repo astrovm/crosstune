@@ -237,8 +237,9 @@ impl Outside for Replay {
         self.is_browser.load(Ordering::Acquire)
     }
 
+    /// One whose digest has every bit that an ID made from it must clear.
     fn nonce(&self) -> String {
-        "0123456789abcdef0123456789abcdef".to_string()
+        "00112233445566778899aabbccddeeff".to_string()
     }
 }
 

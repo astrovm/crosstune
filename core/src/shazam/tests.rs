@@ -117,12 +117,20 @@ fn each_band_has_both_its_limits() {
 
 const ONE_KHZ: usize = 128;
 
+/// Where the first pass finds the earliest spread, and where the last of those it holds a peak against.
+const EARLIEST: usize = 253;
+const LATEST: usize = 249;
+
 /// The first pass over spectra where only the one checked, and the earliest spread, say anything.
 fn first_pass(spectrum: &[(usize, f64)], earliest: &[(usize, f64)]) -> Vec<Peak> {
+    first_pass_with(spectrum, &earliest.iter().map(|(at, power)| (EARLIEST, *at, *power)).collect::<Vec<_>>())
+}
+
+fn first_pass_with(spectrum: &[(usize, f64)], spreads: &[(usize, usize, f64)]) -> Vec<Peak> {
     let mut spectra = vec![vec![0.0; 1025]; 256];
     let mut spread = spectra.clone();
     spectrum.iter().for_each(|(at, power)| spectra[0][*at] = *power);
-    earliest.iter().for_each(|(at, power)| spread[253][*at] = *power);
+    spreads.iter().for_each(|(block, at, power)| spread[*block][*at] = *power);
     let mut bands = Bands::new();
     pick(&spectra, &spread, 46, 0, &mut bands);
     bands.into_values().flatten().collect()
@@ -136,6 +144,12 @@ fn the_quietest_peak_passes_unless_the_spread_has_a_stronger_one() {
     assert_eq!(at(least, &[(ONE_KHZ - 1, least)]).iter().map(|peak| (peak.pass, hz(*peak))).collect::<Vec<_>>(), [(0, 1000.0)]);
     assert!(at(least, &[(ONE_KHZ - 1, 2.0 * least)]).is_empty());
     assert!(at(least, &[(ONE_KHZ - 1, least), (ONE_KHZ + 1, least)]).is_empty());
+}
+
+#[test]
+fn a_peak_stands_out_from_the_later_spread_a_pitch_below_it() {
+    let found = |at: usize| first_pass_with(&[(ONE_KHZ, 1.0)], &[(LATEST, at, 1.0)]).len();
+    assert_eq!([ONE_KHZ - 2, ONE_KHZ - 1, ONE_KHZ].map(found), [1, 0, 1]);
 }
 
 #[test]

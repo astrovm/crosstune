@@ -664,6 +664,21 @@ mod tests {
     }
 
     #[test]
+    fn a_live_title_picks_a_video_but_not_one_of_two_releases() {
+        let nearest = |id: &str, album: &str| {
+            let mut second = on("Song (Live)", album);
+            second.id = Some(id.to_string());
+            let rows = [on("Song (Live)", "Live at Hall"), second];
+            judged("Song (Live)", Names::default(), |judge| id_of(judge.nearest(&[&rows[0], &rows[1]])).map(str::to_string))
+        };
+        let first = "Song (Live) on Live at Hall";
+        assert_eq!(nearest("second", "Live at Home"), None);
+        // One video listed on two albums is one take.
+        assert_eq!(nearest(first, "Live at Home").as_deref(), Some(first));
+        assert_eq!(nearest("second", "Live at Hall").as_deref(), Some(first));
+    }
+
+    #[test]
     fn deezers_song_on_a_disco_album_isnt_the_plain_links() {
         let named = |album: &str| {
             let (title, artist) = ("Song".to_string(), "Band".to_string());
@@ -746,6 +761,18 @@ mod tests {
         let primary_edition = Some(Edition { length: 200 * SECOND, live: true });
         let names = Names { is_on_apple: true, primary_edition, ..Names::default() };
         assert!(judged("Love", names, |judge| judge.equivalent_releases(&[&untimed], false).is_empty()));
+    }
+
+    #[test]
+    fn the_links_own_release_is_the_usual_one_only_beside_another_kind_of_take() {
+        let studio = Edition { length: 200 * SECOND, live: false };
+        let names = Names { is_on_apple: true, primary_edition: Some(studio), ..Names::default() };
+        let usual = |other: Row| {
+            let rows = [timed("愛", other.album(), other.length), on("愛", "Album")];
+            judged("Love", names.clone(), |judge| ids_of(&judge.equivalent_releases(&[&rows[0], &rows[1]], false)))
+        };
+        assert_eq!(usual(timed("愛", "Live at Hall", Some(240 * SECOND))), ["愛 on Album"]);
+        assert!(usual(timed("愛", "Second Album", Some(240 * SECOND))).is_empty());
     }
 
     #[test]

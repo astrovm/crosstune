@@ -579,7 +579,25 @@ fn localized_id(disco: &Disco, proved: &[(&Localizable, Localizable)]) -> Option
 
 #[cfg(test)]
 mod tests {
+    use super::super::rows::tests::row;
+    use super::super::tests::{json, matcher};
     use super::*;
+    use crate::replay::Replay;
+    use serde_json::json;
+
+    #[test]
+    fn a_row_is_the_song_by_apples_number_only_as_long_as_apple_has_it() {
+        let shown = row("愛の歌", "歌手 • アルバム", Some(200_000));
+        for (seconds, is_song) in [(200, Some(true)), (203, Some(true)), (205, None)] {
+            let web = Replay::answering(0, move |_| {
+                let song = json!({"trackId": 7, "trackName": "愛の歌", "artistName": "歌手", "trackTimeMillis": seconds * 1_000});
+                json(&json!({"results": [song]}))
+            });
+            let names = Names { apple_ids: [7].into(), ..Names::default() };
+            let (_, said, failed) = web.run(matcher(&web).search.apples_word(&names, &shown));
+            assert_eq!((said, failed), (is_song, false), "{seconds}");
+        }
+    }
 
     #[test]
     fn a_titles_notes_stay_when_its_guest_goes() {
