@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Showing, Song, canMatch, coreInNode, fitsLength, linkOf, redirected, serviceOf, services, translatedInto, type Look, type Playing } from "../scripts/node-core.ts";
 import { Work, countryIn, theCore } from "../src/core.ts";
+import { sleep } from "../src/browser.ts";
 import { DEFAULTS } from "../src/settings.ts";
-import { CORE_URL, GOOGLE, LRCLIB, PLAYING, settled, sheetOf, web } from "./support.ts";
+import { GOOGLE, LRCLIB, PLAYING, settled, sheetOf, urlOf, web } from "./support.ts";
 
 const named = (host: string, title: string, artist: string, album = "") => {
   const song = Song.of({ host, title, artist, album });
@@ -45,7 +46,7 @@ test("a core that couldn't start is started again, and then stays", async (t) =>
     if (isBroken) throw new Error("No storage");
     return {};
   };
-  const runtime = { getURL: () => CORE_URL, getManifest: () => ({ version: "0.0.0" }) };
+  const runtime = { getURL: urlOf, getManifest: () => ({ version: "0.0.0" }) };
   Object.assign(globalThis, { chrome: { runtime, storage: { session: { get } } } });
   await assert.rejects(theCore(), /No storage/);
   isBroken = false;
@@ -80,7 +81,7 @@ test("a page's song is named as each site writes it, and anything else is no son
 test("the country is the one the browser's language names, however it's written", () => {
   for (const [language, country] of [
     ["es-AR", "AR"], ["pt-br", "BR"], ["zh-Hant-TW", "TW"], ["fil-PH", "PH"], ["en-US@posix", "US"], ["en-US-POSIX", "US"],
-    ["en", ""], ["es-419", ""], ["ca-valencia", ""], ["zh-Hant", ""], ["C", ""], ["", ""],
+    ["en", ""], ["es-419", ""], ["ca-valencia", ""], ["sl-rozaj-it", ""], ["zh-Hant", ""], ["C", ""], ["", ""],
   ] as const) assert.equal(countryIn(language), country, language);
 });
 
@@ -169,6 +170,31 @@ test("lines are translated only out of another language", async (t) => {
   assert.equal(await spanish.translate(["Chau"], "en", work.dropped), undefined);
 });
 
+test("a language the browser is unsure of is as if it said none", async (t) => {
+  web(t);
+  const isTranslatable = (percentage: number) => {
+    const change = { detectLanguage: async () => ({ isReliable: true, languages: [{ language: "es", percentage }] }) };
+    return coreInNode("", change).isTranslatable(["Hola"], "es");
+  };
+  assert.deepEqual([await isTranslatable(100), await isTranslatable(20)], [false, true]);
+});
+
+test("a busy LRCLIB is asked again, but not with no network", async (t) => {
+  for (const [isOffline, asked, outcome] of [[false, 2, "words"], [true, 1, "unavailable"]] as const) {
+    let isBusy = true;
+    const known = web(t, {
+      [LRCLIB]: () => {
+        if (!isBusy) return [sheetOf({ syncedLyrics: "[00:10.00]One" })];
+        isBusy = false;
+        return new Response(null, { status: 503 });
+      },
+      "https://": () => new Response(null, { status: 500 }),
+    });
+    const look = await coreInNode("", { isOffline: () => isOffline }).look(songOf(), never());
+    assert.deepEqual([shown(look).outcome, known.asked.filter(({ url }) => url.startsWith(LRCLIB)).length], [outcome, asked]);
+  }
+});
+
 test("a link goes to the item itself, the same video, a search, or nowhere", async (t) => {
   const track = { title: "Song", artist: { name: "Band" }, album: { title: "Album" }, duration: 200, isrc: "QZ0000000001" };
   const known = web(t, {
@@ -202,4 +228,56 @@ test("a link is searched for when only MusicBrainz can't be asked, and left alon
   assert.ok(known.asked.some(({ url }) => url.startsWith("https://musicbrainz.org/")));
   known.answers["https://labs.api.listenbrainz.org/"] = down;
   assert.equal(await redirected("https://www.deezer.com/track/1", "spotify"), undefined);
+});
+
+test("MusicBrainz is let be for a moment after each question, by a clock no one can set back", async (t) => {
+  const track = { title: "Song", artist: { name: "Band" }, album: { title: "Album" }, duration: 200 };
+  const known = web(t, {
+    "https://api.deezer.com/track/1": { id: 1, ...track },
+    "https://api.deezer.com/track/2": { id: 2, ...track, title: "Other" },
+    "https://labs.api.listenbrainz.org/": [{ spotify_track_ids: [] }],
+    "https://musicbrainz.org/": () => new Response(null, { status: 404 }),
+  });
+  let now = 5_000;
+  t.mock.method(performance, "now", () => now);
+  t.mock.method(Date, "now", () => 0);
+  /** The waits before a question: any longer one is how long an answer may take. */
+  const waits: number[] = [];
+  const core = coreInNode("", {
+    sleep: (ms) => {
+      if (ms > 2_000) return sleep(ms);
+      waits.push(ms);
+      now += ms;
+      return sleep(0);
+    },
+  });
+  const asks = () => known.asked.filter(({ url }) => url.startsWith("https://musicbrainz.org/")).length;
+  await core.redirect("https://www.deezer.com/track/1", "spotify", 30_000);
+  const [before, first] = [asks(), waits.splice(0)];
+  assert.ok(before > 0);
+  assert.deepEqual(first, [0, ...Array.from({ length: before - 1 }, () => 1_100)]);
+  now += 400;
+  await core.redirect("https://www.deezer.com/track/2", "spotify", 30_000);
+  assert.equal(waits[0], 700);
+});
+
+test("a Spotify link is read where a browser is shown its song", async (t) => {
+  const known = web(t);
+  assert.equal(await redirected("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT", "deezer"), undefined);
+  assert.equal(known.asked[0]?.url, "https://open.spotify.com/embed/track/4cOdK2wGLETKBW3PvgPWqT");
+});
+
+test("what's asked of Audiomack is signed once, at the time it's asked", async (t) => {
+  const known = web(t, { "https://audiomack.com/oembed": { title: "Album", author_name: "Band" } });
+  const signed = async () => {
+    known.asked = [];
+    await redirected("https://audiomack.com/band/album/album", "deezer");
+    const asked = known.asked.find(({ url }) => url.startsWith("https://api.audiomack.com/"));
+    assert.ok(asked);
+    const { oauth_nonce: id, oauth_timestamp: at } = Object.fromEntries(new URL(asked.url).searchParams);
+    assert.match(id ?? "", /^[0-9a-f]{32}$/);
+    assert.ok(Math.abs(Number(at) - Date.now() / 1_000) < 60);
+    return id;
+  };
+  assert.notEqual(await signed(), await signed());
 });

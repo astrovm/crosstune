@@ -49,6 +49,27 @@ test("a body is sent as what it is, with no cookies and without the headers a br
   assert.equal(seen[0]?.headers.referer, undefined);
 });
 
+test("text is read whole wherever it's cut, and an answer can have none", async (t) => {
+  const parts = [new Uint8Array([0x6d, 0xc3]), new Uint8Array([0xa1, 0x73])];
+  const answers = [new Response(new ReadableStream({ pull: (to) => (parts.length > 0 ? to.enqueue(parts.shift()) : to.close()) })), new Response(null, { status: 204 })];
+  t.mock.method(globalThis, "fetch", async () => answers.shift());
+  assert.equal((await send(asking("https://example.com/cut")).done).body, "más");
+  assert.equal((await send(asking("https://example.com/none")).done).body, "");
+});
+
+test("nothing is kept outside a look, where nobody lets go of it", async (t) => {
+  // The background page never looks for words.
+  const anew: string = "../src/browser.ts?anew";
+  const browser = (await import(anew)) as typeof import("../src/browser.ts");
+  const asked = t.mock.method(globalThis, "fetch", async () => new Response(`${asked.mock.callCount()}`));
+  const saying = async () => (await browser.send(asking("https://example.com/a")).done).body;
+  assert.equal(await saying(), "0");
+  browser.beginLook(false);
+  assert.equal(await saying(), "1");
+  browser.beginLook(false);
+  assert.equal(await saying(), "1");
+});
+
 test("another look for a song's words asks nothing that was answered twice", async (t) => {
   let status = 200;
   const asked = t.mock.method(globalThis, "fetch", async () => new Response(`${asked.mock.callCount()}`, { status }));
@@ -77,8 +98,9 @@ test("another look for a song's words asks nothing that was answered twice", asy
 });
 
 test("MusicBrainz is told who asks, as it wants", async (t) => {
-  const asked = t.mock.method(globalThis, "fetch", async () => new Response("{}"));
+  const asked = t.mock.method(globalThis, "fetch", async (_url: string, _init?: RequestInit) => new Response("{}"));
   const headers = ["User-Agent", "Crosstune/1.2.3 (https://example.com)", "Accept", "application/json"];
+  const others = ["X-From", "Another Crosstune/9", ...headers, "Sec-Fetch-Mode", "navigate", "X-Accept", "1", "Accept-Version", "2"];
   await send(asking("https://musicbrainz.org/ws/2/recording?query=arid%3A1%20AND%20isrc%3A*&fmt=json", { headers })).done;
   const [url, init] = asked.mock.calls[0]?.arguments as unknown as [string, RequestInit];
   // Chrome sends its own User-Agent, so the address says it too, and asks the same.
@@ -89,8 +111,13 @@ test("MusicBrainz is told who asks, as it wants", async (t) => {
   await send(asking("https://api.deezer.com/track/1?q=a%20b", { headers })).done;
   const [other, plain] = asked.mock.calls[1]?.arguments as unknown as [string, RequestInit];
   assert.deepEqual([other, plain.headers], ["https://api.deezer.com/track/1?q=a%20b", []]);
+  // Only what a browser says itself is left out, by its whole name.
+  await send(asking("https://api.deezer.com/track/2", { headers: others })).done;
+  assert.deepEqual(asked.mock.calls[2]?.arguments[1]?.headers, [["X-From", "Another Crosstune/9"], ["X-Accept", "1"], ["Accept-Version", "2"]]);
+  await send(asking("https://musicbrainz.org/ws/2/", { headers: others })).done;
+  assert.equal(String(asked.mock.calls[3]?.arguments[0]), "https://musicbrainz.org/ws/2/?client=crosstune.extension-1.2.3");
   await send(asking("https://musicbrainz.org/")).done;
-  assert.equal(asked.mock.calls[2]?.arguments.join(" ").split(" ")[0], "https://musicbrainz.org/?client=crosstune.extension-unknown");
+  assert.equal(String(asked.mock.calls[4]?.arguments[0]), "https://musicbrainz.org/?client=crosstune.extension-unknown");
 });
 
 test("an answer longer than it may be, one given up on and no answer are no answer", async (t) => {

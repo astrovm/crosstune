@@ -24,8 +24,9 @@ export interface Web {
   offline: boolean;
 }
 
-/** Where the fake browser has the core. */
-export const CORE_URL = "chrome-extension://crosstune/core.wasm";
+/** Where the fake browser has a file of the extension's. */
+export const urlOf = (file: string): string => `chrome-extension://crosstune/${file}`;
+const CORE_URL = urlOf("core.wasm");
 
 /** Stands in for the browser's `fetch` until the test ends. */
 export function web(t: TestContext, answers: Record<string, Answer> = {}): Web {
@@ -54,6 +55,10 @@ export const PLAYING: Playing = { host: "open.spotify.com", title: "Song", artis
 
 export const LRCLIB = "https://lrclib.net/api/search";
 export const GOOGLE = "https://clients5.google.com/translate_a/t";
+
+/** What the browser gives of what was `chosen`: only what's asked for, with its default when it never was. */
+export const chosenOf = (defaults: object, chosen: object): object =>
+  Object.fromEntries(Object.entries({ ...defaults, ...chosen }).filter(([key]) => key in defaults));
 
 /** What LRCLIB says of the song. */
 export function sheetOf(words: { syncedLyrics?: string; plainLyrics?: string; instrumental?: boolean; duration?: number }): object {

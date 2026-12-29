@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { Playing } from "../src/core.ts";
 import { tabKey, type PlayerPosition, type TabSong } from "../src/song.ts";
-import { CORE_URL, GOOGLE, LRCLIB, settled, sheetOf, web, type Web } from "./support.ts";
+import { GOOGLE, LRCLIB, chosenOf, settled, sheetOf, urlOf, web, type Web } from "./support.ts";
 
 /** As much of an element as the panel uses. */
 class Node extends EventTarget {
@@ -65,23 +65,29 @@ async function open(t: TestContext, web: Web, { access = true, layers = {}, lang
   const browser = { access, saved: [] as object[], onLine: true };
   let changed = (_changes: object, _area: string) => {};
   let accessChanged = () => {};
+  /** Whether each tool was hidden when it first asked for its leave, before anything else shows. */
+  let first: boolean[] | undefined;
   const window = new EventTarget();
+  const page = {
+    visibilityState: "visible",
+    documentElement: new Node(),
+    getElementById: node,
+    querySelector: (selector: string) => node(selector.slice("svg#".length)),
+    querySelectorAll: () => [],
+    createElement: () => new Node(),
+  };
   Object.defineProperty(globalThis, "navigator", { value: { language, get onLine() { return browser.onLine; } }, configurable: true });
   Object.assign(globalThis, {
     window,
     matchMedia: () => ({ matches: true }),
-    document: {
-      visibilityState: "visible",
-      documentElement: new Node(),
-      getElementById: node,
-      querySelector: (selector: string) => node(selector.slice("svg#".length)),
-      querySelectorAll: () => [],
-      createElement: () => new Node(),
-    },
+    document: page,
     chrome: {
-      runtime: { getURL: () => CORE_URL, getManifest: () => ({ version: "0.0.0" }), openOptionsPage: () => void browser.saved.push({ options: true }) },
+      runtime: { getURL: urlOf, getManifest: () => ({ version: "0.0.0" }), openOptionsPage: () => void browser.saved.push({ options: true }) },
       permissions: {
-        contains: async () => browser.access,
+        contains: async () => {
+          first ??= [node("latin").hidden, node("translate").hidden];
+          return browser.access;
+        },
         request: async () => (browser.access = true),
         onAdded: { addListener: (told: () => void) => { accessChanged = told; } },
         onRemoved: { addListener: () => {} },
@@ -94,7 +100,7 @@ async function open(t: TestContext, web: Web, { access = true, layers = {}, lang
         },
       },
       storage: {
-        local: { get: async (defaults: object) => ({ ...defaults, ...layers }), set: async (change: object) => void browser.saved.push(change) },
+        local: { get: async (defaults: object) => chosenOf(defaults, layers), set: async (change: object) => void browser.saved.push(change) },
         session: {
           get: async (keys: string[] | null) => {
             if (keys === null) await kept;
@@ -149,14 +155,20 @@ async function open(t: TestContext, web: Web, { access = true, layers = {}, lang
       browser.onLine = on;
       window.dispatchEvent(new Event(on ? "online" : "offline"));
     },
-    allow() {
-      browser.access = true;
+    /** Has the browser's own settings give leave to read the music sites, or take it back. */
+    allow(on: boolean) {
+      browser.access = on;
       accessChanged();
+    },
+    /** Puts another tab before the page, or the page back. */
+    hide(on: boolean) {
+      page.visibilityState = on ? "hidden" : "visible";
     },
     /** Waits until it shows something. */
     shows: (check: () => void) => t.waitFor(check, { interval: 5, timeout: 5_000 }),
   };
   await panel.shows(() => assert.notEqual(panel.message(), ""));
+  assert.deepEqual(first, [true, true], "there's no tool before there are words");
   return panel;
 }
 
@@ -187,10 +199,12 @@ test("a length told before the core has started is looked for too", async (t) =>
 test("the words of what plays follow its own player", async (t) => {
   const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: WORDS }) });
   const panel = await open(t, known);
+  const named = () => [panel.node("song").hidden, panel.node("title").textContent, panel.node("artist").textContent];
   assert.equal(panel.message(), "lyricsNoSong");
+  assert.deepEqual(named(), [true, "", ""]);
   panel.play({ lengthMs: 200_000 });
   await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
-  assert.deepEqual([panel.node("title").textContent, panel.node("artist").textContent, panel.message()], [`Song ${opened}`, "Band", ""]);
+  assert.deepEqual([...named(), panel.message()], [false, `Song ${opened}`, "Band", ""]);
   assert.equal(panel.lit(), undefined);
   panel.at(16_000, 200_000);
   await panel.shows(() => assert.equal(panel.lit(), "Two"));
@@ -215,7 +229,7 @@ test("the words of what plays follow its own player", async (t) => {
   await panel.shows(() => assert.equal(panel.lit(), "Two"));
   panel.close(1);
   await panel.shows(() => assert.equal(panel.message(), "lyricsNoSong"));
-  assert.deepEqual(panel.lines(), []);
+  assert.deepEqual([panel.lines(), named()], [[], [true, "", ""]]);
   t.mock.timers.tick(300);
   assert.equal(panel.lit(), undefined);
 });
@@ -240,6 +254,54 @@ test("no line stays lit by a clock that isn't the song's", async (t) => {
   await stops(() => { delete panel.clocks[1]; t.mock.timers.tick(300); });
   // The same song, now from another tab, whose clock hasn't been read.
   await stops(() => panel.play({ lengthMs: 200_000 }, { tabId: 2, at: 2 }));
+});
+
+for (const length of [{ lengthMs: 200_000 }, {}]) {
+  test(`the same song on another player keeps its words on the page, ${"lengthMs" in length ? "as long" : "with no length said"}`, async (t) => {
+    const panel = await open(t, web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: WORDS }) }));
+    const player = () => JSON.parse(panel.words.dataset["recording"] ?? "").tabId;
+    panel.play(length);
+    await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+    await settled();
+    assert.equal(player(), 1);
+    const drawn = [...panel.words.children];
+    panel.play(length, { tabId: 2, at: 2 });
+    await panel.shows(() => assert.equal(player(), 2));
+    await settled();
+    assert.ok(drawn.every((line, at) => line === panel.words.children[at]));
+  });
+}
+
+test("another video of the same names is another recording, looked for by itself", async (t) => {
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: WORDS }) });
+  const panel = await open(t, known);
+  const video = { host: "www.youtube.com", title: `Band - ${panel.title} (Official Video)`, album: "", lengthMs: 200_000 };
+  // Each video's own words, timed for it, are asked for.
+  const isAsked = (video: string) => known.asked.some(({ body }) => body.includes(video));
+  panel.play({ ...video, videoId: "aaaaaaaaaaa" });
+  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+  assert.deepEqual([isAsked("aaaaaaaaaaa"), isAsked("bbbbbbbbbbb")], [true, false]);
+  const drawn = panel.words.children[0];
+  panel.play({ ...video, videoId: "bbbbbbbbbbb" });
+  await panel.shows(() => {
+    assert.deepEqual(panel.lines(), LINES);
+    assert.notEqual(panel.words.children[0], drawn);
+  });
+  assert.ok(isAsked("bbbbbbbbbbb"));
+});
+
+test("a page no one sees asks no player where it is", async (t) => {
+  const panel = await open(t, web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: WORDS }) }));
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+  const sent = t.mock.method(chrome.tabs, "sendMessage");
+  panel.hide(true);
+  panel.at(16_000, 200_000);
+  await settled();
+  assert.deepEqual([sent.mock.callCount(), panel.lit()], [0, undefined]);
+  panel.hide(false);
+  panel.at(16_000, 200_000);
+  await panel.shows(() => assert.equal(panel.lit(), "Two"));
 });
 
 test("where a player was as the next song came lights no line of that one", async (t) => {
@@ -492,6 +554,24 @@ test("another recording's words aren't timed better before this one's are looked
   await panel.shows(() => assert.deepEqual(timed, [LINES]));
 });
 
+test("the better times found for a song's words are those it follows", async (t) => {
+  const starting = (at: number) => LINES.map((line, index) => `[00:${at + index * 5}.00]${line}`).join("\n");
+  const known = web(t, { [LRCLIB]: ({ url }) => {
+    const title = new URL(url).searchParams.get("track_name") ?? "";
+    // Under the bare name, two copies agree with each other and not with the remix's own.
+    const sheets = title.endsWith("Remix)") ? [WORDS] : [starting(18), starting(19)];
+    return Response.json(sheets.map((syncedLyrics) => ({ ...sheetOf({ duration: 200, syncedLyrics }), trackName: title })));
+  } });
+  const panel = await open(t, known);
+  const title = `${panel.title} (2018 Remix)`;
+  panel.play({ title, lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
+  await panel.shows(() => {
+    panel.at(22_000, 200_000, { title });
+    assert.equal(panel.lit(), "One");
+  });
+});
+
 test("lines that don't say how long their recording is follow no other", async (t) => {
   const answer = onLrclib({ syncedLyrics: WORDS });
   const known = web(t, { [LRCLIB]: answer });
@@ -629,6 +709,15 @@ for (const [kind, sheet, isAsked, lit] of [
   });
 }
 
+test("back online with nothing playing, nothing is looked for", async (t) => {
+  const known = web(t);
+  const panel = await open(t, known);
+  panel.network(false);
+  panel.network(true);
+  await settled();
+  assert.deepEqual([panel.message(), known.asked], ["lyricsNoSong", []]);
+});
+
 test("a song's own words aren't looked for again once back", async (t) => {
   const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: WORDS }), "https://": () => Promise.reject(new TypeError("Failed to fetch")) });
   const panel = await open(t, known);
@@ -755,6 +844,20 @@ test("when no site answers it offers to try again", async (t) => {
   assert.equal(panel.node("action").hidden, true);
 });
 
+test("tried again, it asks the sites that answered too", async (t) => {
+  const netease = "https://music.163.com/";
+  const known = web(t, { [netease]: () => new Response(null, { status: 404 }), "https://": () => new Response(null, { status: 500 }) });
+  const asks = () => known.asked.filter(({ url }) => url.startsWith(netease)).length;
+  const panel = await open(t, known);
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => assert.equal(panel.message(), "lyricsUnavailable"));
+  const before = asks();
+  assert.ok(before > 0);
+  panel.node("action").click();
+  await panel.shows(() => assert.equal(panel.message(), "lyricsUnavailable"));
+  assert.equal(asks(), 2 * before);
+});
+
 test("a song with no words says why", async (t) => {
   const nothing = { response: { sections: [], docs: [] }, result: { songs: [] }, results: [], data: [] };
   const known = web(t, { [LRCLIB]: onLrclib({ instrumental: true }), "https://solr.sscdn.co/": () => new Response(`letras(${JSON.stringify(nothing)})`), "https://": nothing });
@@ -796,6 +899,11 @@ test("the next song is looked for once, though better times were still looked fo
   panel.play({ title: "Kite (2018 Remix)", lengthMs: 200_000 });
   await panel.shows(() => assert.ok(asks("Kite") > 0));
   assert.deepEqual(panel.lines(), LINES);
+  // Back online, the words shown are good, and the look for their times goes on.
+  panel.network(false);
+  panel.network(true);
+  await settled();
+  assert.equal(asks("Kite"), 1);
   panel.play({ lengthMs: 200_000 });
   await panel.shows(() => assert.equal(panel.node("title").textContent, panel.title));
   await panel.shows(() => assert.ok(asks(panel.title) > 0));
@@ -830,18 +938,39 @@ test("lines are translated once that's turned on, and not again", async (t) => {
   const sent = () => known.asked.filter(({ url }) => url.startsWith(GOOGLE)).length;
   panel.play({ lengthMs: 200_000 });
   await panel.shows(() => assert.equal(panel.node("translate").hidden, false));
+  assert.equal(panel.node("latin").hidden, true, "they're in Latin letters already");
   assert.equal(sent(), 0, "nothing is sent until someone asks");
   panel.node("translate").click();
   assert.equal(panel.node("translate").attributes["aria-busy"], "true");
   await panel.shows(() => assert.deepEqual(panel.layersUnder(), LINES.map((line) => [`<${line}>`])));
-  assert.deepEqual([panel.words.children[0]?.children[0]?.lang, panel.node("translate").attributes["aria-busy"]], ["en-US", "false"]);
+  const translation = panel.words.children[0]?.children[0];
+  assert.deepEqual([translation?.lang, translation?.className, panel.node("translate").attributes["aria-busy"]], ["en-US", "layer translation", "false"]);
   const before = sent();
   panel.node("translate").click();
   assert.deepEqual(panel.layersUnder(), [[], [], []]);
   panel.node("translate").click();
   assert.deepEqual(panel.layersUnder(), LINES.map((line) => [`<${line}>`]));
+  assert.equal(panel.node("translate").attributes["aria-busy"], "false");
   assert.equal(sent(), before);
   assert.deepEqual(panel.browser.saved, [{ translate: true }, { translate: false }, { translate: true }]);
+  // The tool goes with the words.
+  panel.close(1);
+  await panel.shows(() => assert.equal(panel.message(), "lyricsNoSong"));
+  assert.equal(panel.node("translate").hidden, true);
+});
+
+test("a layer turned on while the lines are translated has them asked for once", async (t) => {
+  const { promise: late, resolve: answer } = Promise.withResolvers<Response>();
+  const known = web(t, { [GOOGLE]: () => late, [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: "[00:10.00]기다려\n[00:15.00]보고 싶어" }) });
+  const panel = await open(t, known, { sung: "ko", layers: { translate: true } });
+  const sent = () => known.asked.filter(({ url }) => url.startsWith(GOOGLE)).length;
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => assert.equal(sent(), 1));
+  panel.node("latin").click();
+  await settled();
+  assert.equal(sent(), 1);
+  answer(Response.json([["Wait", "ko"], ["I miss you", "ko"]]));
+  await panel.shows(() => assert.deepEqual(panel.layersUnder(), [["gidaryeo", "Wait"], ["bogo sipeo", "I miss you"]]));
 });
 
 test("a song in the reader's own language is sent to no one", async (t) => {
@@ -918,6 +1047,22 @@ test("what's asked for one song's words is never shown under the next one's", as
   assert.deepEqual([panel.lines(), panel.layersUnder()], [["Diez"], [["<Diez>"]]]);
 });
 
+test("the language of one song's words says nothing of the next one's", async (t) => {
+  const { promise: slow, resolve: tell } = Promise.withResolvers<string>();
+  const languages = [slow];
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: "[00:10.00]Quince" }) });
+  const panel = await open(t, known, { sung: () => languages.shift() ?? Promise.resolve("en") });
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual(panel.lines(), ["Quince"]));
+  known.answers = { [LRCLIB]: [{ ...sheetOf({ duration: 200, syncedLyrics: "[00:10.00]Sixteen" }), trackName: "Fourth" }] };
+  panel.play({ title: "Fourth", lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual(panel.lines(), ["Sixteen"]));
+  await settled();
+  tell("es");
+  await settled();
+  assert.equal(panel.node("translate").hidden, true);
+});
+
 test("words that turn out to be in the reader's language are left as they are", async (t) => {
   const languages: (string | undefined)[] = [undefined];
   const known = web(t, { ...TRANSLATED, [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: "[00:10.00]Once\n[00:15.00]Doce" }) });
@@ -954,9 +1099,17 @@ test("without leave to read the music sites it asks for it", async (t) => {
   panel.play({ lengthMs: 200_000 });
   panel.node("action").click();
   await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
-  panel.browser.access = false;
-  panel.allow();
-  await panel.shows(() => assert.deepEqual(panel.lines(), LINES));
   panel.node("settings").click();
   assert.deepEqual(panel.browser.saved, [{ options: true }]);
+});
+
+test("leave to read the music sites can be given and taken in the browser's settings", async (t) => {
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: "[00:10.00]사랑해" }) });
+  const panel = await open(t, known, { access: false });
+  panel.play({ lengthMs: 200_000 });
+  panel.allow(true);
+  await panel.shows(() => assert.deepEqual([panel.lines(), panel.node("latin").hidden], [["사랑해"], false]));
+  panel.allow(false);
+  await panel.shows(() => assert.equal(panel.message(), "optionsAccess"));
+  assert.deepEqual([panel.lines(), panel.node("latin").hidden], [[], true]);
 });

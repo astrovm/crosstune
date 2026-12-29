@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HOST_PERMISSIONS } from "../src/hosts.ts";
-import { CORE_URL, settled, web } from "./support.ts";
+import { settled, urlOf, web } from "./support.ts";
 
 const amazon = "https://music.amazon.com/*";
 
@@ -130,6 +130,19 @@ test("install and update register a single player scoped to Amazon Music", async
     assert.deepEqual(stored, {});
   });
 
+  await t.test("a permission check that ends lets the one after it end too", async (check) => {
+    const answers: ((granted: boolean) => void)[] = [];
+    check.mock.method(chrome.permissions, "contains", () => new Promise<boolean>((resolve) => void answers.push(resolve)));
+    receive(report, amazonTab);
+    receive({ ...report, song: { ...player, title: "Sunset" } }, amazonTab);
+    for (const answer of answers) {
+      answer(true);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    assert.deepEqual([answers.length, stored["tab:3"]?.title], [2, "Sunset"]);
+    removeTab(3);
+  });
+
   await t.test("an unidentified page cannot publish a song and a missing song clears its tab", () => {
     receive(report, { id: "extension", tab: { id: 3 } });
     assert.deepEqual(stored, {});
@@ -221,7 +234,8 @@ test("granting or declining Amazon Music leaves existing site access unchanged",
   class Control extends EventTarget {
     hidden = true;
     value = "";
-    append() {}
+    options: string[] = [];
+    append({ name, id }: { name: string; id: string }) { this.options.push(`${id}: ${name}`); }
   }
   web(t);
   const controls = new Map<string, Control>();
@@ -234,10 +248,14 @@ test("granting or declining Amazon Music leaves existing site access unchanged",
   const saved: object[] = [];
   let grant = false;
   Object.assign(globalThis, {
-    Option: class {},
+    Option: class {
+      name: string;
+      id: string;
+      constructor(name: string, id: string) { [this.name, this.id] = [name, id]; }
+    },
     document: { querySelectorAll: () => [], createElement: () => new Control(), getElementById: control },
     chrome: {
-      runtime: { getURL: () => CORE_URL },
+      runtime: { getURL: urlOf },
       storage: { local: { get: async () => ({ service: "gone" }), set: async (change: object) => void saved.push(change) } },
       permissions: {
         contains: async ({ origins }: { origins: string[] }) => !origins.includes(amazon),
@@ -251,6 +269,10 @@ test("granting or declining Amazon Music leaves existing site access unchanged",
   await import("../src/options.ts");
   await t.waitFor(() => assert.equal(control("amazon").hidden, false));
   assert.equal(controls.get("access")?.hidden, true);
+  assert.deepEqual(control("service").options, [
+    "spotify: Spotify", "youtubemusic: YouTube Music", "youtube: YouTube", "applemusic: Apple Music",
+    "deezer: Deezer", "tidal: TIDAL", "soundcloud: SoundCloud", "amazonmusic: Amazon Music",
+  ]);
   // One that's no longer offered.
   assert.equal(control("service").value, "youtubemusic");
   control("service").value = "deezer";

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CORE_URL, web } from "./support.ts";
+import { DEFAULTS, loadSettings } from "../src/settings.ts";
+import { chosenOf, urlOf, web } from "./support.ts";
 
 type Navigation = { frameId: number; tabId: number; url: string; timeStamp: number };
 type Arrival = Navigation & { transitionQualifiers: string[] };
@@ -34,8 +35,11 @@ test("a link goes where the settings say, once, and never against whoever browse
   let close = (_id: number) => {};
   let isBroken = true;
   const kept: Record<string, unknown> = {};
+  /** How often each was asked for. */
+  const looked: Record<string, number> = {};
   const session = {
     get: async (key: string | null) => {
+      if (key !== null) looked[key] = (looked[key] ?? 0) + 1;
       if (isBroken) throw new Error("No storage");
       return key === null ? { ...kept } : { [key]: kept[key] };
     },
@@ -44,8 +48,8 @@ test("a link goes where the settings say, once, and never against whoever browse
   };
   Object.assign(globalThis, {
     chrome: {
-      runtime: { getURL: () => CORE_URL, getManifest: () => ({ version: "0.0.0" }), onInstalled: event, onMessage: event },
-      storage: { local: { get: async (defaults: object) => ({ ...defaults, ...settings }) }, session },
+      runtime: { getURL: urlOf, getManifest: () => ({ version: "0.0.0" }), onInstalled: event, onMessage: event },
+      storage: { local: { get: async (defaults: object) => chosenOf(defaults, settings) }, session },
       permissions: { onRemoved: event },
       webNavigation: {
         onBeforeNavigate: { addListener: (listener: (typeof told)[0], only?: object) => void (only === undefined ? toldOfAny : told).push(listener) },
@@ -106,10 +110,11 @@ test("a link goes where the settings say, once, and never against whoever browse
   close(1);
   close(17);
   assert.deepEqual(Object.keys(kept).filter((key) => key.startsWith("sent:")), []);
-  // A page inside another, and a link that's there already.
+  // A page inside another, and a link that's there already, which the tab isn't sent away from.
   opens(VIDEO, { tabId: 2, frameId: 3 });
   opens(THERE, { tabId: 2 });
   await goes();
+  assert.equal(kept["sent:2"], undefined);
   // Another link opened at once is another navigation.
   opens("https://www.deezer.com/track/2", { tabId: 38 });
   opens(VIDEO, { tabId: 38, after: 10 });
@@ -118,6 +123,14 @@ test("a link goes where the settings say, once, and never against whoever browse
   opens(VIDEO, { tabId: 3 });
   opens(VIDEO, { tabId: 3, after: 10 });
   await goes(THERE);
+  // Also once its look came to nothing, and the page has gone on to another item.
+  opens(THERE, { tabId: 70 });
+  await goes();
+  moves({ frameId: 0, tabId: 70, url: "https://www.youtube.com/watch?v=aaaaaaaaaaa" });
+  await goes();
+  opens(THERE, { tabId: 70, after: 10 });
+  await goes();
+  assert.equal(looked["sent:70"], 1);
 
   settings["service"] = "tidal";
   opens(SONG, { tabId: 4 });
@@ -224,6 +237,10 @@ test("a link goes where the settings say, once, and never against whoever browse
     opens(url, { tabId });
     arrives({ ...elsewhere, url: page, tabId, transitionQualifiers: ["server_redirect"] });
   }
+  // Asked who it is there, that page is still the short link's own.
+  opens(SHORT, { tabId: 63 });
+  arrives({ ...elsewhere, url: SHORT, tabId: 63, transitionQualifiers: ["server_redirect"] });
+  moves({ frameId: 0, tabId: 63, url: LOGIN });
   // One opened as the page before it goes elsewhere is another navigation.
   opens("https://www.deezer.com/track/2", { tabId: 37 });
   moves({ frameId: 0, tabId: 37, url: OTHER });
@@ -247,11 +264,11 @@ test("a link goes where the settings say, once, and never against whoever browse
   }
   await goes();
   answer(Response.json({ ...track, id: 2 }));
-  await goes(...Array<string>(15).fill(FOUND));
-  assert.deepEqual([12, 15, 16, 22, 23, 24, 33, 34, 35, 37, 40, 41, 50, 60, 61].map((tab) => tabs[tab]), Array(15).fill(FOUND));
+  await goes(...Array<string>(16).fill(FOUND));
+  assert.deepEqual([12, 15, 16, 22, 23, 24, 33, 34, 35, 37, 40, 41, 50, 60, 61, 63].map((tab) => tabs[tab]), Array(16).fill(FOUND));
   // Only a tab that was sent away counts as such, and only addresses that name music are kept.
-  const keptOf = [8, 12, 23, 60, 61].map((tab) => kept[`sent:${tab}`]);
-  assert.deepEqual(keptOf, [[SONG], [], ["https://www.deezer.com/track/2"], [], [SHORT]]);
+  const keptOf = [8, 12, 23, 60, 61, 63].map((tab) => kept[`sent:${tab}`]);
+  assert.deepEqual(keptOf, [[SONG], [], ["https://www.deezer.com/track/2"], [], [SHORT], [SHORT]]);
   // Going Back from there lands on the page a short link came to: Chrome names the address that wrote itself last, Firefox its first.
   const LAST = `${ITS}?utm_source=x`;
   assert.deepEqual(kept["sent:34"], [ITS, LAST]);
@@ -280,4 +297,10 @@ test("a link goes where the settings say, once, and never against whoever browse
   }
   assert.deepEqual(kept["sent:34"], links.reverse());
   assert.ok(known.asked.length > 0);
+});
+
+test("a service kept as anything but text is as if none was chosen", async () => {
+  const get = async (defaults: object) => chosenOf(defaults, { enabled: false, service: 7 });
+  Object.assign(globalThis, { chrome: { storage: { local: { get } } } });
+  assert.deepEqual(await loadSettings(), { enabled: false, service: DEFAULTS.service });
 });
