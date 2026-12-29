@@ -6739,6 +6739,22 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aBandCanHaveItsSongListedUnderOnePartOfItsName() {
+        fun opened(listed: String): String? {
+            fake.handler = { request ->
+                FakeSpotify.html(request, if (request.url.queryParameter("isrc") == null) {
+                    """{"data":[{"title":"Song","artist":{"name":"$listed"},"album":{"title":"Hits"},"isrc":"AU0000000001","duration":240}]}"""
+                } else {
+                    """{"items":[{"id":7,"title":"Song","artists":[{"name":"AC/DC"}],"duration":240}]}"""
+                })
+            }
+            return find(MusicService.TIDAL, MusicMetadata("Song", "AC/DC", lengthMs = 240_000))
+        }
+        assertEquals("https://tidal.com/browse/track/7", opened("DC"))
+        assertNull(opened("Nobody"))
+    }
+
+    @Test
     fun aBandCanHaveItsBarcodeListedUnderOnePartOfItsName() {
         val requests = mutableListOf<String>()
         fake.handler = { request ->

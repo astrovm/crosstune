@@ -121,6 +121,7 @@ class LiveAlbumOnStoresTest {
         assertNull(opened(plain, Kept(1, album = "Hits (Live)", seconds = 260)))
         // With no album said there's no telling: the only one of that name opens.
         assertEquals(1, opened(plain, Kept(1, album = null, seconds = 260)))
+        assertEquals(1, opened(plain, Kept(1, album = null, seconds = 245)))
         assertEquals(1, opened(concert, Kept(1, album = null, seconds = 240)))
         assertEquals(1, opened(plain.copy(album = null), Kept(1, album = "Best", seconds = 245)))
     }

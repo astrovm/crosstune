@@ -457,6 +457,24 @@ class LyricsFinderTest {
         }
     }
 
+    /** The store says which of LRCLIB's copies is as long as the song. When it never does, the first is shown. */
+    @Test
+    fun wordsTheStoreNeverChoseAmongAreShownWhenTheTimeRunsOut() {
+        fun copy(words: String, seconds: Int) =
+            """{"trackName":"Song","artistName":"Band","duration":$seconds,"plainLyrics":"$words","syncedLyrics":"[00:01.00] $words\n[00:05.00] $words again"}"""
+        val held = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "itunes.apple.com") held.await()
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[${copy("Live", 312)},${copy("Studio", 245)}]" else "{}")
+        }
+        try {
+            val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, totalTimeoutMs = 2_000)
+            assertEquals("Live", (runBlocking { finder.lyricsOf(MusicMetadata("Song", "Band")) } as? Lyrics.Found)?.words)
+        } finally {
+            held.countDown()
+        }
+    }
+
     /** LRCLIB's and NetEase's words are there at once, and YouTube Music never says which video the song is. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun foundInTime(lrclib: String, netEase: String, song: MusicMetadata, busyTimes: Int = 0): Lyrics {
@@ -3959,6 +3977,40 @@ class LyricsFinderTest {
         assertEquals(romaji, found(null, romaji to 10, native to 40))
         assertEquals(romaji, found(romaji to 10, native to 40, others to 10))
         assertEquals(romaji, found(native to 40, romaji to 10))
+    }
+
+    /** Words timed one by one are followed best, so the other name's, timed line by line, don't replace them. */
+    @Test
+    fun wordsTimedOneByOneUnderOneNameStayOverTheOthersTimedByLine() {
+        val song = MusicMetadata("ミステリー・ガール - Mystery Girl", "Band")
+        val native = answer("Mystery Girl", "Band", "風の中で夢を見た\n君を待っている", "[00:01.00] 風の中で夢を見た\n[00:05.00] 君を待っている")
+        val byWord = "[1000,2000](1000,900,0)kaze (1900,900,0)no (2800,200,0)naka de\n[5000,2000](5000,900,0)kimi (5900,900,0)wo (6800,200,0)matte iru"
+        fake.handler = { request ->
+            val url = request.url
+            FakeSpotify.html(request, when {
+                url.host == "lrclib.net" -> if (url.queryParameter("track_name") == "Mystery Girl") "[$native]" else "[]"
+                url.queryParameter("s") == "ミステリー・ガール Band" -> """{"result":{"songs":[{"id":4,"name":"ミステリー・ガール","artists":[{"name":"Band"}]}]}}"""
+                url.encodedPath == "/api/song/lyric" -> """{"yrc":{"lyric":${quote(byWord)}}}"""
+                url.host == "music.163.com" -> """{"result":{"songs":[]}}"""
+                else -> """{"results":[]}"""
+            })
+        }
+        assertEquals("kaze no naka de\nkimi wo matte iru", words(song))
+    }
+
+    /** "Kite" on "Live at the Lake" is "Kite (Live)". */
+    @Test
+    fun aCopyMayLeaveItsVersionToItsAlbum() {
+        fun words(album: String): String? {
+            val copy = """{"trackName":"Kite","artistName":"Lake Choir","albumName":"$album","plainLyrics":"Fly on"}"""
+            // Under the bare name any "Kite" does, so only the search by the whole one answers.
+            fake.handler = { request ->
+                FakeSpotify.html(request, if (request.url.queryParameter("track_name") == "Kite (Live)") "[$copy]" else if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")
+            }
+            return words(MusicMetadata("Kite (Live)", "Lake Choir"))
+        }
+        assertEquals("Fly on", words("Live at the Lake"))
+        assertNull(words("Lakes"))
     }
 
     /** "Live" in "Kite - Live" says which version it is, and can be another song's name. */
