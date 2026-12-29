@@ -26,5 +26,11 @@ codesign --verify --strict --verbose=2 "$disk/Crosstune.app"
 ln -s /Applications "$disk/Applications"
 # Left to measure the app itself, hdiutil has made the image too small for it, so it's given the size, with 50 MB to spare.
 bytes=$(find "$disk" -type f -exec stat -f %z {} + | awk '{ all += $1 } END { print all }')
-hdiutil create -volname Crosstune -srcfolder "$disk" -size "$((bytes / 1000000 + 50))m" -format UDZO -ov "$out/Crosstune-$version.dmg"
+# macOS can still be looking through the image it was filled in, which hdiutil then can't let go of ("Resource busy"): it tries again.
+tries=5
+until hdiutil create -volname Crosstune -srcfolder "$disk" -size "$((bytes / 1000000 + 50))m" -format UDZO -ov "$out/Crosstune-$version.dmg"; do
+  tries=$((tries - 1))
+  if [ "$tries" -eq 0 ]; then exit 1; fi
+  sleep 10
+done
 rm -rf "$disk"
