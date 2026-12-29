@@ -15,5 +15,6 @@ final class OpenLinkTests: XCTestCase {
       XCTAssertNil(OpenLink.link(in: try XCTUnwrap(URL(string: address))), address)
     }
     XCTAssertEqual(OpenLink.link(in: try XCTUnwrap(URL(string: "Crosstune://open?a=b&link=c"))), "c")
+    XCTAssertEqual(OpenLink.link(in: try XCTUnwrap(URL(string: "crosstune://open?link=a&link=b"))), "a")
   }
 }

@@ -34,6 +34,29 @@ final class SharedItemsTests: XCTestCase {
     let book = Data((text + String(repeating: " ", count: SharedLink.mostRead)).utf8)
     let long = await SharedLink.inItems([item([provider(book as NSData, .plainText)])])
     XCTAssertNil(long)
+    let longest = await SharedLink.inItems([item([provider(book.prefix(SharedLink.mostRead) as NSData, .plainText)])])
+    XCTAssertEqual(longest, link)
+  }
+
+  /// As another app's things arrive.
+  private func sent(_ data: Data, _ type: UTType) -> NSItemProvider {
+    let provider = NSItemProvider()
+    provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .all) { give in
+      give(data, nil)
+      return nil
+    }
+    return provider
+  }
+
+  func testReadsWhatArrivesAsItsBytes() async throws {
+    let address = try XCTUnwrap(URL(string: link)).dataRepresentation
+    let text = { (length: Int) in Data(self.link.utf8) + Data(repeating: 10, count: length - self.link.utf8.count) }
+    for (data, type) in [(address, UTType.url), (text(100), .plainText), (text(500_000), .plainText)] {
+      let shared = await SharedLink.inItems([item([sent(data, type)])])
+      XCTAssertEqual(shared, link, "\(data.count)")
+    }
+    let long = await SharedLink.inItems([item([sent(text(500_001), .plainText)])])
+    XCTAssertNil(long)
   }
 
   func testAddressesComeFirstThenTextsThenWhatsAroundThem() async throws {
@@ -60,7 +83,7 @@ final class SharedItemsTests: XCTestCase {
   }
 
   func testReadsTheTextAroundTheAttachments() async {
-    let shared = await SharedLink.inItems([item([], text: "a song"), item([], text: "see \(link)")])
+    let shared = await SharedLink.inItems([item([], text: "a song"), item([], text: "see \(link)"), item([], text: "deezer.com/track/1")])
     XCTAssertEqual(shared, link)
   }
 

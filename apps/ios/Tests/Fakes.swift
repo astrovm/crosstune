@@ -7,11 +7,14 @@ import XCTest
 final class HandClock: AppClock {
   /// What to do the next time the app looks at it.
   var whenRead: () -> Void = {}
+  /// How many times the app looked at it.
+  private(set) var looks = 0
   private var time: Int64 = 0
   private var sleepers: [Int: (untilMs: Int64, wake: CheckedContinuation<Void, Never>)] = [:]
   private var count = 0
 
   var nowMs: Int64 {
+    looks += 1
     let act = whenRead
     whenRead = {}
     act()

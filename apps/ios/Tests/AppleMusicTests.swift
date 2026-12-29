@@ -21,7 +21,7 @@ final class AppleMusicTests: XCTestCase {
   }
 
   func testAStationHasNoLength() {
-    for unknown in [0, .nan, -1, .infinity, 1e300] {
+    for unknown in [0, .nan, -1, 1e9, .infinity, 1e300] {
       let player = player(at: unknown)
       player.track?.duration = unknown
       let session = AppleMusic(player: player).session
@@ -29,6 +29,12 @@ final class AppleMusicTests: XCTestCase {
       XCTAssertNil(session?.lengthMs, "\(unknown)")
       XCTAssertEqual(session?.positionMs, unknown == 0 ? 0 : nil, "\(unknown)")
     }
+  }
+
+  func testTheShortestSoundHasALength() {
+    let player = player()
+    player.track?.duration = 0.001
+    XCTAssertEqual(AppleMusic(player: player).session?.lengthMs, 1)
   }
 
   func testSeesNothingItWasNotAllowedTo() {

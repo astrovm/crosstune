@@ -113,6 +113,7 @@ final class CardTests: XCTestCase {
     func asked(pressed: Bool) async throws -> Int {
       let (before, opened) = (world.phone.asked, world.hands.opened.count)
       let card = Card(item: item, opens: true, tools: world.tools)
+      XCTAssertFalse(card.isHeard)
       await until("it's asked for") { world.phone.asked > before }
       if pressed { card.open(in: .tidal) }
       XCTAssertTrue(card.opens)
@@ -125,6 +126,26 @@ final class CardTests: XCTestCase {
     let unpressed = try await asked(pressed: false)
     let pressed = try await asked(pressed: true)
     XCTAssertEqual(pressed, unpressed)
+  }
+
+  func testAnAnswerThatComesLateLeavesTheServiceChosenSince() async throws {
+    let world = World(settings: #"{"service":"TIDAL"}"#)
+    await world.find(PretendWeb.album)
+    let item = try await world.openedCard().item
+    world.phone.slowDown("://", byMs: 1_000)
+    let asked = world.phone.asked
+    let card = Card(item: item, opens: false, tools: world.tools)
+    let other = Card(item: item, opens: false, tools: world.tools)
+    await until("it's asked for") { world.phone.asked > asked }
+    card.move(to: .deezer)
+    // As long as the other takes, which stays there.
+    for _ in 1...400 where other.opening == nil {
+      await world.clock.pass(100)
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    XCTAssertEqual(other.opening?.isUnsure, true)
+    await settle()
+    XCTAssertEqual(card.opening?.url, PretendWeb.album)
   }
 
   func testOneLeftDoesNotOpenLater() async throws {

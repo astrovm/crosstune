@@ -135,8 +135,9 @@ final class PlayingTests: XCTestCase {
     XCTAssertEqual(paused.positionMs(nowMs: 9_000), 52_000)
     let on = paused.toggled(nowMs: 9_000)
     XCTAssertEqual(on.positionMs(nowMs: 10_000), 53_000)
-    XCTAssertEqual(tune.moved(toMs: 7_000, nowMs: 500).positionMs(nowMs: 1_000), 7_500)
-    XCTAssertEqual(paused.moved(toMs: 7_000, nowMs: 500).positionMs(nowMs: 1_000), 7_000)
+    XCTAssertEqual(on.place, Place(positionMs: 52_000, atMs: 9_000, speed: 1, playing: true))
+    XCTAssertEqual(tune.moved(toMs: 7_000, nowMs: 500).place, Place(positionMs: 7_000, atMs: 500, speed: 1, playing: true))
+    XCTAssertEqual(paused.moved(toMs: 7_000, nowMs: 500).place, Place(positionMs: 7_000, atMs: 500, speed: 1, playing: false))
     XCTAssertNil(try playing(session(at: nil)).toggled(nowMs: 0).place)
   }
 }

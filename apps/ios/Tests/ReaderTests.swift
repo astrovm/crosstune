@@ -8,13 +8,14 @@ final class ReaderTests: XCTestCase {
   func testTheLanguageIsTheOneTheAppSpeaksAsThePersonDoes() {
     for (spoken, language) in [
       (["es-AR", "en-US"], "es-AR"), (["sv-SE", "es-419", "en"], "es-419"), (["pt-PT"], "pt-PT"), (["zh-HK"], "zh-HK"),
-      (["en-GB"], "en-GB"),
+      (["en-GB"], "en-GB"), (["es-AR", "es-ES"], "es-AR"),
     ] {
       XCTAssertEqual(Reader.language(spoken: spoken, own: own), language)
     }
     // None of theirs: the app speaks its first.
     XCTAssertEqual(Reader.language(spoken: ["sv-SE"], own: own), "en")
     XCTAssertEqual(Reader.language(spoken: ["sv-SE", "es-MX"], own: own), "es-MX")
+    XCTAssertEqual(Reader.language(spoken: ["sv-SE"], own: []), "en")
   }
 
   func testALanguageIsNamedAsItNamesItself() {

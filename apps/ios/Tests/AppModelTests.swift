@@ -31,7 +31,7 @@ final class AppModelTests: XCTestCase {
     world.app.copyLink(of: card)
     XCTAssertEqual(world.hands.copied, [PretendWeb.link])
     XCTAssertEqual(world.app.said, .linkCopiedToClipboard)
-    await world.clock.pass(Int64(AppModel.saidForMs) - 1)
+    await world.clock.pass(2_999)
     XCTAssertEqual(world.app.said, .linkCopiedToClipboard)
     await world.clock.pass(1)
     XCTAssertNil(world.app.said)
@@ -112,14 +112,23 @@ final class AppModelTests: XCTestCase {
     world.app.pages.removeLast()
     album.open(in: .deezer)
     XCTAssertEqual(world.hands.opened, [PretendWeb.album])
+    // Nor does one that's over another.
+    world.app.show(album.item.song)
+    let over = try XCTUnwrap(world.card)
+    over.open(in: .deezer)
+    XCTAssertTrue(over.opens)
+    world.app.show(album.item.song.tracks[1])
+    XCTAssertFalse(over.opens)
   }
 
   func testALinkFromOutsidePlaysWhereItsChosen() async throws {
     let address = try XCTUnwrap(OpenLink.address(for: PretendWeb.link))
     let world = World(settings: deezer)
     world.app.isInSettings = true
+    world.app.typed = "song"
     world.app.open(address)
     XCTAssertFalse(world.app.isInSettings)
+    XCTAssertEqual(world.app.typed, "")
     await until("it opens") { !world.hands.opened.isEmpty }
     XCTAssertEqual(world.hands.opened, [PretendWeb.link])
     XCTAssertEqual(world.card?.opens, false)
@@ -288,6 +297,7 @@ final class AppModelTests: XCTestCase {
 
   func testEmptyingTheFieldGoesBackToTheWords() async {
     let world = World()
+    XCTAssertEqual(world.app.typed, "")
     world.app.typed = "song band"
     XCTAssertEqual(world.app.finding, .nothing)
     await world.find(world.app.typed)
@@ -296,7 +306,11 @@ final class AppModelTests: XCTestCase {
     // Nor is anything left of a listen that named no song.
     world.microphone.hears = [.lost]
     world.app.listen()
-    await until("it's over") { world.app.finding == .problem(.errorRecognitionUnavailable, .listen) }
+    let lost = AppModel.Finding.problem(.errorRecognitionUnavailable, .listen)
+    await until("it's over") { world.app.finding == lost }
+    // An empty field that's only touched changes nothing.
+    world.app.typed = ""
+    XCTAssertEqual(world.app.finding, lost)
     world.app.dismiss()
     XCTAssertEqual(world.app.finding, .nothing)
     await world.find("https://example.com/page")
@@ -384,9 +398,16 @@ final class AppModelTests: XCTestCase {
     // What plays has its words already.
     world.player.track = .tune
     world.app.player.look()
+    world.app.typed = "song"
     world.app.showPlaying()
+    XCTAssertEqual(world.app.typed, "")
+    // It takes the place of what's shown when nothing is typed too.
+    world.app.isInSettings = true
+    world.app.showPlaying()
+    XCTAssertFalse(world.app.isInSettings)
     let playing = try XCTUnwrap(world.card)
     XCTAssertEqual(playing.item.song.title, "Tune")
+    XCTAssertEqual(world.app.pages.count, 1)
     world.app.showWords(of: playing)
     XCTAssertEqual(world.app.pages, [])
   }
@@ -409,6 +430,8 @@ final class AppModelTests: XCTestCase {
     let another = Track(title: "Song", artist: "Band", album: "Album", duration: 200)
     world.player.track = another
     world.app.player.look()
+    // Over the album it's on.
+    world.app.show(songNamed(title: "Record", artist: "Singer"))
     world.app.show(song)
     world.app.showWords(of: try XCTUnwrap(world.card))
     let words = try XCTUnwrap(world.words)
@@ -667,7 +690,8 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(world.words?.following?.place, heard)
     await world.clock.pass(AppModel.longestHeardMs - (world.clock.nowMs - heard.atMs))
     world.app.player.look()
-    let over = Place(positionMs: 630_000 + AppModel.longestHeardMs, atMs: heard.atMs, speed: heard.speed, playing: false)
+    // Ten minutes later.
+    let over = Place(positionMs: 1_230_000, atMs: heard.atMs, speed: heard.speed, playing: false)
     XCTAssertEqual(world.words?.following?.place, over)
   }
 
@@ -742,6 +766,23 @@ final class AppModelTests: XCTestCase {
     world.app.listen()
     await until("it's over") { world.app.finding != .listening }
     XCTAssertEqual(world.card?.item.song.title, "Heard")
+  }
+
+  func testASongsPlaceIsKnownByWhenItsSoundBegan() async throws {
+    let world = World()
+    guard case .samples(let tone) = PretendMicrophone.tone else { return XCTFail("no sound") }
+    world.app.listen()
+    await until("it's open") { world.microphone.hear != nil }
+    await world.clock.pass(20_000)
+    var hasBegun = false
+    world.clock.whenRead = { hasBegun = true }
+    world.microphone.hear?(.samples(Array(tone.prefix(16_000))))
+    await until("the first second is heard") { hasBegun }
+    // Nothing is heard while headphones go in.
+    await world.clock.pass(5_000)
+    world.microphone.hear?(.samples(Array(tone.dropFirst(16_000))))
+    await until("a card") { world.card != nil }
+    XCTAssertEqual(world.card?.heard?.atMs, 19_000)
   }
 
   func testListeningStopsWhenAskedAgain() async throws {
@@ -854,6 +895,8 @@ final class AppModelTests: XCTestCase {
     world.app.showWords(of: card)
     let words = try XCTUnwrap(world.words)
     world.app.choose { $0.showsTranslation = true }
+    // The service is still the same, so the card is too.
+    XCTAssertNotNil(card.opening)
     await until("it's translated") { if case .lines = playing.layer { true } else { false } }
     XCTAssertEqual(words.layer, .none)
     XCTAssertEqual(card.opening?.url, PretendWeb.link)
@@ -861,5 +904,20 @@ final class AppModelTests: XCTestCase {
     XCTAssertNil(card.service)
     XCTAssertNil(card.opening)
     XCTAssertTrue(world.kept.showsTranslation)
+  }
+
+  func testAPageOfTheAppsOwnOpensInTheBrowser() {
+    let world = World()
+    world.app.openPage("https://example.com/page")
+    XCTAssertEqual(world.hands.opened, ["https://example.com/page"])
+  }
+
+  func testTheAppsClockCountsMilliseconds() async {
+    let clock = SystemClock()
+    let began = ContinuousClock.now
+    await clock.sleep(ms: 100)
+    XCTAssertGreaterThanOrEqual(clock.nowMs, 100)
+    let passed = began.duration(to: .now) / .milliseconds(1)
+    XCTAssertGreaterThanOrEqual(Double(clock.nowMs), passed.rounded(.down))
   }
 }

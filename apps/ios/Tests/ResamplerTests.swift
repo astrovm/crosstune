@@ -41,6 +41,14 @@ final class ResamplerTests: XCTestCase {
     }
   }
 
+  /// The converter holds back some of the first of it, and gives it with what comes later.
+  func testASlowMicrophonesSoundIsAllThereInTheEnd() throws {
+    let resampler = Resampler()
+    let samples = try tone(440, 5, rate: 8_000, levels: [0.5]).flatMap(resampler.samples)
+    XCTAssertEqual(Double(samples.count), 80_000, accuracy: 1600)
+    XCTAssertEqual(measure(samples).hertz, 440, accuracy: 2)
+  }
+
   func testHearsEveryChannel() throws {
     for inTurn in [false, true] {
       let resampler = Resampler()

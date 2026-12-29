@@ -24,7 +24,7 @@ final class SharedLinkTests: XCTestCase {
   func testReadsNoMoreThanABook() {
     let link = "https://www.deezer.com/track/1"
     let book = { (length: Int) in link + String(repeating: "\n", count: length - link.utf8.count) }
-    XCTAssertEqual(SharedLink.inText(book(SharedLink.mostRead)), link)
-    XCTAssertNil(SharedLink.inText(book(SharedLink.mostRead + 1)))
+    XCTAssertEqual(SharedLink.inText(book(500_000)), link)
+    XCTAssertNil(SharedLink.inText(book(500_001)))
   }
 }

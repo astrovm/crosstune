@@ -1,3 +1,5 @@
+import ImageIO
+import UniformTypeIdentifiers
 import XCTest
 import os
 
@@ -40,6 +42,26 @@ final class PicturesTests: XCTestCase {
       let pixels = try XCTUnwrap(picture?.cgImage)
       XCTAssertEqual([pixels.width, pixels.height], read, "\(size)")
     }
+  }
+
+  private func photo(_ width: Int, _ height: Int, _ says: [CFString: Any]) throws -> Data {
+    let source = try XCTUnwrap(CGImageSourceCreateWithData(drawn(width, height) as CFData, nil))
+    let photo = NSMutableData()
+    let file = try XCTUnwrap(CGImageDestinationCreateWithData(photo, UTType.jpeg.identifier as CFString, 1, nil))
+    CGImageDestinationAddImageFromSource(file, source, 0, says as CFDictionary)
+    XCTAssertTrue(CGImageDestinationFinalize(file))
+    return photo as Data
+  }
+
+  func testThePictureIsReadAndNotTheSmallOneInItsFile() async throws {
+    let picture = try await pictures(photo(800, 800, [kCGImageDestinationEmbedThumbnail: true])).picture(at: address, side: 400)
+    XCTAssertEqual(picture?.cgImage?.width, 400)
+  }
+
+  func testAPictureKeptOnItsSideStandsUp() async throws {
+    let picture = try await pictures(photo(400, 200, [kCGImagePropertyOrientation: 6])).picture(at: address, side: 96)
+    let pixels = try XCTUnwrap(picture?.cgImage)
+    XCTAssertEqual([pixels.width, pixels.height], [96, 192])
   }
 
   func testEachIsAskedForOnceASize() async {

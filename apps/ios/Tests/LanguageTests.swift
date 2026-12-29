@@ -10,6 +10,8 @@ final class LanguageTests: XCTestCase {
   func testTellsHowMuchOfTheTextIsInTheMost() {
     XCTAssertEqual(told([(30, ["en": 0.99]), (50, ["ko": 1]), (20, ["en": 0.8, "nl": 0.2])]), Told(tag: "en", confidence: 0.5))
     XCTAssertEqual(told([(10, ["fr": 1]), (10, ["en": 1]), (5, ["ja": 1])]), Told(tag: "en", confidence: 0.4))
+    // A line can be a single character.
+    XCTAssertEqual(told([(1, ["ja": 0.9])]), Told(tag: "ja", confidence: 1))
   }
 
   func testAnUnsureLineSaysNothing() {

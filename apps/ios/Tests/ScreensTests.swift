@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 import XCTest
 import os
 
@@ -9,6 +10,16 @@ import os
 final class ScreensTests: XCTestCase {
   private func window() throws -> UIWindow {
     try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
+  }
+
+  /// Shows a screen over the app's, which it answers. iOS shows none while the one before it is still going away.
+  private func show(_ screen: UIViewController) async throws -> UIViewController {
+    let app = try XCTUnwrap(window().rootViewController)
+    await until("it's shown") {
+      if app.presentedViewController == nil { app.present(screen, animated: false) }
+      return app.presentedViewController === screen && !screen.isBeingPresented
+    }
+    return app
   }
 
   func testTheWholeAppIsInTheThemeChosen() throws {
@@ -28,9 +39,8 @@ final class ScreensTests: XCTestCase {
     let address = { (name: String) in "https://covers.example/\(name).png" }
     let cover = { (address: String?, size: CGFloat) in AnyView(Cover(address: address, size: size).environment(\.pictures, pictures)) }
     let screen = UIHostingController(rootView: cover(nil, 48))
-    let shown = try XCTUnwrap(window().rootViewController)
-    shown.present(screen, animated: false)
-    defer { shown.dismiss(animated: false) }
+    let app = try await show(screen)
+    defer { app.dismiss(animated: false) }
     // This one is there when it's shown, so it isn't asked for again.
     let dusk = await pictures.picture(at: address("dusk"), side: Int(48 * screen.traitCollection.displayScale))
     XCTAssertNotNil(dusk)
@@ -42,6 +52,22 @@ final class ScreensTests: XCTestCase {
     await until("a larger one") { asked.withLock { $0.count } == 3 }
     XCTAssertEqual(asked.withLock { $0 }, ["dusk.png", "sea.png", "sea.png"])
     XCTAssertNil(EnvironmentValues().pictures)
+  }
+
+  func testALinkOfTheLicensesOpensOutsideOfTheApp() async throws {
+    var opened: [String] = []
+    let screen = UIHostingController(rootView: LicensesPage { opened.append($0) })
+    let app = try await show(screen)
+    defer { app.dismiss(animated: false) }
+    func web(in view: UIView) -> WKWebView? { view as? WKWebView ?? view.subviews.lazy.compactMap(web).first }
+    await until("the page") { web(in: screen.view).map { $0.url != nil && !$0.isLoading } ?? false }
+    let page = try XCTUnwrap(web(in: screen.view))
+    // What's behind it shows, which is dark by night.
+    XCTAssertFalse(page.isOpaque)
+    let address = try await page.evaluateJavaScript("var link = document.querySelector('a[href^=https]'); link.click(); link.href")
+    await until("it opens") { !opened.isEmpty }
+    XCTAssertEqual(opened, [try XCTUnwrap(address as? String)])
+    XCTAssertEqual(page.url, LicensesPage.page)
   }
 
   func testOnlyAPersonsScrollingIsTold() throws {
@@ -61,6 +87,19 @@ final class ScreensTests: XCTestCase {
     XCTAssertEqual(told, 1)
   }
 
+  func testWhoeverShowsTheScrollingIsTold() async throws {
+    var told = 0
+    let screen = UIHostingController(rootView: ScrollWatcher { told += 1 })
+    let app = try await show(screen)
+    defer { app.dismiss(animated: false) }
+    func watcher(in view: UIView) -> ScrollWatcher.Watcher? {
+      view as? ScrollWatcher.Watcher ?? view.subviews.lazy.compactMap(watcher).first
+    }
+    await until("it's there") { watcher(in: screen.view) != nil }
+    watcher(in: screen.view)?.moved()
+    XCTAssertEqual(told, 1)
+  }
+
   /// One that can be held without a finger.
   private final class Scroll: UIScrollView {
     var isHeld = false
@@ -74,15 +113,14 @@ final class ScreensTests: XCTestCase {
     let words = try XCTUnwrap(player.words)
     await until("its words") { !words.lines.isEmpty }
     let screen = UIHostingController(rootView: WordsView(words: words, choices: world.app.choices, choose: { _ in }))
-    let shown = try XCTUnwrap(window().rootViewController)
     XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
-    shown.present(screen, animated: false)
+    let app = try await show(screen)
     await until("it stays on") { UIApplication.shared.isIdleTimerDisabled }
     player.press(.toggle)
     await until("it may go off, paused") { !UIApplication.shared.isIdleTimerDisabled }
     player.press(.toggle)
     await until("it stays on again") { UIApplication.shared.isIdleTimerDisabled }
-    shown.dismiss(animated: false)
+    app.dismiss(animated: false)
     await until("it may go off, with no words on it") { !UIApplication.shared.isIdleTimerDisabled }
   }
 
@@ -94,13 +132,12 @@ final class ScreensTests: XCTestCase {
     await until("its words") { !words.lines.isEmpty }
     let page = { (id: Int) in AnyView(WordsView(words: words, choices: world.app.choices, choose: { _ in }).id(id)) }
     let screen = UIHostingController(rootView: page(1))
-    let shown = try XCTUnwrap(window().rootViewController)
-    shown.present(screen, animated: false)
+    let app = try await show(screen)
     await until("it stays on") { UIApplication.shared.isIdleTimerDisabled }
     screen.rootView = page(2)
     try await Task.sleep(for: .milliseconds(300))
     XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled)
-    shown.dismiss(animated: false)
+    app.dismiss(animated: false)
     await until("it may go off") { !UIApplication.shared.isIdleTimerDisabled }
   }
 }

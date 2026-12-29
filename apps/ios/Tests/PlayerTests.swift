@@ -37,6 +37,24 @@ final class PlayerTests: XCTestCase {
     XCTAssertNil(player.playing)
   }
 
+  func testNobodyWaitsForTheWordsOfTheSongBefore() async throws {
+    let world = World(track: .tune)
+    world.phone.slowDown("lrclib", byMs: 1_000)
+    world.app.player.look()
+    let words = try XCTUnwrap(world.app.player.words)
+    await until("they're asked for") { world.phone.wasAsked("lrclib") }
+    world.player.track = nil
+    world.app.player.look()
+    // As long as others asked for later take to be found.
+    let others = SongWords(song: words.song, tools: world.tools, following: nil) { _, _ in }
+    for _ in 1...200 where others.lines.isEmpty {
+      await world.clock.pass(100)
+      try? await Task.sleep(for: .milliseconds(5))
+    }
+    XCTAssertFalse(others.lines.isEmpty)
+    XCTAssertNil(words.lyrics)
+  }
+
   /// The player can say a little more of its length later on, and another copy is then the one that follows it.
   func testTheWordsAreAsLongAsThePlayerSaysByNow() async throws {
     let copy = { (length: Int, says: String) in

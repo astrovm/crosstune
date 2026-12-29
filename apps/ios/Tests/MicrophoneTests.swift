@@ -108,6 +108,22 @@ final class MicrophoneTests: XCTestCase {
     XCTAssertNil(short.trouble)
   }
 
+  func testWaitsTwoSecondsForSoundUnlessItsToldOtherwise() async {
+    var over: [String] = []
+    let microphones = [
+      "sooner": Microphone(input: PretendMicrophone(), patience: 1.5), "its own": Microphone(input: PretendMicrophone()),
+      "later": Microphone(input: PretendMicrophone(), patience: 2.5),
+    ]
+    let waiting = microphones.map { name, microphone in
+      Task {
+        _ = await hear(microphone.listen(seconds: 0))
+        over.append(name)
+      }
+    }
+    for one in waiting { await one.value }
+    XCTAssertEqual(over, ["sooner", "its own", "later"])
+  }
+
   func testWaitsItsSecondsAndMoreForSound() async throws {
     let hearing = Task { await hear(seconds: 0.2, patience: 2) }
     await until("it's open") { input.hear != nil }

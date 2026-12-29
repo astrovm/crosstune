@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 
 @testable import CrosstuneApp
@@ -40,6 +41,10 @@ final class SongWordsTests: XCTestCase {
     XCTAssertEqual(words.brought?.before, 1)
     await world.clock.pass(20_000)
     XCTAssertEqual(words.lit?.line, 8)
+    // Once found, they aren't looked for again.
+    let asked = world.phone.asked
+    await world.clock.pass(61_000)
+    XCTAssertEqual(world.phone.asked, asked)
   }
 
   func testSomeoneWhoReadsElsewhereIsLeftAlone() async {
@@ -57,42 +62,102 @@ final class SongWordsTests: XCTestCase {
     XCTAssertEqual(words.brought, SongWords.Brought(line: 4, before: 1))
     await world.clock.pass(4_000)
     XCTAssertEqual(words.brought?.line, 5)
+    words.readElsewhere()
+    await world.clock.pass(5_000)
+    XCTAssertEqual(words.brought?.line, 6)
+  }
+
+  func testAMomentMoreOfReadingElsewhereIsWaitedForToo() async {
+    let words = words()
+    await found(words)
+    words.readElsewhere()
+    await world.clock.pass(1)
+    words.readElsewhere()
+    await world.clock.pass(4_999)
+    XCTAssertEqual(words.brought?.line, 2)
+    await world.clock.pass(1)
+    XCTAssertEqual(words.brought?.line, 3)
   }
 
   func testAnotherRecordingsWordsShownOfflineAreLookedForAgain() async {
     await found(words())
-    world.phone.cutOff("://")
     var longer = songNamed(title: "Tune", artist: "Singer")
     longer.lengthMs = 300_000
-    let words = SongWords(song: longer, tools: world.tools, following: nil) { _, _ in }
-    for _ in 1...200 where words.lines.isEmpty { await world.clock.pass(100) }
-    XCTAssertEqual(words.lines.first?.text, "Привет, мир")
-    let asked = world.phone.asked
-    world.phone.cutOff()
-    await world.clock.pass(50_000)
-    XCTAssertEqual(world.phone.asked, asked)
-    await world.clock.pass(10_000)
-    await until("it's asked again") { world.phone.asked > asked }
     // Nobody looks for the ones of a page that's closed.
-    world.phone.cutOff("://")
-    let closed = SongWords(song: longer, tools: world.tools, following: nil) { _, _ in }
-    for _ in 1...200 where closed.lines.isEmpty { await world.clock.pass(100) }
-    closed.close()
-    await settle()
-    let last = world.phone.asked
-    await world.clock.pass(61_000)
-    XCTAssertEqual(world.phone.asked, last)
+    for closes in [true, false] {
+      world.phone.cutOff("://")
+      let words = SongWords(song: longer, tools: world.tools, following: nil) { _, _ in }
+      for _ in 1...200 where words.lines.isEmpty { await world.clock.pass(100) }
+      XCTAssertEqual(words.lines.first?.text, "Привет, мир")
+      let asked = world.phone.asked
+      world.phone.cutOff()
+      if closes { words.close() }
+      await world.clock.pass(50_000)
+      XCTAssertEqual(world.phone.asked, asked)
+      await world.clock.pass(10_000)
+      if closes {
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(world.phone.asked, asked)
+      } else {
+        await until("it's asked again") { world.phone.asked > asked }
+      }
+    }
   }
 
   func testOtherWordsLeaveNothingOfTheFirst() async throws {
+    world.tools.choices.change { $0.showsTranslation = true }
     let words = words()
     await found(words)
     XCTAssertNotNil(words.latin)
+    await until("its translation") { if case .lines = words.layer { true } else { false } }
     let others = self.words("Heard")
     await until("its words") { !others.lines.isEmpty }
     words.take(try XCTUnwrap(others.lyrics))
     XCTAssertEqual(words.lines.map(\.text), ["One line", "Another line"])
     XCTAssertNil(words.latin)
+    XCTAssertEqual(words.layer, .asking)
+  }
+
+  /// Lets time go by until something is so, slowly enough for what other threads do meanwhile.
+  private func pass(in world: World, until isSo: () -> Bool) async {
+    for _ in 1...200 where !isSo() {
+      await world.clock.pass(100)
+      try? await Task.sleep(for: .milliseconds(5))
+    }
+  }
+
+  func testTheirTimesCanComeLater() async {
+    let plain = [
+      ("music.163.com/api/search", #"{"result":{"songs":[{"id":1,"name":"Tune","duration":200000,"artists":[{"name":"Singer"}],"album":{"name":"Record"}}]}}"#),
+      ("music.163.com/api/song/lyric", #"{"lrc":{"lyric":"One line\nAnother line"}}"#),
+    ]
+    for closes in [false, true] {
+      let world = World(answers: plain + [("lrclib.net/api/search", Self.english)])
+      world.phone.cutOff("lrclib")
+      world.phone.slowDown("lrclib", byMs: 1_000)
+      let words = SongWords(song: songNamed(title: "Tune", artist: "Singer"), tools: world.tools, following: nil) { _, _ in }
+      await pass(in: world) { !words.lines.isEmpty }
+      XCTAssertEqual(words.lines.map(\.text), ["One line", "Another line"])
+      XCTAssertFalse(words.isTimed)
+      world.phone.cutOff()
+      if closes { words.close() }
+      await pass(in: world) { words.isTimed }
+      // Nobody sees the ones of a page that's closed.
+      XCTAssertEqual(words.isTimed, !closes)
+    }
+  }
+
+  func testOtherWordsAreBroughtToTheLineThatIsSung() async throws {
+    let words = words()
+    await found(words)
+    guard case .found(var others) = words.lyrics else { return XCTFail("no words") }
+    others.lines[0].text = "Another line"
+    let before = try XCTUnwrap(words.brought?.before)
+    // Whoever was reading the first ones isn't reading these.
+    words.readElsewhere()
+    words.take(.found(others))
+    XCTAssertEqual(words.lines.first?.text, "Another line")
+    XCTAssertEqual(words.brought, SongWords.Brought(line: 2, before: before + 1))
   }
 
   func testBetterTimesLeaveWhatWasAdded() async throws {
@@ -113,6 +178,21 @@ final class SongWordsTests: XCTestCase {
     XCTAssertEqual(words.layer, .lines(translated))
     await settle()
     XCTAssertEqual(words.layer, .lines(translated))
+  }
+
+  func testWordsWithNoTimesAreLookedForWithThem() async {
+    let untimed = #"[{"trackName":"Tune","artistName":"Singer","duration":200,"plainLyrics":"One line\nAnother line"}]"#
+    let world = World(answers: [("lrclib.net/api/search", untimed)])
+    let song = songNamed(title: "Tune", artist: "Singer")
+    let words = SongWords(song: song, tools: world.tools, following: nil) { _, _ in }
+    await until("its words") { !words.lines.isEmpty }
+    // They're kept as the best there are only once better ones were looked for.
+    var isFinal = false
+    for _ in 1...2_000 where !isFinal {
+      isFinal = await world.tools.core.firstLook(song: song).isFinal
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertTrue(isFinal)
   }
 
   func testAPausedSongIsReadInPeace() async {
@@ -137,12 +217,40 @@ final class SongWordsTests: XCTestCase {
     XCTAssertNil(words.lit)
   }
 
-  func testOnlyALineWithATimePlaysTheSong() async {
+  func testTheSameLineIsntLitAgain() async {
     let words = words()
     await found(words)
+    // Until the next, there's nothing to look at the clock for.
+    let looks = world.clock.looks
+    await settle()
+    XCTAssertEqual(world.clock.looks, looks)
+    var lit: [Lit?] = []
+    var followed = 0
+    let watching = [words.sung.$lit.dropFirst().sink { lit.append($0) }, words.sung.$following.dropFirst().sink { _ in followed += 1 }]
+    defer { watching.forEach { $0.cancel() } }
+    words.follow(words.following)
+    XCTAssertEqual(followed, 0)
+    words.follow(SongWords.Following(place: Place(positionMs: 50_100, atMs: 0, speed: 1, playing: true), canSeek: true))
+    XCTAssertEqual(lit, [])
+    await world.clock.pass(1_700)
+    XCTAssertEqual(lit.map { $0?.line }, [3])
+  }
+
+  func testOnlyALineWithATimePlaysTheSong() async {
+    var played: [UInt64] = []
+    let place = Place(positionMs: 50_000, atMs: 0, speed: 1, playing: true)
+    let following = SongWords.Following(place: place, canSeek: true)
+    var song = songNamed(title: "Tune", artist: "Singer")
+    song.lengthMs = 200_000
+    let words = SongWords(song: song, tools: world.tools, following: following) { ms, _ in played.append(ms) }
+    await found(words)
     XCTAssertTrue(words.canPlay(from: words.lines[0]))
+    XCTAssertTrue(words.canPlay(from: Line(ms: 0, text: "Right as it starts", words: [], endMs: nil)))
     XCTAssertFalse(words.canPlay(from: Line(ms: .max - 1, text: "Who knows when", words: [], endMs: nil)))
     XCTAssertFalse(words.canPlay(from: Line(ms: -1, text: "Before it starts", words: [], endMs: nil)))
+    words.play(from: Line(ms: .max - 1, text: "Who knows when", words: [], endMs: nil))
+    words.play(from: words.lines[2])
+    XCTAssertEqual(played, [48_000])
   }
 
   func testTheWordsAreReadInLatinLettersAndTranslated() async throws {
@@ -162,6 +270,7 @@ final class SongWordsTests: XCTestCase {
     XCTAssertEqual(words.brought, SongWords.Brought(line: 2, before: before + 2))
     // Asked for again, there's nothing to do.
     words.translate()
+    words.readAsChosen()
     guard case .lines = words.layer else { return XCTFail("\(words.layer)") }
     // Another language needs another translation.
     world.tools.choices.change { $0.translateInto = "ru" }
@@ -223,6 +332,11 @@ final class SongWordsTests: XCTestCase {
     }
     XCTAssertEqual(words.lyrics, .unavailable)
     XCTAssertEqual(words.lines, [])
+    // Only whoever wants them asks again.
+    let asked = world.phone.asked
+    await world.clock.pass(61_000)
+    XCTAssertEqual(words.lyrics, .unavailable)
+    XCTAssertEqual(world.phone.asked, asked)
     world.phone.cutOff()
     words.look()
     XCTAssertNil(words.lyrics)
@@ -232,12 +346,16 @@ final class SongWordsTests: XCTestCase {
   func testWordsNobodySeesWaitForNothing() async {
     let words = words()
     await found(words)
+    words.follow(SongWords.Following(place: Place(positionMs: 50_100, atMs: 0, speed: 1, playing: true), canSeek: true))
+    words.readElsewhere()
+    await world.clock.pass(3_000)
     words.readElsewhere()
     words.close()
     await world.clock.pass(20_000)
-    XCTAssertEqual(words.lit?.line, 2)
+    XCTAssertEqual(words.lit?.line, 3)
     XCTAssertEqual(words.brought?.before, 0)
     let looking = self.words()
+    looking.look()
     looking.close()
     try? await Task.sleep(for: .milliseconds(200))
     XCTAssertNil(looking.lyrics)

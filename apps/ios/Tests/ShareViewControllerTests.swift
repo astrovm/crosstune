@@ -52,6 +52,7 @@ final class ShareViewControllerTests: XCTestCase {
     controller.context = context
     controller.handover = handover
     controller.loadViewIfNeeded()
+    controller.view.frame = CGRect(x: 0, y: 0, width: 300, height: 500)
     for _ in 1...200 where context?.closed != 1 && controller.notice == nil { try await Task.sleep(for: .milliseconds(10)) }
     return (controller, handover)
   }
@@ -67,6 +68,13 @@ final class ShareViewControllerTests: XCTestCase {
   func testCopiesTheSameWhenItCannotOpen() async throws {
     let (controller, context, handover) = try await controller(sharing: "News \(link) song https://tidal.com/track/2", opens: false)
     XCTAssertEqual(controller.notice?.kind, .linkCopied)
+    XCTAssertEqual(controller.view.backgroundColor, .systemBackground)
+    let shown = try XCTUnwrap(controller.children.first?.view)
+    XCTAssertTrue(shown.isDescendant(of: controller.view))
+    XCTAssertEqual(shown.frame, controller.view.bounds)
+    // On its side.
+    controller.view.frame = CGRect(x: 0, y: 0, width: 500, height: 300)
+    XCTAssertEqual(shown.frame, controller.view.bounds)
     XCTAssertEqual(handover.copied, [link])
     XCTAssertEqual(handover.opened.compactMap(OpenLink.link), handover.copied)
     XCTAssertEqual(context.closed, 0)
@@ -98,6 +106,23 @@ final class ShareViewControllerTests: XCTestCase {
     once.act { asked.append(1) }
     once.act { asked.append(2) }
     XCTAssertEqual(asked, [1])
+  }
+
+  func testItsWordsAreOnTheScreen() async throws {
+    let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
+    func height(on width: CGFloat) async throws -> CGFloat {
+      let screen = UIHostingController(rootView: Notice(kind: .notMusic) {})
+      screen.view.frame = CGRect(x: 0, y: 0, width: width, height: 800)
+      window.addSubview(screen.view)
+      defer { screen.view.removeFromSuperview() }
+      func scroll(in view: UIView) -> UIScrollView? { view as? UIScrollView ?? view.subviews.lazy.compactMap(scroll).first }
+      await until("it's there") { (scroll(in: screen.view)?.contentSize.height ?? 0) > 0 }
+      return try XCTUnwrap(scroll(in: screen.view)).contentSize.height
+    }
+    // They need more lines on a narrow one.
+    let narrow = try await height(on: 200)
+    let wide = try await height(on: 480)
+    XCTAssertGreaterThan(narrow, wide)
   }
 
   func testSaysWhatToDo() {

@@ -20,7 +20,7 @@ final class WebTests: XCTestCase {
     XCTAssertEqual(asks.httpCookieAcceptPolicy, .never)
     XCTAssertFalse(asks.httpShouldSetCookies)
     XCTAssertNil(asks.urlCache)
-    XCTAssertEqual(asks.timeoutIntervalForResource, 20)
+    XCTAssertEqual(Web(version: "1.2").session.configuration.timeoutIntervalForResource, 20)
   }
 
   func testAPictureIsAskedForByTheAppsName() async throws {

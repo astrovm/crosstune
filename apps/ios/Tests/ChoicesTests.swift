@@ -8,6 +8,13 @@ final class ChoicesTests: XCTestCase {
     Choices(shelf: PretendShelf(kept), reader: "en-US").now
   }
 
+  func testNothingIsChosenAtFirst() {
+    let first = Settings(
+      service: nil, linkOpens: .inService, notFound: .ask, look: .system, tone: .violet, translateInto: nil, showsLatin: false,
+      showsTranslation: false, wordsScale: 1)
+    XCTAssertEqual(read(""), first)
+  }
+
   func testChoicesAreKept() {
     let shelf = PretendShelf()
     let choices = Choices(shelf: shelf, reader: "en-US")
@@ -33,7 +40,20 @@ final class ChoicesTests: XCTestCase {
       [
         "color", "link_opens", "look", "not_found", "service", "shows_latin", "shows_translation", "translate_into", "words_scale",
       ])
-    XCTAssertEqual(["look", "color", "not_found"].map { kept[$0] as? String }, ["System", "Violet", "Ask"])
+    XCTAssertEqual(["look", "color", "not_found", "link_opens"].map { kept[$0] as? String }, ["System", "Violet", "Ask", "InService"])
+  }
+
+  func testEachChoiceKeepsItsName() {
+    let kept = { (name: String, values: [String]) in values.map { self.read(#"{"\#(name)":"\#($0)"}"#) } }
+    XCTAssertEqual(kept("link_opens", ["InService", "Here"]).map(\.linkOpens), Settings.LinkOpens.allCases)
+    XCTAssertEqual(kept("not_found", ["Ask", "Original", "Search"]).map(\.notFound), Settings.NotFound.allCases)
+    XCTAssertEqual(kept("look", ["System", "Light", "Dark"]).map(\.look), Settings.Look.allCases)
+    XCTAssertEqual(kept("color", ["Violet", "Ocean", "Forest", "Sunset", "Rose"]).map(\.tone), Settings.Tone.allCases)
+  }
+
+  func testTheWordsSizesGoFromSmallToLarge() {
+    XCTAssertEqual(Settings.wordsScales, Settings.wordsScales.sorted())
+    XCTAssertEqual(Settings.wordsScales.map { self.read(#"{"words_scale":\#($0)}"#).wordsScale }, Settings.wordsScales)
   }
 
   func testOneChoiceThatCanNotBeReadCostsOnlyItself() {
