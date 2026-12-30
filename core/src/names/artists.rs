@@ -178,7 +178,7 @@ pub(crate) fn artist_names(credit: &str) -> Vec<String> {
 /// Where in a credit as written each separator between its names is. An "x" or a sign with no name before it is part of the
 /// first name: "X JAPAN" and "&TEAM" are one name each. But a guest's "feat" there says a guest, so "feat Corvo" is Corvo,
 /// and a credit of only separators, "&", names no one.
-fn separators_in(credit: &str) -> Vec<Range<usize>> {
+pub(crate) fn separators_in(credit: &str) -> Vec<Range<usize>> {
     let narrow = Narrow::new(credit);
     // Where the first name starts, as trimming reads it, and where the last name ends.
     let named = credit.find(|letter| !is_blank(letter));

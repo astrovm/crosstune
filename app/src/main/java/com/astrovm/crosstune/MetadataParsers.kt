@@ -131,11 +131,12 @@ internal object MetadataParsers {
         val open = QUOTES[said.lastOrNull()]
         val at = (0 until said.lastIndex).firstOrNull { said[it] == open && (it == 0 || said[it - 1].isWhitespace() || said[it - 1] in TAG_CLOSES) }
         val song = at?.let { said.substring(it + 1, said.lastIndex).trim() }?.takeIf(::namesASong) ?: return null
-        // What says which recording it's of is the song's, before the artist or after its video's word: "[Karaoke] Band", "MV (Live)".
+        // What says which recording it's of is the song's, beside the artist or after its video's word: "[Karaoke] Band", "MV (Live)".
         val notes = title.substring(end).trim().takeIf { Takes.takesInTags(it).isNotEmpty() || Takes.sounds(it).isNotEmpty() || saysLanguageSung(it) }
-        var artist = said.substring(0, at).trimEnd { it.isWhitespace() || it in TitleDelimiters.DASHES }.trimStart()
-        val tags = generateSequence { tagBefore(artist)?.also { artist = artist.substring(it.length).trimStart() } }.toList()
-        return withoutHangulName(artist) to (listOf(song) + tags.filter(::saysAnotherSound) + listOfNotNull(notes)).joinToString(" ")
+        val before = said.substring(0, at).trimEnd { it.isWhitespace() || it in TitleDelimiters.DASHES }.trimStart()
+        val sounds = soundsBeside(before)
+        val artist = withoutSeries(between(before, sounds).joinToString(" ").trim())
+        return withoutHangulNames(outOfBrackets(artist)) to (listOf(song) + sounds.map(before::substring) + listOfNotNull(notes)).joinToString(" ")
     }
 
     /** Whether a video's [notes] say it's sung in another language, "(Chinese ver.)". Languages alone, "(ENG/CHN)", are its subtitles'. */
@@ -143,64 +144,89 @@ internal object MetadataParsers {
         Takes.inBrackets(notes).map(SongNames::words).any { words -> words.any { it in SAYS_VERSION } && words.any { it in SUNG_IN } }
 
     /**
-     * The tag before a video's [artist]: the series some labels say first, "[STATION] aespa", or which recording it is, "(Live) aespa".
-     * One with no name after it is the name: "[Band]".
+     * The tags in what's [before] a video's song that say which recording it is. After the name, one that says more can be its
+     * other name, "어쿠스틱 콜라보(Acoustic Collabo)", and with nothing beside it, it's the name: "[Karaoke] 'Star' MV".
      */
-    private fun tagBefore(artist: String): String? {
-        val tag = bracketTags(artist, TAG_OPENS, TAG_CLOSES).firstOrNull()?.takeIf { it.first == 0 }?.let(artist::substring) ?: return null
-        val isApart = artist.substring(tag.length).let { it != it.trimStart() }
-        return tag.takeIf { isApart && (it[0] == '[' || saysAnotherSound(it)) }
+    private fun soundsBeside(before: String): List<IntRange> {
+        val tags = bracketTags(before, TAG_OPENS, TAG_CLOSES)
+        val name = between(before, tags).indexOfFirst(String::isNotBlank)
+        fun saysNoMore(tag: String) = SongNames.isOnlyAVersion(tag) || Takes.sounds(tag).isNotEmpty()
+        val sounds = tags.filterIndexed { at, tag -> before.substring(tag).let { saysAnotherSound(it) && (at < name || saysNoMore(it)) } }
+        return sounds.takeIf { between(before, it).any(String::isNotBlank) }.orEmpty()
+    }
+
+    /** What [text] has before, between and after some [places] in it. */
+    private fun between(text: String, places: List<IntRange>): List<String> =
+        (listOf(-1) + places.map { it.last }).zip(places.map { it.first } + text.length) { before, after -> text.substring(before + 1, after) }
+
+    /**
+     * A video's [artist] without the series that some labels say first, "[STATION] aespa". One with no name after it is the name,
+     * "[Band]", and so is one joined to the next, "[Band] & aespa".
+     */
+    private fun withoutSeries(artist: String): String {
+        val tag = bracketTags(artist, TAG_OPENS, TAG_CLOSES).firstOrNull()?.takeIf { it.first == 0 && artist[0] == '[' } ?: return artist
+        val after = artist.substring(tag.last + 1)
+        val name = after.trimStart()
+        return if (name == after || name.substringBefore(' ') in ONLY_JOINS) artist else name
+    }
+
+    /** A [name] that is all in brackets without them, "[Band]". */
+    private fun outOfBrackets(name: String): String =
+        if (bracketTags(name, TAG_OPENS, TAG_CLOSES).firstOrNull() == name.indices) name.substring(1, name.lastIndex) else name
+
+    /**
+     * An [artist] with each name in Hangul left out where the same one is beside it in Latin letters, as other services write it:
+     * "aespa 에스파", "Crush 크러쉬 X 태연". The "X" can be of the name, which its name in Hangul says too: "MONSTA X 몬스타엑스".
+     */
+    private fun withoutHangulNames(artist: String): String {
+        val joins = joinsIn(artist)
+        val names = between(artist, joins)
+        val joined = joins.map(artist::substring)
+        fun isX(at: Int) = joined.getOrNull(at)?.trim().equals("x", ignoreCase = true)
+        fun saysTheOneBeside(at: Int) = isX(at - 1) && isSaidAs(names[at - 1] + "x", names[at]) || isX(at) && isSaidAs("x" + names[at + 1], names[at])
+        val kept = names.indices.map { if (!hasLatin(names[it]) && saysTheOneBeside(it)) "" else withoutHangulName(names[it]) }
+        return kept.zip(joined + "", String::plus).joinToString("").split(' ').filter { it.isNotEmpty() }.joinToString(" ")
+    }
+
+    /** Where an [artist]'s names are joined, "Crush X Dean", but not inside brackets. */
+    private fun joinsIn(artist: String): List<IntRange> {
+        val read = artist.toCharArray()
+        for (tag in bracketTags(artist, TAG_OPENS, TAG_CLOSES)) read.fill(')', tag.first, tag.last + 1)
+        return SongNames.separatorsIn(String(read).replace('×', ','))
+    }
+
+    /** Whether a name in [hangul] has the consonants of a [name] in Latin letters, in order: "몬스타엑스" those of "MONSTA X". */
+    private fun isSaidAs(name: String, hangul: String): Boolean {
+        val sounds = buildList {
+            for (letter in Readings.romaja(hangul)) WRITTEN_AS.firstOrNull { letter in it.first }?.second?.let { if (it != lastOrNull()) add(it) }
+        }
+        var said = 0
+        fun says(letter: Char): Boolean {
+            val isNext = letter in sounds.getOrNull(said).orEmpty()
+            if (isNext) said++
+            // One written twice is said once, "Class", and an "r" can go unsaid, "Monster".
+            return isNext || letter !in ALWAYS_SAID || letter in sounds.getOrNull(said - 1).orEmpty()
+        }
+        // An "X" alone, "엑스", is anyone's.
+        return name.lowercase().replace("x", "ks").all(::says) && said == sounds.size && said > SOUNDS_OF_X
     }
 
     /**
-     * An artist's name without the one in Hangul beside it, which other services leave out: "BTS (방탄소년단)", "aespa 에스파",
-     * "지코 (ZICO)", "박진영(J.Y. Park)", "NCT 127 엔시티 127". With another artist who's named in Hangul alone, "Crush X 태연", it stays.
+     * One artist's [name] without the one in Hangul beside it: "BTS (방탄소년단)", "aespa 에스파", "지코 (ZICO)", "박진영(J.Y. Park)",
+     * "NCT 127 엔시티 127".
      */
-    private fun withoutHangulName(artist: String): String {
-        val words = wordsAndTags(artist)
+    private fun withoutHangulName(name: String): String {
+        if (!hasHangul(name)) return name
+        val words = wordsAndTags(name)
         val times = words.groupingBy { it }.eachCount()
         // A number after a word in Hangul is said again in that name.
         fun isItsNumber(at: Int) = words.getOrNull(at - 1).orEmpty().let(::hasHangul) && isNumber(words[at]) && times.getValue(words[at]) > 1
         val own = words.indices.filter { !hasHangul(words[it]) && !isItsNumber(it) }
-        if (joinsAnother(words, own)) return artist
-        val name = own.joinToString(" ") { words[it] }
-        val inATag = bracketTags(name, TAG_OPENS, TAG_CLOSES).firstOrNull() == name.indices
-        return (if (inATag) name.substring(1, name.lastIndex) else name).takeIf(::hasLatin) ?: artist
+        return outOfBrackets(own.joinToString(" ") { words[it] }).takeIf(::hasLatin) ?: name
     }
 
     /** Whether a [word] is only digits, of any script, "𝟙" too, which is two chars. */
     private fun isNumber(word: String) = word.codePoints().allMatch(Character::isDigit)
-
-    /**
-     * Whether an artist's [words] join one who's named in Hangul alone to the places of the others, [own]: "Crush X 태연 X Dean". The
-     * "X" can be the name's own last or first word, which its name in Hangul says too: "MONSTA X 몬스타엑스", but not "Crush X 몬스타엑스".
-     */
-    private fun joinsAnother(words: List<String>, own: List<Int>): Boolean {
-        val names = own.map { words[it] }.filterNot(::isX)
-        // Whether what's beside the name in [hangul], which is [rest] without its "X", sets it apart. So does the end.
-        fun joins(word: String?, hangul: String, rest: String) =
-            word == null || word in ONLY_JOINS || isX(word) && (rest == hangul || !isSaidAs(names, rest))
-        return (listOf(-1) + own).zip(own + words.size).any { (before, after) ->
-            val hangul = words.subList(before + 1, after).joinToString("")
-            hangul.isNotEmpty() && joins(words.getOrNull(before), hangul, hangul.removeSuffix(X_IN_HANGUL)) &&
-                joins(words.getOrNull(after), hangul, hangul.removePrefix(X_IN_HANGUL))
-        }
-    }
-
-    private fun isX(word: String) = word.equals("X", ignoreCase = true)
-
-    /**
-     * Whether a name in [hangul] is said as one of [names] and what follows it, "몬스타" as "MONSTA": its syllables start as the
-     * first letter and later ones do, in order. With no name in it there are none.
-     */
-    private fun isSaidAs(names: List<String>, hangul: String): Boolean {
-        val starts = hangul.filter(::isSyllable).map { LETTERS_OF_STARTS[(it - '가') / SYLLABLES_PER_START] }
-        val first = starts.firstOrNull() ?: return names.isEmpty()
-        return names.indices.any { from ->
-            val letters = names.drop(from).joinToString("").lowercase().iterator()
-            letters.next() in first && starts.drop(1).all { start -> letters.asSequence().any { it in start } }
-        }
-    }
 
     /** The words of an [artist]'s name but for the tags in Hangul, a tag right after a word in Hangul apart from it. */
     private fun wordsAndTags(artist: String): List<String> {
@@ -212,9 +238,7 @@ internal object MetadataParsers {
         return kept.joinToString("").split(' ').filter { it.isNotEmpty() }
     }
 
-    private fun hasHangul(text: String) = text.any(::isSyllable)
-
-    private fun isSyllable(letter: Char) = letter in '가'..'힣'
+    private fun hasHangul(text: String) = text.any { it in '가'..'힣' }
 
     private fun hasLatin(text: String) = text.any { it in 'a'..'z' || it in 'A'..'Z' }
 
@@ -241,15 +265,14 @@ internal object MetadataParsers {
     private val OFFICIAL = setOf("official")
     private val SAYS_VERSION = setOf("ver", "version")
 
-    /** What's between two artists' names in a video's title, as "X" is when it's in neither's. */
+    /** What only joins two artists' names, as "X" doesn't always. */
     private val ONLY_JOINS = setOf("×", "&")
 
-    /** "X" as names in Hangul say it, "몬스타엑스". */
-    private const val X_IN_HANGUL = "엑스"
-
-    /** The letters that a syllable in Hangul can start as, by its first consonant, ㄱ to ㅎ: ㅋ in "Crush" and "Kai". */
-    private val LETTERS_OF_STARTS = "gkcq gkc n dt dt rl m bpv bp sctxz sctxz aeiouwy jzgsx jz cjt kcq t pf hw".split(' ')
-    private const val SYLLABLES_PER_START = 588
+    /** The letters that Latin names write a sound of Korean with, by those it's romanized with. */
+    private val WRITTEN_AS =
+        listOf("gk" to "gkcq", "n" to "n", "dt" to "dt", "rl" to "rl", "m" to "m", "bp" to "bpfv", "s" to "sctz", "jc" to "jzgsct")
+    private const val ALWAYS_SAID = "bcdfgjklmnpqstvz"
+    private const val SOUNDS_OF_X = 2
 
     /** The languages a song is sung in, as Korean labels write them after a video's name: "MV (Chinese ver.)", "MV (JPN Ver.)". */
     private val SUNG_IN = setOf(

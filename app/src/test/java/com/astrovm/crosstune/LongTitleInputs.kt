@@ -44,6 +44,9 @@ internal object LongTitleInputs {
             "a" + " - Instrumental and a".repeat(length / 21),
             "Song" + " (Instrumental)".repeat(length / 15) + " ft. a",
             "Song" + " ~Instrumental".repeat(length / 14) + " ft. a",
+            // A Korean label's video, after many tags or by many who sing together.
+            "[a] ".repeat(length / 4) + "Band 'Star' MV",
+            "a X 몬엑스 ".repeat(length / 8) + "'Star' MV",
         )
     }
 
