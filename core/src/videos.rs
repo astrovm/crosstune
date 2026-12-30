@@ -968,6 +968,7 @@ mod tests {
             ("뉴진스,(여자)아이들 (NewJeans,(G)I-DLE) 'Star' MV", "Label", "Star", "NewJeans,(G)I-DLE"),
             ("Loco&(여자)아이들 (Loco&(G)I-DLE) 'Star' MV", "Label", "Star", "Loco&(G)I-DLE"),
             ("(G)I-DLE&(여자)친구 'Star' MV", "Label", "Star", "(G)I-DLE & (여자)친구"),
+            ("Band& 'Star' MV", "Label", "Star", "Band&"),
             ("태연 & 보아 (BoA) & B.I 'Star' MV", "Label", "Star", "태연 & BoA & B.I"),
             ("태연 & 보아 BoA & B.I 'Star' MV", "Label", "Star", "태연 & BoA & B.I"),
             ("태연 & 비(RAIN) & BoA 'Star' MV", "Label", "Star", "태연 & RAIN & BoA"),

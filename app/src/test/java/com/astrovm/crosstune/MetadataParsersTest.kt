@@ -155,6 +155,7 @@ class MetadataParsersTest {
             Triple("뉴진스,(여자)아이들 (NewJeans,(G)I-DLE) 'Star' MV", "Star", "NewJeans,(G)I-DLE"),
             Triple("Loco&(여자)아이들 (Loco&(G)I-DLE) 'Star' MV", "Star", "Loco&(G)I-DLE"),
             Triple("(G)I-DLE&(여자)친구 'Star' MV", "Star", "(G)I-DLE & (여자)친구"),
+            Triple("Band& 'Star' MV", "Star", "Band&"),
             Triple("태연 & 보아 (BoA) & B.I 'Star' MV", "Star", "태연 & BoA & B.I"),
             Triple("태연 & 보아 BoA & B.I 'Star' MV", "Star", "태연 & BoA & B.I"),
             Triple("태연 & 비(RAIN) & BoA 'Star' MV", "Star", "태연 & RAIN & BoA"),
