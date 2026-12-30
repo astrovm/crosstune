@@ -22,8 +22,8 @@ pub(crate) const TOPIC: &str = " - Topic";
 const SONG_CLOSES: [char; 2] = ['」', '』'];
 const MUSIC_TAG_WORDS: &str = r"\b(?:official|oficial|officiel|offiziell\w*|ufficiale|oficjalny|resmi|videoclip|videoclipe|clipe|audio|lyrics?|letra|visuali[sz]er|mv|m/v)\b|клип|официальн|رسمي|كليب|公式|官方|歌詞|歌词|가사|뮤직비디오";
 const MAX_FILE_TRACK_DIGITS: usize = 3;
-/// The languages a song is sung in, as Korean labels write them after a video's name: "MV (Chinese ver.)", "MV (JPN Ver.)".
 const SAYS_VERSION: [&str; 2] = ["ver", "version"];
+/// The languages a song is sung in, as Korean labels write them after a video's name: "MV (Chinese ver.)", "MV (JPN Ver.)".
 const SUNG_IN: [&str; 17] = [
     "chinese", "china", "chn", "cn", "mandarin", "english", "eng", "en", "japanese", "japan", "jpn", "jp", "korean", "kor", "kr",
     "spanish", "thai",
@@ -370,6 +370,8 @@ fn has_hangul(text: &str) -> bool {
 /// What joins two names with no spaces too, right after a tag or between two scripts.
 const SIGNS: [char; 5] = ['×', '&', '+', '/', ','];
 
+static LATIN_TAG_AFTER_SIGN: LazyLock<Pattern> = LazyLock::new(|| pattern(r"[×&+/,][(\[][A-Za-z]"));
+
 /// A space inside a tag that's read as one word.
 const IN_A_TAG: char = '\u{a0}';
 
@@ -397,6 +399,8 @@ fn words_of(artist: &str) -> Vec<String> {
     let artist = artist.as_str();
     let (mut kept, mut from) = (String::new(), 0);
     let (mut last, mut is_after_hangul) = (0, false);
+    // One list written twice has one in Latin letters after a sign too, "뉴진스&(여자)아이들 (NewJeans&(G)I-DLE)".
+    let is_listed_twice = LATIN_TAG_AFTER_SIGN.is_in(artist);
     for tag in bracket_tags(artist, &TAG) {
         kept.push_str(&artist[from..tag.start].replace(is_blank, " "));
         if let Some(letter) = artist[last..tag.start].chars().rfind(|&letter| is_syllable(letter) || letter.is_ascii_alphabetic()) {
@@ -409,6 +413,7 @@ fn words_of(artist: &str) -> Vec<String> {
         if has_hangul(said) {
             // "Loco&(여자)아이들".
             if next.is_some_and(is_syllable)
+                && !is_listed_twice
                 && let Some(name) = kept.strip_suffix(SIGNS)
             {
                 kept.insert(name.len(), ' ');
@@ -519,18 +524,21 @@ fn signs_of_lists(words: &[String], joins: &[usize]) -> HashSet<usize> {
 fn is_one_in_both(words: &[String], joins: &[usize]) -> bool {
     let starts = std::iter::once(0).chain(joins.iter().map(|join| join + 1));
     let ends = joins.iter().copied().chain([words.len()]);
+    let names: Vec<&[String]> = starts.zip(ends).map(|(start, end)| &words[start..end]).collect();
     let part = |name: &[String], in_hangul: bool| name.iter().filter(|word| has_hangul(word) == in_hangul).cloned().collect::<String>();
-    let names: Vec<(String, String)> =
-        starts.zip(ends).map(|(start, end)| (part(&words[start..end], false), part(&words[start..end], true))).collect();
-    let Some((latin, hangul)) = names.iter().find(|(latin, hangul)| !latin.is_empty() && !hangul.is_empty()) else { return false };
+    let is_both = |name: &&&[String]| !part(name, false).is_empty() && !part(name, true).is_empty();
+    let Some(both) = names.iter().find(is_both) else { return false };
+    let is_said = |latin: &[String], hangul: &[String], least: usize| {
+        let sounds = sounds_of(&part(hangul, true));
+        sounds.len() >= least && is_said_as(&part(latin, false), &sounds)
+    };
+    // In two lists it's the first or the last of one that is the same of the other, "BoA, B.I 보아, 비아이". One sound is little to tell
+    // the last by, "보이넥스트도어 & 키 (KEY) & GRAY".
+    let is_at_both =
+        |name: Option<&&[String]>, least: usize| name.is_some_and(|name| is_said(name, both, least) || is_said(both, name, least));
     // A tag that ends before the next name is only of the one before it, "Crush X BTS (방탄소년단) X 태연".
-    if is_a_tag_in_hangul(hangul) {
-        return true;
-    }
-    let is_said = |latin: &str, hangul: &str| is_said_as(latin, &sounds_of(hangul));
-    // In two lists it's the first or the last of one that is the same of the other, "BoA, B.I 보아, 비아이".
-    let is_at_both = |name: Option<&(String, String)>| name.is_some_and(|name| is_said(&name.0, hangul) || is_said(latin, &name.1));
-    is_said(latin, hangul) && !is_at_both(names.first()) && !is_at_both(names.last())
+    is_said(both, both, 1) && !is_at_both(names.first(), 1) && !is_at_both(names.last(), 2)
+        || both.iter().any(|word| is_a_tag_in_hangul(word))
 }
 
 /// The consonants of a name in Hangul, each as the letters that Latin names write it with.
@@ -935,6 +943,10 @@ mod tests {
             ("Crush X Dean 딘 X 태연 'Star' MV", "Label", "Star", "Crush X Dean X 태연"),
             ("화사 X 로꼬 (Loco) X AKMU 'Star' MV", "Label", "Star", "화사 X Loco X AKMU"),
             ("BoA, B.I 보아, 비아이 'Star' MV", "Label", "Star", "BoA, B.I"),
+            ("뉴진스&(여자)아이들 (NewJeans&(G)I-DLE) 'Star' MV", "Label", "Star", "NewJeans&(G)I-DLE"),
+            ("보이넥스트도어 & 키 (KEY) & GRAY 'Star' MV", "Label", "Star", "보이넥스트도어 & KEY & GRAY"),
+            ("Crush X TAEYEON 태연 (소녀시대) X 화사 'Star' MV", "Label", "Star", "Crush X TAEYEON X 화사"),
+            ("[Live] LİVE 'Star' MV", "Label", "Star [Live]", "LİVE"),
             ("[STATION] Acoustic Collabo (어쿠스틱 콜라보) 'Star' MV", "Label", "Star", "Acoustic Collabo"),
             ("갓세븐, 이하이, 코요태 GOT7, Lee Hi, Koyote 'Star' MV", "Label", "Star", "GOT7, Lee Hi, Koyote"),
             ("GOT7, Lee Hi, Koyote 갓세븐, 이하이, 코요태 'Star' MV", "Label", "Star", "GOT7, Lee Hi, Koyote"),

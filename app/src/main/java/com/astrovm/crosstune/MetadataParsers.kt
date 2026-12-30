@@ -154,7 +154,7 @@ internal object MetadataParsers {
             // In a list each name is the one at the same place in the other, "Band & DAY6 (밴드 & 데이식스)", or else the one next to it.
             val said = everyNameIn(tag.substring(1, tag.lastIndex))
             val pairs = beside.subList(at, at + 2).map(::everyNameIn).flatMap { said.zip(it) + said.reversed().zip(it.reversed()) }
-            return pairs.any { (one, other) -> isSurelySaidAs(one, other) || isSurelySaidAs(other, one) || one.isNotEmpty() && one.equals(other, ignoreCase = true) }
+            return pairs.any { (one, other) -> isSurelySaidAs(one, other) || isSurelySaidAs(other, one) || one.isNotEmpty() && one.lowercase() == other.lowercase() }
         }
         // "[Guitar ver.]" is never one, though it can sound like it.
         val sounds = tags.filterIndexed { at, place -> before.substring(place).let { SongNames.words(it).any(SAYS_VERSION::contains) || !isAName(it, at) } }
@@ -247,10 +247,14 @@ internal object MetadataParsers {
     /** Whether the name where [names] go from one script to the other is one written in both, "Crush X Dean 딘 X 태연". */
     private fun isOneInBoth(names: List<List<String>>): Boolean {
         val both = names.firstOrNull { it.any(::hasHangul) && !it.all(::hasHangul) }.orEmpty()
-        fun isSaid(latin: List<String>, hangul: List<String>) =
-            isSaidAs(latin.filterNot(::hasHangul).joinToString(""), soundsOf(hangul.filter(::hasHangul).joinToString("")))
-        // In two lists it's the first or the last of one that is the same of the other, "BoA, B.I 보아, 비아이".
-        val isOne = isSaid(both, both) && listOf(names.first(), names.last()).none { isSaid(it, both) || isSaid(both, it) }
+        fun isSaid(latin: List<String>, hangul: List<String>, least: Int = 1): Boolean {
+            val sounds = soundsOf(hangul.filter(::hasHangul).joinToString(""))
+            return sounds.size >= least && isSaidAs(latin.filterNot(::hasHangul).joinToString(""), sounds)
+        }
+        fun isAtBoth(name: List<String>, least: Int) = isSaid(name, both, least) || isSaid(both, name, least)
+        // In two lists it's the first or the last of one that is the same of the other, "BoA, B.I 보아, 비아이". One sound is little to
+        // tell the last by, "보이넥스트도어 & 키 (KEY) & GRAY".
+        val isOne = isSaid(both, both) && !isAtBoth(names.first(), 1) && !isAtBoth(names.last(), 2)
         // A tag that ends before the next name is only of the one before it, "Crush X BTS (방탄소년단) X 태연".
         return isOne || both.any(::isATagInHangul)
     }
@@ -308,6 +312,8 @@ internal object MetadataParsers {
         val kept = artist.map(Char::toString).toMutableList()
         var from = 0
         var isBesideHangul = false
+        // One list written twice has one in Latin letters after a sign too, "뉴진스&(여자)아이들 (NewJeans&(G)I-DLE)".
+        val signs = if (LATIN_TAG_AFTER_SIGN.containsMatchIn(artist)) emptySet() else SIGNS
         for (tag in bracketTags(artist, TAG_OPENS, TAG_CLOSES)) {
             artist.substring(from, tag.first).lastOrNull { isSyllable(it) || isLatin(it) }?.let { isBesideHangul = isSyllable(it) }
             from = tag.first
@@ -316,7 +322,7 @@ internal object MetadataParsers {
                 tag.forEach { kept[it] = kept[it].replace(' ', IN_A_TAG) }
                 kept[tag.first] = " ${kept[tag.first]}"
                 val before = artist.getOrNull(tag.first - 1)
-                if (!isSyllable(next)) kept[tag.last] += " " else if (before in SIGNS) kept[tag.first - 1] = " $before "
+                if (!isSyllable(next)) kept[tag.last] += " " else if (before in signs) kept[tag.first - 1] = " $before "
             } else if (isBesideHangul && next in ENDS) {
                 kept[tag.first] = " "
                 kept[tag.last] = " "
@@ -379,6 +385,8 @@ internal object MetadataParsers {
 
     /** What joins two names with no spaces too, right after a tag or between two scripts. */
     private val SIGNS = setOf('×', '&', '+', '/', ',')
+
+    private val LATIN_TAG_AFTER_SIGN = phoneRegex("""[×&+/,][(\[][A-Za-z]""")
 
     /** What comes after a name that ends with a tag, as "(G)I-DLE" doesn't. */
     private val ENDS = SIGNS + setOf(' ', '(', '[')
