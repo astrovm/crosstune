@@ -28,18 +28,18 @@ concurrency:
 
 jobs:
   # PIT first runs every test once, on its own, to see which lines each reaches. On a small pull request that was 29 of
-  # its 33 minutes, so the tests are split, not the changes: each job makes every change, and runs a third of the test
+  # its 33 minutes, so the tests are split, not the changes: each job makes every change, and runs a quarter of the test
   # classes (scripts/test-shards/shards.py) on it.
   part:
-    name: mutants ${{ matrix.part }} of 3
+    name: mutants ${{ matrix.part }} of 4
     runs-on: ubuntu-26.04
-    # Some 1,300 changed lines, which make 2,300 mutants, take one part over four hours.
+    # Some 1,300 changed lines, which make 2,300 mutants, took one part of three from under five hours to over five and a half.
     timeout-minutes: 330
     strategy:
       # Without one part's tests, what only they catch would be listed as lived: there's no comment then.
       fail-fast: true
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     env:
       CROSSTUNE_MAVEN_MIRROR: "true"
     steps:
@@ -59,7 +59,7 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          tests=$(python3 scripts/test-shards/shards.py own "$PART/3" --forks 1)
+          tests=$(python3 scripts/test-shards/shards.py own "$PART/4" --forks 1)
           mkdir -p app/build/mutants
           set +e
           python3 scripts/mutants.py --gradle "./gradlew --build-cache --configuration-cache -PmutateTests=$tests" | tee app/build/mutants/tally.txt
@@ -97,7 +97,7 @@ jobs:
 
       - name: Put the parts together
         run: |
-          python3 scripts/mutants-merge/mutants_merge.py parts 3 > "$RUNNER_TEMP/mutants.txt"
+          python3 scripts/mutants-merge/mutants_merge.py parts 4 > "$RUNNER_TEMP/mutants.txt"
           cat "$RUNNER_TEMP/mutants.txt"
 
       # One comment per pull request, kept up to date, and gone once every change is caught.
