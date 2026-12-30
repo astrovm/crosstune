@@ -23,6 +23,7 @@ const SONG_CLOSES: [char; 2] = ['」', '』'];
 const MUSIC_TAG_WORDS: &str = r"\b(?:official|oficial|officiel|offiziell\w*|ufficiale|oficjalny|resmi|videoclip|videoclipe|clipe|audio|lyrics?|letra|visuali[sz]er|mv|m/v)\b|клип|официальн|رسمي|كليب|公式|官方|歌詞|歌词|가사|뮤직비디오";
 const MAX_FILE_TRACK_DIGITS: usize = 3;
 /// The languages a song is sung in, as Korean labels write them after a video's name: "MV (Chinese ver.)", "MV (JPN Ver.)".
+const SAYS_VERSION: [&str; 2] = ["ver", "version"];
 const SUNG_IN: [&str; 17] = [
     "chinese", "china", "chn", "cn", "mandarin", "english", "eng", "en", "japanese", "japan", "jpn", "jp", "korean", "kor", "kr",
     "spanish", "thai",
@@ -303,7 +304,7 @@ fn quoted_song(title: &str) -> Option<(String, String)> {
 fn says_language_sung(notes: &str) -> bool {
     in_brackets(notes).into_iter().map(word_list).any(|words| {
         let has = |one: &[&str]| words.iter().any(|word| one.contains(&word.as_str()));
-        has(&["ver", "version"]) && has(&SUNG_IN)
+        has(&SAYS_VERSION) && has(&SUNG_IN)
     })
 }
 
@@ -312,19 +313,30 @@ fn says_language_sung(notes: &str) -> bool {
 fn sounds_beside(before: &str) -> Vec<Range<usize>> {
     let mut tags = bracket_tags(before, &TAG);
     tags.retain(|tag| says_another_sound(&before[tag.clone()]) || says_language_sung(&before[tag.clone()]));
-    let beside = between(before, &tags);
+    let beside: Vec<&str> = between(before, &tags).into_iter().map(|text| without_series(trim(text))).collect();
     let is_a_name = |tag: &str, at: usize| {
         // In a list each name is the one at the same place in the other, "Band & DAY6 (밴드 & 데이식스)", or else the one next to it.
-        let said = names_in(&words_of(&tag[1..tag.len() - 1]));
-        let are_one = |(one, other): (&String, &String)| is_surely_said_as(one, other) || is_surely_said_as(other, one);
+        let said = every_name_in(&tag[1..tag.len() - 1]);
+        let are_one = |(one, other): (&String, &String)| {
+            is_surely_said_as(one, other) || is_surely_said_as(other, one) || !one.is_empty() && one.to_lowercase() == other.to_lowercase()
+        };
         beside[at..at + 2]
             .iter()
-            .map(|text| names_in(&words_of(text)))
+            .map(|text| every_name_in(text))
             .any(|names| said.iter().zip(&names).any(are_one) || said.iter().rev().zip(names.iter().rev()).any(are_one))
     };
-    let is_sound = |(at, tag): &(usize, &Range<usize>)| !is_a_name(&before[(*tag).clone()], *at);
+    // "[Guitar ver.]" is never one, though it can sound like it.
+    let is_sound = |(at, tag): &(usize, &Range<usize>)| {
+        let tag = &before[(*tag).clone()];
+        word_list(tag).iter().any(|word| SAYS_VERSION.contains(&word.as_str())) || !is_a_name(tag, *at)
+    };
     let sounds: Vec<Range<usize>> = tags.iter().enumerate().filter(is_sound).map(|(_, tag)| tag.clone()).collect();
     if between(before, &sounds).iter().any(|text| !trim(text).is_empty()) { sounds } else { Vec::new() }
+}
+
+/// The names in a text, parted at signs with no spaces too, "Band&DAY6".
+fn every_name_in(text: &str) -> Vec<String> {
+    names_in(&words_of(&SIGNS.iter().fold(text.to_string(), |text, &sign| text.replace(sign, &format!(" {sign} ")))))
 }
 
 /// What a text has before, between and after some places in it.
@@ -355,26 +367,34 @@ fn has_hangul(text: &str) -> bool {
     text.contains(is_syllable)
 }
 
+/// What joins two names with no spaces too, right after a tag or between two scripts.
+const SIGNS: [char; 5] = ['×', '&', '+', '/', ','];
+
 /// A space inside a tag that's read as one word.
 const IN_A_TAG: char = '\u{a0}';
+
+/// An artist with each sign between two scripts as a word, "십센치&MONSTA X".
+fn with_signs_apart(artist: &str) -> String {
+    let is_latin = |letter: char| letter.is_ascii_alphanumeric();
+    let letters: Vec<char> = artist.chars().collect();
+    let is_between = |at: usize, is_before: &dyn Fn(char) -> bool, is_after: &dyn Fn(char) -> bool| {
+        let before = at.checked_sub(1).is_some_and(|before| is_before(letters[before]));
+        SIGNS.contains(&letters[at]) && before && letters.get(at + 1).is_some_and(|&after| is_after(after))
+    };
+    // One list written twice has a sign between two in Latin letters too, "로꼬&GRAY (Loco&GRAY)".
+    if (0..letters.len()).any(|at| is_between(at, &is_latin, &is_latin)) {
+        return artist.to_string();
+    }
+    let is_apart = |at: usize| is_between(at, &is_syllable, &is_latin) || is_between(at, &is_latin, &is_syllable);
+    letters.iter().enumerate().map(|(at, letter)| if is_apart(at) { format!(" {letter} ") } else { letter.to_string() }).collect()
+}
 
 /// The words of an artist's names, with each comma apart. A tag in Hangul is one word, with what's in Hangul right after it, as in
 /// "(여자)아이들", and one in Latin letters after Hangul is read without its brackets. A number after a word in Hangul is left out when the
 /// other name says it too, "NCT 127 엔시티 127".
 fn words_of(artist: &str) -> Vec<String> {
-    /// What joins two names with no spaces too, right after a tag or between two scripts.
-    const SIGNS: [char; 5] = ['×', '&', '+', '/', ','];
-    let mut said = String::with_capacity(artist.len());
-    let mut before = ' ';
-    let mut letters = artist.chars().peekable();
-    while let Some(letter) = letters.next() {
-        let after = letters.peek().copied().unwrap_or(' ');
-        // "십센치&MONSTA X".
-        let is_between_scripts = is_syllable(before) && after.is_ascii_alphabetic() || before.is_ascii_alphabetic() && is_syllable(after);
-        said.push_str(&if SIGNS.contains(&letter) && is_between_scripts { format!(" {letter} ") } else { letter.to_string() });
-        before = letter;
-    }
-    let artist = said.as_str();
+    let artist = with_signs_apart(artist);
+    let artist = artist.as_str();
     let (mut kept, mut from) = (String::new(), 0);
     let (mut last, mut is_after_hangul) = (0, false);
     for tag in bracket_tags(artist, &TAG) {
@@ -387,6 +407,12 @@ fn words_of(artist: &str) -> Vec<String> {
         // More of its name can follow it, "(G)I-DLE".
         let is_whole = next.is_none_or(|next| is_blank(next) || SIGNS.contains(&next) || "([".contains(next));
         if has_hangul(said) {
+            // "Loco&(여자)아이들".
+            if next.is_some_and(is_syllable)
+                && let Some(name) = kept.strip_suffix(SIGNS)
+            {
+                kept.insert(name.len(), ' ');
+            }
             kept.push_str(&format!(" {}", said.replace(is_blank, "\u{a0}")));
             kept.push_str(if next.is_some_and(is_syllable) { "" } else { " " });
         } else if is_after_hangul && is_whole {
@@ -497,16 +523,31 @@ fn is_one_in_both(words: &[String], joins: &[usize]) -> bool {
     let names: Vec<(String, String)> =
         starts.zip(ends).map(|(start, end)| (part(&words[start..end], false), part(&words[start..end], true))).collect();
     let Some((latin, hangul)) = names.iter().find(|(latin, hangul)| !latin.is_empty() && !hangul.is_empty()) else { return false };
+    // A tag that ends before the next name is only of the one before it, "Crush X BTS (방탄소년단) X 태연".
+    if is_a_tag_in_hangul(hangul) {
+        return true;
+    }
     let is_said = |latin: &str, hangul: &str| is_said_as(latin, &sounds_of(hangul));
-    // In two lists it's the first of one that is the first of the other, "BoA, B.I 보아, 비아이".
-    is_said(latin, hangul) && !is_said(&names[0].0, hangul) && !is_said(latin, &names[0].1)
+    // In two lists it's the first or the last of one that is the same of the other, "BoA, B.I 보아, 비아이".
+    let is_at_both = |name: Option<&(String, String)>| name.is_some_and(|name| is_said(&name.0, hangul) || is_said(latin, &name.1));
+    is_said(latin, hangul) && !is_at_both(names.first()) && !is_at_both(names.last())
 }
 
 /// The consonants of a name in Hangul, each as the letters that Latin names write it with.
 fn sounds_of(hangul: &str) -> Vec<&'static str> {
     /// Those letters, by the ones it's romanized with.
-    const WRITTEN_AS: [(&str, &str); 9] =
-        [("gk", "gkcq"), ("n", "n"), ("dt", "dt"), ("rl", "rl"), ("m", "m"), ("b", "bpv"), ("p", "pfb"), ("s", "sctz"), ("jc", "jzgsct")];
+    const WRITTEN_AS: [(&str, &str); 10] = [
+        ("gk", "gkcq"),
+        ("n", "n"),
+        ("d", "dt"),
+        ("t", "t"),
+        ("rl", "rl"),
+        ("m", "m"),
+        ("b", "bpvf"),
+        ("p", "pfb"),
+        ("s", "sctz"),
+        ("jc", "jzgsct"),
+    ];
     let written = |letter: char| WRITTEN_AS.iter().find(|(sound, _)| sound.contains(letter)).map(|&(_, letters)| letters);
     let mut sounds: Vec<&str> = romaja(hangul).chars().filter_map(written).collect();
     sounds.dedup();
@@ -894,8 +935,21 @@ mod tests {
             ("Crush X Dean 딘 X 태연 'Star' MV", "Label", "Star", "Crush X Dean X 태연"),
             ("화사 X 로꼬 (Loco) X AKMU 'Star' MV", "Label", "Star", "화사 X Loco X AKMU"),
             ("BoA, B.I 보아, 비아이 'Star' MV", "Label", "Star", "BoA, B.I"),
+            ("[STATION] Acoustic Collabo (어쿠스틱 콜라보) 'Star' MV", "Label", "Star", "Acoustic Collabo"),
+            ("갓세븐, 이하이, 코요태 GOT7, Lee Hi, Koyote 'Star' MV", "Label", "Star", "GOT7, Lee Hi, Koyote"),
+            ("GOT7, Lee Hi, Koyote 갓세븐, 이하이, 코요태 'Star' MV", "Label", "Star", "GOT7, Lee Hi, Koyote"),
             ("보아, 비아이 (BoA, B.I) 'Star' MV", "Label", "Star", "BoA, B.I"),
             ("십센치&MONSTA X 'Star' MV", "Label", "Star", "십센치 & MONSTA X"),
+            ("로꼬&GRAY (Loco&GRAY) 'Star' MV", "Label", "Star", "Loco&GRAY"),
+            ("DEAN&태연 (DEAN&TAEYEON) 'Star' MV", "Label", "Star", "DEAN&TAEYEON"),
+            ("현아&NCT 127&위아이 'Star' MV", "Label", "Star", "현아 & NCT 127 & 위아이"),
+            ("Crush X BTS (방탄소년단) X 태연 'Star' MV", "Label", "Star", "Crush X BTS X 태연"),
+            ("[Guitar ver.] QWER (큐더블유이알) 'Star' MV", "Label", "Star [Guitar ver.]", "QWER"),
+            ("MAMAMOO & SPEED (마마무 & Speed) 'Star' MV", "Label", "Star", "MAMAMOO & SPEED"),
+            ("(& Live) 크러쉬 'Star' MV", "Label", "Star (& Live)", "크러쉬"),
+            ("Loco&(여자)아이들 'Star' MV", "Label", "Star", "Loco & (여자)아이들"),
+            ("MAMAMOO+(마마무+) 'Star' MV", "Label", "Star", "MAMAMOO+"),
+            ("Acoustic Collabo&DAY6 (어쿠스틱 콜라보&DAY6) 'Star' MV", "Label", "Star", "Acoustic Collabo&DAY6"),
             ("Crush&태연 'Star' MV", "Label", "Star", "Crush & 태연"),
             ("아이들 (G)𝐈-DLE 'Star' MV", "Label", "Star", "(G)𝐈-DLE"),
             ("지코 (ZICO)(Block B) 'Star' MV", "Label", "Star", "ZICO (Block B)"),

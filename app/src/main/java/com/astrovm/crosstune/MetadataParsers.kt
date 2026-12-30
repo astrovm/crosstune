@@ -149,16 +149,21 @@ internal object MetadataParsers {
      */
     private fun soundsBeside(before: String): List<IntRange> {
         val tags = bracketTags(before, TAG_OPENS, TAG_CLOSES).filter { before.substring(it).let { tag -> saysAnotherSound(tag) || saysLanguageSung(tag) } }
-        val beside = between(before, tags)
+        val beside = between(before, tags).map { withoutSeries(it.trim()) }
         fun isAName(tag: String, at: Int): Boolean {
             // In a list each name is the one at the same place in the other, "Band & DAY6 (밴드 & 데이식스)", or else the one next to it.
-            val said = namesIn(wordsOf(tag.substring(1, tag.lastIndex)))
-            val pairs = beside.subList(at, at + 2).map { namesIn(wordsOf(it)) }.flatMap { said.zip(it) + said.reversed().zip(it.reversed()) }
-            return pairs.any { (one, other) -> isSurelySaidAs(one, other) || isSurelySaidAs(other, one) }
+            val said = everyNameIn(tag.substring(1, tag.lastIndex))
+            val pairs = beside.subList(at, at + 2).map(::everyNameIn).flatMap { said.zip(it) + said.reversed().zip(it.reversed()) }
+            return pairs.any { (one, other) -> isSurelySaidAs(one, other) || isSurelySaidAs(other, one) || one.isNotEmpty() && one.equals(other, ignoreCase = true) }
         }
-        val sounds = tags.filterIndexed { at, place -> !isAName(before.substring(place), at) }
+        // "[Guitar ver.]" is never one, though it can sound like it.
+        val sounds = tags.filterIndexed { at, place -> before.substring(place).let { SongNames.words(it).any(SAYS_VERSION::contains) || !isAName(it, at) } }
         return sounds.takeIf { between(before, it).any(String::isNotBlank) }.orEmpty()
     }
+
+    /** The names in a [text], parted at signs with no spaces too, "Band&DAY6". */
+    private fun everyNameIn(text: String): List<String> =
+        namesIn(wordsOf(SIGNS.fold(text) { apart, sign -> apart.replace("$sign", " $sign ") }))
 
     /** What [text] has before, between and after some [places] in it. */
     private fun between(text: String, places: List<IntRange>): List<String> =
@@ -242,11 +247,12 @@ internal object MetadataParsers {
     /** Whether the name where [names] go from one script to the other is one written in both, "Crush X Dean 딘 X 태연". */
     private fun isOneInBoth(names: List<List<String>>): Boolean {
         val both = names.firstOrNull { it.any(::hasHangul) && !it.all(::hasHangul) }.orEmpty()
-        val first = names.first()
         fun isSaid(latin: List<String>, hangul: List<String>) =
             isSaidAs(latin.filterNot(::hasHangul).joinToString(""), soundsOf(hangul.filter(::hasHangul).joinToString("")))
-        // In two lists it's the first of one that is the first of the other, "BoA, B.I 보아, 비아이".
-        return isSaid(both, both) && !isSaid(first, both) && !isSaid(both, first)
+        // In two lists it's the first or the last of one that is the same of the other, "BoA, B.I 보아, 비아이".
+        val isOne = isSaid(both, both) && listOf(names.first(), names.last()).none { isSaid(it, both) || isSaid(both, it) }
+        // A tag that ends before the next name is only of the one before it, "Crush X BTS (방탄소년단) X 태연".
+        return isOne || both.any(::isATagInHangul)
     }
 
     /** The consonants of a name in [hangul], each as the letters that Latin names write it with. */
@@ -288,7 +294,7 @@ internal object MetadataParsers {
      * too, "NCT 127 엔시티 127".
      */
     private fun wordsOf(artist: String): List<String> {
-        val words = withTagsApart(artist.map { if (it.isWhitespace()) ' ' else it }.joinToString("")).replace(", ", " , ").split(' ').filter { it.isNotEmpty() }
+        val words = withTagsApart(withSignsApart(artist.map { if (it.isWhitespace()) ' ' else it }.joinToString(""))).replace(", ", " , ").split(' ').filter { it.isNotEmpty() }
         fun isAfterHangul(at: Int) = at > 0 && hasHangul(words[at - 1])
         val others = words.filterIndexed { at, _ -> !isAfterHangul(at) }.map { it.trim('(', ')', '[', ']') }.toSet()
         return words.filterIndexed { at, word -> !(isNumber(word) && isAfterHangul(at) && word in others) }
@@ -299,7 +305,7 @@ internal object MetadataParsers {
      * letters after Hangul without their brackets.
      */
     private fun withTagsApart(artist: String): String {
-        val kept = artist.indices.map { if (isBetweenScripts(artist, it)) " ${artist[it]} " else "${artist[it]}" }.toMutableList()
+        val kept = artist.map(Char::toString).toMutableList()
         var from = 0
         var isBesideHangul = false
         for (tag in bracketTags(artist, TAG_OPENS, TAG_CLOSES)) {
@@ -309,7 +315,8 @@ internal object MetadataParsers {
             if (hasHangul(artist.substring(tag))) {
                 tag.forEach { kept[it] = kept[it].replace(' ', IN_A_TAG) }
                 kept[tag.first] = " ${kept[tag.first]}"
-                if (!isSyllable(next)) kept[tag.last] += " "
+                val before = artist.getOrNull(tag.first - 1)
+                if (!isSyllable(next)) kept[tag.last] += " " else if (before in SIGNS) kept[tag.first - 1] = " $before "
             } else if (isBesideHangul && next in ENDS) {
                 kept[tag.first] = " "
                 kept[tag.last] = " "
@@ -320,18 +327,26 @@ internal object MetadataParsers {
         return kept.joinToString("")
     }
 
-    /** Whether what's [at] a place in an [artist] is a sign between a name in Hangul and one in Latin letters, "십센치&MONSTA X". */
-    private fun isBetweenScripts(artist: String, at: Int): Boolean {
-        val before = artist.getOrNull(at - 1) ?: ' '
-        val after = artist.getOrNull(at + 1) ?: ' '
-        return artist[at] in SIGNS && (isSyllable(before) && isLatin(after) || isLatin(before) && isSyllable(after))
+    /** An [artist] with each sign between two scripts as a word, "십센치&MONSTA X". */
+    private fun withSignsApart(artist: String): String {
+        // One list written twice has a sign between two in Latin letters too, "로꼬&GRAY (Loco&GRAY)".
+        if (artist.indices.any { isSignBetween(artist, it, ::isLatinOrDigit, ::isLatinOrDigit) }) return artist
+        fun isBetweenScripts(at: Int) =
+            isSignBetween(artist, at, ::isSyllable, ::isLatinOrDigit) || isSignBetween(artist, at, ::isLatinOrDigit, ::isSyllable)
+        return artist.indices.joinToString("") { if (isBetweenScripts(it)) " ${artist[it]} " else "${artist[it]}" }
     }
+
+    /** Whether what's [at] a place in an [artist] is a sign between a letter that [isBefore] and one that [isAfter]. */
+    private fun isSignBetween(artist: String, at: Int, isBefore: (Char) -> Boolean, isAfter: (Char) -> Boolean): Boolean =
+        artist[at] in SIGNS && isBefore(artist.getOrNull(at - 1) ?: ' ') && isAfter(artist.getOrNull(at + 1) ?: ' ')
 
     private fun hasHangul(text: String) = text.any(::isSyllable)
 
     private fun isSyllable(letter: Char) = letter in '가'..'힣'
 
     private fun hasLatin(text: String) = text.any(::isLatin)
+
+    private fun isLatinOrDigit(letter: Char) = isLatin(letter) || letter in "0123456789"
 
     private fun isLatin(letter: Char) = letter in 'a'..'z' || letter in 'A'..'Z'
 
@@ -370,7 +385,7 @@ internal object MetadataParsers {
 
     /** The letters that Latin names write a sound of Korean with, by those it's romanized with. */
     private val WRITTEN_AS =
-        listOf("gk" to "gkcq", "n" to "n", "dt" to "dt", "rl" to "rl", "m" to "m", "b" to "bpv", "p" to "pfb", "s" to "sctz", "jc" to "jzgsct")
+        listOf("gk" to "gkcq", "n" to "n", "d" to "dt", "t" to "t", "rl" to "rl", "m" to "m", "b" to "bpvf", "p" to "pfb", "s" to "sctz", "jc" to "jzgsct")
     private val STARTS = listOf("i", "aeouwy")
     private const val ALWAYS_SAID = "bcdfgjklmnpqstvz"
     private const val X_IN_HANGUL = "엑스"
