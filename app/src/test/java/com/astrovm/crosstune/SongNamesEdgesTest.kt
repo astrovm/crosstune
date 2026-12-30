@@ -8,6 +8,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.lang.management.ManagementFactory
+import java.text.BreakIterator
+import java.text.CharacterIterator
 import java.util.zip.GZIPInputStream
 
 /** The edges of comparing names: Android versions that can't write kanji as China does, names with no letters, and credits that hold each other. Runs under Robolectric for the Android version. */
@@ -673,6 +675,44 @@ class SongNamesEdgesTest {
             newClusters = make
         }
         assertEquals(readers.associateWith { 1 }, made.toMap())
+    }
+
+    /** The JDK's iterator reads all of a name each time it's told it, so it's told once however many places are asked of. */
+    @Test
+    fun aBreakIteratorIsToldANameOnce() {
+        val told = mutableListOf<String>()
+        val breaks = mutableListOf<Boolean>()
+        val reader = Thread {
+            val (one, other) = listOf("가 & 나", "다\u0301 & 라").map(::NarrowText)
+            breaks += listOf(one.breaksAt(1), one.breaksAt(4), other.breaksAt(1), one.breaksAt(1))
+        }
+        val make = newClusters
+        newClusters = { if (Thread.currentThread() === reader) Told(make(), told) else make() }
+        try {
+            reader.start()
+            reader.join()
+        } finally {
+            newClusters = make
+        }
+        assertEquals(listOf(true, true, false, true), breaks)
+        assertEquals(listOf("가 & 나", "다\u0301 & 라", "가 & 나"), told)
+    }
+
+    /** The iterator [own], with each text it's [told]. */
+    private class Told(private val own: BreakIterator, private val told: MutableList<String>) : BreakIterator() {
+        override fun setText(text: CharacterIterator) {
+            told += (text.beginIndex until text.endIndex).map(text::setIndex).joinToString("")
+            own.text = text
+        }
+
+        override fun getText(): CharacterIterator = own.text
+        override fun first() = own.first()
+        override fun last() = own.last()
+        override fun next(count: Int) = own.next(count)
+        override fun next() = own.next()
+        override fun previous() = own.previous()
+        override fun following(offset: Int) = own.following(offset)
+        override fun current() = own.current()
     }
 
     /**
