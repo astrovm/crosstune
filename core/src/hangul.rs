@@ -75,6 +75,11 @@ pub(crate) fn is_syllable(letter: char) -> bool {
     matches!(letter, '가'..='힣')
 }
 
+/// Which of the 19 consonants a syllable starts with, from ㄱ to ㅎ. Another letter has none.
+pub(crate) fn start_of(letter: char) -> Option<usize> {
+    is_syllable(letter).then(|| (u32::from(letter) - FIRST) as usize / (VOWELS_PER_START * ENDS_PER_VOWEL))
+}
+
 pub(crate) fn is_hangul(letter: char) -> bool {
     is_syllable(letter) || matches!(letter, 'ᄀ'..='ᇿ' | '㄰'..='㆏')
 }

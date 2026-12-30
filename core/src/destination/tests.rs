@@ -151,15 +151,20 @@ fn soundcloud_is_not_searched_for_elsewhere() {
 /// A video's link is to the recording it has, which its title may say in one tag with what the video is.
 #[test]
 fn a_videos_changed_copy_opens_no_other_recording() {
-    let copied = |tag: &str| {
-        let said = json!({"title": format!("Nobody Known - Quiet Thing {tag}"), "author_name": "Someone"});
+    let titled = |title: &str| {
+        let said = json!({"title": title, "author_name": "Someone"});
         let web = web(&[next("MUSIC_VIDEO_TYPE_OMV"), ("https://www.youtube.com/oembed", body(&said)), apple(&there())]);
         redirected(&web, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", Service::AppleMusic)
     };
-    let search = |take: &str| to(&SEARCH.replace("%20Nobody", &format!("%20%28{take}%29%20Nobody")), How::Search);
-    assert_eq!(copied("(8D AUDIO)"), search("8D"));
-    assert_eq!(copied("(Official Live Video)"), search("Live"));
+    let copied = |tag: &str| titled(&format!("Nobody Known - Quiet Thing {tag}"));
+    let search = |take: &str| to(&SEARCH.replace("%20Nobody", &format!("%20{take}%20Nobody")), How::Search);
+    assert_eq!(copied("(8D AUDIO)"), search("%288D%29"));
+    assert_eq!(copied("(Official Live Video)"), search("%28Live%29"));
     assert_eq!(copied("(Official Audio)"), to("https://music.apple.com/us/album/q/1?i=2", How::Matched));
+    // Korean labels may say it before the artist or after the video's word.
+    assert_eq!(titled("[STATION] Nobody Known (노바디) 'Quiet Thing' MV"), to("https://music.apple.com/us/album/q/1?i=2", How::Matched));
+    assert_eq!(titled("[Karaoke] Nobody Known (노바디) 'Quiet Thing' MV"), search("%5BKaraoke%5D"));
+    assert_eq!(titled("Nobody Known 'Quiet Thing' MV (Sped Up)"), search("%28Sped%20Up%29"));
 }
 
 fn next(kind: &str) -> (&'static str, Said) {

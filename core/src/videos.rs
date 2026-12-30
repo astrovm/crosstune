@@ -1,6 +1,7 @@
 //! The song and the artist a video's title and its channel name.
 
 use crate::Song;
+use crate::hangul::start_of;
 use crate::labels;
 use crate::names;
 use crate::notes::{word_list, written_words};
@@ -285,13 +286,18 @@ fn quoted_song(title: &str) -> Option<(String, String)> {
     let said = said.strip_suffix(close)?;
     let starts_a_word = |at: usize| letter_before(said, at).is_none_or(|before| is_blank(before) || TAG.closes.contains(&before));
     let (at, _) = said.match_indices(open).find(|&(at, _)| starts_a_word(at))?;
-    let (artist, song) = (&said[..at], trim(&said[at + open.len_utf8()..]));
-    // One that says which recording it's of is the song's: "MV (Live)", "MV (Chinese ver.)".
-    let says_recording = !in_tags(notes, true).is_empty() || says_language_sung(notes);
-    let song = if says_recording && names_one(song) { format!("{song} {notes}") } else { song.to_string() };
-    names_one(&song).then(|| {
-        (without_hangul_name(without_series(trim(artist.trim_end_matches(|letter| is_blank(letter) || DASHES.contains(&letter))))), song)
-    })
+    let song = Some(trim(&said[at + open.len_utf8()..])).filter(|song| names_one(song))?;
+    let mut artist = trim(said[..at].trim_end_matches(|letter| is_blank(letter) || DASHES.contains(&letter)));
+    // What says which recording it's of is the song's, before the artist or after its video's word: "[Karaoke] Band", "MV (Live)".
+    let mut says = vec![song];
+    while let Some(tag) = tag_before(artist) {
+        artist = artist[tag.len()..].trim_start_matches(is_blank);
+        says.extend(Some(tag).filter(|tag| says_another_sound(tag)));
+    }
+    if !in_tags(notes, true).is_empty() || !sounds(notes).is_empty() || says_language_sung(notes) {
+        says.push(notes);
+    }
+    Some((without_hangul_name(artist), says.join(" ")))
 }
 
 /// Whether a video's notes say it's sung in another language, "(Chinese ver.)". Languages alone, "(ENG/CHN)", are its subtitles'.
@@ -302,12 +308,12 @@ fn says_language_sung(notes: &str) -> bool {
     })
 }
 
-/// A video's artist without the series some labels say first, "[STATION] aespa": what's in square brackets before a name.
-/// "[Karaoke]" is no series, and stays, so the sung song isn't opened for it.
-fn without_series(artist: &str) -> &str {
-    let is_series = |tag: &Range<usize>| tag.start == 0 && artist.starts_with('[') && !says_another_sound(&artist[tag.clone()]);
-    let after = bracket_tags(artist, &TAG).into_iter().next().filter(is_series).map_or("", |tag| &artist[tag.end..]);
-    if after.starts_with(is_blank) { after.trim_start_matches(is_blank) } else { artist }
+/// The tag before a video's artist: the series some labels say first, "[STATION] aespa", or which recording it is, "(Live) aespa".
+/// One with no name after it is the name: "[Band]".
+fn tag_before(artist: &str) -> Option<&str> {
+    let tag = bracket_tags(artist, &TAG).into_iter().next().filter(|tag| tag.start == 0)?;
+    let (tag, after) = artist.split_at(tag.end);
+    (after.starts_with(is_blank) && (tag.starts_with('[') || says_another_sound(tag))).then_some(tag)
 }
 
 fn has_hangul(text: &str) -> bool {
@@ -329,14 +335,41 @@ fn words_and_tags(artist: &str) -> String {
     kept
 }
 
-/// Whether an artist's words join one who's named in Hangul alone to the places of the others, `own`: "Crush X 태연". The "X" can be
-/// the name's own last or first word, which its name in Hangul says too: "MONSTA X 몬스타엑스".
+/// Whether an artist's words join one who's named in Hangul alone to the places of the others, `own`: "Crush X 태연 X Dean". The "X"
+/// can be the name's own last or first word, which its name in Hangul says too: "MONSTA X 몬스타엑스", but not "Crush X 몬스타엑스".
 fn joins_another(words: &[&str], own: &[usize]) -> bool {
     const X_IN_HANGUL: &str = "엑스";
-    let (Some(&first), Some(&last)) = (own.first(), own.last()) else { return false };
-    let joins = |at: usize, says_x: bool| ["×", "&"].contains(&words[at]) || !says_x && words[at].eq_ignore_ascii_case("x");
-    let (before, after) = (words[..first].concat(), words[last + 1..].concat());
-    !before.is_empty() && joins(first, before.starts_with(X_IN_HANGUL)) || !after.is_empty() && joins(last, after.ends_with(X_IN_HANGUL))
+    let is_x = |word: &str| word.eq_ignore_ascii_case("x");
+    let names: Vec<&str> = own.iter().map(|&at| words[at]).filter(|word| !is_x(word)).collect();
+    // Whether what's beside a name in Hangul, given without its "X" when it says it, sets it apart. So does the end.
+    let joins = |word: Option<&&str>, rest: Option<&str>| {
+        let is_its_own = rest.is_some_and(|rest| is_said_as(&names, rest));
+        word.is_none_or(|word| ["×", "&"].contains(word) || is_x(word) && !is_its_own)
+    };
+    let mut before: Option<usize> = None;
+    own.iter().copied().chain([words.len()]).any(|after| {
+        let hangul = words[before.map_or(0, |at| at + 1)..after].concat();
+        let is_apart = joins(before.map(|at| &words[at]), hangul.strip_suffix(X_IN_HANGUL))
+            && joins(words.get(after), hangul.strip_prefix(X_IN_HANGUL));
+        before = Some(after);
+        !hangul.is_empty() && is_apart
+    })
+}
+
+/// Whether a name in Hangul is said as one of `names` and what follows it, "몬스타" as "MONSTA": its syllables start as the first
+/// letter and later ones do, in order. With no name in it there are none.
+fn is_said_as(names: &[&str], hangul: &str) -> bool {
+    /// The letters that a syllable can start as, by its first consonant, ㄱ to ㅎ: ㅋ in "Crush" and "Kai".
+    const LETTERS_OF_STARTS: [&str; 19] =
+        ["gkcq", "gkc", "n", "dt", "dt", "rl", "m", "bpv", "bp", "sctxz", "sctxz", "aeiouwy", "jzgsx", "jz", "cjt", "kcq", "t", "pf", "hw"];
+    let starts: Vec<&str> = hangul.chars().filter_map(start_of).map(|start| LETTERS_OF_STARTS[start]).collect();
+    let Some((first, later)) = starts.split_first() else { return names.is_empty() };
+    (0..names.len()).any(|from| {
+        let name = names[from..].concat().to_lowercase();
+        let mut letters = name.chars();
+        letters.next().is_some_and(|letter| first.contains(letter))
+            && later.iter().all(|start| letters.any(|letter| start.contains(letter)))
+    })
 }
 
 /// An artist's name without the one in Hangul beside it, which other services leave out: "BTS (방탄소년단)", "aespa 에스파", "지코 (ZICO)",
@@ -593,6 +626,7 @@ mod tests {
             ("Band - 'Song' Official MV (Live)", "Label", "Song (Live)", "Band"),
             ("Band - 'Song' M/V [4K] (Instrumental) ", "Label", "Song (Instrumental)", "Band"),
             ("Band - 'Song' MV (Performance ver.)", "Label", "Song", "Band"),
+            ("Band - 'Song' MV (Slowed + Reverb)", "Label", "Song (Slowed + Reverb)", "Band"),
             ("Band - 'Song' MV (Chinese ver.)", "Label", "Song (Chinese ver.)", "Band"),
             ("Band - 'Song' Official MV [ENG.Version] [4K]", "Label", "Song [ENG.Version]", "Band"),
             // Languages alone are of its subtitles, and another version isn't of a language.
@@ -628,6 +662,7 @@ mod tests {
             ("엔시티 127 NCT 127 'Sticker' MV", "Label", "Sticker", "NCT 127"),
             ("엔시티 127 NCT 'Sticker' MV", "Label", "Sticker", "127 NCT"),
             ("127 NCT 127 엔시티 'Sticker' MV", "Label", "Sticker", "127 NCT 127"),
+            ("Band 𝟙 밴드 𝟙 'Star' MV", "Label", "Star", "Band 𝟙"),
             ("A 가 and B 나 and C 'Song' MV", "Label", "Song", "A and B and C"),
             ("이달의 소녀 [LOONA] 'Star' MV", "Label", "Star", "LOONA"),
             ("(A) x (B) 'Star' MV", "Label", "Star", "(A) x (B)"),
@@ -645,13 +680,28 @@ mod tests {
             ("몬스타엑스 MONSTA X 'GAMBLER' MV", "Label", "GAMBLER", "MONSTA X"),
             ("X Band (엑스밴드) 'Star' MV", "Label", "Star", "X Band"),
             ("엑스 밴드 X Band 'Star' MV", "Label", "Star", "X Band"),
+            ("Gang X 갱엑스 'Star' MV", "Label", "Star", "Gang X"),
+            ("Hype x 하이프엑스 'Star' MV", "Label", "Star", "Hype x"),
+            ("X 엑스 'Star' MV", "Label", "Star", "X"),
+            // It isn't where the name in Hangul is of the other who sings.
+            ("Crush X 몬스타엑스 'Star' MV", "Label", "Star", "Crush X 몬스타엑스"),
+            ("Mars X 몬스타엑스 'Star' MV", "Label", "Star", "Mars X 몬스타엑스"),
+            ("엑스디너리 히어로즈 X Dreamer 'Star' MV", "Label", "Star", "엑스디너리 히어로즈 X Dreamer"),
+            ("Band X 엑스 'Star' MV", "Label", "Star", "Band X 엑스"),
+            ("Crush X 태연 X Dean 'Star' MV", "Label", "Star", "Crush X 태연 X Dean"),
+            ("Crush & MONSTA X 몬스타엑스 X Dean 'Star' MV", "Label", "Star", "Crush & MONSTA X X Dean"),
+            ("Crush X 태연 TAEYEON 'Star' MV", "Label", "Star", "Crush X TAEYEON"),
             ("엑스 & Band 'Star' MV", "Label", "Star", "엑스 & Band"),
             ("Band × 엑스 'Star' MV", "Label", "Star", "Band × 엑스"),
             // The series it's of is no part of the name.
             ("[STATION] aespa 에스파 'Dreams Come True' MV", "Label", "Dreams Come True", "aespa"),
-            ("[Karaoke] Band (밴드) 'Star' MV", "Label", "Star", "[Karaoke] Band"),
-            ("[Sped Up] Band 'Star' MV", "Label", "Star", "[Sped Up] Band"),
-            ("[Live] 밴드 Band 'Star' MV", "Label", "Star", "[Live] Band"),
+            ("[Karaoke] Band (밴드) 'Star' MV", "Label", "Star [Karaoke]", "Band"),
+            ("[Sped Up] 아이유 'Palette' MV", "Label", "Palette [Sped Up]", "아이유"),
+            ("(Live) 밴드 Band 'Star' MV", "Label", "Star (Live)", "Band"),
+            ("[노래방] Band 'Star' MV", "Label", "Star [노래방]", "Band"),
+            ("[STATION] [Live] Band - 'Star' MV [Nightcore]", "Label", "Star [Live] [Nightcore]", "Band"),
+            ("[Karaoke] - 'Star' MV", "Label", "Star", "Karaoke"),
+            ("[Live]Band 'Star' MV", "Label", "Star", "[Live]Band"),
             ("[STATION] Band 'Star' MV", "Label", "Star", "Band"),
             ("[Short Ver.] Band 'Star' MV", "Label", "Star", "Band"),
             ("[STATION X 0] 태연 (TAEYEON) X 멜로망스 'Page 0' MV", "Label", "Page 0", "태연 (TAEYEON) X 멜로망스"),
