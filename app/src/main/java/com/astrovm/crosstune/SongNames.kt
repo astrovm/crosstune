@@ -693,7 +693,7 @@ internal object SongNames {
      * "featuring" there says a guest, so "feat Corvo" is Corvo, and a credit of only separators, "&", names no one, as on
      * main. [artistNames] and [ArtistBefore] split on them.
      */
-    fun separatorsIn(credit: String): List<IntRange> {
+    private fun separatorsIn(credit: String): List<IntRange> {
         val narrow = NarrowText(credit)
         // Where the first name starts, as trimming reads it: a separator from there on has none before it. The pattern's
         // own leading spaces aren't enough, as it reads a control character, U+001C to U+001F, as no space.

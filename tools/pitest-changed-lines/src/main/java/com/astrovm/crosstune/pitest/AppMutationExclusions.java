@@ -213,8 +213,8 @@ final class AppMutationExclusions {
         place("MainActivity.kt", "MainActivity$Companion", "setLyricsBusyPauseMs$app", 559, "internal var lyricsBusyPauseMs: Long = LYRICS_BUSY_PAUSE_MS", "b5266f46ab10"),
         place("MainViewModel.kt", "MainViewModel", "getUiState$delegate", 212, "var uiState by screen", "8520981b0128"),
         place("MainViewModel.kt", "MainViewModel$watchPlayingNow$2", "invokeSuspend", 539, "launch { followUnnamed(source, previousUnnamed) }", "ef5dd26ba560"),
-        place("MetadataParsers.kt", "MetadataParsers", "beforeDescription", 713, "val at = spotifyPageSeparators.maxOf { page.lastIndexOf(it) ", "7deb40d22b42"),
-        place("MetadataParsers.kt", "MetadataParsers", "beforeItInJapanese", 1004, 1006, "val dash = artistSeparator(title).takeIf { it > 0 } ?: retur", "val artist = first.indices.firstOrNull { japanese(first.code", "c98b97ee290a"),
+        place("MetadataParsers.kt", "MetadataParsers", "beforeDescription", 771, "val at = spotifyPageSeparators.maxOf { page.lastIndexOf(it) ", "7deb40d22b42"),
+        place("MetadataParsers.kt", "MetadataParsers", "beforeItInJapanese", 1062, 1064, "val dash = artistSeparator(title).takeIf { it > 0 } ?: retur", "val artist = first.indices.firstOrNull { japanese(first.code", "c98b97ee290a"),
         place("Milkdrop.kt", "MilkdropBehind", "onVisibilityAggregated", 942, "super.onVisibilityAggregated(isVisible)", "e98483c5e9ee"),
         place("Milkdrop.kt", "MilkdropBehind", "surfaceCreated$lambda$0", 923, "val drawing = GlThread(surface, renderer, frames = FrameSize", "9f3672d5b12d"),
         place("Milkdrop.kt", "MilkdropView", "onVisibilityAggregated", 895, "super.onVisibilityAggregated(isVisible)", "e98483c5e9ee"),
@@ -479,8 +479,8 @@ final class AppMutationExclusions {
             // A page's title is trimmed, so a spaced dash never starts it, and of two dashes found at one place either is the last.
             // A dash or a Japanese letter at the very start leaves no song before it, which is none too.
             case "MetadataParsers.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MetadataParsers") &&
-                change.equals("changed conditional boundary") && (method.equals("beforeDescription") && mutation.getLineNumber() == 713 ||
-                    method.equals("beforeItInJapanese") && (mutation.getLineNumber() == 1004 || mutation.getLineNumber() == 1006));
+                change.equals("changed conditional boundary") && (method.equals("beforeDescription") && mutation.getLineNumber() == 771 ||
+                    method.equals("beforeItInJapanese") && (mutation.getLineNumber() == 1062 || mutation.getLineNumber() == 1064));
             // No letters add 0.001 to 0.006 columns, as none is that narrow, so a start is never just that far past the best.
             // The offset at a letter's end is set again right after its loop. Only letters and digits are keyed, and both
             // ends of the full-width range are marks.
