@@ -191,7 +191,9 @@ internal object MetadataParsers {
     private fun withoutHangulNames(artist: String): String {
         val words = wordsOf(artist)
         val joins = signsBetweenNames(words)
-        val ofLists = signsOfLists(words, joins)
+        val inTags = namesInTags(artist)
+        // "태연 & 비 (RAIN) & BoA".
+        val ofLists = if (1 in inTags) emptySet() else signsOfLists(words, joins, inTags.any { it != 0 })
         val parting = joins.filterNot(ofLists::contains)
         val names = placesBetween(parting, words.size)
         fun said(name: Iterable<Int>) = name.joinToString(" ") { words[it] }
@@ -234,35 +236,53 @@ internal object MetadataParsers {
     }
 
     /**
+     * How many names an [artist]'s tags in Latin letters have, each right after a name in Hangul: one is of that name, "비 (RAIN)",
+     * and more are a list's, "로꼬, 화사 (Loco, Hwasa)".
+     */
+    private fun namesInTags(artist: String): List<Int> {
+        fun isOfNames(tag: IntRange): Boolean {
+            val before = (tag.first - 1 downTo 0).firstOrNull { !artist[it].isWhitespace() }
+            val next = artist.getOrNull(tag.last + 1) ?: ' '
+            // More of its name can follow it, "(G)I-DLE".
+            return before != null && isSyllable(artist[before]) && (next.isWhitespace() || next in ENDS)
+        }
+        return bracketTags(artist, TAG_OPENS, TAG_CLOSES).filter(::isOfNames).map { everyNameIn(artist.substring(it)).count(::hasLatin) }
+    }
+
+    /**
      * Which of the [joins] among an artist's [words] are inside a list in Hangul of the names in Latin letters beside it, "로꼬, 화사
      * (Loco, Hwasa)". Those can have more signs, of their own: "로꼬 X 투모로우바이투게더 (Loco X TOMORROW X TOGETHER)".
      */
-    private fun signsOfLists(words: List<String>, joins: List<Int>): Set<Int> {
-        val inHangul = joins.filter { hasHangul(words[it - 1]) && hasHangul(words[it + 1]) }.toSet()
-        val scripts = words.indices.filterNot(joins.toSet()::contains).map { hasHangul(words[it]) }
+    private fun signsOfLists(words: List<String>, joins: List<Int>, isAListInBrackets: Boolean): Set<Int> {
+        val names = placesBetween(joins, words.size).map { it.map(words::get) }
+        val inHangul = joins.zip(names.drop(1)).filter { (_, name) -> hasHangul(name.first()) }.map { it.first }.toSet()
+        val scripts = names.flatten().map(::hasHangul)
         val areTwoLists = inHangul.size * 2 <= joins.size && scripts.zipWithNext().count { (one, next) -> one != next } == 1
-        return if (areTwoLists && !isOneInBoth(placesBetween(joins, words.size).map { it.map(words::get) })) inHangul else emptySet()
+        return if (areTwoLists && !isOneInBoth(names, isAListInBrackets)) inHangul else emptySet()
     }
 
     /** Whether the name where [names] go from one script to the other is one written in both, "Crush X Dean 딘 X 태연". */
-    private fun isOneInBoth(names: List<List<String>>): Boolean {
-        val both = names.firstOrNull { it.any(::hasHangul) && !it.all(::hasHangul) }.orEmpty()
-        fun isSaid(latin: List<String>, hangul: List<String>) =
-            isSaidAs(latin.filterNot(::hasHangul).joinToString(""), soundsOf(hangul.filter(::hasHangul).joinToString("")))
+    private fun isOneInBoth(names: List<List<String>>, isAListInBrackets: Boolean): Boolean {
+        // "Loco & Hwasa & 태연" has none.
+        val both = names.firstOrNull { it.any(::hasHangul) && !it.all(::hasHangul) } ?: return true
+        // Whether one name can be the other, and how many letters it starts with as that is said.
+        fun alike(latin: List<String>, hangul: List<String>): Pair<Boolean, Int> {
+            val name = latin.filterNot(::hasHangul).joinToString("").lowercase()
+            val said = hangul.filter(::hasHangul).joinToString("")
+            return isSaidAs(name, soundsOf(said)) to name.filter(::isLatin).commonPrefixWith(Readings.romaja(said)).length
+        }
+        val own = alike(both, both)
+        fun isCloser(end: Pair<Boolean, Int>) =
+            if (isAListInBrackets) end.first || !own.first else end.first > own.first || end.first == own.first && end.second > own.second
         // In two lists it's the first or the last of one that is the same of the other, "BoA, B.I 보아, 비아이".
-        val isOne = isSaid(both, both) && listOf(names.first(), names.last()).none { isSaid(it, both) || isSaid(both, it) }
+        val isAtAnEnd = listOf(names.first(), names.last()).any { isCloser(alike(it, both)) || isCloser(alike(both, it)) }
         // A tag that ends before the next name is only of the one before it, "Crush X BTS (방탄소년단) X 태연".
-        return isOne || both.any(::isATagInHangul)
+        return !isAtAnEnd || both.any(::isATagInHangul)
     }
 
     /** The consonants of a name in [hangul], each as the letters that Latin names write it with. */
-    private fun soundsOf(hangul: String): List<String> {
-        val read = Readings.romaja(hangul)
-        val sounds = buildList {
-            for (letter in read) WRITTEN_AS.firstOrNull { letter in it.first }?.second?.let { if (it != lastOrNull()) add(it) }
-        }
-        // A "ㅋ" that starts a name is no "g", as a "ㄲ" or one that ends a syllable can be: "GRAY" isn't "키".
-        return if (read.startsWith("k") && !read.startsWith("kk")) listOf("kcq") + sounds.drop(1) else sounds
+    private fun soundsOf(hangul: String): List<String> = buildList {
+        for (letter in Readings.romaja(hangul)) WRITTEN_AS.firstOrNull { letter in it.first }?.second?.let { if (it != lastOrNull()) add(it) }
     }
 
     /** Whether a [name] in Latin letters has the [sounds] of one in Hangul, in order: "MONSTA" those of "몬스타". */

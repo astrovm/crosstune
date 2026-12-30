@@ -389,6 +389,11 @@ fn with_signs_apart(artist: &str) -> String {
     letters.iter().enumerate().map(|(at, letter)| if is_apart(at) { format!(" {letter} ") } else { letter.to_string() }).collect()
 }
 
+/// Whether what comes after a tag ends its name, as in "(G)I-DLE" it doesn't.
+fn ends_a_name(next: Option<char>) -> bool {
+    next.is_none_or(|next| is_blank(next) || SIGNS.contains(&next) || "([".contains(next))
+}
+
 /// Whether a name goes on after a tag that starts it, in Latin letters both, "(G)I-DLE".
 fn starts_with_a_latin_tag(name: &str) -> bool {
     let is_latin = |letter: char| letter.is_ascii_alphabetic();
@@ -412,8 +417,6 @@ fn words_of(artist: &str) -> Vec<String> {
         }
         last = tag.start;
         let (said, next) = (&artist[tag.clone()], artist[tag.end..].chars().next());
-        // More of its name can follow it, "(G)I-DLE".
-        let is_whole = next.is_none_or(|next| is_blank(next) || SIGNS.contains(&next) || "([".contains(next));
         if has_hangul(said) {
             let name = kept.strip_suffix(SIGNS).filter(|_| next.is_some_and(is_syllable)).map(str::len);
             // "Loco&(여자)아이들". One list written twice has one in Latin letters there too, "뉴진스&(여자)아이들 (NewJeans&(G)I-DLE)".
@@ -423,7 +426,7 @@ fn words_of(artist: &str) -> Vec<String> {
             kept.push_str(if name.is_some() && is_listed_twice { "" } else { " " });
             kept.push_str(&said.replace(is_blank, "\u{a0}"));
             kept.push_str(if next.is_some_and(is_syllable) { "" } else { " " });
-        } else if is_after_hangul && is_whole {
+        } else if is_after_hangul && ends_a_name(next) {
             kept.push_str(&format!(" {} ", said[1..said.len() - 1].replace(is_blank, " ")));
         } else {
             kept.push_str(&said.replace(is_blank, " "));
@@ -462,7 +465,10 @@ fn without_hangul_names(artist: &str) -> String {
     let joins_two = |at: usize| of_names.contains(&at) || !is_a_join(&words[at]) && !is_a_tag_in_hangul(&words[at]);
     let is_a_sign = |at: &usize| is_a_join(&words[*at]) && !of_names.contains(at) && joins_two(at + 1);
     let mut joins: Vec<usize> = (1..words.len().saturating_sub(1)).filter(is_a_sign).collect();
-    let of_lists = signs_of_lists(&words, &joins);
+    let in_tags = names_in_tags(artist);
+    // "태연 & 비 (RAIN) & BoA".
+    let of_lists =
+        if in_tags.contains(&1) { HashSet::new() } else { signs_of_lists(&words, &joins, in_tags.iter().any(|&names| names != 0)) };
     joins.retain(|join| !of_lists.contains(join));
     let (mut kept, mut has_one) = (String::with_capacity(artist.len()), false);
     let mut start = 0;
@@ -510,32 +516,48 @@ fn signs_of_names(words: &[String]) -> HashSet<usize> {
     names.windows(2).zip(joins).filter(is_of_a_name).map(|(_, sign)| sign).collect()
 }
 
-/// Which of the joins among an artist's words are inside a list in Hangul of the names in Latin letters beside it, "로꼬, 화사 (Loco,
-/// Hwasa)". Those can have more signs, of their own: "로꼬 X 투모로우바이투게더 (Loco X TOMORROW X TOGETHER)".
-fn signs_of_lists(words: &[String], joins: &[usize]) -> HashSet<usize> {
-    let is_in_hangul = |join: &usize| has_hangul(&words[join - 1]) && has_hangul(&words[join + 1]);
-    let in_hangul: HashSet<usize> = joins.iter().copied().filter(is_in_hangul).collect();
-    let all: HashSet<usize> = joins.iter().copied().collect();
-    let mut scripts: Vec<bool> = (0..words.len()).filter(|at| !all.contains(at)).map(|at| has_hangul(&words[at])).collect();
-    scripts.dedup();
-    let are_two_lists = in_hangul.len() * 2 <= joins.len() && scripts.len() == 2 && !is_one_in_both(words, joins);
-    if are_two_lists { in_hangul } else { HashSet::new() }
+/// How many names an artist's tags in Latin letters have, each right after a name in Hangul: one is of that name, "비 (RAIN)", and more are a
+/// list's, "로꼬, 화사 (Loco, Hwasa)".
+fn names_in_tags(artist: &str) -> Vec<usize> {
+    let is_after_hangul = |tag: &Range<usize>| artist[..tag.start].trim_end_matches(is_blank).ends_with(is_syllable);
+    let tags = bracket_tags(artist, &TAG).into_iter().filter(|tag| is_after_hangul(tag) && ends_a_name(artist[tag.end..].chars().next()));
+    tags.map(|tag| every_name_in(&artist[tag]).iter().filter(|name| has_latin(name)).count()).collect()
 }
 
-/// Whether the name where an artist's words, with some joins, go from one script to the other is one written in both, "Crush X Dean 딘 X
-/// 태연".
-fn is_one_in_both(words: &[String], joins: &[usize]) -> bool {
+/// Which of the joins among an artist's words are inside a list in Hangul of the names in Latin letters beside it, "로꼬, 화사 (Loco,
+/// Hwasa)". Those can have more signs, of their own: "로꼬 X 투모로우바이투게더 (Loco X TOMORROW X TOGETHER)".
+fn signs_of_lists(words: &[String], joins: &[usize], is_a_list_in_brackets: bool) -> HashSet<usize> {
     let starts = std::iter::once(0).chain(joins.iter().map(|join| join + 1));
     let ends = joins.iter().copied().chain([words.len()]);
     let names: Vec<&[String]> = starts.zip(ends).map(|(start, end)| &words[start..end]).collect();
+    let is_in_hangul = |name: &&[String]| name.first().is_some_and(|word| has_hangul(word));
+    let in_hangul: HashSet<usize> =
+        joins.iter().copied().zip(&names[1..]).filter(|(_, name)| is_in_hangul(name)).map(|(join, _)| join).collect();
+    let mut scripts: Vec<bool> = names.iter().copied().flatten().map(|word| has_hangul(word)).collect();
+    scripts.dedup();
+    let are_two_lists = in_hangul.len() * 2 <= joins.len() && scripts.len() == 2 && !is_one_in_both(&names, is_a_list_in_brackets);
+    if are_two_lists { in_hangul } else { HashSet::new() }
+}
+
+/// Whether the name where an artist's names go from one script to the other is one written in both, "Crush X Dean 딘 X 태연".
+fn is_one_in_both(names: &[&[String]], is_a_list_in_brackets: bool) -> bool {
     let part = |name: &[String], in_hangul: bool| name.iter().filter(|word| has_hangul(word) == in_hangul).cloned().collect::<String>();
     let is_both = |name: &&&[String]| !part(name, false).is_empty() && !part(name, true).is_empty();
-    let Some(both) = names.iter().find(is_both) else { return false };
-    let is_said = |latin: &[String], hangul: &[String]| is_said_as(&part(latin, false), &sounds_of(&part(hangul, true)));
+    // "Loco & Hwasa & 태연" has none.
+    let Some(both) = names.iter().find(is_both) else { return true };
+    // Whether one name can be the other, and how many letters it starts with as that is said.
+    let alike = |latin: &[String], hangul: &[String]| {
+        let (latin, hangul) = (part(latin, false).to_lowercase(), part(hangul, true));
+        let (letters, read) = (latin.chars().filter(char::is_ascii_alphabetic), romaja(&hangul));
+        (is_said_as(&latin, &sounds_of(&hangul)), letters.zip(read.chars()).take_while(|(one, other)| one == other).count())
+    };
     // In two lists it's the first or the last of one that is the same of the other, "BoA, B.I 보아, 비아이".
-    let is_at_both = |name: Option<&&[String]>| name.is_some_and(|name| is_said(name, both) || is_said(both, name));
+    let own = alike(both, both);
+    let ends = [names.first(), names.last()].into_iter().flatten();
+    let is_closer = |end: (bool, usize)| if is_a_list_in_brackets { end.0 || !own.0 } else { end > own };
+    let is_at_an_end = ends.flat_map(|name| [alike(name, both), alike(both, name)]).any(is_closer);
     // A tag that ends before the next name is only of the one before it, "Crush X BTS (방탄소년단) X 태연".
-    is_said(both, both) && !is_at_both(names.first()) && !is_at_both(names.last()) || both.iter().any(|word| is_a_tag_in_hangul(word))
+    !is_at_an_end || both.iter().any(|word| is_a_tag_in_hangul(word))
 }
 
 /// The consonants of a name in Hangul, each as the letters that Latin names write it with.
@@ -554,13 +576,8 @@ fn sounds_of(hangul: &str) -> Vec<&'static str> {
         ("jc", "jzgsct"),
     ];
     let written = |letter: char| WRITTEN_AS.iter().find(|(sound, _)| sound.contains(letter)).map(|&(_, letters)| letters);
-    let read = romaja(hangul);
-    let mut sounds: Vec<&str> = read.chars().filter_map(written).collect();
+    let mut sounds: Vec<&str> = romaja(hangul).chars().filter_map(written).collect();
     sounds.dedup();
-    // A "ㅋ" that starts a name is no "g", as a "ㄲ" or one that ends a syllable can be: "GRAY" isn't "키".
-    if read.starts_with('k') && !read.starts_with("kk") {
-        sounds[0] = "kcq";
-    }
     sounds
 }
 
@@ -951,6 +968,22 @@ mod tests {
             ("뉴진스,(여자)아이들 (NewJeans,(G)I-DLE) 'Star' MV", "Label", "Star", "NewJeans,(G)I-DLE"),
             ("Loco&(여자)아이들 (Loco&(G)I-DLE) 'Star' MV", "Label", "Star", "Loco&(G)I-DLE"),
             ("(G)I-DLE&(여자)친구 'Star' MV", "Label", "Star", "(G)I-DLE & (여자)친구"),
+            ("태연 & 보아 (BoA) & B.I 'Star' MV", "Label", "Star", "태연 & BoA & B.I"),
+            ("태연 & 보아 BoA & B.I 'Star' MV", "Label", "Star", "태연 & BoA & B.I"),
+            ("태연 & 비(RAIN) & BoA 'Star' MV", "Label", "Star", "태연 & RAIN & BoA"),
+            ("이달의 소녀 X 린(LOONA X LYn) 'Star' MV", "Label", "Star", "LOONA X LYn"),
+            ("태연 & 현아&던 (HyunA&DAWN) & B.I 'Star' MV", "Label", "Star", "태연 & HyunA&DAWN & B.I"),
+            ("아이유 X 이달의 소녀 (IU X LOONA) 'Star' MV", "Label", "Star", "IU X LOONA"),
+            ("갓세븐, 방탄소년단 GOT7, BTS 'Star' MV", "Label", "Star", "GOT7, BTS"),
+            ("화사 X 비 Rain X Gummy 'Star' MV", "Label", "Star", "화사 X Rain X Gummy"),
+            ("태연 & 앤팀 (&TEAM) & BoA 'Star' MV", "Label", "Star", "태연 & &TEAM & BoA"),
+            ("크러쉬, 태연 Crush, TAEYEON (SNSD) 'Star' MV", "Label", "Star", "Crush, TAEYEON (SNSD)"),
+            ("(여자)아이들, 뉴진스 (G)I-DLE, NewJeans 'Star' MV", "Label", "Star", "(G)I-DLE, NewJeans"),
+            ("태연 & 비(RAIN)&BoA 'Star' MV", "Label", "Star", "태연 & RAIN & BoA"),
+            ("린 X 태연 X 이달의 소녀 LOONA 'Star' MV", "Label", "Star", "린 X 태연 X LOONA"),
+            ("Loco & Hwasa & BoA & 태연 'Star' MV", "Label", "Star", "Loco & Hwasa & BoA & 태연"),
+            ("Crush X Coogie 쿠기 X 태연 'Star' MV", "Label", "Star", "Crush X Coogie X 태연"),
+            ("선미 & 헤이즈 (Heize) & ZICO 'Star' MV", "Label", "Star", "선미 & Heize & ZICO"),
             ("에이치오티, 티 H.O.T., T 'Star' MV", "Label", "Star", "H.O.T., T"),
             ("Loco&(여자)아이들 X Dean&[Alexandros] 'Star' MV", "Label", "Star", "Loco & (여자)아이들 X Dean&[Alexandros]"),
             ("뉴진스&(여자)아이들 (NewJeans&(G)I-DLE) 'Star' MV", "Label", "Star", "NewJeans&(G)I-DLE"),
