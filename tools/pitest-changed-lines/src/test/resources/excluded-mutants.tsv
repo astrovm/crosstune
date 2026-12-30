@@ -333,9 +333,9 @@ MainActivity.kt:670-670 MainActivity$Companion::getLyricsLanguageFactory$app	670
 MainActivity.kt:691-691 MainActivity::onCreate	691	removed call to androidx/activity/EdgeToEdge::enable$default	1
 MainViewModel.kt:212-212 MainViewModel::getUiState$delegate	212	replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate	1
 MainViewModel.kt:539-539 MainViewModel$watchPlayingNow$2::invokeSuspend	539	replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend	1
-MetadataParsers.kt:840-840 MetadataParsers::beforeDescription	840	changed conditional boundary	2
-MetadataParsers.kt:1131-1133 MetadataParsers::beforeItInJapanese	1131	changed conditional boundary	1
-MetadataParsers.kt:1131-1133 MetadataParsers::beforeItInJapanese	1133	changed conditional boundary	1
+MetadataParsers.kt:846-846 MetadataParsers::beforeDescription	846	changed conditional boundary	2
+MetadataParsers.kt:1137-1139 MetadataParsers::beforeItInJapanese	1137	changed conditional boundary	1
+MetadataParsers.kt:1137-1139 MetadataParsers::beforeItInJapanese	1139	changed conditional boundary	1
 Milkdrop.kt:138-138 NativeMilkdrop::close	138	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeDestroy	1
 Milkdrop.kt:166-166 NativeMilkdrop$Companion::buffers	166	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
 Milkdrop.kt:166-166 NativeMilkdrop$Companion::buffers	166	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1

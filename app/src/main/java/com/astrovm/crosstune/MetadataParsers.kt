@@ -247,21 +247,22 @@ internal object MetadataParsers {
     /** Whether the name where [names] go from one script to the other is one written in both, "Crush X Dean 딘 X 태연". */
     private fun isOneInBoth(names: List<List<String>>): Boolean {
         val both = names.firstOrNull { it.any(::hasHangul) && !it.all(::hasHangul) }.orEmpty()
-        fun isSaid(latin: List<String>, hangul: List<String>, least: Int = 1): Boolean {
-            val sounds = soundsOf(hangul.filter(::hasHangul).joinToString(""))
-            return sounds.size >= least && isSaidAs(latin.filterNot(::hasHangul).joinToString(""), sounds)
-        }
-        fun isAtBoth(name: List<String>, least: Int) = isSaid(name, both, least) || isSaid(both, name, least)
-        // In two lists it's the first or the last of one that is the same of the other, "BoA, B.I 보아, 비아이". One sound is little to
-        // tell the last by, "보이넥스트도어 & 키 (KEY) & GRAY".
-        val isOne = isSaid(both, both) && !isAtBoth(names.first(), 1) && !isAtBoth(names.last(), 2)
+        fun isSaid(latin: List<String>, hangul: List<String>) =
+            isSaidAs(latin.filterNot(::hasHangul).joinToString(""), soundsOf(hangul.filter(::hasHangul).joinToString("")))
+        // In two lists it's the first or the last of one that is the same of the other, "BoA, B.I 보아, 비아이".
+        val isOne = isSaid(both, both) && listOf(names.first(), names.last()).none { isSaid(it, both) || isSaid(both, it) }
         // A tag that ends before the next name is only of the one before it, "Crush X BTS (방탄소년단) X 태연".
         return isOne || both.any(::isATagInHangul)
     }
 
     /** The consonants of a name in [hangul], each as the letters that Latin names write it with. */
-    private fun soundsOf(hangul: String): List<String> = buildList {
-        for (letter in Readings.romaja(hangul)) WRITTEN_AS.firstOrNull { letter in it.first }?.second?.let { if (it != lastOrNull()) add(it) }
+    private fun soundsOf(hangul: String): List<String> {
+        val read = Readings.romaja(hangul)
+        val sounds = buildList {
+            for (letter in read) WRITTEN_AS.firstOrNull { letter in it.first }?.second?.let { if (it != lastOrNull()) add(it) }
+        }
+        // A "ㅋ" that starts a name is no "g", as a "ㄲ" or one that ends a syllable can be: "GRAY" isn't "키".
+        return if (read.startsWith("k") && !read.startsWith("kk")) listOf("kcq") + sounds.drop(1) else sounds
     }
 
     /** Whether a [name] in Latin letters has the [sounds] of one in Hangul, in order: "MONSTA" those of "몬스타". */
@@ -312,17 +313,17 @@ internal object MetadataParsers {
         val kept = artist.map(Char::toString).toMutableList()
         var from = 0
         var isBesideHangul = false
-        // One list written twice has one in Latin letters after a sign too, "뉴진스&(여자)아이들 (NewJeans&(G)I-DLE)".
-        val signs = if (LATIN_TAG_AFTER_SIGN.containsMatchIn(artist)) emptySet() else SIGNS
+        val isListedTwice = SIGNS.fold(listOf(artist)) { names, sign -> names.flatMap { it.split(sign) } }.drop(1).any(::startsWithALatinTag)
         for (tag in bracketTags(artist, TAG_OPENS, TAG_CLOSES)) {
             artist.substring(from, tag.first).lastOrNull { isSyllable(it) || isLatin(it) }?.let { isBesideHangul = isSyllable(it) }
             from = tag.first
             val next = artist.getOrNull(tag.last + 1) ?: ' '
             if (hasHangul(artist.substring(tag))) {
                 tag.forEach { kept[it] = kept[it].replace(' ', IN_A_TAG) }
-                kept[tag.first] = " ${kept[tag.first]}"
-                val before = artist.getOrNull(tag.first - 1)
-                if (!isSyllable(next)) kept[tag.last] += " " else if (before in signs) kept[tag.first - 1] = " $before "
+                val sign = artist.getOrNull(tag.first - 1)?.takeIf { it in SIGNS && isSyllable(next) }
+                if (!isSyllable(next)) kept[tag.last] += " "
+                // "Loco&(여자)아이들". One list written twice has one in Latin letters there too, "뉴진스&(여자)아이들 (NewJeans&(G)I-DLE)".
+                if (sign == null) kept[tag.first] = " ${kept[tag.first]}" else if (!isListedTwice) kept[tag.first - 1] = " $sign "
             } else if (isBesideHangul && next in ENDS) {
                 kept[tag.first] = " "
                 kept[tag.last] = " "
@@ -331,6 +332,13 @@ internal object MetadataParsers {
             if (next in SIGNS) kept[tag.last + 1] = " $next "
         }
         return kept.joinToString("")
+    }
+
+    /** Whether a [name] goes on after a tag that starts it, in Latin letters both, "(G)I-DLE". */
+    private fun startsWithALatinTag(name: String): Boolean {
+        val tag = name.drop(1).takeWhile(::isLatin)
+        val after = name.drop(1 + tag.length)
+        return name.take(1) in setOf("(", "[") && after.take(1) in setOf(")", "]") && hasLatin(after.drop(1).take(1))
     }
 
     /** An [artist] with each sign between two scripts as a word, "십센치&MONSTA X". */
@@ -385,8 +393,6 @@ internal object MetadataParsers {
 
     /** What joins two names with no spaces too, right after a tag or between two scripts. */
     private val SIGNS = setOf('×', '&', '+', '/', ',')
-
-    private val LATIN_TAG_AFTER_SIGN = phoneRegex("""[×&+/,][(\[][A-Za-z]""")
 
     /** What comes after a name that ends with a tag, as "(G)I-DLE" doesn't. */
     private val ENDS = SIGNS + setOf(' ', '(', '[')
