@@ -1,16 +1,9 @@
-name: iOS app
+name: Try iOS taps
 
-# The iOS app with the core in it: its tests in the simulator of the newest iOS the runner has, and an app for a phone
-# that isn't signed, so it can only be looked into.
+# Only to find out where a tap is lost. Not to be merged.
 on:
-  pull_request:
-    paths:
-      - apps/ios/**
-      - bridge/**
-      - core/**
-      - scripts/ios/**
-      - app/src/main/res/values*/strings.xml
-      - .github/workflows/apps-ios.yml
+  push:
+    branches: [t3/try-ios-taps]
 
 permissions:
   contents: read
@@ -23,13 +16,17 @@ env:
 
 # A newer push to the same pull request makes an in-progress run pointless.
 concurrency:
-  group: apps-ios-${{ github.event.pull_request.number || github.ref }}
+  group: try-ios-taps
   cancel-in-progress: true
 
 jobs:
   app:
     runs-on: macos-26
-    timeout-minutes: 80
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        busy: [0, 4]
     defaults:
       run:
         working-directory: apps/ios
@@ -103,85 +100,26 @@ jobs:
           xcodebuild build-for-testing -quiet -project Crosstune.xcodeproj -scheme Crosstune -destination "id=$IPHONE" \
             -derivedDataPath "$RUNNER_TEMP/built" CODE_SIGNING_ALLOWED=NO
 
-      - name: Test
-        id: test
+      - name: Tap
         run: |
+          for ((at = 0; at < ${{ matrix.busy }}; at++)); do yes > /dev/null & done
           xcodebuild test-without-building -quiet -project Crosstune.xcodeproj -scheme Crosstune -destination "id=$IPHONE" \
             -derivedDataPath "$RUNNER_TEMP/built" -resultBundlePath "$RUNNER_TEMP/iphone.xcresult" \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 300
+            -test-iterations 40 -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            -only-testing CrosstuneUITests/CrosstuneUITests/testEachTapCountsWhileASongIsSung
 
-      # Its screens are the iPhone's with more room, so only those are looked at. The first app a new simulator opens can take
-      # longer than a test waits for it, so ours is opened once before.
-      - name: Test on an iPad
+      - name: Count
+        if: "!cancelled()"
         run: |
-          xcrun simctl shutdown "$IPHONE"
-          xcrun simctl bootstatus "$IPAD" -b
-          xcrun simctl install "$IPAD" "$RUNNER_TEMP/built/Build/Products/Debug-iphonesimulator/Crosstune.app"
-          for _ in 1 2 3 4 5; do
-            xcrun simctl launch "$IPAD" cc.crosstune.Crosstune && break
-            sleep 10
-          done
-          xcodebuild test-without-building -quiet -project Crosstune.xcodeproj -scheme Crosstune -destination "id=$IPAD" \
-            -derivedDataPath "$RUNNER_TEMP/built" -resultBundlePath "$RUNNER_TEMP/ipad.xcresult" \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
-            -only-testing CrosstuneUITests/CrosstuneUITests/testTheWordsFollowWhatPlays \
-            -only-testing CrosstuneUITests/CrosstuneUITests/testTheScreensByNight \
-            -only-testing CrosstuneUITests/CrosstuneUITests/testOnItsSide \
-            -only-testing CrosstuneUITests/CrosstuneUITests/testASongIsSearchedOpenedAndCopied
-
-      # The tests are quiet, or what they say of themselves would hide this.
-      - name: Say what failed
-        if: failure() && steps.test.outcome != 'skipped'
-        run: |
-          for device in iphone ipad; do
-            [ ! -e "$RUNNER_TEMP/$device.xcresult" ] ||
-              xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/$device.xcresult" |
-                jq -r '.testFailures[]? | "::error title=\(.testName)::\(.failureText | gsub("\n"; "%0A"))"'
-          done
-
-      - name: Every line of ours is tested
-        if: "!cancelled() && steps.test.outcome != 'skipped'"
-        run: |
-          xcrun xccov view --archive --json "$RUNNER_TEMP/iphone.xcresult" > "$RUNNER_TEMP/lines.json"
-          python3 ../../scripts/ios/coverage.py "$RUNNER_TEMP/lines.json"
-
-      - name: Build for a phone
-        run: |
-          xcodebuild build -quiet -project Crosstune.xcodeproj -scheme Crosstune -configuration Release \
-            -destination generic/platform=iOS -derivedDataPath "$RUNNER_TEMP/phone" CODE_SIGNING_ALLOWED=NO
-          mkdir "$RUNNER_TEMP/Payload"
-          cp -R "$RUNNER_TEMP/phone/Build/Products/Release-iphoneos/Crosstune.app" "$RUNNER_TEMP/Payload"
-          (cd "$RUNNER_TEMP" && zip -qry Crosstune-unsigned.ipa Payload)
+          grep -c " test taps" /tmp/taps.log
+          grep -c " test counted" /tmp/taps.log
+          cp /tmp/taps.log "$RUNNER_TEMP/taps-${{ matrix.busy }}.log"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled()"
         with:
-          name: Crosstune-unsigned.ipa
-          path: ${{ runner.temp }}/Crosstune-unsigned.ipa
-          archive: false
-          retention-days: 7
-
-      - name: Take the screenshots out
-        if: "!cancelled() && steps.test.outcome != 'skipped'"
-        run: |
-          for device in iphone ipad; do
-            [ ! -e "$RUNNER_TEMP/$device.xcresult" ] ||
-              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$device.xcresult" --output-path "$RUNNER_TEMP/screenshots/$device"
-          done
-
-      - name: Upload the screenshots
-        if: "!cancelled() && steps.test.outcome != 'skipped'"
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ios-screenshots
-          path: ${{ runner.temp }}/screenshots
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Upload the results
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ios-tests
-          path: ${{ runner.temp }}/*.xcresult
-          retention-days: 7
-          if-no-files-found: ignore
+          name: taps-${{ matrix.busy }}
+          path: |
+            ${{ runner.temp }}/taps-*.log
+            ${{ runner.temp }}/iphone.xcresult
+          retention-days: 3

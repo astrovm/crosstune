@@ -185,6 +185,7 @@ final class SongWords: ObservableObject {
   private func bring() {
     guard isOff, let lit, clock.nowMs >= readUntilMs else { return }
     isOff = false
+    tapLog("brings \(lit.line)")
     sung.brought = Brought(line: Int(lit.line), before: brought.map { $0.before + 1 } ?? 0)
   }
 

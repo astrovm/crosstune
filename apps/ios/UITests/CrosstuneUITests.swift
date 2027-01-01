@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class CrosstuneUITests: XCTestCase {
   /// How long anything can take, in seconds. A Mac that does other things as well can need half of it to open a share sheet.
-  private static let patience = 45.0
+  private static let patience = 20.0
   private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   private lazy var app = XCUIApplication()
   /// What iOS shows over the app.
@@ -295,6 +295,12 @@ final class CrosstuneUITests: XCTestCase {
   }
 
   /// The lines are made again with each word sung. What's over them isn't, or a tap just then would be lost.
+  private static func tapLog(_ said: String) {
+    guard let file = fopen("/tmp/taps.log", "a") else { return }
+    fputs(String(format: "%.3f test ", Date().timeIntervalSince1970) + said + "\n", file)
+    fclose(file)
+  }
+
   func testEachTapCountsWhileASongIsSung() throws {
     try start(plays: true)
     see("line-1")
@@ -302,8 +308,11 @@ final class CrosstuneUITests: XCTestCase {
     waitUntil("it can be tapped") { translate.isHittable }
     let spot = translate.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     for time in 1...20 {
+      Self.tapLog("taps \(time)")
       spot.tap()
+      Self.tapLog("tapped \(time)")
       waitUntil("tap \(time) counts") { translate.isSelected == !time.isMultiple(of: 2) }
+      Self.tapLog("counted \(time)")
     }
   }
 
