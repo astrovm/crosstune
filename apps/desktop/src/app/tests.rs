@@ -1407,6 +1407,20 @@ fn the_words_are_read_in_latin_letters_and_translated(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn words_in_chinese_are_read_in_pinyin(cx: &mut TestAppContext) {
+    let app = App::open("pinyin", r#"{"shows_latin":true}"#, cx);
+    app.web.answer(
+        "lrclib.net/api/search?track_name=Tune",
+        200,
+        r#"[{"trackName":"Tune","artistName":"Singer","duration":200,"plainLyrics":"我听见\n晴天"}]"#,
+    );
+    app.desk.plays(vec![session(true)]);
+    app.look(cx);
+    let says = |line, cx: &mut TestAppContext| app.line(line, cx).map(|(says, _)| says);
+    assert_eq!([says(0, cx), says(1, cx)], ["我听见\nwǒ tīng jiàn", "晴天\nqíng tiān"].map(|line| Some(line.to_string())));
+}
+
+#[gpui_kit::test]
 fn words_someone_reads_have_nothing_to_translate_into_their_language(cx: &mut TestAppContext) {
     let app = App::open("own", r#"{"shows_translation":true}"#, cx);
     let words =

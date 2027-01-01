@@ -307,6 +307,15 @@ final class SongWordsTests: XCTestCase {
     await until("it's translated") { if case .lines = words.layer { true } else { false } }
   }
 
+  func testWordsInChineseAreReadInPinyin() async {
+    let chinese = Self.english.replacing("One line", with: "我听见").replacing("Another line", with: "晴天")
+    let world = World(answers: [("lrclib.net/api/search", chinese)])
+    let words = SongWords(song: songNamed(title: "Tune", artist: "Singer"), tools: world.tools, following: nil) { _, _ in }
+    await until("its words") { !words.lines.isEmpty }
+    await until("they're read") { words.latin != nil }
+    XCTAssertEqual(words.latin, ["wǒ tīng jiàn", "qíng tiān"])
+  }
+
   func testWordsAlreadyReadableNeedNoTranslation() async {
     let world = World(answers: [("lrclib.net/api/search", Self.english)])
     world.phone.reads("en")
