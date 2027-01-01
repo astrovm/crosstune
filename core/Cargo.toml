@@ -9,7 +9,7 @@ publish = false
 description = "What every Crosstune app shares: how songs are named, matched and looked up."
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 fancy-regex = "0.22.0"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 hmac = "0.13"

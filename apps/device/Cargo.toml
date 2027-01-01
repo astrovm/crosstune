@@ -25,14 +25,14 @@ objc2-av-foundation = { version = "0.3.2", default-features = false, features = 
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSArray", "NSEnumerator", "NSError", "NSString", "libc", "objc2-core-services"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = ["Foundation", "Foundation_Collections", "Media_Control", "Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "0.101.0", features = ["Foundation", "Foundation_Collections", "Media_Control", "Win32_System_Com", "Win32_UI_Shell"] }
 
 # The players their tests make up.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSAppleEventManager"] }
 
 [target.'cfg(windows)'.dev-dependencies]
-windows = { version = "0.62.2", features = ["Media", "Media_Playback"] }
+windows = { version = "0.101.0", features = ["Media", "Media_Playback"] }
 
 [lints.rust]
 warnings = "deny"
