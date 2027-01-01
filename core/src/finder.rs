@@ -66,9 +66,8 @@ impl Finder {
     /// What it finds is kept on the shelf `kept` gives for each name.
     pub fn new(device: Device, kept: impl Fn(&str) -> Arc<dyn Shelf>) -> Self {
         let Device { outside, linguist, country, version, waits } = device;
-        let guide = Arc::new(NoGuide);
         let directory = MusicBrainz::new(outside.clone(), &version, Some(kept("artists.json")));
-        let matcher = Matcher::new(outside.clone(), guide.clone(), Arc::new(directory), &country).waiting(waits);
+        let matcher = Matcher::new(outside.clone(), Arc::new(NoGuide), Arc::new(directory), &country).waiting(waits);
         let matcher = Arc::new(matcher.remembering(Some(kept("songs.json")), MISSING_FOR_MS));
         Self {
             resolver: Resolver::new(outside.clone(), &country),
@@ -76,7 +75,7 @@ impl Finder {
             translator: Translator::new(outside.clone(), Some(kept("translations.json"))),
             linguist,
             matcher,
-            searcher: Searcher::new(outside.clone(), guide, &country),
+            searcher: Searcher::new(outside.clone(), &country),
             shazam: Shazam::new(outside.clone()),
             outside,
         }
@@ -178,7 +177,7 @@ mod tests {
     fn a_device_of_its_own_tells_nothing_of_a_song() {
         let web = web(&[]);
         assert_eq!(web.run(NoGuide.pick(&Song::new("Song", "Band"), &["Song | Band".to_string()], false)), None);
-        assert_eq!((NoGuide.pinyin("晴天"), NoGuide.japanese("あい")), (None, "ai".to_string()));
+        assert_eq!(NoGuide.japanese("あい"), "ai");
     }
 
     #[test]

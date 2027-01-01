@@ -8,6 +8,7 @@ use super::timed::{end_in, independent, lines_of, rushed, sung_at, usable};
 use super::{Finder, Found, LRCLIB, Line, TIMED_BY, Timing, YOUTUBE_MUSIC, distinct_by, is_same_length};
 use crate::Song;
 use crate::hangul::romaja;
+use crate::latin::pinyin;
 use crate::names::bare_title;
 use crate::text::{is_blank, is_name_letter};
 use crate::web_access::{Request, Trouble, within};
@@ -125,7 +126,7 @@ impl Finder {
         let said = |line: &&str| {
             let said = match script {
                 Script::Japanese => self.guide.japanese(line),
-                Script::Chinese => self.guide.chinese(line),
+                Script::Chinese => pinyin(line),
                 Script::Korean => romaja(line),
             };
             let sounds = sound_or_signs(&said);
@@ -169,7 +170,7 @@ mod tests {
     use crate::web_access::Waiting;
     use std::sync::Arc;
 
-    /// A guide whose dictionaries say every word is "said".
+    /// A guide whose dictionary says every word is "said".
     struct Reader;
 
     impl Guide for Reader {
@@ -180,10 +181,6 @@ mod tests {
         fn japanese(&self, line: &str) -> String {
             if line == "Oh yeah" { "Oh, YEAH!".to_string() } else { "shita".to_string() }
         }
-
-        fn chinese(&self, _line: &str) -> String {
-            "Shuō".to_string()
-        }
     }
 
     #[test]
@@ -193,7 +190,7 @@ mod tests {
         // A line in Latin letters next to others isn't written out twice.
         assert_eq!(finder.sounds_of(&["した", "Oh yeah"]), ["shita", ""]);
         assert_eq!(finder.sounds_of(&["사랑", "I love you"]), ["sarang", ""]);
-        assert_eq!(finder.sounds_of(&["说"]), ["shuo"]);
+        assert_eq!(finder.sounds_of(&["你说"]), ["nishuo"]);
     }
 
     #[test]

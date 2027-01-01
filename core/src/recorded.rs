@@ -64,7 +64,7 @@ pub(crate) fn read(name: &str) -> std::io::Result<String> {
     Ok(file)
 }
 
-/// How the app reads texts with the dictionaries the core doesn't have, by the column of `readings.tsv.gz` that has it.
+/// How the app reads texts in Japanese and in Chinese, by the column of `readings.tsv.gz` that has it.
 pub(crate) fn readings(column: &str) -> std::io::Result<HashMap<String, String>> {
     let file = read("readings")?;
     let mut lines = file.lines();

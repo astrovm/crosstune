@@ -30,16 +30,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// Whoever knew more in a scene.
 struct Told {
     told: Vec<Value>,
-    /// How the app reads texts in Japanese and in Chinese, with dictionaries the core doesn't have; none to read them without.
-    dictionaries: Option<Dictionaries>,
+    /// How the app reads texts in Japanese, with a dictionary the core doesn't have; none to read them without.
+    dictionary: Option<Arc<HashMap<String, String>>>,
     /// The texts the file of those doesn't have.
     unread: Mutex<Vec<String>>,
-}
-
-#[derive(Clone)]
-struct Dictionaries {
-    japanese: Arc<HashMap<String, String>>,
-    chinese: Arc<HashMap<String, String>>,
 }
 
 impl Told {
@@ -59,11 +53,7 @@ impl Guide for Told {
     }
 
     fn japanese(&self, line: &str) -> String {
-        self.dictionaries.as_ref().map_or_else(|| romaji(line), |read| self.reading(&read.japanese, line))
-    }
-
-    fn chinese(&self, line: &str) -> String {
-        self.dictionaries.as_ref().map_or_else(|| line.to_string(), |read| self.reading(&read.chinese, line))
+        self.dictionary.as_ref().map_or_else(|| romaji(line), |read| self.reading(read, line))
     }
 }
 
@@ -123,24 +113,23 @@ fn version(said: &Value) -> u32 {
 
 #[test]
 fn songs_have_the_words_the_app_finds() -> std::io::Result<()> {
-    let read = Dictionaries { japanese: Arc::new(readings("said")?), chinese: Arc::new(readings("pinyin")?) };
-    compare("lyrics", find_words(Some(read)))
+    compare("lyrics", find_words(Some(Arc::new(readings("said")?))))
 }
 
-/// The apps have no dictionaries yet. Of all the songs that changes one, whose words in Japanese are timed well only in Latin letters.
+/// The core has no dictionary yet. Of all the songs that changes one, whose words in Japanese are timed well only in Latin letters.
 #[test]
-fn songs_have_the_same_words_without_dictionaries() -> std::io::Result<()> {
+fn songs_have_the_same_words_without_a_dictionary() -> std::io::Result<()> {
     let songs: BTreeSet<String> = differing("lyrics", find_words(None))?.into_iter().map(|(song, _)| song.to_lowercase()).collect();
     assert_eq!(songs, ["asphalt lady", "asphalt lady (2018 remix) (2024 remaster)"].map(str::to_string).into());
     Ok(())
 }
 
 /// What the finder finds in a scene.
-fn find_words(dictionaries: Option<Dictionaries>) -> impl Fn(&Value, &Arc<Replay>) -> Value + Sync {
+fn find_words(dictionary: Option<Arc<HashMap<String, String>>>) -> impl Fn(&Value, &Arc<Replay>) -> Value + Sync {
     move |scene, web| {
         let given = &scene["given"];
         let told = scene.objects("told").cloned().collect();
-        let told = Arc::new(Told { told, dictionaries: dictionaries.clone(), unread: Mutex::default() });
+        let told = Arc::new(Told { told, dictionary: dictionary.clone(), unread: Mutex::default() });
         let waits = Waits {
             service_ms: given["timeout_ms"].as_u64().unwrap_or_default(),
             busy_ms: given["busy_pause_ms"].as_u64().unwrap_or_default(),

@@ -693,7 +693,6 @@ fn letters_misread_as_windows_1252_are_read_as_a_phone_does() {
 #[test]
 fn a_guide_without_dictionaries_reads_only_kana() {
     assert_eq!(NoGuide.japanese("さくら 桜"), "sakura 桜");
-    assert_eq!(NoGuide.chinese("我听见"), "我听见");
 }
 
 /// The same words have the same characters, so LRCLIB's times fit NetEase's words without a dictionary.
