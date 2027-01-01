@@ -115,6 +115,8 @@ public class Tables {
 
     /** The steps of a transform: each a line of the file. One that only works on some letters is between "only" and "end". */
     static void steps(Transliterator of, List<String> out) throws Exception {
+        // Bopomofo's first step puts tones on Latin letters, and it's only given bopomofo.
+        if (of.getID().startsWith("NumericPinyin-")) return;
         UnicodeFilter filter = of.getFilter();
         if (filter != null) out.add("only " + set((UnicodeSet) filter));
         switch (of.getClass().getSimpleName()) {
@@ -175,8 +177,8 @@ public class Tables {
         System.err.println(transforms.keySet() + ": " + passes.size() + " passes, " + sets.size() + " sets");
     }
 
-    /** Kana is read as Japanese and bopomofo is a reading already, so no line is written out from either, and no letter is only Jamo. */
-    static final Set<String> NOT_ASKED = Set.of("Hiragana", "Katakana", "Bopomofo", "Jamo");
+    /** Kana is read as Japanese, so no line with any is written out, and no letter is only Jamo. */
+    static final Set<String> NOT_ASKED = Set.of("Hiragana", "Katakana", "Jamo");
 
     static final String HEADER = """
         # How ICU writes other scripts in Latin letters (CLDR, Unicode-3.0 licence), as scripts/transforms/ writes it out for

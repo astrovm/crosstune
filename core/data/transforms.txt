@@ -2545,6 +2545,877 @@ pass 5
 	\e03c;		\323;
 	\e084;		æ
 pass 6
+	ㄅㄤ	[ˇˉ-ˋ\2d9;]	bang
+	ㄅㄤ		bang1
+	ㄅㄥ	[ˇˉ-ˋ\2d9;]	beng
+	ㄅㄥ		beng1
+	ㄅㄧㄠ	[ˇˉ-ˋ\2d9;]	biao
+	ㄅㄧㄠ		biao1
+	ㄅㄧㄢ	[ˇˉ-ˋ\2d9;]	bian
+	ㄅㄧㄢ		bian1
+	ㄅㄧㄥ	[ˇˉ-ˋ\2d9;]	bing
+	ㄅㄧㄥ		bing1
+	ㄅㄞ	[ˇˉ-ˋ\2d9;]	bai
+	ㄅㄞ		bai1
+	ㄅㄟ	[ˇˉ-ˋ\2d9;]	bei
+	ㄅㄟ		bei1
+	ㄅㄠ	[ˇˉ-ˋ\2d9;]	bao
+	ㄅㄠ		bao1
+	ㄅㄢ	[ˇˉ-ˋ\2d9;]	ban
+	ㄅㄢ		ban1
+	ㄅㄣ	[ˇˉ-ˋ\2d9;]	ben
+	ㄅㄣ		ben1
+	ㄅㄧㄝ	[ˇˉ-ˋ\2d9;]	bie
+	ㄅㄧㄝ		bie1
+	ㄅㄧㄣ	[ˇˉ-ˋ\2d9;]	bin
+	ㄅㄧㄣ		bin1
+	ㄅㄨㄣ	[ˇˉ-ˋ\2d9;]	bun
+	ㄅㄨㄣ		bun1
+	ㄅㄚ	[ˇˉ-ˋ\2d9;]	ba
+	ㄅㄚ		ba1
+	ㄅㄛ	[ˇˉ-ˋ\2d9;]	bo
+	ㄅㄛ		bo1
+	ㄅㄧ	[ˇˉ-ˋ\2d9;]	bi
+	ㄅㄧ		bi1
+	ㄅㄨ	[ˇˉ-ˋ\2d9;]	bu
+	ㄅㄨ		bu1
+	ㄆㄤ	[ˇˉ-ˋ\2d9;]	pang
+	ㄆㄤ		pang1
+	ㄆㄥ	[ˇˉ-ˋ\2d9;]	peng
+	ㄆㄥ		peng1
+	ㄆㄧㄠ	[ˇˉ-ˋ\2d9;]	piao
+	ㄆㄧㄠ		piao1
+	ㄆㄧㄢ	[ˇˉ-ˋ\2d9;]	pian
+	ㄆㄧㄢ		pian1
+	ㄆㄧㄥ	[ˇˉ-ˋ\2d9;]	ping
+	ㄆㄧㄥ		ping1
+	ㄆㄞ	[ˇˉ-ˋ\2d9;]	pai
+	ㄆㄞ		pai1
+	ㄆㄟ	[ˇˉ-ˋ\2d9;]	pei
+	ㄆㄟ		pei1
+	ㄆㄠ	[ˇˉ-ˋ\2d9;]	pao
+	ㄆㄠ		pao1
+	ㄆㄡ	[ˇˉ-ˋ\2d9;]	pou
+	ㄆㄡ		pou1
+	ㄆㄢ	[ˇˉ-ˋ\2d9;]	pan
+	ㄆㄢ		pan1
+	ㄆㄣ	[ˇˉ-ˋ\2d9;]	pen
+	ㄆㄣ		pen1
+	ㄆㄧㄝ	[ˇˉ-ˋ\2d9;]	pie
+	ㄆㄧㄝ		pie1
+	ㄆㄧㄣ	[ˇˉ-ˋ\2d9;]	pin
+	ㄆㄧㄣ		pin1
+	ㄆㄚ	[ˇˉ-ˋ\2d9;]	pa
+	ㄆㄚ		pa1
+	ㄆㄛ	[ˇˉ-ˋ\2d9;]	po
+	ㄆㄛ		po1
+	ㄆㄧ	[ˇˉ-ˋ\2d9;]	pi
+	ㄆㄧ		pi1
+	ㄆㄨ	[ˇˉ-ˋ\2d9;]	pu
+	ㄆㄨ		pu1
+	ㄇㄤ	[ˇˉ-ˋ\2d9;]	mang
+	ㄇㄤ		mang1
+	ㄇㄥ	[ˇˉ-ˋ\2d9;]	meng
+	ㄇㄥ		meng1
+	ㄇㄧㄠ	[ˇˉ-ˋ\2d9;]	miao
+	ㄇㄧㄠ		miao1
+	ㄇㄧㄢ	[ˇˉ-ˋ\2d9;]	mian
+	ㄇㄧㄢ		mian1
+	ㄇㄧㄥ	[ˇˉ-ˋ\2d9;]	ming
+	ㄇㄧㄥ		ming1
+	ㄇㄞ	[ˇˉ-ˋ\2d9;]	mai
+	ㄇㄞ		mai1
+	ㄇㄟ	[ˇˉ-ˋ\2d9;]	mei
+	ㄇㄟ		mei1
+	ㄇㄠ	[ˇˉ-ˋ\2d9;]	mao
+	ㄇㄠ		mao1
+	ㄇㄡ	[ˇˉ-ˋ\2d9;]	mou
+	ㄇㄡ		mou1
+	ㄇㄢ	[ˇˉ-ˋ\2d9;]	man
+	ㄇㄢ		man1
+	ㄇㄣ	[ˇˉ-ˋ\2d9;]	men
+	ㄇㄣ		men1
+	ㄇㄧㄝ	[ˇˉ-ˋ\2d9;]	mie
+	ㄇㄧㄝ		mie1
+	ㄇㄧㄡ	[ˇˉ-ˋ\2d9;]	miu
+	ㄇㄧㄡ		miu1
+	ㄇㄧㄣ	[ˇˉ-ˋ\2d9;]	min
+	ㄇㄧㄣ		min1
+	ㄇㄚ	[ˇˉ-ˋ\2d9;]	ma
+	ㄇㄚ		ma1
+	ㄇㄛ	[ˇˉ-ˋ\2d9;]	mo
+	ㄇㄛ		mo1
+	ㄇㄜ	[ˇˉ-ˋ\2d9;]	me
+	ㄇㄜ		me1
+	ㄇㄧ	[ˇˉ-ˋ\2d9;]	mi
+	ㄇㄧ		mi1
+	ㄇㄨ	[ˇˉ-ˋ\2d9;]	mu
+	ㄇㄨ		mu1
+	ㄈㄤ	[ˇˉ-ˋ\2d9;]	fang
+	ㄈㄤ		fang1
+	ㄈㄥ	[ˇˉ-ˋ\2d9;]	feng
+	ㄈㄥ		feng1
+	ㄈㄧㄠ	[ˇˉ-ˋ\2d9;]	fiao
+	ㄈㄧㄠ		fiao1
+	ㄈㄟ	[ˇˉ-ˋ\2d9;]	fei
+	ㄈㄟ		fei1
+	ㄈㄡ	[ˇˉ-ˋ\2d9;]	fou
+	ㄈㄡ		fou1
+	ㄈㄢ	[ˇˉ-ˋ\2d9;]	fan
+	ㄈㄢ		fan1
+	ㄈㄣ	[ˇˉ-ˋ\2d9;]	fen
+	ㄈㄣ		fen1
+	ㄈㄚ	[ˇˉ-ˋ\2d9;]	fa
+	ㄈㄚ		fa1
+	ㄈㄛ	[ˇˉ-ˋ\2d9;]	fo
+	ㄈㄛ		fo1
+	ㄈㄨ	[ˇˉ-ˋ\2d9;]	fu
+	ㄈㄨ		fu1
+	ㄉㄧㄤ	[ˇˉ-ˋ\2d9;]	diang
+	ㄉㄧㄤ		diang1
+	ㄉㄤ	[ˇˉ-ˋ\2d9;]	dang
+	ㄉㄤ		dang1
+	ㄉㄥ	[ˇˉ-ˋ\2d9;]	deng
+	ㄉㄥ		deng1
+	ㄉㄧㄠ	[ˇˉ-ˋ\2d9;]	diao
+	ㄉㄧㄠ		diao1
+	ㄉㄧㄢ	[ˇˉ-ˋ\2d9;]	dian
+	ㄉㄧㄢ		dian1
+	ㄉㄧㄥ	[ˇˉ-ˋ\2d9;]	ding
+	ㄉㄧㄥ		ding1
+	ㄉㄨㄢ	[ˇˉ-ˋ\2d9;]	duan
+	ㄉㄨㄢ		duan1
+	ㄉㄨㄥ	[ˇˉ-ˋ\2d9;]	dong
+	ㄉㄨㄥ		dong1
+	ㄉㄞ	[ˇˉ-ˋ\2d9;]	dai
+	ㄉㄞ		dai1
+	ㄉㄟ	[ˇˉ-ˋ\2d9;]	dei
+	ㄉㄟ		dei1
+	ㄉㄠ	[ˇˉ-ˋ\2d9;]	dao
+	ㄉㄠ		dao1
+	ㄉㄡ	[ˇˉ-ˋ\2d9;]	dou
+	ㄉㄡ		dou1
+	ㄉㄢ	[ˇˉ-ˋ\2d9;]	dan
+	ㄉㄢ		dan1
+	ㄉㄣ	[ˇˉ-ˋ\2d9;]	den
+	ㄉㄣ		den1
+	ㄉㄧㄚ	[ˇˉ-ˋ\2d9;]	dia
+	ㄉㄧㄚ		dia1
+	ㄉㄧㄝ	[ˇˉ-ˋ\2d9;]	die
+	ㄉㄧㄝ		die1
+	ㄉㄧㄡ	[ˇˉ-ˋ\2d9;]	diu
+	ㄉㄧㄡ		diu1
+	ㄉㄧㄣ	[ˇˉ-ˋ\2d9;]	din
+	ㄉㄧㄣ		din1
+	ㄉㄨㄛ	[ˇˉ-ˋ\2d9;]	duo
+	ㄉㄨㄛ		duo1
+	ㄉㄨㄟ	[ˇˉ-ˋ\2d9;]	dui
+	ㄉㄨㄟ		dui1
+	ㄉㄨㄣ	[ˇˉ-ˋ\2d9;]	dun
+	ㄉㄨㄣ		dun1
+	ㄉㄚ	[ˇˉ-ˋ\2d9;]	da
+	ㄉㄚ		da1
+	ㄉㄜ	[ˇˉ-ˋ\2d9;]	de
+	ㄉㄜ		de1
+	ㄉㄧ	[ˇˉ-ˋ\2d9;]	di
+	ㄉㄧ		di1
+	ㄉㄨ	[ˇˉ-ˋ\2d9;]	du
+	ㄉㄨ		du1
+	ㄊㄤ	[ˇˉ-ˋ\2d9;]	tang
+	ㄊㄤ		tang1
+	ㄊㄥ	[ˇˉ-ˋ\2d9;]	teng
+	ㄊㄥ		teng1
+	ㄊㄧㄠ	[ˇˉ-ˋ\2d9;]	tiao
+	ㄊㄧㄠ		tiao1
+	ㄊㄧㄢ	[ˇˉ-ˋ\2d9;]	tian
+	ㄊㄧㄢ		tian1
+	ㄊㄧㄥ	[ˇˉ-ˋ\2d9;]	ting
+	ㄊㄧㄥ		ting1
+	ㄊㄨㄢ	[ˇˉ-ˋ\2d9;]	tuan
+	ㄊㄨㄢ		tuan1
+	ㄊㄨㄥ	[ˇˉ-ˋ\2d9;]	tong
+	ㄊㄨㄥ		tong1
+	ㄊㄞ	[ˇˉ-ˋ\2d9;]	tai
+	ㄊㄞ		tai1
+	ㄊㄠ	[ˇˉ-ˋ\2d9;]	tao
+	ㄊㄠ		tao1
+	ㄊㄡ	[ˇˉ-ˋ\2d9;]	tou
+	ㄊㄡ		tou1
+	ㄊㄢ	[ˇˉ-ˋ\2d9;]	tan
+	ㄊㄢ		tan1
+	ㄊㄧㄝ	[ˇˉ-ˋ\2d9;]	tie
+	ㄊㄧㄝ		tie1
+	ㄊㄨㄛ	[ˇˉ-ˋ\2d9;]	tuo
+	ㄊㄨㄛ		tuo1
+	ㄊㄨㄟ	[ˇˉ-ˋ\2d9;]	tui
+	ㄊㄨㄟ		tui1
+	ㄊㄨㄣ	[ˇˉ-ˋ\2d9;]	tun
+	ㄊㄨㄣ		tun1
+	ㄊㄚ	[ˇˉ-ˋ\2d9;]	ta
+	ㄊㄚ		ta1
+	ㄊㄜ	[ˇˉ-ˋ\2d9;]	te
+	ㄊㄜ		te1
+	ㄊㄧ	[ˇˉ-ˋ\2d9;]	ti
+	ㄊㄧ		ti1
+	ㄊㄨ	[ˇˉ-ˋ\2d9;]	tu
+	ㄊㄨ		tu1
+	ㄋㄧㄤ	[ˇˉ-ˋ\2d9;]	niang
+	ㄋㄧㄤ		niang1
+	ㄋㄤ	[ˇˉ-ˋ\2d9;]	nang
+	ㄋㄤ		nang1
+	ㄋㄥ	[ˇˉ-ˋ\2d9;]	neng
+	ㄋㄥ		neng1
+	ㄋㄧㄠ	[ˇˉ-ˋ\2d9;]	niao
+	ㄋㄧㄠ		niao1
+	ㄋㄧㄢ	[ˇˉ-ˋ\2d9;]	nian
+	ㄋㄧㄢ		nian1
+	ㄋㄧㄥ	[ˇˉ-ˋ\2d9;]	ning
+	ㄋㄧㄥ		ning1
+	ㄋㄨㄢ	[ˇˉ-ˋ\2d9;]	nuan
+	ㄋㄨㄢ		nuan1
+	ㄋㄨㄥ	[ˇˉ-ˋ\2d9;]	nong
+	ㄋㄨㄥ		nong1
+	ㄋㄞ	[ˇˉ-ˋ\2d9;]	nai
+	ㄋㄞ		nai1
+	ㄋㄟ	[ˇˉ-ˋ\2d9;]	nei
+	ㄋㄟ		nei1
+	ㄋㄠ	[ˇˉ-ˋ\2d9;]	nao
+	ㄋㄠ		nao1
+	ㄋㄡ	[ˇˉ-ˋ\2d9;]	nou
+	ㄋㄡ		nou1
+	ㄋㄢ	[ˇˉ-ˋ\2d9;]	nan
+	ㄋㄢ		nan1
+	ㄋㄣ	[ˇˉ-ˋ\2d9;]	nen
+	ㄋㄣ		nen1
+	ㄋㄧㄚ	[ˇˉ-ˋ\2d9;]	nia
+	ㄋㄧㄚ		nia1
+	ㄋㄧㄝ	[ˇˉ-ˋ\2d9;]	nie
+	ㄋㄧㄝ		nie1
+	ㄋㄧㄡ	[ˇˉ-ˋ\2d9;]	niu
+	ㄋㄧㄡ		niu1
+	ㄋㄧㄣ	[ˇˉ-ˋ\2d9;]	nin
+	ㄋㄧㄣ		nin1
+	ㄋㄨㄛ	[ˇˉ-ˋ\2d9;]	nuo
+	ㄋㄨㄛ		nuo1
+	ㄋㄨㄣ	[ˇˉ-ˋ\2d9;]	nun
+	ㄋㄨㄣ		nun1
+	ㄋㄩㄝ	[ˇˉ-ˋ\2d9;]	nüe
+	ㄋㄩㄝ		nüe1
+	ㄋㄚ	[ˇˉ-ˋ\2d9;]	na
+	ㄋㄚ		na1
+	ㄋㄜ	[ˇˉ-ˋ\2d9;]	ne
+	ㄋㄜ		ne1
+	ㄋㄧ	[ˇˉ-ˋ\2d9;]	ni
+	ㄋㄧ		ni1
+	ㄋㄨ	[ˇˉ-ˋ\2d9;]	nu
+	ㄋㄨ		nu1
+	ㄋㄩ	[ˇˉ-ˋ\2d9;]	nü
+	ㄋㄩ		nü1
+	ㄌㄧㄤ	[ˇˉ-ˋ\2d9;]	liang
+	ㄌㄧㄤ		liang1
+	ㄌㄤ	[ˇˉ-ˋ\2d9;]	lang
+	ㄌㄤ		lang1
+	ㄌㄥ	[ˇˉ-ˋ\2d9;]	leng
+	ㄌㄥ		leng1
+	ㄌㄧㄠ	[ˇˉ-ˋ\2d9;]	liao
+	ㄌㄧㄠ		liao1
+	ㄌㄧㄢ	[ˇˉ-ˋ\2d9;]	lian
+	ㄌㄧㄢ		lian1
+	ㄌㄧㄥ	[ˇˉ-ˋ\2d9;]	ling
+	ㄌㄧㄥ		ling1
+	ㄌㄨㄢ	[ˇˉ-ˋ\2d9;]	luan
+	ㄌㄨㄢ		luan1
+	ㄌㄨㄥ	[ˇˉ-ˋ\2d9;]	long
+	ㄌㄨㄥ		long1
+	ㄌㄩㄢ	[ˇˉ-ˋ\2d9;]	lüan
+	ㄌㄩㄢ		lüan1
+	ㄌㄞ	[ˇˉ-ˋ\2d9;]	lai
+	ㄌㄞ		lai1
+	ㄌㄟ	[ˇˉ-ˋ\2d9;]	lei
+	ㄌㄟ		lei1
+	ㄌㄠ	[ˇˉ-ˋ\2d9;]	lao
+	ㄌㄠ		lao1
+	ㄌㄡ	[ˇˉ-ˋ\2d9;]	lou
+	ㄌㄡ		lou1
+	ㄌㄢ	[ˇˉ-ˋ\2d9;]	lan
+	ㄌㄢ		lan1
+	ㄌㄧㄚ	[ˇˉ-ˋ\2d9;]	lia
+	ㄌㄧㄚ		lia1
+	ㄌㄧㄝ	[ˇˉ-ˋ\2d9;]	lie
+	ㄌㄧㄝ		lie1
+	ㄌㄧㄡ	[ˇˉ-ˋ\2d9;]	liu
+	ㄌㄧㄡ		liu1
+	ㄌㄧㄣ	[ˇˉ-ˋ\2d9;]	lin
+	ㄌㄧㄣ		lin1
+	ㄌㄨㄛ	[ˇˉ-ˋ\2d9;]	luo
+	ㄌㄨㄛ		luo1
+	ㄌㄨㄣ	[ˇˉ-ˋ\2d9;]	lun
+	ㄌㄨㄣ		lun1
+	ㄌㄩㄝ	[ˇˉ-ˋ\2d9;]	lüe
+	ㄌㄩㄝ		lüe1
+	ㄌㄚ	[ˇˉ-ˋ\2d9;]	la
+	ㄌㄚ		la1
+	ㄌㄛ	[ˇˉ-ˋ\2d9;]	lo
+	ㄌㄛ		lo1
+	ㄌㄜ	[ˇˉ-ˋ\2d9;]	le
+	ㄌㄜ		le1
+	ㄌㄧ	[ˇˉ-ˋ\2d9;]	li
+	ㄌㄧ		li1
+	ㄌㄨ	[ˇˉ-ˋ\2d9;]	lu
+	ㄌㄨ		lu1
+	ㄌㄩ	[ˇˉ-ˋ\2d9;]	lü
+	ㄌㄩ		lü1
+	ㄍㄨㄤ	[ˇˉ-ˋ\2d9;]	guang
+	ㄍㄨㄤ		guang1
+	ㄍㄤ	[ˇˉ-ˋ\2d9;]	gang
+	ㄍㄤ		gang1
+	ㄍㄥ	[ˇˉ-ˋ\2d9;]	geng
+	ㄍㄥ		geng1
+	ㄍㄨㄞ	[ˇˉ-ˋ\2d9;]	guai
+	ㄍㄨㄞ		guai1
+	ㄍㄨㄢ	[ˇˉ-ˋ\2d9;]	guan
+	ㄍㄨㄢ		guan1
+	ㄍㄨㄥ	[ˇˉ-ˋ\2d9;]	gong
+	ㄍㄨㄥ		gong1
+	ㄍㄞ	[ˇˉ-ˋ\2d9;]	gai
+	ㄍㄞ		gai1
+	ㄍㄟ	[ˇˉ-ˋ\2d9;]	gei
+	ㄍㄟ		gei1
+	ㄍㄠ	[ˇˉ-ˋ\2d9;]	gao
+	ㄍㄠ		gao1
+	ㄍㄡ	[ˇˉ-ˋ\2d9;]	gou
+	ㄍㄡ		gou1
+	ㄍㄢ	[ˇˉ-ˋ\2d9;]	gan
+	ㄍㄢ		gan1
+	ㄍㄣ	[ˇˉ-ˋ\2d9;]	gen
+	ㄍㄣ		gen1
+	ㄍㄨㄚ	[ˇˉ-ˋ\2d9;]	gua
+	ㄍㄨㄚ		gua1
+	ㄍㄨㄛ	[ˇˉ-ˋ\2d9;]	guo
+	ㄍㄨㄛ		guo1
+	ㄍㄨㄟ	[ˇˉ-ˋ\2d9;]	gui
+	ㄍㄨㄟ		gui1
+	ㄍㄨㄣ	[ˇˉ-ˋ\2d9;]	gun
+	ㄍㄨㄣ		gun1
+	ㄍㄚ	[ˇˉ-ˋ\2d9;]	ga
+	ㄍㄚ		ga1
+	ㄍㄜ	[ˇˉ-ˋ\2d9;]	ge
+	ㄍㄜ		ge1
+	ㄍㄧ	[ˇˉ-ˋ\2d9;]	gi
+	ㄍㄧ		gi1
+	ㄍㄨ	[ˇˉ-ˋ\2d9;]	gu
+	ㄍㄨ		gu1
+	ㄎㄨㄤ	[ˇˉ-ˋ\2d9;]	kuang
+	ㄎㄨㄤ		kuang1
+	ㄎㄤ	[ˇˉ-ˋ\2d9;]	kang
+	ㄎㄤ		kang1
+	ㄎㄥ	[ˇˉ-ˋ\2d9;]	keng
+	ㄎㄥ		keng1
+	ㄎㄨㄞ	[ˇˉ-ˋ\2d9;]	kuai
+	ㄎㄨㄞ		kuai1
+	ㄎㄨㄢ	[ˇˉ-ˋ\2d9;]	kuan
+	ㄎㄨㄢ		kuan1
+	ㄎㄨㄥ	[ˇˉ-ˋ\2d9;]	kong
+	ㄎㄨㄥ		kong1
+	ㄎㄞ	[ˇˉ-ˋ\2d9;]	kai
+	ㄎㄞ		kai1
+	ㄎㄠ	[ˇˉ-ˋ\2d9;]	kao
+	ㄎㄠ		kao1
+	ㄎㄡ	[ˇˉ-ˋ\2d9;]	kou
+	ㄎㄡ		kou1
+	ㄎㄢ	[ˇˉ-ˋ\2d9;]	kan
+	ㄎㄢ		kan1
+	ㄎㄣ	[ˇˉ-ˋ\2d9;]	ken
+	ㄎㄣ		ken1
+	ㄎㄨㄚ	[ˇˉ-ˋ\2d9;]	kua
+	ㄎㄨㄚ		kua1
+	ㄎㄨㄛ	[ˇˉ-ˋ\2d9;]	kuo
+	ㄎㄨㄛ		kuo1
+	ㄎㄨㄟ	[ˇˉ-ˋ\2d9;]	kui
+	ㄎㄨㄟ		kui1
+	ㄎㄨㄣ	[ˇˉ-ˋ\2d9;]	kun
+	ㄎㄨㄣ		kun1
+	ㄎㄚ	[ˇˉ-ˋ\2d9;]	ka
+	ㄎㄚ		ka1
+	ㄎㄜ	[ˇˉ-ˋ\2d9;]	ke
+	ㄎㄜ		ke1
+	ㄎㄨ	[ˇˉ-ˋ\2d9;]	ku
+	ㄎㄨ		ku1
+	ㄏㄨㄤ	[ˇˉ-ˋ\2d9;]	huang
+	ㄏㄨㄤ		huang1
+	ㄏㄤ	[ˇˉ-ˋ\2d9;]	hang
+	ㄏㄤ		hang1
+	ㄏㄥ	[ˇˉ-ˋ\2d9;]	heng
+	ㄏㄥ		heng1
+	ㄏㄨㄞ	[ˇˉ-ˋ\2d9;]	huai
+	ㄏㄨㄞ		huai1
+	ㄏㄨㄢ	[ˇˉ-ˋ\2d9;]	huan
+	ㄏㄨㄢ		huan1
+	ㄏㄨㄥ	[ˇˉ-ˋ\2d9;]	hong
+	ㄏㄨㄥ		hong1
+	ㄏㄞ	[ˇˉ-ˋ\2d9;]	hai
+	ㄏㄞ		hai1
+	ㄏㄟ	[ˇˉ-ˋ\2d9;]	hei
+	ㄏㄟ		hei1
+	ㄏㄠ	[ˇˉ-ˋ\2d9;]	hao
+	ㄏㄠ		hao1
+	ㄏㄡ	[ˇˉ-ˋ\2d9;]	hou
+	ㄏㄡ		hou1
+	ㄏㄢ	[ˇˉ-ˋ\2d9;]	han
+	ㄏㄢ		han1
+	ㄏㄣ	[ˇˉ-ˋ\2d9;]	hen
+	ㄏㄣ		hen1
+	ㄏㄨㄚ	[ˇˉ-ˋ\2d9;]	hua
+	ㄏㄨㄚ		hua1
+	ㄏㄨㄛ	[ˇˉ-ˋ\2d9;]	huo
+	ㄏㄨㄛ		huo1
+	ㄏㄨㄟ	[ˇˉ-ˋ\2d9;]	hui
+	ㄏㄨㄟ		hui1
+	ㄏㄨㄣ	[ˇˉ-ˋ\2d9;]	hun
+	ㄏㄨㄣ		hun1
+	ㄏㄇ	[ˇˉ-ˋ\2d9;]	hm
+	ㄏㄇ		hm1
+	ㄏㄚ	[ˇˉ-ˋ\2d9;]	ha
+	ㄏㄚ		ha1
+	ㄏㄛ	[ˇˉ-ˋ\2d9;]	ho
+	ㄏㄛ		ho1
+	ㄏㄜ	[ˇˉ-ˋ\2d9;]	he
+	ㄏㄜ		he1
+	ㄏㄨ	[ˇˉ-ˋ\2d9;]	hu
+	ㄏㄨ		hu1
+	ㄐㄧㄤ	[ˇˉ-ˋ\2d9;]	jiang
+	ㄐㄧㄤ		jiang1
+	ㄐㄩㄥ	[ˇˉ-ˋ\2d9;]	jiong
+	ㄐㄩㄥ		jiong1
+	ㄐㄧㄠ	[ˇˉ-ˋ\2d9;]	jiao
+	ㄐㄧㄠ		jiao1
+	ㄐㄧㄢ	[ˇˉ-ˋ\2d9;]	jian
+	ㄐㄧㄢ		jian1
+	ㄐㄧㄥ	[ˇˉ-ˋ\2d9;]	jing
+	ㄐㄧㄥ		jing1
+	ㄐㄩㄢ	[ˇˉ-ˋ\2d9;]	juan
+	ㄐㄩㄢ		juan1
+	ㄐㄧㄚ	[ˇˉ-ˋ\2d9;]	jia
+	ㄐㄧㄚ		jia1
+	ㄐㄧㄝ	[ˇˉ-ˋ\2d9;]	jie
+	ㄐㄧㄝ		jie1
+	ㄐㄧㄡ	[ˇˉ-ˋ\2d9;]	jiu
+	ㄐㄧㄡ		jiu1
+	ㄐㄧㄣ	[ˇˉ-ˋ\2d9;]	jin
+	ㄐㄧㄣ		jin1
+	ㄐㄩㄝ	[ˇˉ-ˋ\2d9;]	jue
+	ㄐㄩㄝ		jue1
+	ㄐㄩㄣ	[ˇˉ-ˋ\2d9;]	jun
+	ㄐㄩㄣ		jun1
+	ㄐㄧ	[ˇˉ-ˋ\2d9;]	ji
+	ㄐㄧ		ji1
+	ㄐㄩ	[ˇˉ-ˋ\2d9;]	ju
+	ㄐㄩ		ju1
+	ㄑㄧㄤ	[ˇˉ-ˋ\2d9;]	qiang
+	ㄑㄧㄤ		qiang1
+	ㄑㄩㄥ	[ˇˉ-ˋ\2d9;]	qiong
+	ㄑㄩㄥ		qiong1
+	ㄑㄧㄠ	[ˇˉ-ˋ\2d9;]	qiao
+	ㄑㄧㄠ		qiao1
+	ㄑㄧㄢ	[ˇˉ-ˋ\2d9;]	qian
+	ㄑㄧㄢ		qian1
+	ㄑㄧㄥ	[ˇˉ-ˋ\2d9;]	qing
+	ㄑㄧㄥ		qing1
+	ㄑㄩㄢ	[ˇˉ-ˋ\2d9;]	quan
+	ㄑㄩㄢ		quan1
+	ㄑㄧㄚ	[ˇˉ-ˋ\2d9;]	qia
+	ㄑㄧㄚ		qia1
+	ㄑㄧㄝ	[ˇˉ-ˋ\2d9;]	qie
+	ㄑㄧㄝ		qie1
+	ㄑㄧㄡ	[ˇˉ-ˋ\2d9;]	qiu
+	ㄑㄧㄡ		qiu1
+	ㄑㄧㄣ	[ˇˉ-ˋ\2d9;]	qin
+	ㄑㄧㄣ		qin1
+	ㄑㄩㄝ	[ˇˉ-ˋ\2d9;]	que
+	ㄑㄩㄝ		que1
+	ㄑㄩㄣ	[ˇˉ-ˋ\2d9;]	qun
+	ㄑㄩㄣ		qun1
+	ㄑㄧ	[ˇˉ-ˋ\2d9;]	qi
+	ㄑㄧ		qi1
+	ㄑㄩ	[ˇˉ-ˋ\2d9;]	qu
+	ㄑㄩ		qu1
+	ㄒㄧㄤ	[ˇˉ-ˋ\2d9;]	xiang
+	ㄒㄧㄤ		xiang1
+	ㄒㄩㄥ	[ˇˉ-ˋ\2d9;]	xiong
+	ㄒㄩㄥ		xiong1
+	ㄒㄧㄠ	[ˇˉ-ˋ\2d9;]	xiao
+	ㄒㄧㄠ		xiao1
+	ㄒㄧㄢ	[ˇˉ-ˋ\2d9;]	xian
+	ㄒㄧㄢ		xian1
+	ㄒㄧㄥ	[ˇˉ-ˋ\2d9;]	xing
+	ㄒㄧㄥ		xing1
+	ㄒㄩㄢ	[ˇˉ-ˋ\2d9;]	xuan
+	ㄒㄩㄢ		xuan1
+	ㄒㄧㄚ	[ˇˉ-ˋ\2d9;]	xia
+	ㄒㄧㄚ		xia1
+	ㄒㄧㄝ	[ˇˉ-ˋ\2d9;]	xie
+	ㄒㄧㄝ		xie1
+	ㄒㄧㄡ	[ˇˉ-ˋ\2d9;]	xiu
+	ㄒㄧㄡ		xiu1
+	ㄒㄧㄣ	[ˇˉ-ˋ\2d9;]	xin
+	ㄒㄧㄣ		xin1
+	ㄒㄩㄝ	[ˇˉ-ˋ\2d9;]	xue
+	ㄒㄩㄝ		xue1
+	ㄒㄩㄣ	[ˇˉ-ˋ\2d9;]	xun
+	ㄒㄩㄣ		xun1
+	ㄒㄧ	[ˇˉ-ˋ\2d9;]	xi
+	ㄒㄧ		xi1
+	ㄒㄩ	[ˇˉ-ˋ\2d9;]	xu
+	ㄒㄩ		xu1
+	ㄓㄨㄤ	[ˇˉ-ˋ\2d9;]	zhuang
+	ㄓㄨㄤ		zhuang1
+	ㄓㄤ	[ˇˉ-ˋ\2d9;]	zhang
+	ㄓㄤ		zhang1
+	ㄓㄥ	[ˇˉ-ˋ\2d9;]	zheng
+	ㄓㄥ		zheng1
+	ㄓㄨㄞ	[ˇˉ-ˋ\2d9;]	zhuai
+	ㄓㄨㄞ		zhuai1
+	ㄓㄨㄢ	[ˇˉ-ˋ\2d9;]	zhuan
+	ㄓㄨㄢ		zhuan1
+	ㄓㄨㄥ	[ˇˉ-ˋ\2d9;]	zhong
+	ㄓㄨㄥ		zhong1
+	ㄓㄞ	[ˇˉ-ˋ\2d9;]	zhai
+	ㄓㄞ		zhai1
+	ㄓㄟ	[ˇˉ-ˋ\2d9;]	zhei
+	ㄓㄟ		zhei1
+	ㄓㄠ	[ˇˉ-ˋ\2d9;]	zhao
+	ㄓㄠ		zhao1
+	ㄓㄡ	[ˇˉ-ˋ\2d9;]	zhou
+	ㄓㄡ		zhou1
+	ㄓㄢ	[ˇˉ-ˋ\2d9;]	zhan
+	ㄓㄢ		zhan1
+	ㄓㄣ	[ˇˉ-ˋ\2d9;]	zhen
+	ㄓㄣ		zhen1
+	ㄓㄨㄚ	[ˇˉ-ˋ\2d9;]	zhua
+	ㄓㄨㄚ		zhua1
+	ㄓㄨㄛ	[ˇˉ-ˋ\2d9;]	zhuo
+	ㄓㄨㄛ		zhuo1
+	ㄓㄨㄟ	[ˇˉ-ˋ\2d9;]	zhui
+	ㄓㄨㄟ		zhui1
+	ㄓㄨㄣ	[ˇˉ-ˋ\2d9;]	zhun
+	ㄓㄨㄣ		zhun1
+	ㄓㄚ	[ˇˉ-ˋ\2d9;]	zha
+	ㄓㄚ		zha1
+	ㄓㄜ	[ˇˉ-ˋ\2d9;]	zhe
+	ㄓㄜ		zhe1
+	ㄓㄨ	[ˇˉ-ˋ\2d9;]	zhu
+	ㄓㄨ		zhu1
+	ㄓ	[ˇˉ-ˋ\2d9;]	zhi
+	ㄓ		zhi1
+	ㄔㄨㄤ	[ˇˉ-ˋ\2d9;]	chuang
+	ㄔㄨㄤ		chuang1
+	ㄔㄤ	[ˇˉ-ˋ\2d9;]	chang
+	ㄔㄤ		chang1
+	ㄔㄥ	[ˇˉ-ˋ\2d9;]	cheng
+	ㄔㄥ		cheng1
+	ㄔㄨㄞ	[ˇˉ-ˋ\2d9;]	chuai
+	ㄔㄨㄞ		chuai1
+	ㄔㄨㄢ	[ˇˉ-ˋ\2d9;]	chuan
+	ㄔㄨㄢ		chuan1
+	ㄔㄨㄥ	[ˇˉ-ˋ\2d9;]	chong
+	ㄔㄨㄥ		chong1
+	ㄔㄞ	[ˇˉ-ˋ\2d9;]	chai
+	ㄔㄞ		chai1
+	ㄔㄠ	[ˇˉ-ˋ\2d9;]	chao
+	ㄔㄠ		chao1
+	ㄔㄡ	[ˇˉ-ˋ\2d9;]	chou
+	ㄔㄡ		chou1
+	ㄔㄢ	[ˇˉ-ˋ\2d9;]	chan
+	ㄔㄢ		chan1
+	ㄔㄣ	[ˇˉ-ˋ\2d9;]	chen
+	ㄔㄣ		chen1
+	ㄔㄨㄚ	[ˇˉ-ˋ\2d9;]	chua
+	ㄔㄨㄚ		chua1
+	ㄔㄨㄛ	[ˇˉ-ˋ\2d9;]	chuo
+	ㄔㄨㄛ		chuo1
+	ㄔㄨㄟ	[ˇˉ-ˋ\2d9;]	chui
+	ㄔㄨㄟ		chui1
+	ㄔㄨㄣ	[ˇˉ-ˋ\2d9;]	chun
+	ㄔㄨㄣ		chun1
+	ㄔㄚ	[ˇˉ-ˋ\2d9;]	cha
+	ㄔㄚ		cha1
+	ㄔㄜ	[ˇˉ-ˋ\2d9;]	che
+	ㄔㄜ		che1
+	ㄔㄨ	[ˇˉ-ˋ\2d9;]	chu
+	ㄔㄨ		chu1
+	ㄔ	[ˇˉ-ˋ\2d9;]	chi
+	ㄔ		chi1
+	ㄕㄨㄤ	[ˇˉ-ˋ\2d9;]	shuang
+	ㄕㄨㄤ		shuang1
+	ㄕㄡㄥ	[ˇˉ-ˋ\2d9;]	shong
+	ㄕㄡㄥ		shong1
+	ㄕㄤ	[ˇˉ-ˋ\2d9;]	shang
+	ㄕㄤ		shang1
+	ㄕㄥ	[ˇˉ-ˋ\2d9;]	sheng
+	ㄕㄥ		sheng1
+	ㄕㄨㄞ	[ˇˉ-ˋ\2d9;]	shuai
+	ㄕㄨㄞ		shuai1
+	ㄕㄨㄢ	[ˇˉ-ˋ\2d9;]	shuan
+	ㄕㄨㄢ		shuan1
+	ㄕㄞ	[ˇˉ-ˋ\2d9;]	shai
+	ㄕㄞ		shai1
+	ㄕㄟ	[ˇˉ-ˋ\2d9;]	shei
+	ㄕㄟ		shei1
+	ㄕㄠ	[ˇˉ-ˋ\2d9;]	shao
+	ㄕㄠ		shao1
+	ㄕㄡ	[ˇˉ-ˋ\2d9;]	shou
+	ㄕㄡ		shou1
+	ㄕㄢ	[ˇˉ-ˋ\2d9;]	shan
+	ㄕㄢ		shan1
+	ㄕㄣ	[ˇˉ-ˋ\2d9;]	shen
+	ㄕㄣ		shen1
+	ㄕㄨㄚ	[ˇˉ-ˋ\2d9;]	shua
+	ㄕㄨㄚ		shua1
+	ㄕㄨㄛ	[ˇˉ-ˋ\2d9;]	shuo
+	ㄕㄨㄛ		shuo1
+	ㄕㄨㄟ	[ˇˉ-ˋ\2d9;]	shui
+	ㄕㄨㄟ		shui1
+	ㄕㄨㄣ	[ˇˉ-ˋ\2d9;]	shun
+	ㄕㄨㄣ		shun1
+	ㄕㄚ	[ˇˉ-ˋ\2d9;]	sha
+	ㄕㄚ		sha1
+	ㄕㄜ	[ˇˉ-ˋ\2d9;]	she
+	ㄕㄜ		she1
+	ㄕㄨ	[ˇˉ-ˋ\2d9;]	shu
+	ㄕㄨ		shu1
+	ㄕ	[ˇˉ-ˋ\2d9;]	shi
+	ㄕ		shi1
+	ㄖㄤ	[ˇˉ-ˋ\2d9;]	rang
+	ㄖㄤ		rang1
+	ㄖㄥ	[ˇˉ-ˋ\2d9;]	reng
+	ㄖㄥ		reng1
+	ㄖㄨㄢ	[ˇˉ-ˋ\2d9;]	ruan
+	ㄖㄨㄢ		ruan1
+	ㄖㄨㄥ	[ˇˉ-ˋ\2d9;]	rong
+	ㄖㄨㄥ		rong1
+	ㄖㄠ	[ˇˉ-ˋ\2d9;]	rao
+	ㄖㄠ		rao1
+	ㄖㄡ	[ˇˉ-ˋ\2d9;]	rou
+	ㄖㄡ		rou1
+	ㄖㄢ	[ˇˉ-ˋ\2d9;]	ran
+	ㄖㄢ		ran1
+	ㄖㄣ	[ˇˉ-ˋ\2d9;]	ren
+	ㄖㄣ		ren1
+	ㄖㄨㄛ	[ˇˉ-ˋ\2d9;]	ruo
+	ㄖㄨㄛ		ruo1
+	ㄖㄨㄟ	[ˇˉ-ˋ\2d9;]	rui
+	ㄖㄨㄟ		rui1
+	ㄖㄨㄣ	[ˇˉ-ˋ\2d9;]	run
+	ㄖㄨㄣ		run1
+	ㄖㄚ	[ˇˉ-ˋ\2d9;]	ra
+	ㄖㄚ		ra1
+	ㄖㄜ	[ˇˉ-ˋ\2d9;]	re
+	ㄖㄜ		re1
+	ㄖㄨ	[ˇˉ-ˋ\2d9;]	ru
+	ㄖㄨ		ru1
+	ㄖ	[ˇˉ-ˋ\2d9;]	ri
+	ㄖ		ri1
+	ㄗㄤ	[ˇˉ-ˋ\2d9;]	zang
+	ㄗㄤ		zang1
+	ㄗㄥ	[ˇˉ-ˋ\2d9;]	zeng
+	ㄗㄥ		zeng1
+	ㄗㄨㄢ	[ˇˉ-ˋ\2d9;]	zuan
+	ㄗㄨㄢ		zuan1
+	ㄗㄨㄥ	[ˇˉ-ˋ\2d9;]	zong
+	ㄗㄨㄥ		zong1
+	ㄗㄞ	[ˇˉ-ˋ\2d9;]	zai
+	ㄗㄞ		zai1
+	ㄗㄟ	[ˇˉ-ˋ\2d9;]	zei
+	ㄗㄟ		zei1
+	ㄗㄠ	[ˇˉ-ˋ\2d9;]	zao
+	ㄗㄠ		zao1
+	ㄗㄡ	[ˇˉ-ˋ\2d9;]	zou
+	ㄗㄡ		zou1
+	ㄗㄢ	[ˇˉ-ˋ\2d9;]	zan
+	ㄗㄢ		zan1
+	ㄗㄣ	[ˇˉ-ˋ\2d9;]	zen
+	ㄗㄣ		zen1
+	ㄗㄨㄛ	[ˇˉ-ˋ\2d9;]	zuo
+	ㄗㄨㄛ		zuo1
+	ㄗㄨㄟ	[ˇˉ-ˋ\2d9;]	zui
+	ㄗㄨㄟ		zui1
+	ㄗㄨㄣ	[ˇˉ-ˋ\2d9;]	zun
+	ㄗㄨㄣ		zun1
+	ㄗㄚ	[ˇˉ-ˋ\2d9;]	za
+	ㄗㄚ		za1
+	ㄗㄜ	[ˇˉ-ˋ\2d9;]	ze
+	ㄗㄜ		ze1
+	ㄗㄨ	[ˇˉ-ˋ\2d9;]	zu
+	ㄗㄨ		zu1
+	ㄗ	[ˇˉ-ˋ\2d9;]	zi
+	ㄗ		zi1
+	ㄘㄤ	[ˇˉ-ˋ\2d9;]	cang
+	ㄘㄤ		cang1
+	ㄘㄥ	[ˇˉ-ˋ\2d9;]	ceng
+	ㄘㄥ		ceng1
+	ㄘㄨㄢ	[ˇˉ-ˋ\2d9;]	cuan
+	ㄘㄨㄢ		cuan1
+	ㄘㄨㄥ	[ˇˉ-ˋ\2d9;]	cong
+	ㄘㄨㄥ		cong1
+	ㄘㄞ	[ˇˉ-ˋ\2d9;]	cai
+	ㄘㄞ		cai1
+	ㄘㄠ	[ˇˉ-ˋ\2d9;]	cao
+	ㄘㄠ		cao1
+	ㄘㄡ	[ˇˉ-ˋ\2d9;]	cou
+	ㄘㄡ		cou1
+	ㄘㄢ	[ˇˉ-ˋ\2d9;]	can
+	ㄘㄢ		can1
+	ㄘㄣ	[ˇˉ-ˋ\2d9;]	cen
+	ㄘㄣ		cen1
+	ㄘㄨㄛ	[ˇˉ-ˋ\2d9;]	cuo
+	ㄘㄨㄛ		cuo1
+	ㄘㄨㄟ	[ˇˉ-ˋ\2d9;]	cui
+	ㄘㄨㄟ		cui1
+	ㄘㄨㄣ	[ˇˉ-ˋ\2d9;]	cun
+	ㄘㄨㄣ		cun1
+	ㄘㄚ	[ˇˉ-ˋ\2d9;]	ca
+	ㄘㄚ		ca1
+	ㄘㄜ	[ˇˉ-ˋ\2d9;]	ce
+	ㄘㄜ		ce1
+	ㄘㄨ	[ˇˉ-ˋ\2d9;]	cu
+	ㄘㄨ		cu1
+	ㄘ	[ˇˉ-ˋ\2d9;]	ci
+	ㄘ		ci1
+	ㄙㄤ	[ˇˉ-ˋ\2d9;]	sang
+	ㄙㄤ		sang1
+	ㄙㄥ	[ˇˉ-ˋ\2d9;]	seng
+	ㄙㄥ		seng1
+	ㄙㄨㄢ	[ˇˉ-ˋ\2d9;]	suan
+	ㄙㄨㄢ		suan1
+	ㄙㄨㄥ	[ˇˉ-ˋ\2d9;]	song
+	ㄙㄨㄥ		song1
+	ㄙㄞ	[ˇˉ-ˋ\2d9;]	sai
+	ㄙㄞ		sai1
+	ㄙㄟ	[ˇˉ-ˋ\2d9;]	sei
+	ㄙㄟ		sei1
+	ㄙㄠ	[ˇˉ-ˋ\2d9;]	sao
+	ㄙㄠ		sao1
+	ㄙㄡ	[ˇˉ-ˋ\2d9;]	sou
+	ㄙㄡ		sou1
+	ㄙㄢ	[ˇˉ-ˋ\2d9;]	san
+	ㄙㄢ		san1
+	ㄙㄣ	[ˇˉ-ˋ\2d9;]	sen
+	ㄙㄣ		sen1
+	ㄙㄨㄛ	[ˇˉ-ˋ\2d9;]	suo
+	ㄙㄨㄛ		suo1
+	ㄙㄨㄟ	[ˇˉ-ˋ\2d9;]	sui
+	ㄙㄨㄟ		sui1
+	ㄙㄨㄣ	[ˇˉ-ˋ\2d9;]	sun
+	ㄙㄨㄣ		sun1
+	ㄙㄚ	[ˇˉ-ˋ\2d9;]	sa
+	ㄙㄚ		sa1
+	ㄙㄜ	[ˇˉ-ˋ\2d9;]	se
+	ㄙㄜ		se1
+	ㄙㄨ	[ˇˉ-ˋ\2d9;]	su
+	ㄙㄨ		su1
+	ㄙ	[ˇˉ-ˋ\2d9;]	si
+	ㄙ		si1
+	ㄩㄢ	[ˇˉ-ˋ\2d9;]	yuan
+	ㄩㄢ		yuan1
+	ㄩㄥ	[ˇˉ-ˋ\2d9;]	yong
+	ㄩㄥ		yong1
+	ㄩㄝ	[ˇˉ-ˋ\2d9;]	yue
+	ㄩㄝ		yue1
+	ㄩㄣ	[ˇˉ-ˋ\2d9;]	yun
+	ㄩㄣ		yun1
+	ㄩ	[ˇˉ-ˋ\2d9;]	yu
+	ㄩ		yu1
+	ㄧㄤ	[ˇˉ-ˋ\2d9;]	yang
+	ㄧㄤ		yang1
+	ㄧㄥ	[ˇˉ-ˋ\2d9;]	ying
+	ㄧㄥ		ying1
+	ㄧㄞ	[ˇˉ-ˋ\2d9;]	yai
+	ㄧㄞ		yai1
+	ㄧㄠ	[ˇˉ-ˋ\2d9;]	yao
+	ㄧㄠ		yao1
+	ㄧㄡ	[ˇˉ-ˋ\2d9;]	you
+	ㄧㄡ		you1
+	ㄧㄢ	[ˇˉ-ˋ\2d9;]	yan
+	ㄧㄢ		yan1
+	ㄧㄣ	[ˇˉ-ˋ\2d9;]	yin
+	ㄧㄣ		yin1
+	ㄧㄚ	[ˇˉ-ˋ\2d9;]	ya
+	ㄧㄚ		ya1
+	ㄧㄛ	[ˇˉ-ˋ\2d9;]	yo
+	ㄧㄛ		yo1
+	ㄧㄝ	[ˇˉ-ˋ\2d9;]	ye
+	ㄧㄝ		ye1
+	ㄧ	[ˇˉ-ˋ\2d9;]	yi
+	ㄧ		yi1
+	ㄨㄨㄥ	[ˇˉ-ˋ\2d9;]	wong
+	ㄨㄨㄥ		wong1
+	ㄨㄤ	[ˇˉ-ˋ\2d9;]	wang
+	ㄨㄤ		wang1
+	ㄨㄥ	[ˇˉ-ˋ\2d9;]	weng
+	ㄨㄥ		weng1
+	ㄨㄞ	[ˇˉ-ˋ\2d9;]	wai
+	ㄨㄞ		wai1
+	ㄨㄟ	[ˇˉ-ˋ\2d9;]	wei
+	ㄨㄟ		wei1
+	ㄨㄢ	[ˇˉ-ˋ\2d9;]	wan
+	ㄨㄢ		wan1
+	ㄨㄣ	[ˇˉ-ˋ\2d9;]	wen
+	ㄨㄣ		wen1
+	ㄨㄚ	[ˇˉ-ˋ\2d9;]	wa
+	ㄨㄚ		wa1
+	ㄨㄛ	[ˇˉ-ˋ\2d9;]	wo
+	ㄨㄛ		wo1
+	ㄨ	[ˇˉ-ˋ\2d9;]	wu
+	ㄨ		wu1
+	ㄤ	[ˇˉ-ˋ\2d9;]	ang
+	ㄤ		ang1
+	ㄥ	[ˇˉ-ˋ\2d9;]	eng
+	ㄥ		eng1
+	ㄝ	[ˇˉ-ˋ\2d9;]	eh
+	ㄝ		eh1
+	ㄞ	[ˇˉ-ˋ\2d9;]	ai
+	ㄞ		ai1
+	ㄟ	[ˇˉ-ˋ\2d9;]	ei
+	ㄟ		ei1
+	ㄠ	[ˇˉ-ˋ\2d9;]	ao
+	ㄠ		ao1
+	ㄡ	[ˇˉ-ˋ\2d9;]	ou
+	ㄡ		ou1
+	ㄢ	[ˇˉ-ˋ\2d9;]	an
+	ㄢ		an1
+	ㄣ	[ˇˉ-ˋ\2d9;]	en
+	ㄣ		en1
+	ㄦ	[ˇˉ-ˋ\2d9;]	er
+	ㄦ		er1
+	ㄚ	[ˇˉ-ˋ\2d9;]	a
+	ㄚ		a1
+	ㄛ	[ˇˉ-ˋ\2d9;]	o
+	ㄛ		o1
+	ㄜ	[ˇˉ-ˋ\2d9;]	e
+	ㄜ		e1
+	ㄇ	[ˇˉ-ˋ\2d9;]	m
+	ㄇ		m1
+	ㄋ	[ˇˉ-ˋ\2d9;]	n
+	ㄋ		n1
+	ㄅ		b
+	ㄆ		p
+	ㄈ		f
+	ㄉ		d
+	ㄊ		t
+	ㄌ		l
+	ㄍ		g
+	ㄎ		k
+	ㄏ		h
+	ㄐ		j
+	ㄑ		q
+	ㄒ		x
+	ˉ		1
+	ˊ		2
+	ˇ		3
+	ˋ		4
+	\2d9;		
+pass 7
+pass 8
 	я		a\302;
 	Я		A\302;
 	ч		c\30c;
@@ -2651,7 +3522,7 @@ pass 6
 	ь		ʹ
 	ы		y
 	Ы		Y
-pass 7
+pass 9
 	\901;		\e001;
 	\902;		\e002;
 	\903;		\e003;
@@ -2759,7 +3630,7 @@ pass 7
 	\970;		\e070;
 	ॽ		\e082;
 	ॲ		\e084;
-pass 8
+pass 10
 	([ሀ-ሇ])\135f;		h|$1
 	([ለ-ሏⶀ])\135f;		l|$1
 	([ሐ-ሗ])\135f;		ḥ|$1
@@ -3177,7 +4048,7 @@ pass 8
 	\1366;		\3a;\2d;
 	\1364;		\3b;
 	\1361;		\20;\3a;\20;
-pass 9
+pass 11
 	წ		tsʼ
 	კ		kʼ
 	პ		pʼ
@@ -3213,7 +4084,7 @@ pass 9
 	ჯ		j
 	ჰ		h
 	ჴ		q
-pass 10
+pass 12
 	\3a;		\3a;\331;
 	\3f;		\3f;\331;
 	\3b;		\3f;
@@ -3329,7 +4200,7 @@ pass 10
 	ϵ		|ε
 	µ		|μ
 	ͺ		i
-pass 11
+pass 13
 	\a81;		\e001;
 	\a82;		\e002;
 	\a83;		\e003;
@@ -3413,7 +4284,7 @@ pass 11
 	\964;		\e064;
 	\965;		\e065;
 	\af0;		\e070;
-pass 12
+pass 14
 	\a01;		\e001;
 	\a02;		\e002;
 	ਅ		\e005;
@@ -3490,7 +4361,7 @@ pass 12
 	ੴ		\e080;
 	\964;		\e064;
 	\965;		\e065;
-pass 13
+pass 15
 	ガ		ｶﾞ
 	ギ		ｷﾞ
 	グ		ｸﾞ
@@ -3743,7 +4614,7 @@ pass 13
 	\2193;		\ffec;
 	\25a0;		\ffed;
 	\25cb;		\ffee;
-pass 14
+pass 16
 	\ff61;		\2e;
 	\3002;		\2e;
 	\3001;		\2c;
@@ -3764,7 +4635,7 @@ pass 14
 	\301c;		\7e;
 @33;		@27;	\20;
 @27;{@22;}*		@34;	\20;
-pass 15
+pass 17
 	藏	{\20;}?文	zàng
 	重	{\20;}?庆	chóng
 	沈	{\20;}?阳	shěn
@@ -5231,7 +6102,7 @@ pass 15
 	@1028;		zuǒ
 	@1029;		zuò
 	[咗]		zuo
-pass 16
+pass 18
 	\2d;		\2d;\2d;
 [aeiou]s		ᄊ	\2d;
 a		[ᅥ-ᅦᅳ]	\2d;
@@ -5353,7 +6224,7 @@ a		[ᅥ-ᅦᅳ]	\2d;
 	ᅭ		yo
 	ᅲ		yu
 	ᄋ		
-pass 17
+pass 19
 	\5f3;		\2032;
 	\5f4;		\2033;
 	\5be;		\2d;
@@ -5402,7 +6273,7 @@ pass 17
 	\5b6;		e
 	\5b3;		o
 	\5bf;		\304;
-pass 18
+pass 20
 	\cc6;\cd5;		\e047;
 	\cc6;\ccd;\cd6;		\e048;\e04d;
 	\cc6;\cd6;		\e048;
@@ -5486,7 +6357,7 @@ pass 18
 	೭		\e06d;
 	೮		\e06e;
 	೯		\e06f;
-pass 19
+pass 21
 	\d02;		\e002;
 	\d03;		\e003;
 	അ		\e005;
@@ -5567,7 +6438,7 @@ pass 19
 	ർ		\e030;\e04d;
 	ൽ		\e032;\e04d;
 	ൾ		\e033;\e04d;
-pass 20
+pass 22
 	([က-အ])\103c;\1031;\102c;င\103a;\1037;		|$1yount
 	([က-အ])\103b;\1031;\102c;င\103a;\1037;		|$1yount
 	([က-အ])\103c;\1031;\102c;င\103a;\1038;		|$1yaungg
@@ -5747,7 +6618,7 @@ pass 20
 	\104f;		eat
 	\1039;		
 	\103d;		w
-pass 21
+pass 23
 	\b47;\b56;		\e048;
 	\b47;\b3e;		\e04b;
 	\b47;\b57;		\e04c;
@@ -5829,7 +6700,7 @@ pass 21
 	୯		\e06f;
 	\b70;		\e07b;
 	ୱ		\e081;
-pass 22
+pass 24
 	ܫ		sh
 	ܞ		yh
 	ܖ		dr
@@ -5877,7 +6748,7 @@ pass 22
 	\73c;		u
 	\73f;		o
 	\70d;		\2a;
-pass 23
+pass 25
 	\bc6;\bbe;		\e04a;
 	\bc7;\bbe;		\e04b;
 	\bc6;\bd7;		\e04c;
@@ -5942,7 +6813,7 @@ pass 23
 	\bf1;		\e067;\e066;\e066;
 	\bf2;		\e067;\e066;\e066;\e066;
 	௦		\e066;
-pass 24
+pass 26
 	\c46;\c4d;\c56;		\e048;\e04d;
 	\c46;\c56;		\e048;
 	\c01;		\e001;
@@ -6024,7 +6895,7 @@ pass 24
 	౭		\e06d;
 	౮		\e06e;
 	౯		\e06f;
-pass 25
+pass 27
 	ޘ\7a6;		tta
 	ޙ\7a6;		ḥa
 	ޚ\7a6;		kha
@@ -6456,11 +7327,11 @@ pass 25
 	\7ae;		o
 	\7af;		ō
 	\7b0;		
-pass 26
-@1042;	\20;	@1042;	\3b;\20;
-pass 27
-	([เ-ไ])(@1043;)		$2$1
 pass 28
+@1042;	\20;	@1042;	\3b;\20;
+pass 29
+	([เ-ไ])(@1043;)		$2$1
+pass 30
 	ห		h\304;
 	ฮ		h\323;
 	ข		k\304;h
@@ -6575,43 +7446,48 @@ rules 4
 rules 5
 nfc
 end
+transform Bopomofo
+only [ˇˉ-ˋ\2d9;ㄅ-ㄩ]
+rules 6
+rules 7
+end
 transform Cyrillic
 only @16;
 nfd
-rules 6
+rules 8
 nfc
 end
 transform Devanagari
 only @17;
 nfd
-rules 7
+rules 9
 rules 5
 nfc
 end
 transform Ethiopic
 only [ሀ-\137c;ⶓ-ⶖ]
 nfd
-rules 8
+rules 10
 end
 transform Georgian
-rules 9
+rules 11
 transform Greek
 only @19;
 nfd
-rules 10
+rules 12
 nfc
 end
 transform Gujarati
 only @30;
 nfd
-rules 11
+rules 13
 rules 5
 nfc
 end
 transform Gurmukhi
 only @31;
 nfd
-rules 12
+rules 14
 rules 5
 nfc
 end
@@ -6620,70 +7496,70 @@ only @32;
 only @32;
 nfkc
 end
-rules 13
-end
-rules 14
 rules 15
+end
+rules 16
+rules 17
 transform Hangul
 only @1030;
 nfkd
-rules 16
+rules 18
 nfc
 end
 transform Hebrew
 only @1036;
 nfkd
-rules 17
+rules 19
 nfc
 end
 transform Kannada
 only @1037;
 nfd
-rules 18
+rules 20
 rules 5
 nfc
 end
 transform Malayalam
 only @1038;
 nfd
-rules 19
-rules 5
-nfc
-end
-transform Myanmar
-rules 20
-nfc
-transform Oriya
-only @1039;
-nfd
 rules 21
 rules 5
 nfc
 end
-transform Syriac
+transform Myanmar
 rules 22
+nfc
+transform Oriya
+only @1039;
+nfd
+rules 23
+rules 5
+nfc
+end
+transform Syriac
+rules 24
 transform Tamil
 only @1040;
 nfd
-rules 23
+rules 25
 rules 5
 nfc
 end
 transform Telugu
 only @1041;
 nfd
-rules 24
+rules 26
 rules 5
 nfc
 end
 transform Thaana
-rules 25
+rules 27
 transform Thai
 only @1042;
 nfd
-rules 26
-words
-rules 27
 rules 28
+words
+rules 29
+rules 30
 nfc
 end

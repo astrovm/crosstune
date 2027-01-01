@@ -172,6 +172,10 @@ mod tests {
             "สวยๆ|ๆ",
             "กรุง|เทพฯๆ|ดี",
             "รักฯๆ",
+            "รักฯ|ฯ",
+            "ข้างๆ|ๆ",
+            "ข้างๆ|ฯๆ",
+            "กรุง|เทพฯ|ฯ",
             "ฯฯฯฯ|รัก",
             // A mark is never first in a word, unless there's nothing for it to be on.
             "เธอ็|ไป",

@@ -1,5 +1,5 @@
-//! What a script's own letters for Latin ones, once their marks are taken off, no one reads as it's said: Russian's я, ж and ч
-//! are "ya", "zh" and "ch", not "a", "z" and "c"; Hindi's श is "sh", and its words lose the a they aren't said with.
+//! Cyrillic and India's scripts as they're said. Written letter by letter with no marks, Russian's я, ж and ч would be "a", "z" and
+//! "c", and they're "ya", "zh" and "ch". Hindi's श is "sh", and its words lose each a they aren't said with.
 
 use crate::text::nfc;
 use crate::transform::latin;
@@ -41,7 +41,7 @@ pub(super) fn is_indic(script: Script) -> bool {
 /// A line with its Cyrillic and Indic letters in Latin ones as they're said, a capital still a capital: "Щука" is "Shchuka".
 pub(super) fn as_said(line: &str) -> String {
     // A letter and a mark that make another are that one: "и" with a breve is "й".
-    let letters: Vec<char> = nfc(line).chars().collect();
+    let letters: Vec<char> = nfc(line).chars().flat_map(cyrillic).collect();
     let mut said = String::with_capacity(line.len());
     let mut at = 0;
     while let Some(&letter) = letters.get(at) {
@@ -53,22 +53,26 @@ pub(super) fn as_said(line: &str) -> String {
             said.push_str(&indic(&latin(&word), HINDI_LIKE.contains(&script)));
             at += word.chars().count();
         } else {
-            push_cyrillic(letter, &mut said);
+            said.push(letter);
             at += 1;
         }
     }
     said
 }
 
-fn push_cyrillic(letter: char, said: &mut String) {
+/// A letter as it's said, if it's a Cyrillic one: none for ь. Any other is itself.
+fn cyrillic(letter: char) -> Vec<char> {
     let small = letter.to_lowercase().next().unwrap_or(letter);
     // One with a mark that has none of its own is read without it, as Tajik's ӣ.
     let latin = CYRILLIC.get(&small).or_else(|| CYRILLIC.get(&std::iter::once(small).nfd().next()?));
-    match latin {
-        Some(latin) if small == letter => said.push_str(latin),
-        Some(latin) => said.extend(latin.char_indices().map(|(at, letter)| if at == 0 { letter.to_ascii_uppercase() } else { letter })),
-        None => said.push(letter),
+    let Some(latin) = latin else { return vec![letter] };
+    let mut said: Vec<char> = latin.chars().collect();
+    if small != letter
+        && let Some(first) = said.first_mut()
+    {
+        first.make_ascii_uppercase();
     }
+    said
 }
 
 fn is_vowel(letter: char) -> bool {

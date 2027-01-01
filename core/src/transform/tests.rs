@@ -31,8 +31,10 @@ fn each_script_is_written_in_latin_letters() {
         ("да, Ελλάδα ნა!", "da, Elláda na!", "da, Ellada na!"),
         // Letters as wide as a Chinese one, and a fraction, which only the last step writes out.
         ("ＡＢ «½»", "AB «½»", "AB << 1/2>>"),
+        // Bopomofo's tones are numbers, which is how ICU writes them.
+        ("שלוםㄅ ㄋㄧˇ", "şlwmb ni3", "slwmb ni3"),
         // No rules write these.
-        ("ᚠᚢ ㄅ", "ᚠᚢ ㄅ", "ᚠᚢ ㄅ"),
+        ("ᚠᚢ", "ᚠᚢ", "ᚠᚢ"),
         ("", "", ""),
     ] {
         assert_eq!((latin(text), plain_latin(text)), (marked.to_string(), plain.to_string()), "{text}");
@@ -82,6 +84,12 @@ fn rules_that_go_on_forever_are_stopped() {
     assert_eq!(by_rules("\ta\t\t|ab", "aa"), format!("a{}a", "b".repeat(32)));
 }
 
+/// The breathing mark at a word's end is for its first vowel, however many there are.
+#[test]
+fn a_part_that_repeats_is_read_to_its_end() {
+    assert_eq!(latin(&format!("{}\u{314}", "α".repeat(150))), format!("h{}", "a".repeat(150)));
+}
+
 #[test]
 fn steps_only_write_the_letters_theyre_for() {
     let table = "set a-c\npass 0\n\ta\td\t1\n\td\t\t2\n\ta\t\t3\npass 1\n\te\t\tx\ntransform T\n";
@@ -96,7 +104,7 @@ fn steps_only_write_the_letters_theyre_for() {
     assert_eq!(written("nfkc\n", "e\u{301}①"), "é1");
     assert_eq!(written("nfkd\n", "é①"), "e\u{301}1");
     // None there are no such rules, letters or step for.
-    assert_eq!(written("rules 7\nrules x\nonly @7;\nsing\nrules 1\n", "e"), "x");
+    assert_eq!(written("rules 7\nrules x\nonly @7;\nonly x\nsing\nrules 1\n", "e"), "x");
 }
 
 /// Every line of the table is read, and every set and pass it names is there.
@@ -114,12 +122,20 @@ fn the_whole_table_is_read() {
     assert_eq!(named.max(), sets.checked_sub(1));
 }
 
-/// Were each rule to look through a whole line, or to move it, these would take minutes.
+/// Were each rule to look through a whole line, or to move it, these would take minutes. Digits of two scripts are all written in
+/// ones that are in neither, which ICU goes back over at each.
 #[test]
 fn a_long_line_is_written_at_once() {
-    for (letters, written) in
-        [("α", "aaaa"), ("α\u{301}", "aaaa"), ("晴", "qing qing"), ("ก", "kk kk"), ("कि", "kiki"), ("ʼ", "''''"), ("a ", "a a ")]
-    {
+    for (letters, written) in [
+        ("α", "aaaa"),
+        ("α\u{301}", "aaaa"),
+        ("晴", "qing qing"),
+        ("ก", "kk kk"),
+        ("कि", "kiki"),
+        ("ʼ", "''''"),
+        ("a ", "a a "),
+        ("٠๐", "0000"),
+    ] {
         let line = plain_latin(&letters.repeat(200_000));
         assert!(line.starts_with(written) && line.len() >= 200_000, "{letters}: {}", line.chars().take(20).collect::<String>());
     }

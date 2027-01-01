@@ -3,6 +3,7 @@
 
 use crate::phone::{LETTER, MARK, Runs};
 use crate::thai;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::iter::Rev;
 use std::str::{Chars, Lines};
@@ -17,8 +18,9 @@ static TABLE: LazyLock<Table> = LazyLock::new(|| Table::read(include_str!("../da
 const EDGE: char = '\u{ffff}';
 /// How many times rules are tried for each letter of a run, so none that writes what it's for goes on forever.
 const TRIES_A_LETTER: usize = 16;
-/// How many of a part that may repeat are read: more than any word has.
-const MOST_REPEATED: usize = 100;
+/// How many letters can be read again for each a text has: more than words take, and few enough that a long line of nonsense, which
+/// ICU takes minutes over, is done at once.
+const AGAIN_A_LETTER: usize = 100;
 const BYTES: usize = 256;
 
 /// Chinese in pinyin, its words apart: "晴天" as "qíng tiān". What else is in the text stays.
@@ -49,11 +51,21 @@ struct Text {
     before: Vec<char>,
     /// The next is the last. What's left of it says where a run ends.
     after: Vec<char>,
+    /// How many more letters can be read again.
+    again: Cell<usize>,
 }
 
 impl Text {
     fn of(text: &str) -> Self {
-        Self { before: Vec::new(), after: text.chars().rev().collect() }
+        let after: Vec<char> = text.chars().rev().collect();
+        Self { before: Vec::new(), again: Cell::new(after.len() * AGAIN_A_LETTER), after }
+    }
+
+    /// Whether one more letter can be read again, which it then is.
+    fn reads_again(&self) -> bool {
+        let left = self.again.get().checked_sub(1);
+        self.again.set(left.unwrap_or_default());
+        left.is_some()
     }
 
     fn written(self) -> String {
@@ -91,7 +103,8 @@ impl Text {
         let script = self.after.iter().rev().find(|letter| !is_anyones(letter)).map(|letter| letter.script());
         let is_others = |letter: &char| !is_anyones(letter) && Some(letter.script()) != script;
         let end = self.after.iter().rposition(is_others).map_or(0, |other| other + 1);
-        let start = self.before.iter().rposition(|letter| !is_anyones(letter)).map_or(0, |last| last + 1);
+        let passed = self.before.iter().rev().take_while(|letter| is_anyones(letter) && self.reads_again()).count();
+        let start = self.before.len() - passed;
         self.go_back(start);
         TABLE.write("Width", self, end);
         if let Some(script) = script {
@@ -181,10 +194,15 @@ impl Piece {
             Self::Repeated { pieces, least, most } => {
                 let (mut on, mut times) = (away, 0);
                 while times < *most
+                    && text.reads_again()
                     && let Some(next) = read_all(pieces, text, on, way, kept)
                 {
-                    on = next;
                     times += 1;
+                    // The text's start or end is there once.
+                    if next == on {
+                        break;
+                    }
+                    on = next;
                 }
                 (times >= *least).then_some(on)
             }
@@ -424,8 +442,8 @@ fn read_pieces(letters: &mut Chars, sets: &[Arc<Runs>], kept: &mut usize) -> Vec
                 let pieces = read_pieces(letters, sets, kept);
                 let (least, most) = match letters.next() {
                     Some('?') => (0, 1),
-                    Some('+') => (1, MOST_REPEATED),
-                    _ => (0, MOST_REPEATED),
+                    Some('+') => (1, usize::MAX),
+                    _ => (0, usize::MAX),
                 };
                 Some(Piece::Repeated { pieces, least, most })
             }
