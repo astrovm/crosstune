@@ -105,8 +105,10 @@ class MusicBrainzTest {
         assertEquals(emptySet<String>(), service.artistAliases(""))
         fake.handler = { throw IOException("offline") }
         assertNull(service.artistAliases("米津玄師"))
-        fake.handler = { request -> FakeSpotify.html(request, "not json") }
-        assertNull(service.artistAliases("米津玄師"))
+        for (answer in listOf("not json", "{}")) {
+            fake.handler = { request -> FakeSpotify.html(request, answer) }
+            assertNull(answer, service.artistAliases("米津玄師"))
+        }
         fake.handler = { request -> FakeSpotify.html(request, """{"artists":[{"id":"artist-1","name":"米津玄師"}]}""") }
         assertEquals(setOf("米津玄師"), service.artistAliases("米津玄師"))
     }

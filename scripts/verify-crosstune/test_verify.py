@@ -81,14 +81,14 @@ class Verify(unittest.TestCase):
         self.android([(PAUSE, ""), (AD, ""), (LYRIC, "")], stamp=200)
 
     def panel(self, units=UNITS, panel=PANEL):
-        self.run.side_effect = [subprocess.CompletedProcess([], 0, stdout=s) for s in (units, "", panel)]
+        self.run.side_effect = [subprocess.CompletedProcess([], 0, stdout=s) for s in ("", units, panel)]
         verify.main(self.root, ["panel"])
 
     def test_rebuilds_and_reads_the_current_run(self):
         self.panel("note ℹ tests 9\n" + UNITS, "> npm run panel\n  note OK: launch\n" + PANEL)
         self.assertEqual(self.run.call_args_list, [
             call(["npm", *args], cwd=self.root / "extension", check=True, stdout=subprocess.PIPE, text=True)
-            for args in [["test"], ["run", "build"], ["run", "e2e:panel"]]
+            for args in [["run", "build"], ["test"], ["run", "e2e:panel"]]
         ])
         self.assertIn("PASS 2 unit tests, 2 panel states", self.output.getvalue())
         self.panel(UNITS.replace("ℹ", "#").replace("2", "656"), "OK: another\n" + PANEL.replace("2 states", "3 states"))
@@ -119,9 +119,9 @@ class Verify(unittest.TestCase):
         self.assertEqual(status.exception.code, 2)
         self.run.assert_not_called()
 
-    def test_failed_build_stops_before_panel_and_reports_why(self):
+    def test_failed_units_stop_before_the_panel_and_report_why(self):
         self.run.side_effect = [
-            subprocess.CompletedProcess([], 0, stdout=UNITS),
+            subprocess.CompletedProcess([], 0, stdout=""),
             subprocess.CalledProcessError(1, ["npm"], output="missing files"),
         ]
         with redirect_stderr(io.StringIO()) as errors, self.assertRaises(subprocess.CalledProcessError):
@@ -130,10 +130,10 @@ class Verify(unittest.TestCase):
         self.assertEqual(self.run.call_count, 2)
 
     def test_command_line(self):
-        self.run.side_effect = subprocess.CalledProcessError(1, ["npm"], output="failed unit")
+        self.run.side_effect = subprocess.CalledProcessError(1, ["npm"], output="failed build")
         errors = self.enterContext(redirect_stderr(io.StringIO()))
         with patch.object(sys, "argv", ["verify.py", "panel"]), self.assertRaises(subprocess.CalledProcessError):
             runpy.run_path(verify.__file__, run_name="__main__")
-        self.assertEqual(errors.getvalue(), "failed unit\n")
+        self.assertEqual(errors.getvalue(), "failed build\n")
         self.assertEqual(self.run.call_args.kwargs["cwd"], Path(verify.__file__).resolve().parents[2] / "extension")
-        self.assertEqual(self.run.call_args.args[0], ["npm", "test"])
+        self.assertEqual(self.run.call_args.args[0], ["npm", "run", "build"])

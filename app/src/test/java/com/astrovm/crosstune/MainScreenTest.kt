@@ -405,6 +405,18 @@ class MainScreenTest {
         assertEquals(0, compose.onAllNodes(hasText("Song B") and hasContentDescription(chatGpt)).fetchSemanticsNodes().size)
     }
 
+    @Test
+    fun aSearchThatFindsNothingSaysWhetherAnyoneAnswered() {
+        val (failed, none) = string(R.string.error_service_unavailable) to string(R.string.song_search_none, "mood")
+        show(UiState(songSearchQuery = "mood", songSearchFailed = true))
+        compose.onNodeWithText(failed, useUnmergedTree = true).fetchSemanticsNode()
+        assertEquals(0, compose.onAllNodes(hasText(none), useUnmergedTree = true).fetchSemanticsNodes().size)
+        state = state.copy(songSearchFailed = false)
+        compose.waitForIdle()
+        compose.onNodeWithText(none, useUnmergedTree = true).fetchSemanticsNode()
+        assertEquals(0, compose.onAllNodes(hasText(failed), useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
     private val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
     @Test

@@ -39,7 +39,7 @@ class LongPagesTest {
             Reader("a page's title", listOf("<title", "<title>", ">", "<", "</title")) { MetadataParsers.titleTag.firstIn(it) },
             Reader("YouTube's data", listOf("var ytInitialData = {") + SCRIPT) { MetadataParsers.youtubeData.firstIn(it) },
             Reader("Apple Music's data", listOf("""<script type="application/json" id="serialized-server-data">""") + SCRIPT) { MetadataParsers.appleData.firstIn(it) },
-            Reader("Spotify's data", listOf("""<script id="__NEXT_DATA__" type="application/json">""") + SCRIPT) { MetadataParsers.spotifyData.firstIn(it) },
+            Reader("Spotify's data", listOf("""<script id="__NEXT_DATA__" type="application/json${'"'}""") + SCRIPT) { MetadataParsers.spotifyData.firstIn(it) },
             Reader("Bandcamp's data", listOf("""<script type="application/ld+json${'"'}""") + SCRIPT) { MetadataParsers.bandcampData.firstIn(it) },
             Reader("U-FRET's sheet", listOf("var ufret_chord_datas = [", "]", "];", "\n", "a")) { uFretSheet.firstIn(it) },
             Reader("U-FRET's search", listOf("""c-list__item normal-chord"><a href="/song.php?data=1${'"'}""", """c-list__title">""", "</p>", """<p class="c-list__artist">""")) {
@@ -52,6 +52,7 @@ class LongPagesTest {
             Reader("Cifra Club's tabs", listOf("""<div class="tabs">""", "</div", "<")) { cifraClubTabs.cutFrom(it) },
             Reader("Cifra Club's chords", listOf("<b", "<b>", ">", "<", "</b")) { cifraClubChord.replaceParts(it) { chord -> "[ch]$chord[/ch]" } },
             Reader("Letras's words", listOf("""<div class="lyric-content""", "\"", "\">", "</div")) { LyricsFinder.letrasWords.firstIn(it) },
+            Reader("Letras's words on a computer", listOf("""<div class="lyric-original""", "\"", "\">", "</div")) { LyricsFinder.letrasDesktopWords.firstIn(it) },
             Reader("Letras's original", listOf("""<div class="lyric-translation-left">""", " ", "<strong>", "</strong>", "</div")) { LyricsFinder.letrasOriginal(it) },
             Reader(
                 "Genius's boxes",

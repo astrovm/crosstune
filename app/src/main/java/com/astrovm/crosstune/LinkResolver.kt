@@ -77,19 +77,25 @@ internal class LinkResolver(
         // It answers an unknown key with no content.
         if (body.isBlank()) return Resolution.Failed(AppError.NOT_FOUND)
         val song = JSONObject(body)
-        song.optString("trackadamid").takeIf { it.isNotEmpty() }?.let { id ->
+        song.textAt("trackadamid").takeIf { it.isNotEmpty() }?.let { id ->
             return resolveLink(MusicLink(MusicService.APPLE_MUSIC, ItemType.TRACK, id, "https://music.apple.com/us/song/$id", "us"))
         }
         val metadata = MusicMetadata(
-            title = song.optString("title").takeIf { it.isNotBlank() } ?: return Resolution.Failed(AppError.METADATA_UNAVAILABLE),
-            artist = song.optString("subtitle"),
-            artworkUrl = song.optJSONObject("images")?.let { it.optString("coverart").takeIf { cover -> cover.isNotEmpty() } }
+            title = song.textAt("title").takeIf { it.isNotBlank() } ?: return Resolution.Failed(AppError.METADATA_UNAVAILABLE),
+            artist = song.textAt("subtitle"),
+            artworkUrl = song.optJSONObject("images")?.let { it.textAt("coverart").takeIf { cover -> cover.isNotEmpty() } }
         )
         val recognized = MusicLinks.recognizedSong(metadata)
         return Resolution.Resolved(MusicLink(null, ItemType.TRACK, recognized.url, recognized.url), metadata)
     }
 
-    private suspend fun resolveLink(link: MusicLink): Resolution = guarded(link) {
+    private suspend fun resolveLink(link: MusicLink): Resolution {
+        val resolution = lookUp(link)
+        if (resolution !is Resolution.Resolved || link.type != ItemType.ALBUM) return resolution
+        return resolution.copy(metadata = resolution.metadata.withItsNameOnSongs())
+    }
+
+    private suspend fun lookUp(link: MusicLink): Resolution = guarded(link) {
         if (link.isYouTubeMusicBrowse()) {
             return@guarded youTubeMusicPage(link)?.let { Resolution.Resolved(link, it) } ?: Resolution.Failed(AppError.METADATA_UNAVAILABLE, link)
         }

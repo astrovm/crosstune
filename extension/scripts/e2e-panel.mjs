@@ -139,6 +139,8 @@ const nothing = () =>
     ["https://music.163.com/", { contentType: "application/json", body: '{"result":{"songs":[]},"code":200}' }],
     ["https://solr.sscdn.co/", { contentType: "text/javascript", body: 'LetrasSug({"response":{"docs":[]}})' }],
     ["https://genius.com/api/search/multi", { contentType: "application/json", body: '{"response":{"sections":[]}}' }],
+    ["https://itunes.apple.com/search", { contentType: "application/json", body: '{"resultCount":0,"results":[]}' }],
+    ["https://api.deezer.com/search/track", { contentType: "application/json", body: '{"data":[],"total":0}' }],
   ]);
 
 async function extensionId(from) {
@@ -263,7 +265,7 @@ try {
   await step("words: they come, and follow the music", async () => {
     await waitForWords(panel, FIRST_LINE);
     assert.ok(asked.some((url) => url.includes("track_name=Africa&artist_name=Toto")));
-    assert.ok(!asked.some((url) => new URL(url).hostname === "music.163.com"), "timed words for this recording need no one else");
+    assert.ok(!asked.some((url) => /genius|sscdn|letras/.test(new URL(url).hostname)), "timed words for this recording need none without times");
     await music.evaluate(() => window.go(15.4));
     await panel.bringToFront();
     await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });
@@ -438,7 +440,7 @@ try {
   await step("a site with no media element, SoundCloud: the words follow its progress bar, within the second", async () => {
     lyricsSites = nothing();
     lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Barely Audible"') });
-    // SoundCloud's own page is asked about the song too, for its cover.
+    // SoundCloud is also asked whose song the page is, to find it on other services.
     lyricsSites.set("https://soundcloud.com/oembed", { contentType: "application/json", body: "{}" });
     const sound = await context.newPage();
     await sound.goto("https://soundcloud.com/some-uploader/barely-audible");
@@ -601,6 +603,8 @@ try {
     assert.equal(await panel.locator("#latin").getAttribute("aria-pressed"), "true");
     assert.deepEqual(await panel.locator("#words .latin").allInnerTexts(), ["gangmul ttara jongibae", "achimi ol ttaekkaji noraehaesseo", "changmunmada deungburi isseo", "bameun ireumeul ijeo"]);
     assert.deepEqual(asked.slice(before), []);
+    // The words are there a moment before the player says where it is.
+    await panel.locator("#words p.now").waitFor();
     await both(panel, "latin");
   });
 

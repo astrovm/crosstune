@@ -22,8 +22,15 @@ class JsonTest {
 
     @Test
     fun aListsItemsAreReadAsText() {
-        assertEquals(listOf("a", "1", "true"), JSONArray("""["a", 1, true]""").strings())
+        assertEquals(listOf("a", "1", "true", ""), JSONArray("""["a", 1, true, null]""").strings())
         assertEquals(emptyList<String>(), (null as JSONArray?).strings())
+    }
+
+    @Test
+    fun aYouTubeTextIsItsPiecesPutTogether() {
+        assertEquals("One Two", JSONObject("""{"runs":[{"text":"One"}, {"text":null}, {}, {"text":" Two"}]}""").runsText())
+        assertEquals("", JSONObject("{}").runsText())
+        assertEquals("", (null as JSONObject?).runsText())
     }
 
     @Test

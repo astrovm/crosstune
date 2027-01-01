@@ -709,7 +709,7 @@ class AlbumEditionTest {
         assertEquals(unmarked, runBlocking { remembered.lookFor(MusicService.DEEZER, unsaid) })
         assertEquals(marked, runBlocking { remembered.lookFor(MusicService.DEEZER, clean) })
         // A TIDAL result saved before editions counted can still point to the other one.
-        val previous = "find@${MATCH_VERSION - 1}|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${unsaid.url.orEmpty()}"
+        val previous = "find@${BASE_MATCH_VERSION - 1}|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${unsaid.url.orEmpty()}"
         val before = "find@$BASE_MATCH_VERSION|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${unsaid.url.orEmpty()}"
         val kind = unsaid.releaseType?.let { "|kind=$it" }.orEmpty()
         runBlocking {

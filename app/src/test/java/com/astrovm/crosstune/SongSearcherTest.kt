@@ -24,7 +24,10 @@ class SongSearcherTest {
         }
     }
 
-    private fun found(query: String) = runBlocking { SongSearcher(fake.client(), country = "AR").search(query) }
+    /** Null when neither service answered. */
+    private fun answered(query: String) = runBlocking { SongSearcher(fake.client(), country = "AR").search(query) }
+
+    private fun found(query: String) = answered(query).orEmpty()
 
     /** Deezer rows in this order. An earlier row ranks higher, so that order holds when each title matches the query as much. */
     private fun deezer(vararg songs: Pair<String, String>): String =
@@ -47,12 +50,17 @@ class SongSearcherTest {
     fun aSongIsFoundByItsNameAndKeepsItsOwnLink() {
         respond(
             """{"data":[{"id":608098722,"title":"Dakare Ni Kita Onna","link":"https://www.deezer.com/track/608098722",
-                "artist":{"name":"Kingo Hamada"},"album":{"cover_big":"$cover"}}]}"""
+                "duration":245,"artist":{"name":"Kingo Hamada"},"album":{"title":"Midnight Cruisin'","cover_big":"$cover"}}]}"""
         )
-        val songs = found("Dakare Ni Kita Onna")
+        // Which recording it is goes with it: its album and its length.
         assertEquals(
-            listOf(MusicMetadata("Dakare Ni Kita Onna", "Kingo Hamada", url = "https://www.deezer.com/track/608098722", artworkUrl = cover)),
-            songs
+            listOf(
+                MusicMetadata(
+                    "Dakare Ni Kita Onna", "Kingo Hamada", url = "https://www.deezer.com/track/608098722", artworkUrl = cover,
+                    lengthMs = 245_000, album = "Midnight Cruisin'"
+                )
+            ),
+            found("Dakare Ni Kita Onna")
         )
         // Apple is asked alongside, so either can come first.
         val asked = fake.requestedUrls.first { it.startsWith("https://api.deezer.com/") }
@@ -64,10 +72,16 @@ class SongSearcherTest {
     fun appleAnswersWhenDeezerHasNothing() {
         respond(
             """{"data":[]}""",
-            """{"results":[{"trackName":"Love Me Do","artistName":"The Beatles","trackViewUrl":"https://music.apple.com/us/song/1","artworkUrl100":"https://is1/cover.jpg"}]}"""
+            """{"results":[{"trackName":"Love Me Do","artistName":"The Beatles","collectionName":"Please Please Me","trackTimeMillis":141693,
+                "trackViewUrl":"https://music.apple.com/us/song/1","artworkUrl100":"https://is1/cover.jpg"}]}"""
         )
         assertEquals(
-            listOf(MusicMetadata("Love Me Do", "The Beatles", url = "https://music.apple.com/us/song/1", artworkUrl = "https://is1/cover.jpg")),
+            listOf(
+                MusicMetadata(
+                    "Love Me Do", "The Beatles", url = "https://music.apple.com/us/song/1", artworkUrl = "https://is1/cover.jpg",
+                    lengthMs = 141_693, album = "Please Please Me"
+                )
+            ),
             found("Love Me Do")
         )
         assertTrue(fake.requestedUrls.any { it.startsWith("https://itunes.apple.com/search?") })
@@ -81,8 +95,14 @@ class SongSearcherTest {
         assertEquals(listOf("Apple song"), found("Song").map { it.title })
         respond(deezer("Deezer song" to "Band"), "{}")
         assertEquals(listOf("Deezer song"), found("Song").map { it.title })
+        // Without either list, no one knows whether there are any.
         respond("{}", "{}")
-        assertTrue(found("Song").isEmpty())
+        assertNull(answered("Song"))
+        // An empty list says there are none.
+        respond("""{"data":[]}""", "{}")
+        assertEquals(emptyList<MusicMetadata>(), answered("Song"))
+        respond("{}", """{"results":[]}""")
+        assertEquals(emptyList<MusicMetadata>(), answered("Song"))
     }
 
     /** Hong Kong's store answers its own query, the country's store another. */
@@ -110,8 +130,17 @@ class SongSearcherTest {
     @Test
     fun aSearchInChineseLettersDoesntAskForPinyin() {
         respondByStore(jayChou)
-        assertEquals(emptyList<MusicMetadata>(), found("晴天"))
+        assertEquals(emptyList<MusicMetadata>(), answered("晴天"))
         assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.none { it.contains("country=HK") })
+    }
+
+    @Test
+    fun aSongFoundByPinyinIsShownWhenNoOtherSearchAnswers() {
+        fake.handler = { request: Request ->
+            if (request.url.queryParameter("country") == "HK") FakeSpotify.html(request, jayChou) else throw IOException("offline")
+        }
+        assertEquals(listOf("晴天"), found("qing tian jay chou").map { it.title })
+        assertNull(answered("qing"))
     }
 
     @Test
@@ -135,6 +164,10 @@ class SongSearcherTest {
             ),
             found("Love Me Do")
         )
+        // Names of signs alone have no letters to tell them apart.
+        val signs = listOf("♪" to "Band", "★" to "Band", "♪" to "!!!", "♪" to "???")
+        respond(deezer(*(signs + signs.first()).toTypedArray()))
+        assertEquals(signs, found("Band").map { it.title to it.artist })
     }
 
     @Test
@@ -158,8 +191,8 @@ class SongSearcherTest {
     @Test
     fun nothingToSearchAndNothingFoundBothFindNothing() {
         respond("""{"data":[]}""")
-        assertEquals(emptyList<MusicMetadata>(), found("   "))
-        assertEquals(emptyList<MusicMetadata>(), found("qqqqzzzznotasong"))
+        assertEquals(emptyList<MusicMetadata>(), answered("   "))
+        assertEquals(emptyList<MusicMetadata>(), answered("qqqqzzzznotasong"))
 
         // Rows that name no song, or no artist to go with the name, are left out.
         respond("""{"data":[{"id":1,"title":"","link":"https://www.deezer.com/track/1","artist":{"name":"Band"}}]}""")
@@ -220,9 +253,9 @@ class SongSearcherTest {
         )
         assertEquals(listOf(MusicMetadata("Whole", "Band")), found("Whole"))
 
-        // Neither answering with what it should: nothing found, nothing thrown.
+        // Neither answering with what it should: no answer, nothing thrown.
         respond("""{"data":"none"}""", itunes = "<html>Error</html>")
-        assertEquals(emptyList<MusicMetadata>(), found("Whole"))
+        assertNull(answered("Whole"))
     }
 
     @Test
@@ -241,17 +274,14 @@ class SongSearcherTest {
     }
 
     @Test
-    fun noServiceAndNoTimeBothFindNothing() {
+    fun noServiceAndNoTimeAreBothNoAnswer() {
         fake.handler = { throw IOException("offline") }
-        assertEquals(emptyList<MusicMetadata>(), found("Song"))
+        assertNull(answered("Song"))
 
         respond("""{"data":[{"id":1,"title":"Song","link":"https://www.deezer.com/track/1","artist":{"name":"Band"}}]}""")
         fake.delayMillis = 300
         // A search that runs past the time the list waits gives up rather than hang there empty.
-        assertEquals(
-            emptyList<MusicMetadata>(),
-            runBlocking { SongSearcher(fake.client()).search("Song", timeoutMs = 20L) }
-        )
+        assertNull(runBlocking { SongSearcher(fake.client()).search("Song", timeoutMs = 20L) })
         fake.delayMillis = 0
     }
 

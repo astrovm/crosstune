@@ -59,18 +59,25 @@ internal class NarrowText(val text: String) {
         // Most names are letters and spaces that never join: nothing below U+0300 joins the character before it, and
         // nothing below U+0600 joins the one after it, so there the answer needs no BreakIterator.
         if (text[at] < FIRST_JOINING_AFTER && before < FIRST_JOINING_BEFORE) return true
-        return clusters().isBoundary(at) || before == '\r'
+        return CLUSTERS.getOrSet(::Clusters).of(text).isBoundary(at) || before == '\r'
     }
 
-    /**
-     * Where [text]'s characters as a person sees them start: a letter with its marks, "é", or emoji joined as one. Told
-     * [text] each time, as another name may have been read on this thread since.
-     */
-    private fun clusters(): BreakIterator = CLUSTERS.getOrSet(newClusters).also { it.setText(text) }
+    /** Where a name's characters as a person sees them start: a letter with its marks, "é", or emoji joined as one. */
+    private class Clusters {
+        private val breaks = newClusters()
+        private var told: String? = null
+
+        /** Those of [text], told only when another was read since: the JDK reads all of it each time, so a long list took time squared. */
+        fun of(text: String): BreakIterator {
+            if (text != told) breaks.setText(text)
+            told = text
+            return breaks
+        }
+    }
 
     private companion object {
         /** A thread's one BreakIterator, as Android makes each by copying ICU's rules for it. */
-        @JvmField val CLUSTERS = ThreadLocal<BreakIterator>()
+        @JvmField val CLUSTERS = ThreadLocal<Clusters>()
 
         /** U+0300, the first combining mark: no character before it joins the one before it. */
         const val FIRST_JOINING_AFTER = '\u0300'

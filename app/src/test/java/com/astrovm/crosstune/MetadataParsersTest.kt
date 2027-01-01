@@ -21,6 +21,281 @@ class MetadataParsersTest {
         assertEquals(song, MetadataParsers.creditedSong(artist))
     }
 
+    /** Korean labels put the song in quotes right before the word for its video, on a channel that isn't the artist's. */
+    @Test
+    fun aSongInQuotesBeforeItsVideosWordIsNamedByThem() {
+        for ((title, song, artist) in listOf(
+            Triple("BTS (방탄소년단) 'Dynamite' Official MV", "Dynamite", "BTS"),
+            Triple("ILLIT (아일릿) ‘Magnetic’ Official MV", "Magnetic", "ILLIT"),
+            Triple("BLACKPINK - '뚜두뚜두 (DDU-DU DDU-DU)' M/V", "뚜두뚜두 (DDU-DU DDU-DU)", "BLACKPINK"),
+            Triple("Stray Kids \"神메뉴(God's Menu)\" M/V", "神메뉴(God's Menu)", "Stray Kids"),
+            Triple("NewJeans (뉴진스)“Ditto” official mv (side A) [4K]", "Ditto", "NewJeans"),
+            Triple("Guns N' Roses – 'Don't Cry'  MV ", "Don't Cry", "Guns N' Roses"),
+            // What says which recording it is stays the song's.
+            Triple("Band - 'Song' Official MV (Live)", "Song (Live)", "Band"),
+            Triple("Band - 'Song' M/V [4K] (Instrumental) ", "Song (Instrumental)", "Band"),
+            Triple("Band - 'Song' MV (Performance ver.)", "Song", "Band"),
+            Triple("Band - 'Song' MV (Slowed + Reverb)", "Song (Slowed + Reverb)", "Band"),
+            Triple("Band - 'Song' MV (Chinese ver.)", "Song (Chinese ver.)", "Band"),
+            Triple("Band - 'Song' Official MV [ENG.Version] [4K]", "Song [ENG.Version]", "Band"),
+            // Languages alone are of its subtitles, and another version isn't of a language.
+            Triple("Band - 'Song' Official MV (ENG/CHN)", "Song", "Band"),
+            Triple("Band - 'Song' MV (Drama ver.) [ENG]", "Song", "Band"),
+            Triple("Band - ' ' MV (Live)", "' ' MV (Live)", "Band"),
+            Triple("'Song' MV", "Song", "Label"),
+            // Some end with their channel's handle.
+            Triple("ITZY “LOCO” M/V @ITZY", "LOCO", "ITZY"),
+            Triple("ITZY \"달라달라(DALLA DALLA)\" M/V (side A)  @ITZY ", "달라달라(DALLA DALLA)", "ITZY"),
+            // The artist goes by their name in Latin letters alone, when there is one.
+            Triple("aespa 에스파 'Supernova' MV", "Supernova", "aespa"),
+            Triple("지코 (ZICO) '아무노래' MV", "아무노래", "ZICO"),
+            Triple("Band (밴드 the Band) 'Song' MV", "Song", "Band"),
+            Triple("밴드 (Band 밴드) 'Song' MV", "Song", "밴드 (Band 밴드)"),
+            // The first letter and the last of each alphabet, and what comes after it.
+            Triple("A 가 'Song' MV", "Song", "A"),
+            Triple("Z 힣 'Song' MV", "Song", "Z"),
+            Triple("a (가) 'Song' MV", "Song", "a"),
+            Triple("z (힣) 'Song' MV", "Song", "z"),
+            Triple("Band \uD7A4 'Song' MV", "Song", "Band \uD7A4"),
+            Triple("밴드 [ 'Song' MV", "Song", "밴드 ["),
+            Triple("밴드 { 'Song' MV", "Song", "밴드 {"),
+            Triple("(G)I-DLE ((여자)아이들) 'TOMBOY' MV", "TOMBOY", "(G)I-DLE"),
+            Triple("(여자)아이들 'TOMBOY' MV", "TOMBOY", "(여자)아이들"),
+            Triple("아이유 'Palette' MV", "Palette", "아이유"),
+            Triple("B1A4(비원에이포) 'Solo Day' M/V", "Solo Day", "B1A4"),
+            // A name's number is in both of its names.
+            Triple("NCT 127 엔시티 127 'Sticker' MV", "Sticker", "NCT 127"),
+            Triple("엔시티 127 NCT 127 'Sticker' MV", "Sticker", "NCT 127"),
+            Triple("엔시티 127 (NCT 127) 'Sticker' MV", "Sticker", "NCT 127"),
+            Triple("엔시티 127 NCT 'Sticker' MV", "Sticker", "127 NCT"),
+            Triple("127 NCT 127 엔시티 'Sticker' MV", "Sticker", "127 NCT 127"),
+            Triple("Band \uD835\uDFD9 밴드 \uD835\uDFD9 'Star' MV", "Star", "Band \uD835\uDFD9"),
+            Triple("A 가 and B 나 and C 'Song' MV", "Song", "A and B and C"),
+            Triple("이달의 소녀 [LOONA] 'Star' MV", "Star", "LOONA"),
+            Triple("(A) x (B) 'Star' MV", "Star", "(A) x (B)"),
+            Triple("Band (밴드) and (그룹) Group 'Star' MV", "Star", "Band and Group"),
+            Triple("박진영(J.Y. Park) \"WET\" M/V", "WET", "J.Y. Park"),
+            // Two who sing together are both named, also when only one has a name in Latin letters.
+            Triple("유리 X 서현 'Secret' MV", "Secret", "유리 X 서현"),
+            Triple("Band x 밴드 'Star' MV", "Star", "Band x 밴드"),
+            Triple("밴드 × Band 'Star' MV", "Star", "밴드 × Band"),
+            Triple("Band & 밴드 'Star' MV", "Star", "Band & 밴드"),
+            Triple("Band X Group 그룹 'Star' MV", "Star", "Band X Group"),
+            // The X is the name's own, in brackets or said in Hangul too.
+            Triple("MONSTA X (몬스타엑스) ‘Love Killa’ MV", "Love Killa", "MONSTA X"),
+            Triple("MONSTA X 몬스타엑스 'GAMBLER' MV", "GAMBLER", "MONSTA X"),
+            Triple("몬스타엑스 MONSTA X 'GAMBLER' MV", "GAMBLER", "MONSTA X"),
+            Triple("X Band (엑스밴드) 'Star' MV", "Star", "X Band"),
+            Triple("엑스 밴드 X Band 'Star' MV", "Star", "X Band"),
+            Triple("Gang X 갱엑스 'Star' MV", "Star", "Gang X"),
+            Triple("Hype x 하이프엑스 'Star' MV", "Star", "Hype x"),
+            Triple("X 엑스 'Star' MV", "Star", "X"),
+            Triple("Black X (블랙엑스) 'Star' MV", "Star", "Black X"),
+            Triple("Monster X 몬스터엑스 'Star' MV", "Star", "Monster X"),
+            Triple("엑스재팬 X JAPAN 'Star' MV", "Star", "X JAPAN"),
+            Triple("엑스클래스 X Class 'Star' MV", "Star", "X Class"),
+            Triple("Nana X 나나엑스 'Star' MV", "Star", "Nana X"),
+            Triple("TOMORROW X TOGETHER 투모로우바이투게더 'Star' MV", "Star", "TOMORROW X TOGETHER"),
+            // It isn't where the name in Hangul is of the other who sings.
+            Triple("Crush X 몬스타엑스 'Star' MV", "Star", "Crush X 몬스타엑스"),
+            Triple("Mars X 몬스타엑스 'Star' MV", "Star", "Mars X 몬스타엑스"),
+            Triple("엑스디너리 히어로즈 X Dreamer 'Star' MV", "Star", "엑스디너리 히어로즈 X Dreamer"),
+            Triple("Band X 엑스 'Star' MV", "Star", "Band X 엑스"),
+            Triple("Crush X 태연 X Dean 'Star' MV", "Star", "Crush X 태연 X Dean"),
+            Triple("Crush & MONSTA X 몬스타엑스 X Dean 'Star' MV", "Star", "Crush & MONSTA X X Dean"),
+            Triple("Crush X 태연 TAEYEON 'Star' MV", "Star", "Crush X TAEYEON"),
+            Triple("Masta Wu X 몬스타엑스 'Star' MV", "Star", "Masta Wu X 몬스타엑스"),
+            Triple("Mist X 몬스타엑스 'Star' MV", "Star", "Mist X 몬스타엑스"),
+            Triple("BoA X 빅스 'Star' MV", "Star", "BoA X 빅스"),
+            Triple("빅스 X BoA 'Star' MV", "Star", "빅스 X BoA"),
+            Triple("IU X 아이유엑스 'Star' MV", "Star", "IU X 아이유엑스"),
+            Triple("Monsta Boo X 몬스타엑스 'Star' MV", "Star", "Monsta Boo X 몬스타엑스"),
+            Triple("MONSTA & 몬스타엑스 'Star' MV", "Star", "MONSTA & 몬스타엑스"),
+            Triple("IU X 엑스 'Star' MV", "Star", "IU X 엑스"),
+            Triple("MONSTA X Monsta Ks 'Star' MV", "Star", "MONSTA X Monsta Ks"),
+            Triple("몬스타엑스 X Dean 'Star' MV", "Star", "몬스타엑스 X Dean"),
+            Triple("Band X 엔시티 127 'Star' MV", "Star", "Band X 엔시티 127"),
+            Triple("Crush X 태연, Dean 'Star' MV", "Star", "Crush X 태연, Dean"),
+            Triple("Crush 크러쉬, Dean 딘 feat. 태연 'Star' MV", "Star", "Crush, Dean feat. 태연"),
+            Triple("Dean X 유리, 서현 'Star' MV", "Star", "Dean X 유리, 서현"),
+            Triple("Crush + 태연 'Star' MV", "Star", "Crush + 태연"),
+            Triple("Crush / 태연 'Star' MV", "Star", "Crush / 태연"),
+            Triple("Crush with 태연 'Star' MV", "Star", "Crush with 태연"),
+            Triple("Band (A × 밴드, B) 'Star' MV", "Star", "Band"),
+            Triple("Band (A+) 밴드 'Star' MV", "Star", "Band (A+)"),
+            Triple("SUPER JUNIOR-D&E 슈퍼주니어-D&E 'Star' MV", "Star", "SUPER JUNIOR-D&E"),
+            Triple("EXO-SC 세훈&찬열 'Star' MV", "Star", "EXO-SC"),
+            Triple("Crush 크러쉬, 태연 'Star' MV", "Star", "Crush, 태연"),
+            Triple("BoA, MONSTA X 보아, 몬스타엑스 'Star' MV", "Star", "BoA, MONSTA X"),
+            Triple("갓세븐 & 엑스재팬 GOT7 & X JAPAN 'Star' MV", "Star", "GOT7 & X JAPAN"),
+            Triple("화사 X X JAPAN 'Star' MV", "Star", "화사 X X JAPAN"),
+            Triple("로꼬 X 투모로우바이투게더 (Loco X TOMORROW X TOGETHER) 'Star' MV", "Star", "Loco X TOMORROW X TOGETHER"),
+            Triple("로꼬 & 화사 X TAEYEON & Crush & BoA 'Star' MV", "Star", "로꼬 & 화사 X TAEYEON & Crush & BoA"),
+            Triple("TAEYEON & Crush & BoA X 로꼬 & 화사 'Star' MV", "Star", "TAEYEON & Crush & BoA X 로꼬 & 화사"),
+            Triple("&TEAM (앤팀), 비아이 (B.I) 'Star' MV", "Star", "&TEAM, B.I"),
+            Triple("장기하와 얼굴들 (Kiha & The Faces), Loco 로꼬 'Star' MV", "Star", "Kiha & The Faces, Loco"),
+            Triple("로꼬(Loco)&마마무+(MAMAMOO+) 'Star' MV", "Star", "Loco & MAMAMOO+"),
+            Triple("Loco(로꼬),Hwasa(화사) 'Star' MV", "Star", "Loco, Hwasa"),
+            Triple("(여자)아이들 (G)I-DLE 'Star' MV", "Star", "(G)I-DLE"),
+            Triple("밴드 (2)NE1 'Star' MV", "Star", "(2)NE1"),
+            Triple("[Karaoke] 혁오 'Star' MV", "Star [Karaoke]", "혁오"),
+            Triple("[Live] 라비 (RAVI) 'Star' MV", "Star [Live]", "RAVI"),
+            Triple("[Cover] aespa 'Star' MV", "Star [Cover]", "aespa"),
+            Triple("화사 (Acoustic) 'Star' MV", "Star (Acoustic)", "화사"),
+            Triple("스테이씨 (Acoustic) 'Star' MV", "Star (Acoustic)", "스테이씨"),
+            Triple("NCT (인스트) 'Star' MV", "Star (인스트)", "NCT"),
+            Triple("케플러 [Cover] 'Star' MV", "Star [Cover]", "케플러"),
+            Triple("엔시티 (Inst.) 'Star' MV", "Star (Inst.)", "엔시티"),
+            Triple("Crush X Dean 딘 X 태연 'Star' MV", "Star", "Crush X Dean X 태연"),
+            Triple("화사 X 로꼬 (Loco) X AKMU 'Star' MV", "Star", "화사 X Loco X AKMU"),
+            Triple("BoA, B.I 보아, 비아이 'Star' MV", "Star", "BoA, B.I"),
+            Triple("엑스 X 'Star' MV", "Star", "X"),
+            Triple("Crush X 꽃잠프로젝트 Ggotjam Project X 태연 'Star' MV", "Star", "Crush X Ggotjam Project X 태연"),
+            Triple("갓세븐 & 조이 (GOT7 & JOY) 'Star' MV", "Star", "GOT7 & JOY"),
+            Triple("뉴진스,(여자)아이들 (NewJeans,(G)I-DLE) 'Star' MV", "Star", "NewJeans,(G)I-DLE"),
+            Triple("Loco&(여자)아이들 (Loco&(G)I-DLE) 'Star' MV", "Star", "Loco&(G)I-DLE"),
+            Triple("(G)I-DLE&(여자)친구 'Star' MV", "Star", "(G)I-DLE & (여자)친구"),
+            Triple("Band& 'Star' MV", "Star", "Band&"),
+            Triple("태연 & 보아 (BoA) & B.I 'Star' MV", "Star", "태연 & BoA & B.I"),
+            Triple("태연 & 보아 BoA & B.I 'Star' MV", "Star", "태연 & BoA & B.I"),
+            Triple("태연 & 비(RAIN) & BoA 'Star' MV", "Star", "태연 & RAIN & BoA"),
+            Triple("이달의 소녀 X 린(LOONA X LYn) 'Star' MV", "Star", "LOONA X LYn"),
+            Triple("태연 & 현아&던 (HyunA&DAWN) & B.I 'Star' MV", "Star", "태연 & HyunA&DAWN & B.I"),
+            Triple("아이유 X 이달의 소녀 (IU X LOONA) 'Star' MV", "Star", "IU X LOONA"),
+            Triple("갓세븐, 방탄소년단 GOT7, BTS 'Star' MV", "Star", "GOT7, BTS"),
+            Triple("화사 X 비 Rain X Gummy 'Star' MV", "Star", "화사 X Rain X Gummy"),
+            Triple("태연 & 앤팀 (&TEAM) & BoA 'Star' MV", "Star", "태연 & &TEAM & BoA"),
+            Triple("크러쉬, 태연 Crush, TAEYEON (SNSD) 'Star' MV", "Star", "Crush, TAEYEON (SNSD)"),
+            Triple("(여자)아이들, 뉴진스 (G)I-DLE, NewJeans 'Star' MV", "Star", "(G)I-DLE, NewJeans"),
+            Triple("태연 & 비(RAIN)&BoA 'Star' MV", "Star", "태연 & RAIN & BoA"),
+            Triple("린 X 태연 X 이달의 소녀 LOONA 'Star' MV", "Star", "린 X 태연 X LOONA"),
+            Triple("Loco & Hwasa & BoA & 태연 'Star' MV", "Star", "Loco & Hwasa & BoA & 태연"),
+            Triple("Crush X Coogie 쿠기 X 태연 'Star' MV", "Star", "Crush X Coogie X 태연"),
+            Triple("선미 & 헤이즈 (Heize) & ZICO 'Star' MV", "Star", "선미 & Heize & ZICO"),
+            Triple("에이치오티, 티 H.O.T., T 'Star' MV", "Star", "H.O.T., T"),
+            Triple("Loco&(여자)아이들 X Dean&[Alexandros] 'Star' MV", "Star", "Loco & (여자)아이들 X Dean&[Alexandros]"),
+            Triple("뉴진스&(여자)아이들 (NewJeans&(G)I-DLE) 'Star' MV", "Star", "NewJeans&(G)I-DLE"),
+            Triple("보이넥스트도어 & 키 (KEY) & GRAY 'Star' MV", "Star", "보이넥스트도어 & KEY & GRAY"),
+            Triple("Crush X TAEYEON 태연 (소녀시대) X 화사 'Star' MV", "Star", "Crush X TAEYEON X 화사"),
+            Triple("[Live] LİVE 'Star' MV", "Star [Live]", "LİVE"),
+            Triple("[STATION] Acoustic Collabo (어쿠스틱 콜라보) 'Star' MV", "Star", "Acoustic Collabo"),
+            Triple("갓세븐, 이하이, 코요태 GOT7, Lee Hi, Koyote 'Star' MV", "Star", "GOT7, Lee Hi, Koyote"),
+            Triple("GOT7, Lee Hi, Koyote 갓세븐, 이하이, 코요태 'Star' MV", "Star", "GOT7, Lee Hi, Koyote"),
+            Triple("보아, 비아이 (BoA, B.I) 'Star' MV", "Star", "BoA, B.I"),
+            Triple("십센치&MONSTA X 'Star' MV", "Star", "십센치 & MONSTA X"),
+            Triple("로꼬&GRAY (Loco&GRAY) 'Star' MV", "Star", "Loco&GRAY"),
+            Triple("DEAN&태연 (DEAN&TAEYEON) 'Star' MV", "Star", "DEAN&TAEYEON"),
+            Triple("현아&NCT 127&위아이 'Star' MV", "Star", "현아 & NCT 127 & 위아이"),
+            Triple("Crush X BTS (방탄소년단) X 태연 'Star' MV", "Star", "Crush X BTS X 태연"),
+            Triple("[Guitar ver.] QWER (큐더블유이알) 'Star' MV", "Star [Guitar ver.]", "QWER"),
+            Triple("MAMAMOO & SPEED (마마무 & Speed) 'Star' MV", "Star", "MAMAMOO & SPEED"),
+            Triple("(& Live) 크러쉬 'Star' MV", "Star (& Live)", "크러쉬"),
+            Triple("Loco&(여자)아이들 'Star' MV", "Star", "Loco & (여자)아이들"),
+            Triple("MAMAMOO+(마마무+) 'Star' MV", "Star", "MAMAMOO+"),
+            Triple("Acoustic Collabo&DAY6 (어쿠스틱 콜라보&DAY6) 'Star' MV", "Star", "Acoustic Collabo&DAY6"),
+            Triple("Crush&태연 'Star' MV", "Star", "Crush & 태연"),
+            Triple("아이들 (G)𝐈-DLE 'Star' MV", "Star", "(G)𝐈-DLE"),
+            Triple("지코 (ZICO)(Block B) 'Star' MV", "Star", "ZICO (Block B)"),
+            Triple("Acoustic Collabo X (G)I-DLE (어쿠스틱 콜라보 X (여자)아이들) 'Star' MV", "Star", "Acoustic Collabo X (G)I-DLE"),
+            Triple("STAYC, Acoustic Collabo (어쿠스틱 콜라보) 'Star' MV", "Star", "STAYC, Acoustic Collabo"),
+            Triple("Acoustic Collabo & DAY6 (어쿠스틱 콜라보 & 데이식스) 'Star' MV", "Star", "Acoustic Collabo & DAY6"),
+            Triple("투모로우바이투게더, 스피드 (TOMORROW X TOGETHER, SPEED) 'Star' MV", "Star", "TOMORROW X TOGETHER, SPEED"),
+            Triple("스피드, 투모로우바이투게더 (SPEED, TOMORROW X TOGETHER) 'Star' MV", "Star", "SPEED, TOMORROW X TOGETHER"),
+            Triple("현아&던 (HyunA&DAWN) 'Star' MV", "Star", "HyunA&DAWN"),
+            Triple("마마무+ (MAMAMOO+) 'Star' MV", "Star", "MAMAMOO+"),
+            Triple("앤팀 &TEAM 'Star' MV", "Star", "&TEAM"),
+            Triple("로꼬, 화사 (Loco, Hwasa) 'Star' MV", "Star", "Loco, Hwasa"),
+            Triple("Loco & Hwasa 로꼬 & 화사 'Star' MV", "Star", "Loco & Hwasa"),
+            Triple("화사 X 로꼬 (Loco) 'Star' MV", "Star", "화사 X Loco"),
+            Triple("TAEYEON 태연 X 멜로망스 MeloMance X Dean 'Star' MV", "Star", "TAEYEON X MeloMance X Dean"),
+            Triple("NCT 127, MONSTA X (엔시티 127, 몬스타엑스) 'Star' MV", "Star", "NCT 127, MONSTA X"),
+            Triple("GOT7 갓세븐 & X JAPAN 'Star' MV", "Star", "GOT7 & X JAPAN"),
+            Triple("몬스타엑스, 블락비 (MONSTA X, Block B) 'Star' MV", "Star", "MONSTA X, Block B"),
+            Triple("BLACKPINK X (여자)아이들 'Star' MV", "Star", "BLACKPINK X (여자)아이들"),
+            Triple("태연 (소녀 시대) & Crush 'Star' MV", "Star", "태연 (소녀 시대) & Crush"),
+            Triple("(밴드)Band 'Star' MV", "Star", "Band"),
+            Triple("(A) × 밴드 (B) 'Star' MV", "Star", "(A) × B"),
+            Triple("엑스 & Band 'Star' MV", "Star", "엑스 & Band"),
+            Triple("Band × 엑스 'Star' MV", "Star", "Band × 엑스"),
+            // The series it's of is no part of the name.
+            Triple("[STATION] aespa 에스파 'Dreams Come True' MV", "Dreams Come True", "aespa"),
+            Triple("[Karaoke] Band (밴드) 'Star' MV", "Star [Karaoke]", "Band"),
+            Triple("[Sped Up] 아이유 'Palette' MV", "Palette [Sped Up]", "아이유"),
+            Triple("(Live) 밴드 Band 'Star' MV", "Star (Live)", "Band"),
+            Triple("[노래방] Band 'Star' MV", "Star [노래방]", "Band"),
+            Triple("[STATION] [Live] Band - 'Star' MV [Nightcore]", "Star [Live] [Nightcore]", "Band"),
+            Triple("[Karaoke] - 'Star' MV", "Star", "Karaoke"),
+            Triple("[Live]Band 'Star' MV", "Star [Live]", "Band"),
+            Triple("태연 [Live] 'Star' MV", "Star [Live]", "태연"),
+            Triple("Band (밴드) (노래방) X Dean 'Star' MV", "Star (노래방)", "Band X Dean"),
+            Triple("[STATION][Karaoke] Band 'Star' MV", "Star [Karaoke]", "Band"),
+            Triple("[STATION] [Alexandros] X aespa 'Star' MV", "Star", "[Alexandros] X aespa"),
+            Triple("[Alexandros] & aespa 'Star' MV", "Star", "[Alexandros] & aespa"),
+            Triple("[Alexandros] × aespa 'Star' MV", "Star", "[Alexandros] × aespa"),
+            Triple("[STATION] &TEAM 앤팀 'Star' MV", "Star", "&TEAM"),
+            Triple("(밴드) 'Star' MV", "Star", "밴드"),
+            Triple("어쿠스틱 콜라보(Acoustic Collabo) 'Star' MV", "Star", "Acoustic Collabo"),
+            Triple("Acoustic Collabo (어쿠스틱 콜라보) 'Star' MV", "Star", "Acoustic Collabo"),
+            Triple("(SPEED) 스피드 'Star' MV", "Star", "SPEED"),
+            Triple("스피드 (SPEED) 'Star' MV", "Star", "SPEED"),
+            Triple("Dean X 스피드 (SPEED) 'Star' MV", "Star", "Dean X SPEED"),
+            Triple("(SPEED) 스피드 X 태연 'Star' MV", "Star", "SPEED X 태연"),
+            Triple("aespa (인스트) 'Star' MV", "Star (인스트)", "aespa"),
+            Triple("태연 (Live Clip) 'Star' MV", "Star (Live Clip)", "태연"),
+            Triple("태연 (English ver.) 'Star' MV", "Star (English ver.)", "태연"),
+            Triple("[STATION] [Live in Seoul] Band 'Star' MV", "Star [Live in Seoul]", "Band"),
+            Triple("태연 (노래방) (Sped Up) 'Star' MV", "Star (노래방) (Sped Up)", "태연"),
+            Triple("(Karaoke) [Band] 'Star' MV", "Star (Karaoke)", "Band"),
+            Triple("[STATION] Band 'Star' MV", "Star", "Band"),
+            Triple("[Short Ver.] Band 'Star' MV", "Star", "Band"),
+            Triple("[STATION X 0] 태연 (TAEYEON) X 멜로망스 'Page 0' MV", "Page 0", "TAEYEON X 멜로망스"),
+            Triple("[Band] 'Star' MV", "Star", "Band"),
+            Triple("[A]lpha 'Star' MV", "Star", "[A]lpha"),
+            Triple("(The) Band 'Star' MV", "Star", "(The) Band"),
+        )) assertEquals(title, MusicMetadata(song, artist), MetadataParsers.youtubeVideo(title, "Label"))
+        for (title in listOf(
+            "Band 'Song' Official MV Teaser",
+            "Band 'Song' Dance Practice",
+            "Band 'Song'",
+            "Band 'Song MV",
+            "Band Song' MV",
+            "Band' Song' MV",
+            "The 'In' Crowd MV",
+            "Band ' ' MV",
+            "Band 'Song” MV",
+            "Band 'Song' (side A)",
+            "MV",
+            "Official MV",
+            "Band 'Song' M/V Band",
+            "Band 'Song' M/V x@Band",
+            "@Band",
+        )) assertEquals(title, MusicMetadata(title, "Label"), MetadataParsers.youtubeVideo(title, "Label"))
+    }
+
+    /** "Stereo" and "mono" are an edition's words, and a song's too: "Stereo Love" by whoever is before the dash. */
+    @Test
+    fun aSongNamedForItsSoundIsNoEdition() {
+        for ((title, song, artist) in listOf(
+            Triple("Band & Guest - Stereo Love (Official Music Video)", "Stereo Love", "Band & Guest"),
+            Triple("Band - Stereo Hearts (feat. Guest)", "Stereo Hearts (feat. Guest)", "Band"),
+            Triple("Band - Stereo Hearts ft. Guest", "Stereo Hearts ft. Guest", "Band"),
+            Triple("Band - Mono No Aware", "Mono No Aware", "Band"),
+            Triple("Band - Stereo Love - Radio Edit", "Stereo Love - Radio Edit", "Band"),
+            Triple("Band - Remastered - Song", "Remastered - Song", "Band"),
+            Triple("Band - Live Forever Remastered", "Live Forever Remastered", "Band"),
+            Triple("Band - Long Live Remastered", "Long Live Remastered", "Band"),
+            Triple("Band - アイドル Stereo", "アイドル Stereo", "Band"),
+        )) assertEquals(title, MusicMetadata(song, artist), MetadataParsers.youtubeVideo(title, "Label"))
+        // On the artist's own channel it's their song named so, and an edition of another on anyone's.
+        assertEquals(MusicMetadata("Stereo", "Pavement"), MetadataParsers.youtubeVideo("Pavement - Stereo (Official Video)", "Pavement"))
+        assertEquals(MusicMetadata("Mono", "Courtney Love"), MetadataParsers.youtubeVideo("Courtney Love - Mono", "Courtney Love"))
+        for (title in listOf(
+            "Song - 2009 Stereo Mix", "Song - Mono", "Song - Mono (Film OST)", "Song - Mono ft. Guest", "Song - Digital Stereo Remaster Deluxe",
+            "Song - Remastered Tonight", "Song - En Vivo Remasterizado 2020", "Song - Live Remastered", "Song ft. Guest - Live - Mono",
+            "Song - Long Version Remastered", "Song - Remastered 2011 - Radio Edit"
+        )) assertEquals(title, MusicMetadata(title, "Band"), MetadataParsers.youtubeVideo(title, "Band"))
+    }
+
     @Test
     fun aDashInsideARecordingNoteDoesNotNameTheArtist() {
         for (title in listOf("Song （Live - 2011）", "Song ［Take – 2］", "Song 〔Acoustic — 2008〕", "Song 【Live- 2011】", "Song (Live- 2011)")) {
@@ -125,6 +400,12 @@ class MetadataParsersTest {
         )
     }
 
+    /** Some pages write a letter as the two numbers UTF-16 has of it. Half of one alone is no letter. */
+    @Test
+    fun aLetterCanBeWrittenAsTwoNumbers() {
+        assertEquals("🎵 \uFFFD \uFFFDx", MetadataParsers.decodeEntities("&#55356;&#xDFB5; &#55356; &#xDFB5;x"))
+    }
+
     @Test
     fun albumTitleDropsTheAlbumByArtistSuffix() {
         val html = """
@@ -181,6 +462,30 @@ class MetadataParsersTest {
             MetadataParsers.youtube(json("""{"title":"Blinding Lights (Remix) (Lyrics)","author_name":"TheWeekndVEVO"}"""))
         )
         assertNull(MetadataParsers.youtube(json("""{"title":"(Official Video)"}""")))
+    }
+
+    @Test
+    fun aLinkedVideosSongKeepsItsTake() {
+        val takes = listOf(
+            "(8D AUDIO)" to " (8D)", "[Slowed + Reverb Lyrics]" to " (Slowed + Reverb)", "(Official Live Video)" to " (Live)",
+            "(Official Live Music Video)" to " (Live)", "(Official Video - Live in Paris, 2011)" to " (Live in Paris 2011)",
+            "(Live at Wembley [HD])" to " (Live at Wembley)", "(Karaoke with Lyrics)" to " (Karaoke)", "(Karaoke con Letra) [4K]" to " (Karaoke)",
+            "(Official Video) (Acoustic HD) (Lyrics)" to " (Acoustic)", "(라이브 뮤직비디오)" to " (라이브)", "(Live) (Official Video)" to " (Live)",
+            // What says the video alone goes, and so does what its picture is.
+            "(Official Video)" to "", "[Lyrics + English Audio]" to "", "(Dance Practice Video)" to "", "(Short Official Video)" to "",
+            // Nothing in the tag is of the video, so it stays as written.
+            "(Live, Paris)" to " (Live, Paris)"
+        )
+        for ((tags, take) in takes) {
+            val title = "Band - Song $tags"
+            val song = MusicMetadata("Song$take", "Band")
+            assertEquals(title, song, MetadataParsers.youtube(JSONObject().put("title", title).put("author_name", "Label")))
+            assertEquals(title, song, MetadataParsers.youtubeMusicVideo(musicVideo(""""title":${runs(title)},"longBylineText":${runs("Label")}""", "UGC"), "v1"))
+        }
+        assertEquals(MusicMetadata("Song (8D)", "Band"), MetadataParsers.youtubeMusicVideo(musicVideo(""""title":${runs("Song (8D Audio)")},"longBylineText":${runs("Band")}""", "OMV"), "v1"))
+        assertEquals(MusicMetadata("Song", "(Live) Band"), MetadataParsers.youtube(json("""{"title":"(Live Video) Band - Song","author_name":"Label"}""")))
+        // What a player names is kept under the song, as before.
+        assertEquals(MusicMetadata("Song", "Band"), MetadataParsers.youtubeVideo("Band - Song (8D AUDIO)", "Label"))
     }
 
     @Test
@@ -883,6 +1188,8 @@ class MetadataParsersTest {
             listOf(MusicMetadata("First", "Artist A, Artist B"), MusicMetadata("Second", "Artist C")),
             MetadataParsers.spotifyEmbedTracks("""<script id="__NEXT_DATA__" type="application/json">$nextData</script>""")
         )
+        // The page's own security policy can add to the tag.
+        assertEquals(2, MetadataParsers.spotifyEmbedTracks("""<script id="__NEXT_DATA__" type="application/json" nonce="a1" crossorigin="anonymous">$nextData</script>""").size)
         assertEquals(emptyList<MusicMetadata>(), MetadataParsers.spotifyEmbedTracks("<html></html>"))
         assertEquals(
             emptyList<MusicMetadata>(),
@@ -1126,10 +1433,15 @@ class MetadataParsersTest {
     @Test
     fun aSongSaidAgainInJapaneseNeedsItsArtistToBeInJapaneseToo() {
         assertEquals("Plastic Love", MetadataParsers.beforeItInJapanese("Plastic Love 竹内まりや - プラスティック・ラブ 1984"))
+        // In letters that are two of Kotlin's each, and in none.
+        assertEquals("𝐋𝐨𝐯𝐞", MetadataParsers.beforeItInJapanese("𝐋𝐨𝐯𝐞 𠮷田 - 曲"))
+        assertNull(MetadataParsers.beforeItInJapanese("1984 竹内まりや - プラスティック・ラブ"))
         // The second name isn't in Japanese, or the first one isn't all.
         assertNull(MetadataParsers.beforeItInJapanese("Plastic Love 竹内まりや - Plastic Love"))
         assertNull(MetadataParsers.beforeItInJapanese("Plastic Love 竹内まりや feat. Mari - プラスティック・ラブ"))
         assertNull(MetadataParsers.beforeItInJapanese("Plastic Love - プラスティック・ラブ"))
+        // A dot apart from the names is no word of theirs.
+        assertEquals("Plastic Love", MetadataParsers.beforeItInJapanese("Plastic Love 竹内 ・ まりや - プラスティック・ラブ"))
         assertNull(MetadataParsers.beforeItInJapanese("Plastic Love"))
     }
 
@@ -1293,6 +1605,13 @@ class MetadataParsersTest {
             album("""{"track":{"itemListElement":[5,{},{"item":{}},{"item":{"name":""}},{"item":{"name":"Key"}}]}}"""), ItemType.ALBUM
         )) { "Expected MetadataParsers.bandcamp( album(\"\"\"{\"track\":{\"itemListElement\":[5,{},{\"item\":{}},{\"item\":{\"name\":... to be non-null" }.tracks
         assertEquals(listOf(MusicMetadata("Key", "")), listed)
+    }
+
+    @Test
+    fun anAlbumNamesTheSongsThatFit() {
+        // Each song's own two letters and the album's name are a sixteenth of what's kept of a list.
+        val album = MusicMetadata("a".repeat(2 * 1024 * 1024 - 2), "Band", ItemType.ALBUM, tracks = List(17) { MusicMetadata("S", "B") })
+        assertEquals(16, album.withItsNameOnSongs().tracks.size)
     }
 
     @Test

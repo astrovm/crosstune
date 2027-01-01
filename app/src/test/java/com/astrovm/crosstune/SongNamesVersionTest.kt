@@ -14,6 +14,16 @@ class SongNamesVersionTest {
     val timeout: Timeout = Timeout.seconds(10)
 
     @Test
+    fun aNameThatIsOnlyAVersionNamesNoSong() {
+        for (name in listOf("Live", "En Vivo", "ao vivo", "Acoustic Version", "ライブ", "커버")) {
+            assertTrue(name, SongNames.isOnlyAVersion(name))
+        }
+        for (name in listOf("", "凧", "En", "Version", "Live Forever", "Piano Man", "ライブハウス", "Mystery Girl")) {
+            assertFalse(name, SongNames.isOnlyAVersion(name))
+        }
+    }
+
+    @Test
     fun aWrittenGuestStopsBeforeASpacedDash() {
         for (tag in listOf(" - Live", " - Remix", "  – Ｌｉｖｅ", "　－　Ｒｅｍｉｘ", " — Live (2019 Remaster)")) {
             for (guest in listOf("feat. A", "ｆｔ． A-B", "𝐟𝐞𝐚𝐭. 𝐀")) {
@@ -188,6 +198,10 @@ class SongNamesVersionTest {
         assertTrue(SongNames.sameVersion(remix, "Twilight Bay City (2022 Remix)"))
         assertTrue(SongNames.sameVersion(remix, "Twilight Bay City", "NEVER ENDING SUMMER REMIX"))
         assertTrue(SongNames.sameVersion(remix, "Twilight Bay City - Remix"))
+        // "Ver." is short for "Version".
+        assertTrue(SongNames.sameVersion("Cupid - Twin Ver.", "Cupid (Twin Version)"))
+        assertTrue(SongNames.sameVersion("Cupid (Twin Version)", "Cupid", "Twin Ver."))
+        assertFalse(SongNames.sameVersion("Cupid - Twin Ver.", "Cupid (Twin)"))
         // A remaster isn't another version, either way round.
         assertTrue(SongNames.sameVersion("Asphalt Lady (2018 Remix) (2024 Remaster)", "Asphalt Lady", "Never Ending Summer Remix 2018"))
         // The original, or another song, isn't it.
@@ -221,6 +235,10 @@ class SongNamesVersionTest {
         assertFalse(SongNames.sameButKanji("東京物語", "南京文語"))
         assertFalse(SongNames.sameButKanji("東京物語", "南京故事"))
         assertFalse(SongNames.sameButKanji("終わらない歌", "终わらない歌声"))
+        // "𠮷" is a kanji too, of two characters.
+        assertTrue(SongNames.sameButKanji("𠮷原ラメント", "吉原ラメント"))
+        assertTrue(SongNames.sameButKanji("吉原ラメント", "𠮷原ラメント"))
+        assertFalse(SongNames.sameButKanji("𠮷原", "吉原"))
     }
 
     @Test
@@ -235,6 +253,25 @@ class SongNamesVersionTest {
         assertEquals("6 ft. Under", SongNames.withoutEditionTag("6 ft. Under"))
         assertEquals("Feats of Strength", SongNames.withoutEditionTag("Feats of Strength"))
         assertEquals("Despacito Luis Fonsi", searchQuery(MusicMetadata("Despacito ft. Daddy Yankee", "Luis Fonsi")))
+        // Only an album says a remaster by words alone.
+        assertEquals("Hits Band", searchQuery(MusicMetadata("Hits Remastered 2007", "Band", type = ItemType.ALBUM)))
+        assertEquals("Hits Remastered 2007 Band", searchQuery(MusicMetadata("Hits Remastered 2007", "Band")))
+    }
+
+    /** Deezer writes a remaster after an album's name with nothing between them. */
+    @Test
+    fun anAlbumsRemasterIsSaidInBrackets() {
+        for ((album, name) in listOf(
+            "Canción Animal Remastered" to "Canción Animal (Remastered)",
+            " El Rito  remasterizado 2007 " to "El Rito (remasterizado 2007)",
+            "Remastered" to "Remastered",
+            "Hits - Remastered" to "Hits - Remastered",
+            "Hits (2007 Remaster)" to "Hits (2007 Remaster)",
+            "Hits Remastered Again" to "Hits Remastered Again",
+            "Hits Remaster2007" to "Hits Remaster2007",
+        )) {
+            assertEquals(album, name, SongNames.albumWithItsEdition(album))
+        }
     }
 
     @Test
@@ -263,6 +300,9 @@ class SongNamesVersionTest {
     fun aTagThatAlsoNamesAnotherRecordingIsntJustAnEdition() {
         assertEquals("Hotel California", SongNames.withoutEditionTag("Hotel California (2013 Remaster)"))
         assertEquals("Hotel California (Live; 2013 Remaster)", SongNames.withoutEditionTag("Hotel California (Live; 2013 Remaster)"))
+        for (album in listOf("Hits (Instrumentals, Remastered)", "Hits (Demos 2024 Remaster)", "Hits (Remastered Acapellas)")) {
+            assertEquals(album, SongNames.withoutEditionTag(album))
+        }
         assertEquals("Song - Stereo MC's Remix", SongNames.withoutEditionTag("Song - Stereo MC's Remix"))
         assertEquals("Song - Acoustic Mono Demo", SongNames.withoutEditionTag("Song - Acoustic Mono Demo (feat. A)"))
         // Only the last part after a dash is a tag: the name before it stays.
@@ -278,6 +318,12 @@ class SongNamesVersionTest {
         assertEquals("Ji Ji Ji", SongNames.withoutEditionTag("Ji Ji Ji - Remasterizado"))
         assertEquals("Ji Ji Ji", SongNames.withoutEditionTag("Ji Ji Ji (Remasterizada 2012)"))
         assertEquals("Ji Ji Ji (Live)", SongNames.withoutEditionTag("Ji Ji Ji (Live) - Remasterizado"))
+        assertEquals("Ji Ji Ji (En Concierto)", SongNames.withoutEditionTag("Ji Ji Ji (En Concierto) [Mono]"))
+        // A remaster of another recording is still that one.
+        for (tag in listOf(
+            "(En Vivo; 2020 Remasterizado)", "(Ao Vivo Remasterizado)", "(En Directo / Remastered 2003)", "- In Concert Remastered",
+            "(En Concierto, Mono)", "(Acústico, Remasterizado)", "(Versión Acústica Remasterizada)", "(Acoustique, Remastered)"
+        )) assertEquals("Ji Ji Ji $tag", SongNames.withoutEditionTag("Ji Ji Ji $tag"))
     }
 
     @Test

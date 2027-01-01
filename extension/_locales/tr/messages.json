@@ -7,6 +7,7 @@
   "optionsAccess": { "message": "Crosstune, bağlantıları açmak ve sözleri göstermek için müzik sitelerine erişmeli." },
   "optionsAmazon": { "message": "Amazon Music’te şarkı sözlerini göster" },
   "optionsAllow": { "message": "İzin ver" },
+  "optionsLicenses": { "message": "Lisanslar" },
   "lyricsNoSong": { "message": "Bir müzik sitesinde şarkı çal" },
   "lyricsLoading": { "message": "Sözler aranıyor" },
   "lyricsNone": { "message": "Bu şarkının sözleri yok" },

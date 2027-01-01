@@ -62,7 +62,7 @@ For an artist link from Spotify, Apple Music or YouTube Music, Crosstune checks 
 
 If Deezer’s artist search fails or finds nobody, Crosstune checks the link and the songs in parallel. A MusicBrainz answer within three seconds takes priority. Otherwise the songs decide. These artist links have a 12-second lookup window instead of the usual five seconds.
 
-Each phone or browser makes at most one MusicBrainz request per second. MusicBrainz counts requests by address. Crosstune can retry three times, after 1.1, 2.2 and 4.4 seconds. Without a retry time, the minimum wait is two seconds. A longer requested wait can last up to an hour when given in seconds, or a minute when given as a date. The app identifies itself in its User-Agent. The extension also sends the MusicBrainz `client` parameter.
+Each phone makes at most one MusicBrainz request per second. In a browser, so do the links and the lyrics panel, each on its own. MusicBrainz counts requests by address. Crosstune can retry three times, after 1.1, 2.2 and 4.4 seconds. Without a retry time, the minimum wait is two seconds. A longer requested wait can last up to an hour when given in seconds, or a minute when given as a date. The app identifies itself in its User-Agent. The extension also sends the MusicBrainz `client` parameter.
 
 </details>
 
@@ -158,11 +158,11 @@ The [privacy policy](https://crosstune.cc/privacy/) lists every service and the 
 | Match a TIDAL release | Deezer gets the search terms. TIDAL gets recording codes or album barcodes. For uncertain artist matches, MusicBrainz can receive the artist link and MusicBrainz ID. TIDAL can receive up to three recording codes. |
 | Match an Apple album | For tied Deezer or TIDAL releases, the app and extension can send Apple each candidate’s Deezer barcode and the storefront country code. |
 | Find a Spotify song | ListenBrainz gets the title and artist. Android can request the full credit from Deezer by track ID and send both artist names to ListenBrainz. The app and extension read public Spotify pages. |
-| Find a Spotify artist or album | Android can send MusicBrainz an artist name, artist ID, title and artist, or recording ID. Recording codes are compared on the phone. |
+| Find a Spotify song, artist or album | MusicBrainz can receive an artist name, artist ID, title and artist, or recording ID. Recording codes are compared on the phone or in the browser. |
 | Check a YouTube title or artist | Apple can receive a song ID and a store code (JP, KR, TW, HK, CN or US). For a name in another script it can receive an artist ID and the corresponding Asian store code. |
 | Check for an instrumental | During a lyrics search, the app can send the artist’s name to Apple’s US store. If lyrics are missing and artists with the same name tie across genres, it can request up to ten albums by Apple artist ID and US store code. |
 | Translate or look up words | Google Translate or MyMemory receives the lines. Word lookups can also use Wiktionary. With ChatGPT, OpenAI receives the word and line. If an offline Japanese meaning is available, the app can translate that English meaning instead, or show it locally for English. A Japanese target keeps the original word. |
-| Show browser lyrics | Only while the panel is open, LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius can receive the title and artist. For translation, lines go to Google Translate or MyMemory unless the browser recognizes your language. Romanization happens in the browser. The extension sends the developer nothing. |
+| Show browser lyrics | Only while the panel is open, LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius, Apple and Deezer can receive the title and artist, and MusicBrainz the artist. YouTube Music can also receive the ID of the video playing on YouTube or YouTube Music. For translation, lines go to Google Translate or MyMemory unless the browser recognizes your language. Romanization happens in the browser. The extension sends the developer nothing. |
 
 **Cover art.** About once a week over Wi-Fi, the app or widget checks the original source using the server’s date for the image. It sends no ETag. Without a date, it downloads the image again to compare it.
 

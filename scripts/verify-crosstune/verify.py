@@ -43,13 +43,14 @@ def panel(root: Path) -> None:
             print(error.stdout, file=sys.stderr)
             raise
 
+    # First, as the tests run on the core the build compiles.
+    npm("run", "build")
     # Node's spec and TAP reporters use different prefixes for the same totals.
     units = npm("test")
     counts = [(key, int(value)) for key, value in re.findall(r"^[ℹ#] (tests|pass|skipped) (\d+)$", units, re.MULTILINE)]
     passed = dict(counts).get("pass")
     if not passed or counts != [("tests", passed), ("pass", passed), ("skipped", 0)]:
         raise SystemExit("Expected a nonempty extension unit run with every test passing")
-    npm("run", "build")
     steps = [line for line in npm("run", "e2e:panel").splitlines() if line.startswith("OK: ")]
     count = len(steps) - 1
     if not steps or steps[-1] != f"OK: {count} states" or any(steps.count(step) != 1 for step in STEPS):

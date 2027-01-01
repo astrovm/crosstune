@@ -97,6 +97,30 @@ class PrestoTest {
         assertEquals(MusicMetadata("L. v. Beethoven: Sonata", "Ludwig Vbeethoven"), Presto.song("L. v. Beethoven: Sonata", listOf("Ludwig Vbeethoven")))
     }
 
+    /** A credit of thousands of names, each read against thousands of words, would take minutes. */
+    @Test
+    fun noOnesNameHasMoreThanTwoHundredLetters() {
+        for ((letters, isTheirs) in listOf(200 to true, 201 to false)) {
+            val name = "Davis " + "B".repeat(letters - 6)
+            val title = "$name: Song"
+            assertEquals(MusicMetadata(if (isTheirs) "Song" else title, name), Presto.song(title, listOf(name)))
+            // Nor is whoever has one the writer named shortly.
+            val credit = "D. ${"B".repeat(letters - 6)}: Song"
+            assertEquals(MusicMetadata(if (isTheirs) "Song" else credit, name), Presto.song(credit, listOf(name)))
+            assertEquals(MusicMetadata(if (isTheirs) "Song" else credit, "A"), Presto.song(credit, listOf("A"), name))
+        }
+    }
+
+    @Test
+    fun aLeaderWithALongerNameThanAnyonesIsNotLookedFor() {
+        for ((letters, leads) in listOf(200 to true, 201 to false)) {
+            val leader = "é".repeat(letters)
+            val answer = """{"payload":{"works":[{"artistData":[{"artistName":"Someone Else"},{"artistName":"$leader"}],"tracks":[{"trackTitle":"Song"}]}]}}"""
+            val songs = Presto.tracks(JSONObject(answer), MusicMetadata("Record", leader, ItemType.ALBUM))
+            assertEquals("$letters", listOf(if (leads) leader else "Someone Else"), songs.map { it.artist })
+        }
+    }
+
     @Test
     fun aWorkLosesItsComposerAndIsByItsFirstMusician() {
         val orchestra = listOf("Wiener Philharmoniker", "Carlos Kleiber")
@@ -175,6 +199,17 @@ class PrestoTest {
             Presto.tracks(tracks, MusicMetadata("Kind Of Blue", "MILES DAVIS.", ItemType.ALBUM, "https://img/m.jpg"))
         )
         assertEquals(emptyList<MusicMetadata>(), Presto.tracks(JSONObject("""{"status":"error"}"""), MusicMetadata("Record", "", ItemType.ALBUM)))
+    }
+
+    @Test
+    fun aWorkHasSoManyMusicians() {
+        // The writer is told from the title when a musician has the name, so the last one read says how many are.
+        for ((musicians, isPlayed) in listOf(100 to true, 101 to false)) {
+            val played = List(musicians - 1) { "Someone Else" } + "Miles Davis"
+            val work = played.joinToString(",", """{"artistData":[""", """],"tracks":[{"trackTitle":"Davis, M: So What"}]}""") { """{"artistName":"$it"}""" }
+            val song = Presto.tracks(JSONObject("""{"payload":{"works":[$work]}}"""), MusicMetadata("Record", "", ItemType.ALBUM)).single()
+            assertEquals("$musicians", isPlayed, song.artist == "Miles Davis" && song.title == "So What")
+        }
     }
 
     @Test

@@ -1,12 +1,12 @@
-// Two jobs. Keeps what each music tab says it plays, for the lyrics panel to read. And catches a top-level navigation to a music link, finds the same item in the service the user
-// prefers, and sends the tab there. It cannot cancel the navigation (a page can't be held while
-// the services are asked), so it lets it start and replaces it; when anything goes wrong it does
-// nothing, and the original link opens as it would have without the extension.
+// Two jobs. Keeps what each music tab says it plays, for the lyrics panel to read. And catches a
+// top-level navigation to a music link, finds the same item in the service the user prefers, and
+// sends the tab there. It cannot cancel the navigation (a page can't be held while the services are
+// asked), so it lets it start and replaces it; when anything goes wrong it does nothing, and the
+// original link opens as it would have without the extension.
 
-import { decide } from "./destination.ts";
-import { realFetcher } from "./http.ts";
-import { AMAZON_MATCH, PLAYER_MATCHES, WATCHED_HOSTS } from "./hosts.ts";
-import { serviceFor } from "./services.ts";
+import { keepTab } from "./browser.ts";
+import { linkOf, offered, theCore } from "./core.ts";
+import { AMAZON_MATCH, PLAYER_MATCHES, WATCHED_HOSTS, isWatched } from "./hosts.ts";
 import { loadSettings } from "./settings.ts";
 import { SONG_MESSAGE, STOP_AMAZON, songsIn, tabKey, type SongMessage } from "./song.ts";
 
@@ -17,52 +17,69 @@ const DEADLINE_MS = 8_000;
 const latest = new Map<number, number>();
 let counter = 0;
 
-/** The link each tab was last sent away from. Going Back lands on it again, and must stay there. */
-const sentFrom = new Map<number, string>();
+/**
+ * Where the addresses each tab was sent away from are kept, the latest first. Going Back lands on one again, and must stay there,
+ * also once the browser has stopped this page and started it again.
+ */
+const sentKey = (tabId: number): string => `sent:${tabId}`;
+/** Two for a page at most. */
+const MAX_SENT = 2 * 20;
 
 /**
- * Each tab's last navigation, and when. Firefox tells of a navigation to another site twice, once
- * more as it moves it to that site's own process; the second is the same one, and is let be.
+ * A tab's navigation, and when it began. A short link only says what it's to by the page it came to, and that page can write its
+ * address another way since. Whoever has to know that it came there is told, and what its later addresses named is kept.
  */
-const lastSeen = new Map<number, { url: string; at: number }>();
+type Seen = { url: string; at: number; page?: string; now?: string; named: Item[]; comes?: () => void };
+
+/**
+ * Each tab's last navigation. Firefox tells of a navigation to another site twice, once more as it moves it to that site's own
+ * process; the second is the same one, and is let be.
+ */
+const lastSeen = new Map<number, Seen>();
 const SAME_NAVIGATION_MS = 1_000;
 
-function country(): string {
-  const region = navigator.language.split("-")[1] ?? "";
-  return region.length === 2 ? region.toUpperCase() : "";
+async function comesToItsPage(seen: Seen): Promise<void> {
+  if (seen.page === undefined) await new Promise<void>((resolve) => { seen.comes = resolve; });
+}
+
+async function sentFrom(key: string): Promise<string[]> {
+  const kept: { [key: string]: string[] | undefined } = await chrome.storage.session.get(key);
+  return kept[key] ?? [];
 }
 
 async function onNavigation(details: chrome.webNavigation.WebNavigationBaseCallbackDetails): Promise<void> {
   if (details.frameId !== 0) return;
   const { tabId, url } = details;
-  const seen = lastSeen.get(tabId);
-  lastSeen.set(tabId, { url, at: details.timeStamp });
-  if (seen !== undefined && seen.url === url && details.timeStamp - seen.at < SAME_NAVIGATION_MS) return;
-  if (sentFrom.get(tabId) === url) {
-    sentFrom.delete(tabId);
-    return;
-  }
-  const settings = await loadSettings();
-  if (!settings.enabled) return;
+  const last = lastSeen.get(tabId);
+  if (last !== undefined && last.url === url && details.timeStamp - last.at < SAME_NAVIGATION_MS) return;
+  const seen: Seen = { url, at: details.timeStamp, named: [] };
+  lastSeen.set(tabId, seen);
+  // Wherever a tab goes next, nothing still looked for its last link is for it.
   const mine = ++counter;
   latest.set(tabId, mine);
+  const isStill = () => latest.get(tabId) === mine;
 
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), DEADLINE_MS);
   try {
-    const decision = await decide(url, settings.service, { fetch: realFetcher(5_000, abort.signal), country: country() });
-    if (decision.kind !== "go" || latest.get(tabId) !== mine) return;
-    // The tab may have gone elsewhere since; only a music page is ours to replace.
-    const tab = await chrome.tabs.get(tabId);
-    const now = tab.pendingUrl ?? tab.url;
-    if (now !== undefined && serviceFor(now) === null) return;
-    sentFrom.set(tabId, url);
-    await chrome.tabs.update(tabId, { url: decision.url });
+    const key = sentKey(tabId);
+    const sent = await sentFrom(key);
+    const settings = await loadSettings();
+    if (!settings.enabled) return;
+    const core = await theCore();
+    const destination = await core.redirect(url, offered(settings.service), DEADLINE_MS);
+    if (destination === undefined) return;
+    // Only the page it comes to tells a link opened anew from one gone Back to, and a tab that went Back is let be.
+    if (sent.includes(url)) await comesToItsPage(seen);
+    if (!isStill()) return;
+    // Firefox names a page gone Back to by the address it came to, and Chrome by the one it has since. One that names no music, as
+    // where a site asks who it is or for consent, isn't kept: nothing is looked for there. A short link can have a page of its own.
+    const page = seen.page ?? url;
+    const left = [page, seen.now ?? page].filter((address) => address === url || linkOf(address) !== undefined);
+    await keepTab({ [key]: [...new Set([...left, ...sent])].slice(0, MAX_SENT) }, isStill);
+    if (isStill()) await chrome.tabs.update(tabId, { url: destination.url });
   } catch {
     // The tab is gone or the browser refused; the link stays as it was.
   } finally {
-    clearTimeout(timer);
-    if (latest.get(tabId) === mine) latest.delete(tabId);
+    if (isStill()) latest.delete(tabId);
   }
 }
 
@@ -73,19 +90,66 @@ chrome.webNavigation.onBeforeNavigate.addListener((details) => void onNavigation
 // Spotify's short links live on a subdomain of their own for each sender.
 chrome.webNavigation.onBeforeNavigate.addListener((details) => void onNavigation(details), { url: [{ hostSuffix: ".spotify.link" }] });
 
-// Permission checks can outlive a page, a track or the grant itself.
-const checking = new Map<number, Promise<boolean>>();
+/** Lets a tab that went elsewhere be: what's looked for its last link isn't for it, and the same link opened again is looked for anew. */
+function letGo(tabId: number): void {
+  latest.delete(tabId);
+  lastSeen.delete(tabId);
+}
+
+// Only a music page is ours to replace. Asked later, the browser wouldn't say where a tab went: it hides the address of a page the
+// extension has no access to.
+chrome.webNavigation.onBeforeNavigate.addListener(({ frameId, tabId, url }) => {
+  if (frameId === 0 && !isWatched(url)) letGo(tabId);
+});
+
+type Item = NonNullable<ReturnType<typeof linkOf>>;
+
+/** Whether both can be one item. YouTube Music has two addresses for an album, and neither says which album the other is. */
+function isSame(one: Item, other: Item): boolean {
+  if (one.type === other.type) return one.id === other.id;
+  return [one, other].some(({ type }) => type === "album") && [one, other].some(({ id }) => id.startsWith("OLAK5uy_"));
+}
+
+/**
+ * Lets a tab be when its site goes to another item without loading a page. A page that's no item says nothing: a site can ask who
+ * it is before it opens the link, or write the same link its own way.
+ */
+async function onMoved(tabId: number, url: string): Promise<void> {
+  const [seen, mine] = [lastSeen.get(tabId), latest.get(tabId)];
+  if (seen === undefined || mine === undefined) return;
+  seen.now = url;
+  try {
+    await theCore();
+    const page = linkOf(url);
+    if (page === undefined || latest.get(tabId) !== mine) return;
+    const link = linkOf(seen.page ?? seen.url) ?? linkOf(seen.url);
+    if (link === undefined) seen.page = url;
+    else if ([link, ...seen.named].every((named) => isSame(named, page))) seen.named.push(page);
+    else letGo(tabId);
+  } catch {
+    // Without the core, no tab is sent anywhere.
+  }
+}
+
+chrome.webNavigation.onHistoryStateUpdated.addListener(({ frameId, tabId, url }) => {
+  if (frameId === 0) void onMoved(tabId, url);
+});
+
+/**
+ * What each tab said last, until it's kept. Checking for access and making room can outlive a page, a track or the grant itself,
+ * and then it isn't kept.
+ */
+const keeping = new Map<number, { isAmazon: boolean }>();
 
 function forgetTab(tabId: number): void {
-  checking.delete(tabId);
+  keeping.delete(tabId);
   void chrome.storage.session.remove(tabKey(tabId));
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  latest.delete(tabId);
-  sentFrom.delete(tabId);
-  lastSeen.delete(tabId);
+  letGo(tabId);
   forgetTab(tabId);
+  void chrome.storage.session.remove(sentKey(tabId));
 });
 
 // Chrome can leave an existing content script running after its host access
@@ -93,7 +157,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // service worker restart. A late report must still pass the permission check.
 chrome.permissions.onRemoved.addListener(async ({ origins }) => {
   if (!origins?.includes(AMAZON_MATCH)) return;
-  checking.clear();
+  for (const [tabId, { isAmazon }] of keeping) if (isAmazon) keeping.delete(tabId);
   // Idle players have no stored song, and after revocation the browser
   // can hide their URLs. Only our Amazon script acts on this message.
   for (const tab of await chrome.tabs.query({})) {
@@ -109,25 +173,33 @@ chrome.runtime.onMessage.addListener((message: Partial<SongMessage> | undefined,
   const tabId = sender.tab?.id;
   if (message?.type !== SONG_MESSAGE || sender.id !== chrome.runtime.id || tabId === undefined) return;
   if (message.song === null || message.song === undefined) return forgetTab(tabId);
-  const entry = { ...message.song, tabId, at: Date.now() };
   if (sender.url === undefined) return;
-  if (sender.url.startsWith("https://music.amazon.com/")) {
-    const access = chrome.permissions.contains({ origins: [AMAZON_MATCH] });
-    checking.set(tabId, access);
-    void access.then((granted) => {
-      if (checking.get(tabId) !== access) return;
-      checking.delete(tabId);
-      if (granted) void chrome.storage.session.set({ [tabKey(tabId)]: { ...entry, amazon: true } });
-    });
-  } else {
-    checking.delete(tabId);
-    void chrome.storage.session.set({ [tabKey(tabId)]: entry });
-  }
+  void keepSong(tabId, message.song, sender.url.startsWith("https://music.amazon.com/"));
 });
 
+async function keepSong(tabId: number, song: object, isAmazon: boolean): Promise<void> {
+  const said = { isAmazon };
+  const isStill = () => keeping.get(tabId) === said;
+  const entry = { ...song, tabId, at: Date.now(), ...(isAmazon ? { amazon: true } : {}) };
+  keeping.set(tabId, said);
+  try {
+    const isAllowed = !isAmazon || (await chrome.permissions.contains({ origins: [AMAZON_MATCH] }));
+    if (isAllowed && isStill()) await keepTab({ [tabKey(tabId)]: entry }, isStill);
+  } finally {
+    if (isStill()) keeping.delete(tabId);
+  }
+}
+
 // A tab that goes to a new page has stopped playing what it was; if it's a music page, it says so again.
-chrome.webNavigation.onCommitted.addListener((details) => {
-  if (details.frameId === 0) forgetTab(details.tabId);
+chrome.webNavigation.onCommitted.addListener(({ frameId, tabId, url, transitionQualifiers }) => {
+  if (frameId !== 0) return;
+  forgetTab(tabId);
+  // Whoever goes Back to a link wants that page, and one the browser kept in memory may only be told of once it's back.
+  if (transitionQualifiers.includes("forward_back")) return letGo(tabId);
+  const seen = lastSeen.get(tabId);
+  if (seen === undefined) return;
+  seen.page = url;
+  seen.comes?.();
 });
 
 // A static match would require Amazon access on upgrade. The browser checks the optional

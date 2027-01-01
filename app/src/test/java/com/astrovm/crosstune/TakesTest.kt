@@ -7,6 +7,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TakesTest {
+    @Test
+    fun aTitleNotesAConcertWhereverInItsTagItSaysSo() {
+        for (title in listOf("Song (MTV Unplugged)", "Song - MTV Unplugged", "Song (Acústico MTV)", "Song (BBC Sessions)", "Song (In Concert)",
+            "Song (In Concerto)", "Song (Grabado En Vivo)", "ソング (武道館ライブ)", "ソング (MTVアンプラグド)")) assertTrue(title, Takes.notesAConcert(title))
+        for (title in listOf("Song", "Live Forever", "Song (Violin Concerto)", "Song (feat. Live Crew)", "Song (Radio Edit)")) {
+            assertFalse(title, Takes.notesAConcert(title))
+        }
+    }
 
     @Test
     fun discoNotesUseCompatibilitySpellingWithoutTreatingSongNamesAsNotes() {
@@ -100,16 +108,132 @@ class TakesTest {
         }
     }
 
+    /** Nobody sings on "(Instrumental Remix)", and "(Instrumental & Remix)" is one of the two. */
+    @Test
+    fun aRemixOrACoverCanBeAnInstrumentalToo() {
+        val (remix, cover, instrumental) = listOf(Takes.Take.REMIX, Takes.Take.COVER, Takes.Take.INSTRUMENTAL)
+        for ((tag, takes) in listOf(
+            "(Instrumental Remix)" to setOf(remix, instrumental),
+            "(Club Inst. Remix) [HD]" to setOf(remix, instrumental),
+            "(Instrumental Cover by Artist)" to setOf(cover, instrumental),
+            "(Remix by Artist) (Instrumental)" to setOf(remix, instrumental),
+            "(Instrumental & Remix)" to setOf(remix),
+            "(Instrumental and Remix)" to setOf(remix),
+            "(Remix by The Instrumental Band)" to setOf(remix),
+            "(Instrumental Karaoke)" to setOf(Takes.Take.KARAOKE)
+        )) assertEquals(tag, takes, Takes.takesInTags("Song $tag"))
+        assertEquals(remix, Takes.saysAnotherTake("Song (Instrumental Remix)"))
+    }
+
+    @Test
+    fun aTagTooDeepInsideOthersSaysNothing() {
+        fun demo(depth: Int) = Takes.takesInTags("Song " + "(a ".repeat(depth) + "(Demo)" + " b)".repeat(depth))
+        assertEquals(setOf(Takes.Take.DEMO), demo(16))
+        for (depth in listOf(17, 10_000)) assertEquals("$depth", emptySet<Takes.Take>(), demo(depth))
+    }
+
     @Test
     fun anAlbumKeepsArrangementsApartFromLiveShowsAndEditions() {
         assertEquals(setOf(Takes.Take.KARAOKE, Takes.Take.REMIX), Takes.albumVersions("Hits (Live) (Karaoke) [Remix]"))
         assertEquals(setOf(Takes.Take.REMIX), Takes.albumVersions("Hits (Unplugged) (Remix)"))
         assertEquals(setOf(Takes.Take.ACOUSTIC), Takes.albumVersions("Hits (Acústico)"))
+        // What an album says of every song on it, which a song's own title doesn't, nor an album that may start with the song itself.
+        assertEquals(setOf(Takes.Take.INSTRUMENTAL), Takes.albumVersions("Hits (Instrumentals)"))
+        assertEquals(setOf(Takes.Take.DEMO), Takes.albumVersions("Hits [Demos]"))
+        assertEquals(setOf(Takes.Take.A_CAPPELLA), Takes.albumVersions("Hits (Acapellas)"))
+        // As its last word says of all its songs.
+        for ((album, take) in listOf("Hits Instrumentals" to Takes.Take.INSTRUMENTAL, "The Demos (Deluxe Edition)" to Takes.Take.DEMO,
+            "Hits\u00a0Acapellas " to Takes.Take.A_CAPPELLA, "Hits Instrumentals (Live)" to Takes.Take.INSTRUMENTAL)) {
+            assertEquals(album, setOf(take), Takes.albumVersions(album))
+        }
+        // It can be its name, or be told of some of its songs, or of songs that never had words.
+        for (album in listOf("Instrumentals", "Songs and Instrumentals", "Songs & Instrumentals", "Best Instrumental Hits", "Hits Instrumental")) {
+            assertEquals(album, emptySet<Takes.Take>(), Takes.albumVersions(album))
+        }
+        // An instrumental can be played some way besides, where karaoke, a cover or a remix is told by that alone.
+        for ((tag, take) in listOf("Acoustic Instrumental" to Takes.Take.ACOUSTIC, "Instrumental Acoustic" to Takes.Take.ACOUSTIC,
+            "Acoustic Instrumentals by Artist" to Takes.Take.ACOUSTIC, "Piano Instrumental Version" to Takes.Take.PIANO, "Instrumental Guitar" to Takes.Take.GUITAR,
+            "Orgel Instrumental" to Takes.Take.MUSIC_BOX, "Demo Instrumentals" to Takes.Take.DEMO)) {
+            assertEquals(tag, setOf(Takes.Take.INSTRUMENTAL, take), Takes.albumVersions("Hits ($tag)"))
+        }
+        for ((tag, take) in listOf("Piano Karaoke Version" to Takes.Take.KARAOKE, "Acoustic Instrumental Karaoke" to Takes.Take.KARAOKE,
+            "Acoustic Instrumental Cover by Artist" to Takes.Take.COVER, "Acoustic Instrumental Remix" to Takes.Take.REMIX, "Piano Acoustic" to Takes.Take.PIANO,
+            "Unplugged Instrumental" to Takes.Take.INSTRUMENTAL, "Instrumental by The Piano Band" to Takes.Take.INSTRUMENTAL)) {
+            assertEquals(tag, setOf(take), Takes.albumVersions("Hits ($tag)"))
+        }
+        // With songs of each kind, only the last or the first is told, as ever.
+        for (join in listOf(" & ", " / ", " + ", ", ", " and ")) {
+            assertEquals(join, setOf(Takes.Take.INSTRUMENTAL), Takes.albumVersions("Hits (Acoustic${join}Instrumental)"))
+        }
+        assertTrue(Takes.albumVersions("Hits (Remixes)").isEmpty() && Takes.looseTakes("Hits Instrumentals Demos").isEmpty())
         assertEquals(setOf(Takes.Take.ACOUSTIC), Takes.albumVersions("Hits (Live (Acústica))"))
+        // What an edition adds says nothing of the songs the album had.
+        for (album in listOf("Hits (Acoustic Bonus Tracks Edition)", "Hits (Acoustic Bonus)", "Hits (アコースティック・ボーナストラック)", "Hits (Deluxe (Acoustic Bonus Tracks))")) assertTrue(album, Takes.albumVersions(album).isEmpty())
+        for (album in listOf("Hits (Acoustic) [Bonus Tracks]", "Hits (Acoustic at Bonus Arena)")) assertEquals(album, setOf(Takes.Take.ACOUSTIC), Takes.albumVersions(album))
+        for (album in listOf("Hits (Live)", "Hits (Live) [Bonus Track Version]", "Hits (Live at Bonus Arena)", "Hits (Unplugged) [Bonus Tracks]",
+            "Hits (Live (Bonus Tracks))", "Hits - Live at Wembley (Bonus Tracks)")) assertTrue(album, Takes.saysLiveOnAlbum(album))
+        for (album in listOf("Hits (Live EP Bonus Edition)", "Hits [Live Bonus]", "Hits (ライブ・ボーナストラック)", "Hits (Unplugged Bonus Disc)",
+            "Hits - Live Bonus Tracks", "Hits (Deluxe (Live Bonus Tracks))")) assertFalse(album, Takes.saysLiveOnAlbum(album))
+        assertTrue(Takes.namesUnpluggedShow("Hits (MTV Unplugged) [Bonus Tracks]", ""))
+        assertFalse(Takes.namesUnpluggedShow("Hits (Bonus Disc: MTV Unplugged)", ""))
         for (name in listOf("Live Forever", "Hits (Live & Unplugged)", "Hits - Radio Edit", "Hits (Short Version)", "Hits (Album Version)",
             "Hits (Acústico MTV)", "Hits (MTV Acústico)")) {
             assertTrue(name, Takes.albumVersions(name).isEmpty())
         }
+    }
+
+    @Test
+    fun aPlaceCanComeFirstInALiveTag() {
+        for (title in listOf("Song (BBC Radio 1 Live Version)", "Song - Acoustic Live Version", "Song [MTV Unplugged Live Ver.]", "Song (Radio 1: Live)")) {
+            assertTrue(title, Takes.saysLive(title))
+        }
+        for (title in listOf("Song (Long Live)", "Song (BBC Radio 1 Version)", "Song (Alive Version)", "Song (Live Forever Version)")) assertFalse(title, Takes.saysLive(title))
+    }
+
+    /** Whichever songs a tag names, the song as it is can be one: then it says nothing of each. */
+    @Test
+    fun anAlbumWithTheSongAndAnotherTakeOfItSaysNeither() {
+        for (tag in listOf("Main + Instrumental", "Main & Instrumental", "Vocal & Instrumental", "Original Vocals & Karaoke", "Original & Karaoke",
+            "Karaoke + Vocal Version", "Radio Edit & Instrumental", "Extended & Instrumental", "Album and Instrumental", "Clean, Dirty and Instrumental",
+            "Main, Instrumental & Acapella", "Karaoke / Remix / Single Mix + Instrumental", "Original und Karaoke", "Single plus Instrumental",
+            "Remix + Original", "Original Mix & Remix", "Live & Original", "+ Original Karaoke", "+4 Karaoke", "& Instrumental", "Incl. Instrumental",
+            "Including Karaoke Version", "Including Original Karaoke Tracks; 2022 Lacquer Master Sound", "inkl. Karaoke-Version", "Incl. Remix",
+            "2 Track mit Instrumental Version", "Extended with Instrumental", "With Original Karaoke", "オリジナル・カラオケ付")) {
+            for ((album, own) in mapOf("Hits ($tag)" to "Hits ", "Hits - $tag" to "Hits ", "Hits (Deluxe) [$tag]" to "Hits (Deluxe) ")) {
+                assertEquals(album, own, Takes.withoutAddedSongs(album))
+                assertTrue(album, Takes.albumVersions(album).isEmpty() && !Takes.saysLiveOnAlbum(album))
+            }
+        }
+        for ((tag, take) in listOf("Karaoke Version with Backing Vocals" to Takes.Take.KARAOKE, "Instrumental + Backing Vocals" to Takes.Take.INSTRUMENTAL,
+            "Karaoke + Instrumental Version" to Takes.Take.INSTRUMENTAL, "Karaoke Version by Main & Band" to Takes.Take.KARAOKE,
+            "Instrumental + Slowed" to Takes.Take.INSTRUMENTAL, "Instrumental, Radio Edit" to Takes.Take.INSTRUMENTAL,
+            "Instrumental / Radio Edit" to Takes.Take.INSTRUMENTAL, "Instrumental Version & Remix Version" to Takes.Take.REMIX,
+            "Piano & Strings Instrumental" to Takes.Take.INSTRUMENTAL, "Piano & Vocal" to Takes.Take.PIANO, "Remix & Radio Edit" to Takes.Take.REMIX,
+            "Original Karaoke" to Takes.Take.KARAOKE, "Acoustic, Including Karaoke" to Takes.Take.KARAOKE, "Cover with Piano" to Takes.Take.COVER,
+            "With Original Demo" to null)) {
+            assertEquals(tag, "Hits ($tag)", Takes.withoutAddedSongs("Hits ($tag)"))
+            assertEquals(tag, setOfNotNull(take), Takes.albumVersions("Hits ($tag)"))
+        }
+        for (tag in listOf("Live with Acoustic Guitar", "Live, Including Acoustic Songs", "Live with Instrumental Songs")) assertTrue(tag, Takes.saysLiveOnAlbum("Hits ($tag)"))
+        assertEquals("Main & Karaoke", Takes.withoutAddedSongs("Main & Karaoke"))
+    }
+
+    @Test
+    fun anAlbumsNameLosesTheTagsOfTheSongsAnEditionAdds() {
+        fun nested(tag: String, depth: Int) = "Hits ${"(".repeat(depth)}$tag Hall${")".repeat(depth)}"
+        for ((album, own) in mapOf(
+            "Hits (Live Sessions Bonus Disc)" to "Hits ",
+            "Hits [ライブ・ボーナストラック] (Live)" to "Hits  (Live)",
+            "Hits （Ｌｉｖｅ　Ｂｏｎｕｓ　Ｔｒａｃｋｓ）" to "Hits ",
+            "Hits - Live Bonus Tracks - Remastered" to "Hits - Remastered",
+            "Hits (Bonus Disc (Live)) (Live)" to "Hits  (Live)",
+            "Bonus Tracks" to "Bonus Tracks",
+            "Hits) (Live" to "Hits) (Live",
+            "Hits (Live)" to "Hits (Live)",
+            // As deep as any tag is read.
+            nested("(Bonus)", 15) to nested("", 15),
+            nested("(Bonus)", 16) to nested("(Bonus)", 16),
+        )) assertEquals(album, own, Takes.withoutAddedSongs(album))
     }
 
     @Test
@@ -150,6 +274,9 @@ class TakesTest {
         assertNull(Takes.saysAnotherTake("Song (Live Crew)", includeUnclearLive = false))
         for (name in listOf("Song (Live)", "Song (Live from Budokan)", "Song (Live 2023)", "Song (ライブ)")) {
             assertEquals(name, Takes.Take.LIVE, Takes.saysAnotherTake(name, includeUnclearLive = false))
+        }
+        for ((name, take) in listOf("Song (Live Karaoke)" to Takes.Take.KARAOKE, "Song (Live Demo)" to Takes.Take.DEMO)) {
+            assertEquals(name, setOf(Takes.Take.LIVE, take), Takes.takesInTags(name, includeUnclearLive = false))
         }
     }
 
@@ -232,6 +359,8 @@ class TakesTest {
             "(Live) - 1899 Mix", "(Live) - 2100 Mix", "(Live) - 202 Mix", "(Live) - 2023 Mix (Club Mix)")) {
             assertTrue(take, Takes.saysAnotherVersionThanLive("Fake Song $take"))
         }
+        for (album in listOf("Hits- Ao Vivo Em Salvador", "En Vivo", "Lo Mejor En Directo 2019")) assertTrue(album, Takes.saysInConcert(album))
+        for (album in listOf("Vivo En Madrid", "Vivo", "Live in Paris", "Directo al Corazón", "")) assertFalse(album, Takes.saysInConcert(album))
     }
 
     @Test
@@ -298,6 +427,13 @@ class TakesTest {
         assertEquals(Takes.Take.REMIX, Takes.saysAnotherTake("偽の歌 - Hello Remix - Z"))
         assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("偽の歌 - Z - Live"))
         assertEquals(Takes.Take.SHORT, Takes.saysAnotherTake("偽の歌 - Short"))
+    }
+
+    @Test
+    fun notesInNoTagAreOneNoteAndNoneIsNone() {
+        assertEquals(setOf("live", "remastered"), Takes.notesApart("(Live) [Remastered]"))
+        assertEquals(setOf("studio"), Takes.notesApart("—Studio"))
+        assertEquals(emptySet<String>(), Takes.notesApart(""))
     }
 
     @Test

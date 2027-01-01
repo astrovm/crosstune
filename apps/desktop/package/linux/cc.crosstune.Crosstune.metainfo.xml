@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>cc.crosstune.Crosstune</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Crosstune</name>
+  <summary>Open song links in your music service, and follow the lyrics of what plays</summary>
+  <developer id="cc.crosstune">
+    <name>astrovm</name>
+  </developer>
+  <description>
+    <p>Someone sends you a link from one music service, but you listen on another. Paste it, and the same song, album, artist or playlist opens in yours.</p>
+    <ul>
+      <li>Follow the lyrics of what plays on this computer, line by line, with a translation and in Latin letters.</li>
+      <li>Find a song by its name, or name one that plays nearby with the microphone.</li>
+      <li>Pause, skip and move in what plays.</li>
+    </ul>
+    <p>No accounts, analytics or ads.</p>
+  </description>
+  <launchable type="desktop-id">cc.crosstune.Crosstune.desktop</launchable>
+  <url type="homepage">https://crosstune.cc</url>
+  <url type="bugtracker">https://github.com/astrovm/crosstune/issues</url>
+  <url type="vcs-browser">https://github.com/astrovm/crosstune</url>
+  <provides>
+    <binary>crosstune</binary>
+    <mediatype>x-scheme-handler/crosstune</mediatype>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -135,7 +135,7 @@ internal class LyricsSession(
         // A link going straight to the user's app shows nothing here to open the words of.
         val finder = lyricsFinder?.takeIf { lookAhead && !uiState.handingOff } ?: return
         val song = uiState.result?.takeIf { it.type == ItemType.TRACK }?.let(::asPlayed) ?: return
-        val key = RecordingKey.of(song)
+        val key = RecordingKey.ofWords(song)
         if (key in lookingAhead || key in kept) return
         lookUpAhead(finder, key, song)
     }
@@ -159,7 +159,7 @@ internal class LyricsSession(
      * frame, as it would if they'd been kept as they are.
      */
     fun keptSheet(song: MusicMetadata, lines: List<String>): ChordSheet? {
-        val words = kept[RecordingKey.of(song)] ?: return null
+        val words = kept[RecordingKey.ofWords(song)] ?: return null
         return words.chords.sheet.takeIf { words.wordLines == lines }
     }
 
@@ -232,7 +232,7 @@ internal class LyricsSession(
             try {
                 // A lookup that failed says so, rather than claiming the song has no words. The words
                 // show as soon as they're found, and their timing may get better after.
-                val look = lookingAhead.remove(RecordingKey.of(song))?.await() ?: finder.firstLook(song)
+                val look = lookingAhead.remove(RecordingKey.ofWords(song))?.await() ?: finder.firstLook(song)
                 first = look
                 noWords = applyFirstLook(song, look)
             } finally {
@@ -316,7 +316,7 @@ internal class LyricsSession(
         val song = uiState.lyricsFor ?: return
         if (!wordsReadyToKeep()) return
         val learning = uiState.learning
-        val key = RecordingKey.of(song)
+        val key = RecordingKey.ofWords(song)
         val hearing = lyricsLearning.sheetFor(song)
         // Where lines were heard this time only isn't kept: next time the app's clock may be sure.
         val points = lyricsTiming.withGuess(lyricsTiming.syncPoints)
@@ -347,7 +347,7 @@ internal class LyricsSession(
      * credit since left out, are worked out again.
      */
     private fun showKept(song: MusicMetadata): Boolean {
-        val kept = kept[RecordingKey.of(song)]?.takeIf {
+        val kept = kept[RecordingKey.ofWords(song)]?.takeIf {
             (it.madeWith == madeWith(song) || !usesChatGpt() && it.withoutChatGpt != null && it.withoutChatGpt == keptReadingsWithoutChatGpt(song, it.learning)) &&
                 it.canPreview != false && it.found?.let { found -> LyricsFinder.cleaned(found, song) == found } != false
         } ?: return false
@@ -690,7 +690,7 @@ internal class LyricsSession(
         val shown = uiState.lyricsFor ?: return
         if (lyricsCanPreview != true) return
         val song = uiState.player?.song ?: return
-        if (RecordingKey.of(asPlayed(song)) == RecordingKey.of(shown)) {
+        if (RecordingKey.ofWords(asPlayed(song)) == RecordingKey.ofWords(shown)) {
             showPeekAfterLyrics(song, uiState.lyricLines, uiState.lyrics, uiState.lyricsTimedByEar)
         }
     }

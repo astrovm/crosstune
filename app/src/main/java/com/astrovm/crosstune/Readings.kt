@@ -135,8 +135,9 @@ internal object Readings {
      * Use the month and words such as 付け to tell the first of a month from a day of time.
      * Read old and half-width kana, separate voicing marks and long vowels in lyrics and tapped words.
      * Keep kana adjectives whole after まじ, before ない and before んだ. Read the kana that end a noun only once.
+     * 39 to write Serbian's and Macedonian's own letters, Kazakh's, Tatar's and others', and a й or ё written as two.
      */
-    const val VERSION = 38
+    const val VERSION = 39
 
     /** The script [lines] are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does. */
     fun scriptOf(lines: List<String>): Script? {
@@ -150,7 +151,14 @@ internal object Readings {
     }
 
     /** The script [lines] show in, which also has any other script most of the letters are in, as Android 10 on can write those in Latin letters. */
-    fun displayScriptOf(lines: List<String>): Script? = scriptOf(lines) ?: mostlyIn(lines.joinToString("")).takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q }
+    fun displayScriptOf(lines: List<String>): Script? {
+        val text = lines.joinToString("")
+        val script = scriptOf(lines)
+        // Loose Hangul letters, as a laugh's ㅋㅋ, don't make a song in another script Korean.
+        val hasOnlyLoose = script == Script.KOREAN && text.none { it in '가'..'힣' || isHan(it) }
+        if (script != null && !hasOnlyLoose) return script
+        return mostlyIn(text).takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q } ?: script
+    }
 
     /** The other script most of [text]'s letters are in, so a Russian word in an English song doesn't make it Russian. */
     private fun mostlyIn(text: String): Script? {
@@ -3742,7 +3750,8 @@ internal object Readings {
      */
     @SuppressLint("NewApi")
     private fun lettersAsSaid(text: String): String {
-        val cyrillic = text.map { c -> CYRILLIC[c.lowercaseChar()]?.let { if (c.isUpperCase()) it.replaceFirstChar(Char::uppercaseChar) else it } ?: c.toString() }.joinToString("")
+        // A letter and a mark that make another are that one: "и" with a breve is "й".
+        val cyrillic = Normalizer.normalize(text, Normalizer.Form.NFC).map { c -> cyrillic(c.lowercaseChar())?.let { if (c.isUpperCase()) it.replaceFirstChar(Char::uppercaseChar) else it } ?: c.toString() }.joinToString("")
         val out = StringBuilder()
         var at = 0
         while (at < cyrillic.length) {
@@ -3761,6 +3770,9 @@ internal object Readings {
         }
         return out.toString()
     }
+
+    /** [letter] in Latin ones. One with a mark that has none of its own is read without it, as Tajik's ӣ. */
+    private fun cyrillic(letter: Char): String? = CYRILLIC[letter] ?: CYRILLIC[Normalizer.normalize(letter.toString(), Normalizer.Form.NFD).first()]
 
     /** An Indic word's [letters], as Android writes them, the way they're said and typed. */
     private fun indic(letters: String, hindiLike: Boolean): String {
@@ -4012,12 +4024,18 @@ internal object Readings {
 
     private val HANGUL_WORD = phoneRegex("[가-힣]+")
 
-    /** Russian's letters, with Ukrainian's and Belarusian's own, as they're written in English. */
+    /**
+     * Russian's letters, with Ukrainian's and Belarusian's own, as they're written in English; then Serbian's and Macedonian's,
+     * as their own Latin alphabets write them; and those of Kazakh, Tatar, Bashkir, Ossetian, Tajik and others.
+     */
     private val CYRILLIC = mapOf(
         'а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d", 'е' to "e", 'ё' to "yo", 'ж' to "zh", 'з' to "z", 'и' to "i",
         'й' to "y", 'к' to "k", 'л' to "l", 'м' to "m", 'н' to "n", 'о' to "o", 'п' to "p", 'р' to "r", 'с' to "s", 'т' to "t",
         'у' to "u", 'ф' to "f", 'х' to "kh", 'ц' to "ts", 'ч' to "ch", 'ш' to "sh", 'щ' to "shch", 'ъ' to "", 'ы' to "y", 'ь' to "",
-        'э' to "e", 'ю' to "yu", 'я' to "ya", 'є' to "ye", 'і' to "i", 'ї' to "yi", 'ґ' to "g", 'ў' to "u"
+        'э' to "e", 'ю' to "yu", 'я' to "ya", 'є' to "ye", 'і' to "i", 'ї' to "yi", 'ґ' to "g", 'ў' to "u",
+        'ђ' to "d", 'ј' to "j", 'љ' to "lj", 'њ' to "nj", 'ћ' to "c", 'џ' to "dz", 'ѓ' to "g", 'ќ' to "k", 'ѕ' to "dz",
+        'қ' to "k", 'ҡ' to "k", 'ғ' to "g", 'ҕ' to "g", 'ҙ' to "z", 'ҫ' to "s", 'ң' to "n", 'ү' to "u", 'ұ' to "u",
+        'һ' to "h", 'ҳ' to "h", 'ҷ' to "j", 'җ' to "j", 'ө' to "o", 'ә' to "a", 'ӕ' to "ae"
     )
 
     private val INDIC_SCRIPTS = setOf(

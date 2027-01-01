@@ -107,6 +107,42 @@ class OfflineSongsTest {
     }
 
     @Test
+    fun songsNamedBySignsAreKeptApart() = runBlocking {
+        val songs = songs()
+        val note = MusicMetadata("♪", "Band")
+        songs.keep(note)
+        assertEquals(note, songs.has(note)?.item)
+        assertNull(songs.has(note.copy(title = "★")))
+        // One known by its recording is kept as it always was.
+        val recorded = note.copy(recordingId = "app:one", lengthMs = 200_000)
+        assertEquals(RecordingKey.of(recorded), OfflineSongs.keyOf(recorded))
+        assertEquals(RecordingKey.of(song), OfflineSongs.keyOf(song))
+    }
+
+    @Test
+    fun aSongNamedBySignsAnOlderVersionKeptIsStillKept() = runBlocking {
+        val note = MusicMetadata("♪", "Band")
+        val old = RecordingKey.of(note)
+        val written = old.replace("\u0000", "\\u0000")
+        file.writeText(
+            """[{"id":"song:$written","item":{"title":"♪","artist":"Band","type":"TRACK"},"songs":[{"title":"♪","artist":"Band","type":"TRACK"}],"saved":["$written"],"liked":["$written"]}]"""
+        )
+        val songs = songs()
+        val kept = checkNotNull(songs.has(note))
+        assertEquals(kept, songs.keep(note))
+        // What its words are kept under stays, so letting it go drops them.
+        assertEquals("song:$old", kept.id)
+        assertNull(songs.has(note.copy(title = "★")))
+        // It was liked, and isn't again. Its words could be another's, so they're asked for again.
+        assertFalse(songs.likeOnce { true })
+        assertFalse(kept.done)
+        songs.saved(kept.id, note)
+        assertTrue(checkNotNull(songs.has(note)).done)
+        songs.letGo(kept.id)
+        assertNull(songs.has(note))
+    }
+
+    @Test
     fun whatALetGoSongNeededIsDroppedOnDiskToo() = runBlocking {
         val songs = songs()
         val kept = songs.keep(song)

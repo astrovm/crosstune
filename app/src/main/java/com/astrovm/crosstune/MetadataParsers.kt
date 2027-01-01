@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import okio.utf8Size
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -66,6 +67,22 @@ internal data class MusicMetadata(
     val identity: MusicMetadata get() = copy(artworkUrl = null)
 }
 
+/** The most bytes of text to keep of a list: a service's whole answer is far shorter. */
+private const val MOST_LIST_BYTES = 32L * 1024 * 1024
+
+/**
+ * An album with its name on each song its service says none of: picked from it, "Song" on "Hits (Live)" isn't the studio's.
+ * Recent writes that name out for each, so of an album whose name was made to be long, only the first songs that fit are left.
+ */
+internal fun MusicMetadata.withItsNameOnSongs(): MusicMetadata {
+    var room = MOST_LIST_BYTES
+    val named = tracks.asSequence().map { if (it.album.isNullOrBlank()) it.copy(album = title) else it }
+    return copy(tracks = named.takeWhile { song ->
+        room -= listOfNotNull(song.title, song.artist, song.artworkUrl, song.url, song.album).sumOf(String::utf8Size)
+        room >= 0
+    }.toList())
+}
+
 /** Turns each service's page, oEmbed or API response into [MusicMetadata]. Returns null when unusable. */
 internal object MetadataParsers {
     private val metaTagRegex = phoneRegex("""<meta\s[^>]*>""", RegexOption.IGNORE_CASE)
@@ -100,6 +117,322 @@ internal object MetadataParsers {
         val read = if (namesASong(song)) artist to song else songAsMainRead(text)
         return read?.takeIf { (_, named) -> namesASong(named) }
     }
+
+    /**
+     * The artist and the song of a title as Korean labels write a video's: "BTS (방탄소년단) 'Dynamite' Official MV",
+     * "BLACKPINK - 'How You Like That' M/V". Only the word for its video right after them tells that the quotes hold the
+     * whole song.
+     */
+    private fun quotedSong(video: String): Pair<String, String>? {
+        val title = withoutHandle(video)
+        val end = wordsEnd(title)
+        val named = withoutLastWord(title, end, VIDEO_WORDS) ?: return null
+        val said = withoutLastWord(named, named.length, OFFICIAL) ?: named
+        val open = QUOTES[said.lastOrNull()]
+        val at = (0 until said.lastIndex).firstOrNull { said[it] == open && (it == 0 || said[it - 1].isWhitespace() || said[it - 1] in TAG_CLOSES) }
+        val song = at?.let { said.substring(it + 1, said.lastIndex).trim() }?.takeIf(::namesASong) ?: return null
+        // What says which recording it's of is the song's, beside the artist or after its video's word: "[Karaoke] Band", "MV (Live)".
+        val notes = title.substring(end).trim().takeIf { Takes.takesInTags(it).isNotEmpty() || Takes.sounds(it).isNotEmpty() || saysLanguageSung(it) }
+        val before = said.substring(0, at).trimEnd { it.isWhitespace() || it in TitleDelimiters.DASHES }.trimStart()
+        val sounds = soundsBeside(before)
+        val artist = withoutSeries(between(before, sounds).joinToString(" ").trim())
+        return withoutHangulNames(outOfBrackets(artist)) to (listOf(song) + sounds.map(before::substring) + listOfNotNull(notes)).joinToString(" ")
+    }
+
+    /** Whether a video's [notes] say it's sung in another language, "(Chinese ver.)". Languages alone, "(ENG/CHN)", are its subtitles'. */
+    private fun saysLanguageSung(notes: String): Boolean =
+        Takes.inBrackets(notes).map(SongNames::words).any { words -> words.any { it in SAYS_VERSION } && words.any { it in SUNG_IN } }
+
+    /**
+     * The tags in what's [before] a video's song that say which recording it is. One that says the name beside it is a name,
+     * "스피드 (SPEED)", and so is one with nothing beside it, "[Karaoke] 'Star' MV".
+     */
+    private fun soundsBeside(before: String): List<IntRange> {
+        val tags = bracketTags(before, TAG_OPENS, TAG_CLOSES).filter { before.substring(it).let { tag -> saysAnotherSound(tag) || saysLanguageSung(tag) } }
+        val beside = between(before, tags).map { withoutSeries(it.trim()) }
+        fun isAName(tag: String, at: Int): Boolean {
+            // In a list each name is the one at the same place in the other, "Band & DAY6 (밴드 & 데이식스)", or else the one next to it.
+            val said = everyNameIn(tag.substring(1, tag.lastIndex))
+            val pairs = beside.subList(at, at + 2).map(::everyNameIn).flatMap { said.zip(it) + said.reversed().zip(it.reversed()) }
+            return pairs.any { (one, other) -> isSurelySaidAs(one, other) || isSurelySaidAs(other, one) || one.isNotEmpty() && one.lowercase() == other.lowercase() }
+        }
+        // "[Guitar ver.]" is never one, though it can sound like it.
+        val sounds = tags.filterIndexed { at, place -> before.substring(place).let { SongNames.words(it).any(SAYS_VERSION::contains) || !isAName(it, at) } }
+        return sounds.takeIf { between(before, it).any(String::isNotBlank) }.orEmpty()
+    }
+
+    /** The names in a [text], parted at signs with no spaces too, "Band&DAY6". */
+    private fun everyNameIn(text: String): List<String> =
+        namesIn(wordsOf(SIGNS.fold(text) { apart, sign -> apart.replace("$sign", " $sign ") }))
+
+    /** What [text] has before, between and after some [places] in it. */
+    private fun between(text: String, places: List<IntRange>): List<String> =
+        (listOf(-1) + places.map { it.last }).zip(places.map { it.first } + text.length) { before, after -> text.substring(before + 1, after) }
+
+    /**
+     * A video's [artist] without the series that some labels say first, "[STATION] aespa". One with no name after it is the name,
+     * "[Band]", and so is one joined to the next, "[Band] & aespa".
+     */
+    private fun withoutSeries(artist: String): String {
+        val tag = bracketTags(artist, TAG_OPENS, TAG_CLOSES).firstOrNull()?.takeIf { it.first == 0 && artist[0] == '[' } ?: return artist
+        val after = artist.substring(tag.last + 1)
+        val name = after.trimStart()
+        return if (name == after || name.substringBefore(' ') in ONLY_JOINS) artist else name
+    }
+
+    /** A [name] that is all in brackets without them, "[Band]". */
+    private fun outOfBrackets(name: String): String =
+        if (bracketTags(name, TAG_OPENS, TAG_CLOSES).firstOrNull() == name.indices) name.substring(1, name.lastIndex) else name
+
+    /**
+     * An [artist] with each name in Hangul left out where one in Latin letters is beside it, as other services write it: "BTS
+     * (방탄소년단)", "지코 (ZICO)", "Crush 크러쉬 X 태연".
+     */
+    private fun withoutHangulNames(artist: String): String {
+        val words = wordsOf(artist)
+        val joins = signsBetweenNames(words)
+        val inTags = namesInTags(artist)
+        // "태연 & 비 (RAIN) & BoA".
+        val ofLists = if (1 in inTags) emptySet() else signsOfLists(words, joins, inTags.any { it != 0 })
+        val parting = joins.filterNot(ofLists::contains)
+        val names = placesBetween(parting, words.size)
+        fun said(name: Iterable<Int>) = name.joinToString(" ") { words[it] }
+        val latin = names.map { name -> name.filter { !hasHangul(words[it]) && it !in ofLists } }
+        fun isAName(latin: List<Int>) = latin.any { hasLatin(words[it]) && (!isAJoin(words[it]) || it == 0 || it == words.lastIndex) }
+        if (latin.none(::isAName)) return artist
+        val kept = names.zip(latin) { all, latin -> if (isAName(latin) && latin.size < all.count()) outOfBrackets(said(latin)) else said(all) }
+        return outOfBrackets(kept.zip(parting.map { " ${words[it]} " } + "", String::plus).joinToString("").replace(" ,", ",").replace(IN_A_TAG, ' '))
+    }
+
+    /** The places of each name's words, of [count] with [signs] between two names. */
+    private fun placesBetween(signs: List<Int>, count: Int): List<IntRange> =
+        (listOf(-1) + signs).zip(signs + count) { before, after -> before + 1 until after }
+
+    /** Which of an artist's [words] join two names. */
+    private fun signsBetweenNames(words: List<String>): List<Int> {
+        val ofNames = signsOfNames(words)
+        // One before another, or before a tag in Hangul, is of the name too: "MONSTA X & Crush", "MONSTA X (몬엑)".
+        fun joinsTwo(at: Int) = at + 1 in ofNames || !isAJoin(words[at + 1]) && !isATagInHangul(words[at + 1])
+        return (1 until words.lastIndex).filter { isAJoin(words[it]) && it !in ofNames && joinsTwo(it) }
+    }
+
+    private fun isAJoin(word: String) = word.lowercase() in JOINS
+
+    private fun isATagInHangul(word: String) = hasHangul(word) && outOfBrackets(word) != word
+
+    /** The names among [words], each without its spaces, parted at every word that can join two. */
+    private fun namesIn(words: List<String>): List<String> =
+        words.joinToString("") { if (isAJoin(it)) "\n" else it }.split('\n')
+
+    /** Which of an artist's [words] are the "X" of a name, as one in Hangul says: "MONSTA X 몬스타엑스". */
+    private fun signsOfNames(words: List<String>): Set<Int> {
+        val names = namesIn(words)
+        val inHangul = names.map { it.filter(::isSyllable) }
+        val before = soundsOf(inHangul.firstOrNull { it.endsWith(X_IN_HANGUL) }.orEmpty().removeSuffix(X_IN_HANGUL))
+        val after = soundsOf(inHangul.firstOrNull { it.startsWith(X_IN_HANGUL) }.orEmpty().removePrefix(X_IN_HANGUL))
+        return words.indices.filter { isAJoin(words[it]) }.filterIndexed { at, sign ->
+            words[sign].equals("x", ignoreCase = true) && (isSaidAs(names[at], before) || isSaidAs(names[at + 1], after))
+        }.toSet()
+    }
+
+    /**
+     * How many names an [artist]'s tags in Latin letters have, each right after a name in Hangul: one is of that name, "비 (RAIN)",
+     * and more are a list's, "로꼬, 화사 (Loco, Hwasa)".
+     */
+    private fun namesInTags(artist: String): List<Int> {
+        fun isOfNames(tag: IntRange): Boolean {
+            val before = (tag.first - 1 downTo 0).firstOrNull { !artist[it].isWhitespace() }
+            val next = artist.getOrNull(tag.last + 1) ?: ' '
+            // More of its name can follow it, "(G)I-DLE".
+            return before != null && isSyllable(artist[before]) && (next.isWhitespace() || next in ENDS)
+        }
+        return bracketTags(artist, TAG_OPENS, TAG_CLOSES).filter(::isOfNames).map { everyNameIn(artist.substring(it)).count(::hasLatin) }
+    }
+
+    /**
+     * Which of the [joins] among an artist's [words] are inside a list in Hangul of the names in Latin letters beside it, "로꼬, 화사
+     * (Loco, Hwasa)". Those can have more signs, of their own: "로꼬 X 투모로우바이투게더 (Loco X TOMORROW X TOGETHER)".
+     */
+    private fun signsOfLists(words: List<String>, joins: List<Int>, isAListInBrackets: Boolean): Set<Int> {
+        val names = placesBetween(joins, words.size).map { it.map(words::get) }
+        val inHangul = joins.zip(names.drop(1)).filter { (_, name) -> hasHangul(name.first()) }.map { it.first }.toSet()
+        val scripts = names.flatten().map(::hasHangul)
+        val areTwoLists = inHangul.size * 2 <= joins.size && scripts.zipWithNext().count { (one, next) -> one != next } == 1
+        return if (areTwoLists && !isOneInBoth(names, isAListInBrackets)) inHangul else emptySet()
+    }
+
+    /** Whether the name where [names] go from one script to the other is one written in both, "Crush X Dean 딘 X 태연". */
+    private fun isOneInBoth(names: List<List<String>>, isAListInBrackets: Boolean): Boolean {
+        // "Loco & Hwasa & 태연" has none.
+        val both = names.firstOrNull { it.any(::hasHangul) && !it.all(::hasHangul) } ?: return true
+        // Whether one name can be the other, and how many letters it starts with as that is said.
+        fun alike(latin: List<String>, hangul: List<String>): Pair<Boolean, Int> {
+            val name = latin.filterNot(::hasHangul).joinToString("").lowercase()
+            val said = hangul.filter(::hasHangul).joinToString("")
+            return isSaidAs(name, soundsOf(said)) to name.filter(::isLatin).commonPrefixWith(Readings.romaja(said)).length
+        }
+        val own = alike(both, both)
+        fun isCloser(end: Pair<Boolean, Int>) =
+            if (isAListInBrackets) end.first || !own.first else end.first > own.first || end.first == own.first && end.second > own.second
+        // In two lists it's the first or the last of one that is the same of the other, "BoA, B.I 보아, 비아이".
+        val isAtAnEnd = listOf(names.first(), names.last()).any { isCloser(alike(it, both)) || isCloser(alike(both, it)) }
+        // A tag that ends before the next name is only of the one before it, "Crush X BTS (방탄소년단) X 태연".
+        return !isAtAnEnd || both.any(::isATagInHangul)
+    }
+
+    /** The consonants of a name in [hangul], each as the letters that Latin names write it with. */
+    private fun soundsOf(hangul: String): List<String> = buildList {
+        for (letter in Readings.romaja(hangul)) WRITTEN_AS.firstOrNull { letter in it.first }?.second?.let { if (it != lastOrNull()) add(it) }
+    }
+
+    /** Whether a [name] in Latin letters has the [sounds] of one in Hangul, in order: "MONSTA" those of "몬스타". */
+    private fun isSaidAs(name: String, sounds: List<String>): Boolean {
+        var said = 0
+        fun says(letter: Char): Boolean {
+            val isNext = letter in sounds.getOrNull(said).orEmpty()
+            if (isNext) said++
+            // One written twice is said once, "Class", and an "r" can go unsaid, "Monster".
+            return isNext || letter !in ALWAYS_SAID || letter in sounds.getOrNull(said - 1).orEmpty()
+        }
+        // One of vowels alone tells nothing.
+        return sounds.isNotEmpty() && name.lowercase().replace("x", "ks").all(::says) && said == sounds.size
+    }
+
+    /**
+     * Whether a [name] in Latin letters is the one in [hangul] beyond doubt, "SPEED" and "스피드", as a word for a recording can sound like
+     * a short one, "[Live] 라비", or like one that starts otherwise, "스테이씨 (Acoustic)".
+     */
+    private fun isSurelySaidAs(name: String, hangul: String): Boolean {
+        val said = hangul.filter(::isSyllable)
+        val sounds = soundsOf(said)
+        return sounds.size > 2 && isSaidAs(name, sounds) && start(name) == start(Readings.romaja(said))
+    }
+
+    /** How a [name] starts: with an "i", another vowel or neither. */
+    private fun start(name: String): Int = STARTS.indexOfFirst { name.take(1).lowercase() in it }
+
+    /** Whether a [word] is only digits, of any script, "𝟙" too, which is two chars. */
+    private fun isNumber(word: String) = word.codePoints().allMatch(Character::isDigit)
+
+    /**
+     * The words of an [artist]'s names, with each comma apart. A number after a word in Hangul is left out when the other name says it
+     * too, "NCT 127 엔시티 127".
+     */
+    private fun wordsOf(artist: String): List<String> {
+        val words = withTagsApart(withSignsApart(artist.map { if (it.isWhitespace()) ' ' else it }.joinToString(""))).replace(", ", " , ").split(' ').filter { it.isNotEmpty() }
+        fun isAfterHangul(at: Int) = at > 0 && hasHangul(words[at - 1])
+        val others = words.filterIndexed { at, _ -> !isAfterHangul(at) }.map { it.trim('(', ')', '[', ']') }.toSet()
+        return words.filterIndexed { at, word -> !(isNumber(word) && isAfterHangul(at) && word in others) }
+    }
+
+    /**
+     * An [artist] with its tags in Hangul as one word each, with what's in Hangul right after it, as in "(여자)아이들", and those in Latin
+     * letters after Hangul without their brackets.
+     */
+    private fun withTagsApart(artist: String): String {
+        val kept = artist.map(Char::toString).toMutableList()
+        var from = 0
+        var isBesideHangul = false
+        val isListedTwice = SIGNS.fold(listOf(artist)) { names, sign -> names.flatMap { it.split(sign) } }.drop(1).any(::startsWithALatinTag)
+        for (tag in bracketTags(artist, TAG_OPENS, TAG_CLOSES)) {
+            artist.substring(from, tag.first).lastOrNull { isSyllable(it) || isLatin(it) }?.let { isBesideHangul = isSyllable(it) }
+            from = tag.first
+            val next = artist.getOrNull(tag.last + 1) ?: ' '
+            if (hasHangul(artist.substring(tag))) {
+                tag.forEach { kept[it] = kept[it].replace(' ', IN_A_TAG) }
+                val sign = artist.getOrNull(tag.first - 1)?.takeIf { it in SIGNS && isSyllable(next) }
+                if (!isSyllable(next)) kept[tag.last] += " "
+                // "Loco&(여자)아이들". One list written twice has one in Latin letters there too, "뉴진스&(여자)아이들 (NewJeans&(G)I-DLE)".
+                if (sign == null) kept[tag.first] = " ${kept[tag.first]}" else if (!isListedTwice) kept[tag.first - 1] = " $sign "
+            } else if (isBesideHangul && next in ENDS) {
+                kept[tag.first] = " "
+                kept[tag.last] = " "
+            }
+            // "로꼬(Loco)&화사(Hwasa)".
+            if (next in SIGNS) kept[tag.last + 1] = " $next "
+        }
+        return kept.joinToString("")
+    }
+
+    /** Whether a [name] goes on after a tag that starts it, in Latin letters both, "(G)I-DLE". */
+    private fun startsWithALatinTag(name: String): Boolean {
+        val tag = name.drop(1).takeWhile(::isLatin)
+        val after = name.drop(1 + tag.length)
+        return name.take(1) in setOf("(", "[") && after.take(1) in setOf(")", "]") && hasLatin(after.drop(1).take(1))
+    }
+
+    /** An [artist] with each sign between two scripts as a word, "십센치&MONSTA X". */
+    private fun withSignsApart(artist: String): String {
+        // One list written twice has a sign between two in Latin letters too, "로꼬&GRAY (Loco&GRAY)".
+        if (artist.indices.any { isSignBetween(artist, it, ::isLatinOrDigit, ::isLatinOrDigit) }) return artist
+        fun isBetweenScripts(at: Int) =
+            isSignBetween(artist, at, ::isSyllable, ::isLatinOrDigit) || isSignBetween(artist, at, ::isLatinOrDigit, ::isSyllable)
+        return artist.indices.joinToString("") { if (isBetweenScripts(it)) " ${artist[it]} " else "${artist[it]}" }
+    }
+
+    /** Whether what's [at] a place in an [artist] is a sign between a letter that [isBefore] and one that [isAfter]. */
+    private fun isSignBetween(artist: String, at: Int, isBefore: (Char) -> Boolean, isAfter: (Char) -> Boolean): Boolean =
+        artist[at] in SIGNS && isBefore(artist.getOrNull(at - 1) ?: ' ') && isAfter(artist.getOrNull(at + 1) ?: ' ')
+
+    private fun hasHangul(text: String) = text.any(::isSyllable)
+
+    private fun isSyllable(letter: Char) = letter in '가'..'힣'
+
+    private fun hasLatin(text: String) = text.any(::isLatin)
+
+    private fun isLatinOrDigit(letter: Char) = isLatin(letter) || letter in "0123456789"
+
+    private fun isLatin(letter: Char) = letter in 'a'..'z' || letter in 'A'..'Z'
+
+    /** Where [title] ends before what says which of a song's videos it is, "Official MV (side A)". */
+    private fun wordsEnd(title: String): Int {
+        fun end(before: Int) = (before downTo 1).firstOrNull { !title[it - 1].isWhitespace() } ?: 0
+        return bracketTags(title, TAG_OPENS, TAG_CLOSES).foldRight(end(title.length)) { tag, end -> if (tag.last + 1 == end) end(tag.first) else end }
+    }
+
+    /** [title] without the channel's handle that some labels end it with: "ITZY "WANNABE" M/V @ITZY". */
+    private fun withoutHandle(title: String): String {
+        val said = title.trimEnd()
+        val word = said.indexOfLast(Char::isWhitespace) + 1
+        return if (said.startsWith("@", word)) said.substring(0, word) else title
+    }
+
+    /** [text] to [end] without its last word and the spaces before it, when it's one of [words]. */
+    private fun withoutLastWord(text: String, end: Int, words: Set<String>): String? {
+        val start = (end downTo 1).firstOrNull { text[it - 1].isWhitespace() } ?: 0
+        return if (text.substring(start, end).lowercase() in words) text.substring(0, start).trimEnd() else null
+    }
+
+    private val VIDEO_WORDS = setOf("mv", "m/v")
+    private val OFFICIAL = setOf("official")
+    private val SAYS_VERSION = setOf("ver", "version")
+
+    /** What only joins two artists' names, as "X" doesn't always. */
+    private val ONLY_JOINS = setOf("×", "&")
+    private val JOINS = ONLY_JOINS + setOf("x", "+", "/", ",", "and", "with", "feat", "feat.", "ft", "ft.", "featuring")
+
+    /** What joins two names with no spaces too, right after a tag or between two scripts. */
+    private val SIGNS = setOf('×', '&', '+', '/', ',')
+
+    /** What comes after a name that ends with a tag, as "(G)I-DLE" doesn't. */
+    private val ENDS = SIGNS + setOf(' ', '(', '[')
+
+    /** The letters that Latin names write a sound of Korean with, by those it's romanized with. */
+    private val WRITTEN_AS =
+        listOf("gk" to "gkcq", "n" to "n", "d" to "dt", "t" to "t", "rl" to "rl", "m" to "m", "b" to "bpvf", "p" to "pfb", "s" to "sctz", "jc" to "jzgsct")
+    private val STARTS = listOf("i", "aeouwy")
+    private const val ALWAYS_SAID = "bcdfgjklmnpqstvz"
+    private const val X_IN_HANGUL = "엑스"
+
+    /** A space inside a tag that's read as one word. */
+    private const val IN_A_TAG = '\u00A0'
+
+    /** The languages a song is sung in, as Korean labels write them after a video's name: "MV (Chinese ver.)", "MV (JPN Ver.)". */
+    private val SUNG_IN = setOf(
+        "chinese", "china", "chn", "cn", "mandarin", "english", "eng", "en", "japanese", "japan", "jpn", "jp", "korean", "kor", "kr", "spanish", "thai"
+    )
+    /** What a song in quotes closes with, and opens with. */
+    private val QUOTES = mapOf('\'' to '\'', '"' to '"', '’' to '‘', '”' to '“')
 
     /**
      * Whether [song], in 「」 or 『』, names one: anything but spaces and the bar that parts a title, "「|」\nQ", whose
@@ -187,6 +520,14 @@ internal object MetadataParsers {
 
     /** A dash between spaces, of each kind, as the artist's dash in a video's title. */
     private val SPACED_DASHES = TitleDelimiters.DASHES.map { " $it " }
+
+    /** The words of an edition: "2009 Stereo Mix", "Original Mono Single Version", "En Vivo Remasterizado". */
+    private val EDITION_NOTES = setOf(
+        "mono", "stereo", "mix", "mixes", "mixdown", "version", "ver", "original", "album", "single", "edit", "master", "mastered",
+        "recording", "take", "promo", "lp", "ep", "digital", "audio", "sound", "true", "full", "in", "high", "quality", "hq", "hd",
+        "uk", "us", "short", "extended", "early", "alternate", "enhanced", "inch", "rpm", "live", "en", "ao", "vivo",
+        "directo", "concert", "concierto", "acoustic", "acustico", "acustica", "acoustique", "unplugged", "instrumental", "demo"
+    )
 
     /** The brackets of a tag, "(Official Video [4K])", which [bracketTags] reads. Its words are looked for in it after. */
     private val TAG_OPENS = TitleDelimiters.tagOpens
@@ -332,7 +673,7 @@ internal object MetadataParsers {
                 val sources = song.optJSONObject("albumOfTrack")?.optJSONObject("coverArt")?.optJSONArray("sources") ?: return@mapNotNull null
                 // The 300px one: sharp in a list without downloading the 640px one.
                 val cover = sources.objects()
-                    .minByOrNull { kotlin.math.abs(it.optInt("width") - 300) }?.let { it.optString("url").ifBlank { null } }
+                    .minByOrNull { kotlin.math.abs(it.optInt("width") - 300) }?.let { it.textAt("url").ifBlank { null } }
                 cover?.let { url to it }
             }.toMap()
     }
@@ -344,8 +685,8 @@ internal object MetadataParsers {
     /** YouTube oEmbed: "Artist - Song (Official Video)" by "ArtistVEVO", or "Song" by "Artist - Topic". */
     fun youtube(json: JSONObject): MusicMetadata? {
         // hqdefault is letterboxed to 4:3; mqdefault is the bare 16:9 frame, whose center is the cover on art tracks.
-        val artwork = json.optString("thumbnail_url").replace("/hqdefault.", "/mqdefault.").ifBlank { null }
-        return youtubeVideo(json.optString("title"), json.optString("author_name"))?.copy(artworkUrl = artwork)
+        val artwork = json.textAt("thumbnail_url").replace("/hqdefault.", "/mqdefault.").ifBlank { null }
+        return linkedVideo(json.textAt("title"), json.textAt("author_name"))?.copy(artworkUrl = artwork)
     }
 
     /**
@@ -360,9 +701,9 @@ internal object MetadataParsers {
         val channel = text("longBylineText").substringBefore(" • ").trim()
         val type = musicVideoTypeIn(video)
         val thumbnails = video.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
-        val artwork = thumbnails?.optJSONObject(thumbnails.length() - 1)?.let { it.optString("url").ifBlank { null } }
+        val artwork = thumbnails?.optJSONObject(thumbnails.length() - 1)?.let { it.textAt("url").ifBlank { null } }
         val song = type == "ATV"
-        val named = (if (song || type == "OMV") youtubeVideo(title, "$channel - Topic") else youtubeVideo(title, channel)) ?: return null
+        val named = (if (song || type == "OMV") linkedVideo(title, "$channel - Topic") else linkedVideo(title, channel)) ?: return null
         val lengthMs = text("lengthText").takeIf { song }?.let(::clockMs)
         return named.copy(artworkUrl = artwork, lengthMs = lengthMs)
     }
@@ -387,14 +728,17 @@ internal object MetadataParsers {
         fun collect(value: Any?) {
             when (value) {
                 is JSONObject -> value.optJSONObject("musicResponsiveListItemRenderer")?.let { row ->
-                    val name = row.optJSONArray("flexColumns")?.optJSONObject(0)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text").runsText().trim()
-                    if (name.isNotEmpty()) songs += MusicMetadata(name, artist)
+                    fun column(at: Int) = row.optJSONArray("flexColumns")?.optJSONObject(at)
+                        ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text").runsText().trim()
+                    // A song of a collection has its own artist beside its name, where one of the album's artist can say nothing.
+                    val name = column(0)
+                    if (name.isNotEmpty()) songs += MusicMetadata(name, column(1).ifEmpty { artist })
                 } ?: value.keys().forEach { collect(value.opt(it)) }
                 is JSONArray -> (0 until value.length()).forEach { collect(value.opt(it)) }
             }
         }
         collect(json)
-        return MusicMetadata(title, artist, ItemType.ALBUM, thumbnails?.let { it.optString("url").ifBlank { null } }, songs)
+        return MusicMetadata(title, artist, ItemType.ALBUM, thumbnails?.let { it.textAt("url").ifBlank { null } }, songs)
     }
 
     /** The first object anywhere in [value] that [pick] picks. */
@@ -697,6 +1041,37 @@ internal object MetadataParsers {
 
     private val DASHES = TitleDelimiters.tagDashes
 
+    /** The song of a video a link is to, whose recording is the video's: "Song (8D AUDIO)" is no "Song". */
+    private fun linkedVideo(title: String, channel: String): MusicMetadata? {
+        val kept = StringBuilder()
+        var from = 0
+        for (tag in bracketTags(title, TAG_OPENS, TAG_CLOSES)) {
+            val take = takeBesideNoise(title.substring(tag)) ?: continue
+            kept.append(title, from, tag.first).append(take)
+            from = tag.last + 1
+        }
+        return youtubeVideo(kept.append(title, from, title.length).toString(), channel)
+    }
+
+    /**
+     * What a [tag] that says what the video is says of the recording too, "(8D)" for "(8D AUDIO)" and "(Live)" for "(Official Live
+     * Video)".
+     */
+    private fun takeBesideNoise(tag: String): String? {
+        if (!videoNoiseWords.containsMatchIn(tag)) return null
+        val words = tag.replace(videoNoiseWords, " ").split(' ', ',', ';', ':', '|', '/', '(', ')', '[', ']').filter(String::isNotEmpty)
+            .dropWhile { SongNames.normalize(it).isEmpty() }.dropLastWhile { SongNames.normalize(it) in BESIDE_NOISE }
+        val take = words.joinToString(" ", "(", ")")
+        return take.takeIf(::saysAnotherSound)
+    }
+
+    /** Whether a [tag] says the recording isn't the song's own: a dance's practice and a short cut have its sound. */
+    private fun saysAnotherSound(tag: String): Boolean =
+        Takes.sounds(tag).isNotEmpty() || Takes.takesInTags(tag).any { it != Takes.Take.SHORT && it != Takes.Take.PRACTICE }
+
+    /** What only goes with the noise, a sign of no letters too: "(Karaoke with Lyrics)", "(Live Music Video)", "(Live - HD)". */
+    private val BESIDE_NOISE = setOf("", "with", "con", "music")
+
     /** A song from a video's title and channel, which often put "Artist - Song" in the title. */
     fun youtubeVideo(title: String, channel: String): MusicMetadata? = youtubeVideo(title, channel, sessionCaption = false)
 
@@ -715,20 +1090,49 @@ internal object MetadataParsers {
         // Japanese videos name the song in brackets after the artist, whatever follows them:
         // "YOASOBI「アイドル」 Official Music Video".
         bracketedSong(rawTitle)?.let { (artist, song) -> return MusicMetadata(song.trim(), artist.trim().ifEmpty { author }) }
+        quotedSong(rawTitle)?.let { (artist, song) -> return MusicMetadata(song, artist.ifEmpty { author }) }
         // Topic channels title songs by name alone, so a dash there is part of it, e.g. "Song - Remastered 2011";
         // anywhere, a dash before only such a tag is. Any dash between spaces may set the tag apart, so "Artist – Song –
         // Remastered 2011" and "Artist — Song — Remastered 2011" still have their artist's dash. The tag is read past what
         // a full-width bracket says of the video, as past "[4K]", which is cut before: "Song - Remastered 2011 【4K】".
         val read = withoutVideoNoise(rawTitle, TitleDelimiters.versionOpens, TitleDelimiters.versionCloses)
         val untagged = SongNames.withoutVideoTags(read)
-        val tagOnly = untagged != read && SPACED_DASHES.none { it in untagged }
-        val separator = if (channel.endsWith(TOPIC) || tagOnly && !sessionCaption) null else artistSeparatorRange(rawTitle)
+        val dash = artistSeparatorRange(rawTitle)
+        val tagOnly = dash?.let { isAnEdition(rawTitle, it, author) } ?: (untagged != read && SPACED_DASHES.none { it in untagged })
+        val separator = dash.takeUnless { channel.endsWith(TOPIC) || tagOnly && !sessionCaption }
         if (separator == null) return MusicMetadata(rawTitle, author)
         val left = rawTitle.substring(0, separator.first).trim()
         val right = rawTitle.substring(separator.last + 1).trim()
         if (sessionCaption && Songless.isCaption(left, right)) return MusicMetadata(rawTitle, "", unnamed = true)
         if (tagOnly) return MusicMetadata(rawTitle, author)
         return creditedVideoName(rawTitle, author, left, right)
+    }
+
+    /** The same for what follows [dash]. On the artist's own channel it's their song named so, "Pavement - Stereo". */
+    private fun isAnEdition(title: String, dash: IntRange, author: String): Boolean? {
+        val after = title.substring(dash.last + 1)
+        val itsSong = after.trim().lowercase() in SOUND_NAMES && SongNames.same(title.substring(0, dash.first), author)
+        return if (itsSong) false else isAnEdition(after)
+    }
+
+    private val SOUND_NAMES = setOf("mono", "stereo")
+
+    /**
+     * Whether what follows a dash is an edition, "2009 Stereo Mix" or "En Vivo Remasterizado", or else a song named with a word of
+     * one, "Stereo Love". Null when its words, up to a bracket or another dash, don't say.
+     */
+    private fun isAnEdition(text: String): Boolean? {
+        val note = SongNames.withoutFeaturing(text).takeWhile { it !in TitleDelimiters.tagOpens }
+        val first = SPACED_DASHES.fold(note) { cut, dash -> cut.substringBefore(dash) }
+        // In every script, as "アイドル Stereo" is no edition either.
+        val words = SongNames.writtenWords(first)
+        val remastered = words.any { it.startsWith("remaster") }
+        val saysItsSound = "mono" in words || "stereo" in words
+        return if (words.all { it in EDITION_NOTES || it.startsWith("remaster") || it.all(Char::isDigit) }) {
+            true.takeIf { first == note && (remastered || saysItsSound) }
+        } else {
+            false.takeIf { saysItsSound && !remastered }
+        }
     }
 
     private fun creditedVideoName(rawTitle: String, author: String, left: String, right: String): MusicMetadata {
@@ -752,12 +1156,14 @@ internal object MetadataParsers {
     fun beforeItInJapanese(title: String): String? {
         val dash = artistSeparator(title).takeIf { it > 0 } ?: return null
         val first = title.substring(0, dash)
-        val artist = first.indexOfFirst(::japanese).takeIf { it > 0 } ?: return null
-        if (!first.substring(artist).all { japanese(it) || it.isWhitespace() || it == '・' } || title.substring(dash).none(::japanese)) return null
-        return first.substring(0, artist).trim().takeIf { song -> song.any(Char::isLetter) && song.none(::japanese) }
+        val artist = first.indices.firstOrNull { japanese(first.codePointAt(it)) }?.takeIf { it > 0 } ?: return null
+        val besideIt = first.substring(artist).filterNot { it.isWhitespace() || it == '・' }
+        if (!besideIt.codePoints().allMatch(::japanese) || title.substring(dash).codePoints().noneMatch(::japanese)) return null
+        return first.substring(0, artist).trim().takeIf { song -> song.codePoints().anyMatch(Character::isLetter) }
     }
 
-    private fun japanese(letter: Char) = Character.UnicodeScript.of(letter.code) in JAPANESE
+    /** By whole characters: a rare kanji, 𠮷, is two of Kotlin's. */
+    private fun japanese(letter: Int) = Character.UnicodeScript.of(letter) in JAPANESE
 
     private const val TWO_NAMES_SOUNDS = 2
 
@@ -847,10 +1253,10 @@ internal object MetadataParsers {
             val metadata = lockup.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel")
             val channel = metadata?.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")
                 ?.optJSONArray("metadataRows")?.optJSONObject(0)?.optJSONArray("metadataParts")?.optJSONObject(0)
-                ?.optJSONObject("text")?.optString("content").orEmpty()
-            val id = lockup.optString("contentId").ifBlank { null }
+                ?.optJSONObject("text")?.textAt("content").orEmpty()
+            val id = lockup.textAt("contentId").ifBlank { null }
             listOfNotNull(
-                youtubeVideo(metadata?.optJSONObject("title")?.optString("content").orEmpty(), channel)?.copy(
+                linkedVideo(metadata?.optJSONObject("title")?.textAt("content").orEmpty(), channel)?.copy(
                     artworkUrl = id?.let { "https://i.ytimg.com/vi/$it/mqdefault.jpg" },
                     url = id?.let { "https://www.youtube.com/watch?v=$it" }
                 )
@@ -863,13 +1269,13 @@ internal object MetadataParsers {
         val results = json.optJSONArray("results") ?: return null
         val result = results.optJSONObject(0) ?: return null
         // The lookup only offers small sizes, but the image server renders any size in the path.
-        val artwork = result.optString("artworkUrl100").replace("/100x100bb.", "/600x600bb.").ifBlank { null }
+        val artwork = result.textAt("artworkUrl100").replace("/100x100bb.", "/600x600bb.").ifBlank { null }
         if (type == ItemType.TRACK) return appleTrack(result, artwork = artwork)
-        val artist = result.optString("artistName")
+        val artist = result.textAt("artistName")
         if (type != ItemType.ALBUM) return MusicMetadata(artist, "", type).takeIf { artist.isNotBlank() }
 
         // An album's songs follow it in the lookup results.
-        val name = result.optString("collectionName")
+        val name = result.textAt("collectionName")
         val title = name.removeSuffix(" - Single").removeSuffix(" - EP").ifBlank { return null }
         val album = result.nonBlankString("collectionName")
         val tracks = (1 until results.length()).mapNotNull { index ->
@@ -886,7 +1292,7 @@ internal object MetadataParsers {
 
     private fun appleTrack(song: JSONObject, artwork: String? = null, url: String? = null, album: String? = null): MusicMetadata? {
         return MusicMetadata(
-            song.optString("trackName").ifBlank { return null }, song.optString("artistName"),
+            song.textAt("trackName").ifBlank { return null }, song.textAt("artistName"),
             artworkUrl = artwork, url = url, lengthMs = song.positiveLong("trackTimeMillis"),
             album = song.nonBlankString("collectionName") ?: album
         )
@@ -914,13 +1320,13 @@ internal object MetadataParsers {
     /** Every song found anywhere in Apple Music's page data, in page order. */
     private fun appleSongs(value: Any?): List<MusicMetadata> = collectObjects(value) { obj ->
         val descriptor = obj.optJSONObject("contentDescriptor")
-        val title = obj.optString("title")
+        val title = obj.textAt("title")
         if (descriptor != null && descriptor.optString("kind") == "song" && title.isNotBlank()) {
             // The cover's address has its size left for the app to fill in.
             val artwork = obj.optJSONObject("artwork")?.optJSONObject("dictionary")
-                ?.let { it.optString("url").replace("{w}x{h}bb.{f}", "300x300bb.jpg").ifBlank { null } }
+                ?.let { it.textAt("url").replace("{w}x{h}bb.{f}", "300x300bb.jpg").ifBlank { null } }
             listOf(MusicMetadata(
-                title, obj.optString("artistName"), artworkUrl = artwork, url = descriptor.nonBlankString("url"),
+                title, obj.textAt("artistName"), artworkUrl = artwork, url = descriptor.nonBlankString("url"),
                 lengthMs = obj.positiveLong("duration"), album = applePlaylistAlbum(obj)
             ))
         } else null
@@ -941,7 +1347,7 @@ internal object MetadataParsers {
         val tracks = spotifyEmbedList(html) ?: return null
         return tracks.objects().mapNotNull { track ->
             MusicMetadata(
-                track.optString("title").ifBlank { return@mapNotNull null }, track.optString("subtitle"),
+                track.textAt("title").ifBlank { return@mapNotNull null }, track.textAt("subtitle"),
                 url = spotifyTrackUrl(track.optString("uri")), lengthMs = track.positiveLong("duration"), explicit = track.opt("isExplicit") as? Boolean
             )
         }
@@ -964,20 +1370,20 @@ internal object MetadataParsers {
         spotifyData.firstBetween(html)?.let { JSONObject(it) }?.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
             ?.optJSONObject("data")?.optJSONObject("entity")?.optJSONArray("trackList")
 
-    internal val spotifyData = PageParts(phoneRegex("""<script id="__NEXT_DATA__" type="application/json">"""), phoneRegex("</script>"), tagEnd = null)
+    internal val spotifyData = PageParts(phoneRegex("""<script id="__NEXT_DATA__" type="application/json${'"'}"""), phoneRegex("</script>"))
 
     /** Deezer API object; errors come back as {"error": {...}} with HTTP 200, see [deezerError]. */
     fun deezer(json: JSONObject, type: ItemType): MusicMetadata? {
         if (json.has("error")) return null
-        val title = deezerTitle(json).ifEmpty { json.optString("name") }.ifBlank { return null }
+        val title = deezerTitle(json).ifEmpty { json.textAt("name") }.ifBlank { return null }
         val release = json.takeIf { type == ItemType.ALBUM }
         val song = json.takeIf { type == ItemType.TRACK }
         val edition = release ?: song
         // Albums have a cover and artists and playlists a picture; tracks use their album's cover.
         // The 500px size is sharp at the biggest cover Crosstune shows; 1000px only costs more data.
         val album = json.optJSONObject("album")
-        val artwork = json.optString("cover_big").ifEmpty { json.optString("picture_big") }
-            .ifEmpty { album?.optString("cover_big").orEmpty() }
+        val artwork = json.textAt("cover_big").ifEmpty { json.textAt("picture_big") }
+            .ifEmpty { album?.textAt("cover_big").orEmpty() }
             .ifBlank { null }
         val albumName = title.takeIf { release != null }
         val tracks = json.optJSONObject("tracks")?.optJSONArray("data").objects().mapNotNull { deezerTrack(it, albumName) }
@@ -1002,7 +1408,7 @@ internal object MetadataParsers {
         )
     }
 
-    private fun JSONObject.deezerArtist() = optJSONObject("artist")?.optString("name").orEmpty()
+    private fun JSONObject.deezerArtist() = optJSONObject("artist")?.textAt("name").orEmpty()
     // Deezer gives durations in seconds. Apple and Spotify already give milliseconds in their JSON.
     private fun JSONObject.deezerLengthMs() = positiveLong("duration")?.times(1000)
     private fun JSONObject.deezerExplicit() = opt("explicit_lyrics") as? Boolean
@@ -1010,9 +1416,9 @@ internal object MetadataParsers {
 
     /** Audiomack oEmbed: the song, album or playlist's name, its artist and its cover. */
     fun audiomack(json: JSONObject, type: ItemType): MusicMetadata? {
-        val title = json.optString("title").ifBlank { return null }
-        val artist = if (type == ItemType.PLAYLIST) "" else json.optString("author_name")
-        return MusicMetadata(title, artist, type, json.optString("thumbnail_url").ifBlank { null })
+        val title = json.textAt("title").ifBlank { return null }
+        val artist = if (type == ItemType.PLAYLIST) "" else json.textAt("author_name")
+        return MusicMetadata(title, artist, type, json.textAt("thumbnail_url").ifBlank { null })
     }
 
     /**
@@ -1020,9 +1426,9 @@ internal object MetadataParsers {
      * them with a space, "Matador Remasterizado 2008", which reads as one name.
      */
     fun deezerTitle(song: JSONObject): String {
-        val title = song.optString("title")
-        val name = song.optString("title_short")
-        val version = song.optString("title_version").trim()
+        val title = song.textAt("title")
+        val name = song.textAt("title_short")
+        val version = song.textAt("title_version").trim()
         return if (version.isNotEmpty() && version.first() !in "([" && title == "$name $version") "$name ($version)" else title
     }
 
@@ -1051,9 +1457,9 @@ internal object MetadataParsers {
 
     /** SoundCloud oEmbed: tracks and sets are "Name by Artist", artists are just the name. */
     fun soundCloud(json: JSONObject, type: ItemType): MusicMetadata? {
-        val title = json.optString("title").trim().ifEmpty { return null }
-        val author = json.optString("author_name").trim()
-        val artwork = json.optString("thumbnail_url").ifBlank { null }
+        val title = json.textAt("title").trim().ifEmpty { return null }
+        val author = json.textAt("author_name").trim()
+        val artwork = json.textAt("thumbnail_url").ifBlank { null }
         if (type == ItemType.ARTIST) return MusicMetadata(author.ifEmpty { title }, "", type, artwork)
         // By no one, " by " can't end a title, as it's trimmed.
         return MusicMetadata(title.removeSuffix(" by $author"), author, type, artwork)
@@ -1072,11 +1478,11 @@ internal object MetadataParsers {
     /** A Bandcamp album page's structured data lists its songs, all by the album's artist. */
     private fun bandcampAlbumSongs(html: String): List<MusicMetadata> {
         val album = bandcampData.firstBetween(html)?.let { runCatching { JSONObject(it) }.getOrNull() }
-        val artist = album?.optJSONObject("byArtist")?.optString("name").orEmpty()
+        val artist = album?.optJSONObject("byArtist")?.textAt("name").orEmpty()
         val list = album?.optJSONObject("track")?.optJSONArray("itemListElement")
         // One return: an empty list where none are found is the same as any empty list.
         return list.objects().mapNotNull { song ->
-            val name = song.optJSONObject("item")?.let { it.optString("name").ifBlank { null } }
+            val name = song.optJSONObject("item")?.let { it.textAt("name").ifBlank { null } }
             name?.let { MusicMetadata(it, artist) }
         }
     }
@@ -1107,7 +1513,7 @@ internal object MetadataParsers {
         }
     }
 
-    fun decodeEntities(text: String): String = entityRegex.replaceEach(text) { match ->
+    fun decodeEntities(text: String): String = ChordFinder.withoutHalves(entityRegex.replaceEach(text) { match ->
         val entity = match.groupValues[1]
         val codePoint = when {
             entity.startsWith("#x", ignoreCase = true) -> entity.drop(2).toIntOrNull(16)
@@ -1117,5 +1523,5 @@ internal object MetadataParsers {
         codePoint?.takeIf { Character.isValidCodePoint(it) }
             ?.let { String(Character.toChars(it)) }
             ?: match.value
-    }
+    })
 }

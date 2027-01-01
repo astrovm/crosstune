@@ -7,6 +7,7 @@
   "optionsAccess": { "message": "링크를 열고 가사를 보여 주려면 Crosstune에 음악 사이트 접근 권한이 필요합니다." },
   "optionsAmazon": { "message": "Amazon Music에서 가사 표시" },
   "optionsAllow": { "message": "허용" },
+  "optionsLicenses": { "message": "라이선스" },
   "lyricsNoSong": { "message": "음악 사이트에서 곡을 재생하세요" },
   "lyricsLoading": { "message": "가사를 찾는 중" },
   "lyricsNone": { "message": "이 곡의 가사가 없습니다" },

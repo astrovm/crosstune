@@ -44,6 +44,10 @@ try {
   if (failed) console.log("FAIL: the tab did not end on a YouTube Music song");
   else console.log("OK: the Spotify song link ended on YouTube Music");
   if (!failed) {
+    // The browser stops the extension's worker when it has had nothing to do for a while.
+    const browser = await context.newCDPSession(page);
+    const { targetInfos } = await browser.send("Target.getTargets");
+    for (const { type, targetId } of targetInfos) if (type === "service_worker") await browser.send("Target.closeTarget", { targetId });
     // Back lands on the Spotify link again, and has to stay there instead of being sent away once more.
     await page.goBack({ waitUntil: "commit" });
     await page.waitForTimeout(4_000);

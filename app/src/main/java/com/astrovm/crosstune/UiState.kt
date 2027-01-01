@@ -156,6 +156,8 @@ internal data class UiState(
     val notFoundOffer: NotFoundOffer? = null,
     /** Songs found for typed text that wasn't a link, offered to pick from. */
     val songSearch: List<MusicMetadata> = emptyList(),
+    /** No service answered the search, so [songSearch] being empty doesn't say there are none. */
+    val songSearchFailed: Boolean = false,
     /** What was searched for, so an empty list can say what it found nothing for. */
     val songSearchQuery: String = "",
     /** Set while the songs for typed text are being looked up. */

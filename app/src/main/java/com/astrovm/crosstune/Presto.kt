@@ -65,10 +65,25 @@ internal object Presto {
      */
     fun song(title: String, musicians: List<String>, composer: String? = null): MusicMetadata {
         val colon = title.indexOf(": ")
-        val writers = title.take(maxOf(colon, 0)).replace('\u00a0', ' ').takeIf(names::matches)?.let(::writers).orEmpty()
-        val player = musicians.firstOrNull { musician -> writers.any { it.isWho(musician) } }
-        val wrote = player != null || composer != null && writers.any { it.isWho(composer) }
+        val writers = title.take(maxOf(colon, 0)).replace('\u00a0', ' ').takeIf { couldName(it) && names.matches(it) }?.let(::writers).orEmpty()
+        val player = musicians.firstOrNull { byOneOf(writers, it) }
+        val wrote = player != null || composer != null && byOneOf(writers, composer)
         return MusicMetadata(if (wrote) title.substring(colon + 2).trim() else title, player ?: musicians.firstOrNull().orEmpty())
+    }
+
+    /** More letters than a musician's name has, or than name who wrote a piece. */
+    private const val MOST_OF_A_NAME = 200
+
+    /** More musicians than any piece names. */
+    private const val MOST_MUSICIANS = 100
+
+    private fun couldName(name: String) = name.length <= MOST_OF_A_NAME
+
+    /** Whether [name] is one of the [writers]. It's read once for them all. */
+    private fun byOneOf(writers: List<Writer>, name: String): Boolean {
+        if (writers.isEmpty() || !couldName(name)) return false
+        val read = readings(words(name))
+        return writers.any { it.isWho(read) }
     }
 
     /**
@@ -114,12 +129,12 @@ internal object Presto {
         private val givens = readings(given)
 
         /**
-         * Whether [name] is theirs: its last words are the surname, whole, and the names before match the credit's, an
-         * initial its name's first letter. "Al Di Meola" is "A. DiMeola", "J.S. Bach" is "Johann Sebastian Bach", and
+         * Whether a name, by its two [readings], is theirs: its last words are the surname, whole, and the names before match
+         * the credit's, an initial its name's first letter. "Al Di Meola" is "A. DiMeola", "J.S. Bach" is "Johann Sebastian Bach", and
          * "Eddie van Halen" is "van Halen", but "Bill Evans" isn't "Evans, M", "Timothy Swift" isn't "Taylor Swift",
          * "Jacques Offenbach" isn't "Bach", and "." is no one.
          */
-        fun isWho(name: String): Boolean = readings(words(name)).any { words ->
+        fun isWho(readings: List<List<Name>>): Boolean = readings.any { words ->
             // A particle is the surname's, as in "Eddie Van Halen", or else a name of its own, as in "V. Morrison".
             givens.any { given ->
                 isWho(words, given, particles.joinToString("") { it.text } + surname) || isWho(words, given + particles, surname)
@@ -168,8 +183,8 @@ internal object Presto {
      */
     fun tracks(json: JSONObject, album: MusicMetadata): List<MusicMetadata> =
         json.optJSONObject("payload")?.optJSONArray("works").objects().flatMap { work ->
-            val musicians = work.optJSONArray("artistData").objects().mapNotNull { it.nonBlankString("artistName")?.trim() }
-                .sortedByDescending { SongNames.same(it, album.artist) }
+            val musicians = work.optJSONArray("artistData").objects().take(MOST_MUSICIANS).mapNotNull { it.nonBlankString("artistName")?.trim() }
+                .sortedByDescending { couldName(album.artist) && SongNames.same(it, album.artist) }
             val composer = work.nonBlankString("composerName")
             work.optJSONArray("tracks").objects().mapNotNull { track ->
                 val title = track.nonBlankString("singleFieldTrackTitle") ?: track.nonBlankString("trackTitle") ?: return@mapNotNull null

@@ -1,3 +1,5 @@
 # Licence texts are byte-for-byte copies of their sources, some with Windows line ends; their SHA-256
 # is checked, so git stores them as they are.
 app/src/main/resources/com/astrovm/crosstune/notices/*.txt -text
+# The same texts, in the page `npm run licenses` makes: the extension built from git's copy has the same bytes.
+extension/core/licenses.html -text

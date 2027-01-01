@@ -60,9 +60,9 @@ class PagesReadAsMainReadTest {
         )
         assertParts(
             MetadataParsers.spotifyData,
-            main("""<script id="__NEXT_DATA__" type="application/json">(.*?)</script>""", DOT_MATCHES_ALL),
+            main("""<script id="__NEXT_DATA__" type="application/json"[^>]*>(.*?)</script>""", DOT_MATCHES_ALL),
             1,
-            """<script id="__NEXT_DATA__" type="application/json">""", *script,
+            """<script id="__NEXT_DATA__" type="application/json${'"'}""", """<script id="__NEXT_DATA__" type="application/json">""", *script,
         )
         assertParts(
             MetadataParsers.bandcampData,
@@ -120,6 +120,12 @@ class PagesReadAsMainReadTest {
             main("""<div class="lyric-content[^"]*">(.*?)</div>""", DOT_MATCHES_ALL),
             1,
             """<div class="lyric-content""", "\"", ">", "\">", "</div>", "<", "a", "\n", """<div class="lyric-content x">""",
+        )
+        assertParts(
+            LyricsFinder.letrasDesktopWords,
+            main("""<div class="lyric-original[^"]*">(.*?)</div>""", DOT_MATCHES_ALL),
+            1,
+            """<div class="lyric-original""", "\"", ">", "\">", "</div>", "<", "a", "\n", """<div class="lyric-original x">""",
         )
         val box = arrayOf("<div", "<divs", " ", ">", "<", "a", "<div ")
         assertParts(

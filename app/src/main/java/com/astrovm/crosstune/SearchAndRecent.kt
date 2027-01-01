@@ -148,11 +148,13 @@ internal class SearchAndRecent(
                 // The sheet says what it's looking for while it looks.
                 songSearchQuery = words,
                 songSearch = emptyList(),
+                songSearchFailed = false,
                 result = null,
                 destinationUrls = emptyMap(),
                 link = null
             )
-            val songs = searcher.search(words)
+            val found = searcher.search(words)
+            val songs = found.orEmpty()
             // The sheet says what was found, an empty list included, so it is the one place that
             // does. NOT_FOUND reads as a link that went missing, and would sit over the songs of
             // the next search, so any error from before is cleared with it.
@@ -162,6 +164,7 @@ internal class SearchAndRecent(
                 isSearchingSongs = false,
                 isAskingForSongs = describes,
                 songSearch = songs,
+                songSearchFailed = found == null,
                 songsFromChatGpt = 0,
                 songSearchQuery = words,
                 error = null
@@ -185,7 +188,7 @@ internal class SearchAndRecent(
         named.map { (title, artist) ->
             async {
                 // Titles and artists swapped happen.
-                searcher.search("$title $artist").firstOrNull { found ->
+                searcher.search("$title $artist").orEmpty().firstOrNull { found ->
                     (SongNames.same(found.title, title) && SongNames.sameArtist(found.artist, artist)) ||
                         (SongNames.same(found.title, artist) && SongNames.sameArtist(found.artist, title))
                 }
@@ -234,7 +237,7 @@ internal class SearchAndRecent(
     /** Closes the songs offered, leaving the typed text as it was. */
     fun dismissSongSearch() {
         searchJob?.cancel()
-        uiState = uiState.copy(isSearchingSongs = false, isAskingForSongs = false, songSearch = emptyList(), songsFromChatGpt = 0, songSearchQuery = "")
+        uiState = uiState.copy(isSearchingSongs = false, isAskingForSongs = false, songSearch = emptyList(), songSearchFailed = false, songsFromChatGpt = 0, songSearchQuery = "")
     }
 
     /**
@@ -315,8 +318,7 @@ internal class SearchAndRecent(
             effectChannel.trySend(Effect.Open(incoming, service.packageName, finishAfterOpen = true))
             return
         }
-        if (input is LinkInput.Link) uiState = uiState.copy(linkText = input.link.url)
-        if (input is LinkInput.RecognizedSong) uiState = uiState.copy(linkText = input.text)
+        uiState = uiState.copy(linkText = input.text)
         resolve(input, openWhenReady = !show && !here, destination, here = here, keepsWords = keepsWords)
     }
 
@@ -350,14 +352,12 @@ internal class SearchAndRecent(
     /** Clipboard text pasted with the field's Paste button: looked up, but only opened on request. */
     fun pasteLink(text: String?) {
         if (text.isNullOrBlank()) return showError(AppError.CLIPBOARD_EMPTY)
-        val recognized = MusicLinks.parse(text) as? LinkInput.RecognizedSong
-        uiState = uiState.copy(linkText = recognized?.text ?: MusicLinks.extractFirstUrl(text) ?: text.trim(), error = null)
-        // The box shows only the song's name, so the song itself is looked up, not the name.
-        if (recognized != null) {
-            uiState = uiState.copy(handlingIncomingLink = false, handingOff = false)
-            return resolve(recognized, openWhenReady = false)
-        }
-        resolveTypedInput()
+        val input = MusicLinks.parse(text)
+        uiState = uiState.copy(linkText = input?.text ?: MusicLinks.extractFirstUrl(text) ?: text.trim(), error = null)
+        if (input == null) return resolveTypedInput()
+        // What the text is about is looked up, not what the box shows: a song's name alone, or the first of many links.
+        uiState = uiState.copy(handlingIncomingLink = false, handingOff = false)
+        resolve(input, openWhenReady = false)
     }
 
     /** Clipboard text from the Quick Settings tile or a launcher shortcut, which may name the app to open it in. */

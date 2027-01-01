@@ -135,8 +135,10 @@ class SongListenerTest {
         assertEquals(Heard.Song(MusicMetadata("Demo", "Band"), null, matchId = "1"), heard())
         answer("""{"matches":[{"id":"1"}],"track":{"title":"Demo","images":{},"hub":{"actions":[{"type":"applemusicplay","id":""}]}}}""")
         assertEquals(Heard.Song(MusicMetadata("Demo", ""), null, matchId = "1"), heard())
-        answer("""{"matches":[{"id":"1"}],"track":{"title":"Demo"}}""")
-        assertEquals(Heard.Song(MusicMetadata("Demo", ""), null, matchId = "1"), heard())
+        for (track in listOf("""{"title":"Demo"}""", """{"title":"Demo","subtitle":" "}""", """{"title":"Demo","subtitle":null,"images":{"coverart":null},"hub":{"actions":[{"type":"applemusicplay","id":null}]}}""")) {
+            answer("""{"matches":[{"id":"1"}],"track":$track}""")
+            assertEquals(track, Heard.Song(MusicMetadata("Demo", ""), null, matchId = "1"), heard())
+        }
     }
 
     @Test
@@ -242,7 +244,7 @@ class SongListenerTest {
         // Where the words are guessed to be by one hearing is where the next hears them.
         clocks.zipWithNext().forEach { (one, next) -> assertEquals(next.positionMs.toDouble(), one.positionAt(next.atMs).toDouble(), 100.0) }
         // Saying nothing of it, or not as a number, it plays as fast as the recording matched.
-        for (badSpeed in listOf("fast", "Infinity", "-Infinity")) {
+        for (badSpeed in listOf("fast", "Infinity", "-Infinity", "-1", "-2")) {
             answer("""{"matches":[{"id":"1","offset":12.5,"timeskew":"$badSpeed"}],"track":{"title":"Demo"}}""")
             assertEquals(1f, (heard() as Heard.Song).speed)
         }
@@ -280,7 +282,7 @@ class SongListenerTest {
         val justBelow = Math.nextDown(offsetLimit)
         assertEquals(song.copy(offsetMs = (justBelow * 1_000).toLong(), speed = Float.MAX_VALUE), match(justBelow, Float.MAX_VALUE.toDouble()))
 
-        for ((skew, speed) in listOf(-1.0 to 0f, -1.02 to -0.02f, -0.035 to 0.965f)) {
+        for ((skew, speed) in listOf(-1.0 to 1f, -1.02 to 1f, -0.98 to 0.02f, -0.035 to 0.965f)) {
             assertEquals(song.copy(offsetMs = 12_500L, speed = speed), match(12.5, skew))
         }
     }
@@ -289,8 +291,10 @@ class SongListenerTest {
     fun noMatchOrNoTitleIsNothing() {
         answer(NO_MATCH)
         assertEquals(Heard.Nothing, heard())
-        answer("""{"matches":[{"id":"1"}],"track":{"title":" ","subtitle":"Band"}}""")
-        assertEquals(Heard.Nothing, heard())
+        for (title in listOf("\" \"", "null")) {
+            answer("""{"matches":[{"id":"1"}],"track":{"title":$title,"subtitle":"Band"}}""")
+            assertEquals(title, Heard.Nothing, heard())
+        }
     }
 
     @Test

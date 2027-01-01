@@ -21,6 +21,9 @@ export function manifestFor(target: Target, version: string): Record<string, unk
     icons: ICONS,
     action: { default_title: "__MSG_actionTitle__", default_icon: ICONS },
     options_ui: { page: "options.html", open_in_tab: true },
+    // Only the shared core's module in this package, and no code from elsewhere. A policy of its own takes the place of the
+    // browser's, and Firefox's asks for HTTPS where a site says HTTP.
+    content_security_policy: { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; upgrade-insecure-requests" },
   };
   const permissions = ["webNavigation", "storage", "declarativeNetRequestWithHostAccess"];
   if (target === "chrome") {

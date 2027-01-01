@@ -22,18 +22,27 @@ internal data class MusicLink(
 
 /** What a pasted or shared piece of text points at. */
 internal sealed interface LinkInput {
-    data class Link(val link: MusicLink) : LinkInput
-    data class ShortLink(val url: String) : LinkInput
+    /** What the link field shows for it. */
+    val text: String
+
+    data class Link(val link: MusicLink) : LinkInput {
+        override val text get() = link.url
+    }
+    data class ShortLink(val url: String) : LinkInput {
+        override val text get() = url
+    }
     /** An older Shazam link, whose song is looked up by Shazam's own [key]. */
-    data class ShazamTrack(val key: String) : LinkInput
+    data class ShazamTrack(val key: String) : LinkInput {
+        override val text get() = "https://www.shazam.com/track/$key"
+    }
     /**
      * A song known by name rather than by a music service link: shared by Pixel Now Playing, the
      * song in words then a Google search for it, or Google's own song result, by its title only.
      * [saved] is the Recent entry it's opened again from, whose marks it keeps, and none for a song named anew.
      */
     data class RecognizedSong(val url: String, val metadata: MusicMetadata, val saved: HistoryEntry? = null) : LinkInput {
-        /** What the link field shows: the song's name, or its link when it has no artist. */
-        val text get() = if (metadata.artist.isBlank()) url else "${metadata.title} by ${metadata.artist}"
+        /** The song's name, or its link when it has no artist. */
+        override val text get() = if (metadata.artist.isBlank()) url else "${metadata.title} by ${metadata.artist}"
     }
 }
 
@@ -42,8 +51,15 @@ internal object MusicLinks {
     private const val NOW_PLAYING_SEARCH = "https://www.google.com/search?q="
     private val frontendSites = Frontend.SOURCES.flatMap { it.sites }.toSet()
 
-    /** Stops at quotes, angle brackets and CJK brackets, which share text often wraps links in. */
-    private val urlRegex = phoneRegex("""https?://[^\s"'<>「」『』（）【】]+""", RegexOption.IGNORE_CASE)
+    /**
+     * Stops at quotes, angle brackets and CJK brackets, which share text often wraps links in. An apostrophe with more of the
+     * address after it is no quote: ".../don't-stop-me-now/1440806041", ".../rock-'n'-roll/1". A letter of another script is no
+     * more of it, as Korean says "'https://…'를".
+     */
+    private val urlRegex = phoneRegex(
+        """https?://[^\s"'<>“”„‘’«»「」『』（）【】]++(?:(?<=[\p{L}\p{N}-])['’](?=[a-zÀ-ɏ0-9/-])[^\s"'<>“”„‘’«»「」『』（）【】]++)*+""",
+        RegexOption.IGNORE_CASE
+    )
     private val spotifyIdRegex = phoneRegex("""^[A-Za-z0-9]{22}$""")
     private val youtubeIdRegex = phoneRegex("""^[A-Za-z0-9_-]{11}$""")
     /** Playlist IDs, e.g. PL… for user playlists or OLAK5uy_… for albums on YouTube Music. */
@@ -71,19 +87,42 @@ internal object MusicLinks {
     )
 
     fun parse(text: String): LinkInput? {
-        nowPlayingSong(text)?.let { return it }
+        // A bare ID is taken for a Spotify track's, the most commonly shared item, but only as the whole text: a line of a
+        // post can be a word as long.
+        spotify(ItemType.TRACK, text.trim())?.let { return LinkInput.Link(it) }
         // Text with more than one link, e.g. a post sharing a song, is about the first that's music.
-        val urls = urlRegex.matchesIn(text).map { it.value.trimEnd(*URL_END) }.toList()
-        if (urls.isEmpty()) return parseOne(text.trim())
-        return urls.firstNotNullOfOrNull { parseOne(it.trim()) }
+        return text.lineSequence().firstNotNullOfOrNull(::parseLine) ?: nowPlayingSong(text)
+    }
+
+    /**
+     * What a line of a text links to, by the first of its addresses that's music. One of Spotify's own, or one without its
+     * scheme, is a word of the line, or all of it.
+     */
+    private fun parseLine(line: String): LinkInput? {
+        val urls = urlRegex.matchesIn(line).toList()
+        // What's written beside an address is no part of it, blank or none between. Only one that's all of the line has quotes of its own.
+        if (urls.isEmpty()) return parseWords(line) ?: line.trim().takeIf { it.none(Char::isWhitespace) }?.let { parseOne(it.trimEnd(*URL_END)) }
+        var from = 0
+        for (url in urls) {
+            val words = line.substring(from, url.range.first)
+            (parseWords(words) ?: parseOne(url.value.trimEnd(*URL_END)))?.let { return it }
+            from = url.range.last + 1
+        }
+        return parseWords(line.substring(from))
+    }
+
+    /** What the first of some [words] that's a link is to. Each is without what a sentence puts around it. */
+    private fun parseWords(words: String): LinkInput? {
+        val apart = words.map { if (it.isWhitespace() || it in QUOTES) ' ' else it }.joinToString("").split(' ')
+        return apart.firstNotNullOfOrNull { word -> parseOne(word.trim(*WORD_ENDS)) }
     }
 
     private fun parseOne(value: String): LinkInput? {
-        spotifyUriOrId(value)?.let { return LinkInput.Link(it) }
+        spotifyUri(value)?.let { return LinkInput.Link(it) }
 
         // People sometimes copy a link without its scheme, e.g. "open.spotify.com/track/...".
         val url = value.toHttpUrlOrNull()
-            ?: "https://$value".toHttpUrlOrNull()?.takeIf { serviceForHost(it.host) != null || it.host.isOn("shazam.com") }
+            ?: "https://$value".toHttpUrlOrNull()?.takeIf { serviceForHost(it.host) != null || it.host.isOn("shazam.com") || fromUrl(it) != null }
             ?: return null
         shazamTrack(url)?.let { return it }
         googleSong(url)?.let { return it }
@@ -97,12 +136,13 @@ internal object MusicLinks {
     /**
      * A song as Now Playing shares it: the song in the phone's language, then a Google search
      * for it. The search isn't encoded, only its spaces become "+", so it's compared as text.
-     * Any other search, like one that happens to contain " by ", isn't a song.
+     * Any other search, like one that happens to contain " by ", isn't a song. What an app shares beside it, as the search
+     * alone, comes on the lines before, where a link to music is the first of the text.
      */
     private fun nowPlayingSong(text: String): LinkInput.RecognizedSong? {
-        val start = text.indexOf(NOW_PLAYING_SEARCH)
+        val start = text.lastIndexOf(NOW_PLAYING_SEARCH)
         if (start < 0) return null
-        val song = text.substring(0, start).trim()
+        val song = text.substring(0, start).trim().takeLastWhile { !isLineBreak(it) }.trim()
         val search = text.substring(start).trim()
         return nowPlayingPatterns.firstNotNullOfOrNull { (shared, searched) ->
             val (first, second) = shared.split(song) ?: return@firstNotNullOfOrNull null
@@ -114,26 +154,28 @@ internal object MusicLinks {
     }
 
     /** One of Now Playing's wordings, "%1$s" being the title and "%2$s" the artist. */
-    internal class SongPattern(private val text: String) {
+    internal class SongPattern(text: String) {
         val titleFirst = "%1\$s" in text.substringBefore("%2\$s")
         private val words = text.split("%1\$s", "%2\$s")
 
         /**
          * The two names in [song], first and second, as the pattern `Before(.+)Between(.+)After` matched whole reads
-         * them: the first runs to the last "Between" that leaves the second a letter, and neither holds a line break.
+         * them: the first runs to the last "Between" that leaves the second a letter.
          * In code, as that pattern tried each "Between" to the end of the text, and took time squared on a long one.
          */
         fun split(song: String): Pair<String, String>? {
             val (before, between, after) = words
             val secondEnd = song.length - after.length
             if (!song.startsWith(before) || !song.endsWith(after)) return null
-            // Where the words before and after overlap, there's nothing between them, and no "Between" is found in it.
-            if (song.substring(before.length, maxOf(before.length, secondEnd)).any(::isLineBreak)) return null
             val at = song.lastIndexOf(between, secondEnd - between.length - 1).takeIf { it > before.length } ?: return null
             return song.substring(before.length, at) to song.substring(at + between.length, secondEnd)
         }
 
-        fun fill(title: String, artist: String) = text.replace("%1\$s", title).replace("%2\$s", artist)
+        /** The pattern with these names in it, whatever they are: "%2\$s" can be a title. */
+        fun fill(title: String, artist: String): String {
+            val (before, between, after) = words
+            return if (titleFirst) "$before$title$between$artist$after" else "$before$artist$between$title$after"
+        }
     }
 
     private val nowPlayingPatterns by lazy {
@@ -174,19 +216,29 @@ internal object MusicLinks {
      * The dot on its own proves nothing, since names carry them too: "Mr.Big" and "S.O.S" are songs.
      * So a dotted name counts only as an address Crosstune already knows, or one with something
      * past its host, which is what makes the rest of it a link.
+     *
+     * Several links together are links as well, and a message with a web address in it names no song: nothing of either is looked up.
      */
     fun looksLikeALink(text: String): Boolean {
-        val value = text.trim()
-        // Names have spaces in them, and nothing else typed here does.
-        if (value.isEmpty() || value.any { it.isWhitespace() }) return false
+        if (urlRegex.containsMatchIn(text)) return true
+        val words = text.map { if (it.isWhitespace()) ' ' else it }.joinToString("").split(' ').filter(String::isNotEmpty)
+        // "www.memory" is a song, and an address goes on past its host. It can be in brackets or quotes, "(www.example.com/news)".
+        val bare = words.map { word -> word.trimStart { !it.isLetterOrDigit() } }
+        if (bare.any { it.startsWith("www.", ignoreCase = true) && isALink(it) }) return true
+        return words.isNotEmpty() && words.all(::isALink)
+    }
+
+    private fun isALink(value: String): Boolean {
         if (schemeRegex.containsMatchIn(value)) return true
         // A bare path, e.g. "/track/11dFg", is a link with its address left off.
         if (value.startsWith('/')) return true
         // A bare id, e.g. one copied from a Spotify url, is a link with its address left off.
         if (bareIdRegex.matches(value)) return true
         val host = value.substringBefore('/').substringBefore('?').substringBefore('#').substringBefore(':')
-        if (!host.contains('.') || host.substringAfterLast('.').length < 2) return false
-        return value.length > host.length || serviceForHost(host) != null
+        // A host can end in a dot, "example.com./news".
+        val name = host.removeSuffix(".")
+        if (!name.contains('.') || name.substringAfterLast('.').length < 2) return false
+        return value.length > host.length || serviceForHost(name) != null
     }
 
     private val exactServiceHosts = mapOf(
@@ -234,6 +286,12 @@ internal object MusicLinks {
     /** What ends a sentence around a link rather than the link. */
     private val URL_END = charArrayOf('.', ',', ';', ':', '!', '?', ')', ']', '}', '。', '、')
 
+    /** The same around a word, which can have its own start too. */
+    private val WORD_ENDS = URL_END + charArrayOf('(', '[', '{', '\'', '‘', '’')
+
+    /** What share text wraps a link in, an apostrophe aside. */
+    private const val QUOTES = "\"<>“”„«»「」『』（）【】"
+
     /** Short-link landing pages sometimes redirect with JavaScript; the target URL is still in the HTML. */
     fun fromPage(html: String): MusicLink? {
         val match = spotifyUrlInPageRegex.find(html) ?: return null
@@ -258,9 +316,7 @@ internal object MusicLinks {
         }
     }
 
-    private fun spotifyUriOrId(value: String): MusicLink? {
-        // A bare ID is assumed to be a Spotify track, the most commonly shared item.
-        if (spotifyIdRegex.matches(value)) return spotify(ItemType.TRACK, value)
+    private fun spotifyUri(value: String): MusicLink? {
         if (!value.startsWith("spotify:", ignoreCase = true)) return null
         val parts = value.split(':')
         if (parts.size != 3) return null
@@ -268,7 +324,7 @@ internal object MusicLinks {
     }
 
     private fun spotifyUrl(url: HttpUrl, segments: List<String>): MusicLink? {
-        url.queryParameter("uri")?.let(::spotifyUriOrId)?.let { return it }
+        url.queryParameter("uri")?.let { spotifyUri(it) ?: spotify(ItemType.TRACK, it) }?.let { return it }
         return typedItem(segments) { type, id -> spotify(type, id) }
     }
 

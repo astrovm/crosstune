@@ -923,6 +923,18 @@ Singing to the morning light</div>"""
         }
         assertEquals(ChordFinder.Chords.None, chords(river, english))
         assertTrue(fake.requestedUrls.none { ".shtml" in it })
+        // Nor are songs whose row has no page: a number past its last, or no number it could be.
+        for (row in listOf("r7", "r99999999999")) {
+            fake.handler = { request ->
+                if (request.url.encodedPath == "/busca.php") {
+                    FakeSpotify.html(request, laCuerdaSearch(Triple("walkers", "The Walkers", listOf(LaCuerdaSong("River Road", "R-1", "river_road")))).replace("id='r000'", "id='$row'"))
+                } else {
+                    answer(request, mapOf("https://www.ultimate-guitar.com/search.php" to ugSearch(), "https://www.ufret.jp/search.php" to "", "https://music.163.com/api/search/get" to "{}"))
+                }
+            }
+            assertEquals(row, ChordFinder.Chords.None, chords(river, english))
+            assertTrue(row, fake.requestedUrls.none { ".shtml" in it })
+        }
         // Nor are songs it doesn't say the artist of.
         fake.handler = { request ->
             if (request.url.encodedPath == "/busca.php") {
@@ -1553,6 +1565,41 @@ Singing to the morning light</div>"""
         val found = chords(river, english) as ChordFinder.Chords.Found
         assertEquals(ChordSite.CIFRA_CLUB, found.sheet.site)
         assertEquals(0, found.sheet.capo)
+    }
+
+    /** A page's number may be past what a phone counts to, and its song is no worse for it. */
+    @Test
+    fun aNumberTooLargeToCountIsNone() {
+        val everyoneElse = { request: Request ->
+            answer(request, mapOf("https://www.ultimate-guitar.com/search.php" to ugSearch(), "https://www.ufret.jp/search.php" to "", "https://music.163.com/api/search/get" to "{}"))
+        }
+        val results = laCuerdaSearch(Triple("walkers", "The Walkers", listOf(LaCuerdaSong("River Road", "R-1", "river_road"))))
+        fun laCuerda(from: String, to: String): ChordFinder.Chords {
+            assertTrue(from, from in results)
+            fake.handler = { request ->
+                when {
+                    request.url.encodedPath == "/busca.php" -> FakeSpotify.html(request, results.replace(from, to))
+                    ".shtml" in request.url.encodedPath -> FakeSpotify.html(request, laCuerdaSheet(laCuerdaWalking))
+                    else -> everyoneElse(request)
+                }
+            }
+            return chords(river, english)
+        }
+        assertTrue(laCuerda("NMAX=0", "NMAX=0") is ChordFinder.Chords.Found)
+        assertEquals(ChordFinder.Chords.None, laCuerda("NMAX=0", "NMAX=2147483648"))
+        assertEquals(ChordFinder.Chords.None, laCuerda("id='r000'", "id='r2147483648'"))
+
+        fun capo(said: String): Int {
+            fake.handler = { request ->
+                when (request.url.host) {
+                    "solr.sscdn.co" -> FakeSpotify.html(request, cifraClubSearch(cifraClubDoc("2", "River Road", "The Walkers", "the-walkers", "river-road")))
+                    "www.cifraclub.com.br" -> FakeSpotify.html(request, cifraClubPage(cifraClubWalking, capo = 7).replace("capo\\\":7", "capo\\\":$said"))
+                    else -> everyoneElse(request)
+                }
+            }
+            return (chords(river, english) as ChordFinder.Chords.Found).sheet.capo
+        }
+        assertEquals(listOf(3, 0), listOf(capo("3"), capo("2147483648")))
     }
 
     @Test
@@ -2455,5 +2502,19 @@ Singing to the morning light</div>"""
         chords(MusicMetadata("   ", "歩く人"), japanese, withWiki(ChordWikiPages { url -> urls += url; "" }))
         // Trimmed, every other way of writing it is empty: no page to open and no search for the singer alone.
         assertEquals(urls.toString(), 1, urls.size)
+    }
+
+    @Test
+    fun aSpaceAPageWritesByNameStaysBetweenItsWords() {
+        assertEquals("one two\u2002three\u2003four\u2009five\tsix\nseven", ChordFinder.unescape("one two&ensp;three&emsp;four&thinsp;five&Tab;six&NewLine;seven"))
+        assertEquals("\u00A0 &none; „weiß“", ChordFinder.unescape("&nbsp; &none; &bdquo;wei&szlig;&ldquo;"))
+    }
+
+    /** Some pages write a letter as the two numbers UTF-16 has of it. Half of one alone is no letter. */
+    @Test
+    fun aLetterCanBeWrittenAsTwoNumbers() {
+        assertEquals("🎵 \uFFFD \uFFFDx", ChordFinder.unescape("&#55356;&#xDFB5; &#55356; &#xDFB5;x"))
+        // From the first number that's half of a letter to the last.
+        assertEquals("\uD7FF\uFFFD\uD7FF\uFFFD\uE000", ChordFinder.unescape("&#xD7FF;&#xD800;&#xD7FF;&#xDFFF;&#xE000;"))
     }
 }

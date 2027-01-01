@@ -148,14 +148,22 @@ internal class LyricsLearning(
         return learning.translations.isEmpty() && !learning.translating
     }
 
+    /**
+     * The language [lines] are translated into, or null when they need no translation: a song in a language the user reads
+     * needs none, line by line, and nor does one already in the language it'd be translated into, in whatever variety: a
+     * Spanish song into Argentina's.
+     */
+    suspend fun translationFor(lines: List<String>): String? {
+        val language = translateInto()
+        val sung = lyricsLanguage?.of(lines) ?: return language
+        return language.takeUnless { sung in uiState.learning.untranslated || sung == AppLanguage.untranslatedTag(language) }
+    }
+
     private fun translateLines(translator: Translator, lines: List<String>) {
         scope.launchKept({ translationJob = it }) {
             updateLearning { copy(translating = true, translationFailed = false) }
-            val language = translateInto()
-            // A song in a language the user reads needs none, line by line, and nor does one already in
-            // the language it'd be translated into, in whatever variety: a Spanish song into Argentina's.
-            val sung = lyricsLanguage?.of(lines)
-            if (sung != null && (sung in uiState.learning.untranslated || sung == AppLanguage.untranslatedTag(language))) {
+            val language = translationFor(lines)
+            if (language == null) {
                 updateLearning { copy(translations = uiState.wordLines.map { null }, titleMeaning = null, translating = false) }
                 return@launchKept
             }

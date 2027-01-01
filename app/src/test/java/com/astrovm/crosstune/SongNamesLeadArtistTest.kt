@@ -31,6 +31,13 @@ class SongNamesLeadArtistTest {
     }
 
     @Test(timeout = 2_000)
+    fun aGuestsBracketWithAMarkOnItClosesNoGuest() {
+        assertNull(SongNames.leadArtist("A (feat. B)\u0301"))
+        // Nor do many that all end there.
+        assertNull(SongNames.leadArtist("A" + "(feat. A".repeat(100) + ")\u0301"))
+    }
+
+    @Test(timeout = 2_000)
     fun aGuestBeforeAnyLeadIsNoOnesGuest() {
         assertNull(SongNames.leadArtist("(feat. B) A"))
     }

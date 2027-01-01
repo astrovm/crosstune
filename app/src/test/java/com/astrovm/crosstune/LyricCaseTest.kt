@@ -1,9 +1,19 @@
 package com.astrovm.crosstune
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LyricCaseTest {
+    @Test
+    fun aDotlessIIsWrittenWhereItHasItsOwnLetter() {
+        for ((words, has) in listOf(
+            "İKİMİZ BİR IŞIK ALTINDA" to true, "ikimiz bir ışık altında" to true, "İII" to true, "İIII" to false,
+            "I SING IN İSTANBUL" to false, "WITH YOU" to false, "you" to false
+        )) assertEquals(words, has, hasDotlessI(words))
+    }
+
     @Test fun aSongInLettersPastUFFFFIsCasedAsOneInLatin() {
         // Deseret's letters are each two chars. Read letter by letter, its capitals are those of a song in Latin.
         for (text in listOf("WE WALK THROUGH THE NIGHT TOGETHER\nHELLO", "we walk with MIRA ELVER through the night\nwe wait by the river", "We walk\nThrough the night")) {
@@ -95,6 +105,18 @@ class LyricCaseTest {
         assertEquals(text, LyricCase(listOf("we walk to the River now", "we walk to the river now")).apply(text))
         // Nor does a copy with that very word in lower case, whatever else it has there.
         assertEquals(text, LyricCase(listOf("we walk to the rivers now")).apply(text))
+    }
+
+    @Test(timeout = 30_000) fun onlyWhatCouldBeANameIsComparedWithOne() {
+        // A letter apart, and as long as a name can be, or longer.
+        fun cased(letters: Int): Boolean {
+            val name = "a".repeat(letters - 1)
+            val text = "we see ${name}b now"
+            return LyricCase(listOf("we see A$name now")).apply(text) != text
+        }
+        assertTrue(cased(100))
+        assertFalse(cased(101))
+        assertFalse(cased(200_000))
     }
 
     @Test fun aNameSpelledTheSameNeedsNoOtherLetters() {

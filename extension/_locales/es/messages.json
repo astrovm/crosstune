@@ -7,6 +7,7 @@
   "optionsAccess": { "message": "Crosstune necesita acceso a los sitios de música para abrir links y mostrar letras." },
   "optionsAmazon": { "message": "Mostrar letras en Amazon Music" },
   "optionsAllow": { "message": "Permitir" },
+  "optionsLicenses": { "message": "Licencias" },
   "lyricsNoSong": { "message": "Poné una canción en un sitio de música" },
   "lyricsLoading": { "message": "Buscando la letra" },
   "lyricsNone": { "message": "No hay letra para esta canción" },

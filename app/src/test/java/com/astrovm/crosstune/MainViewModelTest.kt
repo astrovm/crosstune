@@ -4202,6 +4202,31 @@ class MainViewModelTest {
     }
 
     @Test
+    fun wordsOnTheirWayAsTheSongShowsArentLookedUpAgainWhenOpened() {
+        fun asked(ahead: Boolean): List<String> {
+            val held = CountDownLatch(1)
+            fake.requestedUrls.clear()
+            fake.handler = { request ->
+                if (request.url.host == "lrclib.net") held.await(10, TimeUnit.SECONDS)
+                FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else "")
+            }
+            fun ofLrclib() = fake.requestedUrls.filter { it.startsWith("https://lrclib.net") }
+            val playback = FakePlayback().apply { playing.value = following() }
+            try {
+                val model = playingModel(playback, lyricsFinder = LyricsFinder(fake.client(), "test", Dispatchers.IO, busyPauseMs = 0), lookAhead = ahead)
+                until("asked as the song shows") { !ahead || ofLrclib().isNotEmpty() }
+                model.playerLyrics()
+                held.countDown()
+                until("looked for the words") { model.uiState.lyricsFor != null && !model.uiState.isLoadingLyrics }
+                return ofLrclib()
+            } finally {
+                held.countDown()
+            }
+        }
+        assertEquals(asked(ahead = false), asked(ahead = true))
+    }
+
+    @Test
     fun replacingOrClosingAWordCancelsItsRequestEvenWhenTheOldAnswerIsOnItsWay() {
         class WaitingWord {
             val asked = CountDownLatch(1)
@@ -5552,6 +5577,28 @@ class MainViewModelTest {
     fun aLateLyricsAnswerCannotReopenClosedWords() = lateLyrics { model, _ ->
         model.dismissLyrics()
         assertNull(model.uiState.lyricsFor)
+    }
+
+    /** Their letters alone, they'd both be the band's one song with no name. */
+    @Test
+    fun wordsShownForASongNamedBySignsAreNotShownForAnother() {
+        val note = MusicMetadata("♪", "Band")
+        val star = MusicMetadata("★", "Band")
+        val file = File.createTempFile("lyrics", ".json").apply { delete() }
+        val cache = LookupCache(file, Dispatchers.Unconfined)
+        runBlocking {
+            for ((song, words) in listOf(note to "Of the note", star to "Of the star")) {
+                cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.ofWords(song)}", """{"words":"$words","lines":[]}""")
+            }
+        }
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, song = note, cache = cache)
+        for ((song, words) in listOf(note to "Of the note", star to "Of the star", note to "Of the note")) {
+            playback.playing.value = null
+            playback.onThePhone = Heard.Song(song, null, app = "com.spotify")
+            until("the words of ${song.title}") { model.uiState.lyricsFor == song && model.uiState.lyrics == words }
+        }
+        file.delete()
     }
 
     private fun lateLyrics(leave: (MainViewModel, FakePlayback) -> Unit) {
@@ -7289,6 +7336,29 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongSearchNoServiceAnswersIsntOneThatFoundNothing() {
+        fake.handler = { throw java.io.IOException("offline") }
+        val model = model(songSearcher = SongSearcher(fake.client(), country = "AR", ioDispatcher = Dispatchers.Unconfined))
+        model.searchSongs("Hush")
+        until("failed") { model.uiState.songSearchFailed && !model.uiState.isAskingForSongs }
+        assertTrue(model.uiState.songSearch.isEmpty())
+        // Closed, there's nothing to say of it.
+        model.dismissSongSearch()
+        assertFalse(model.uiState.songSearchFailed)
+        // Searched again, the last one's failure isn't this one's.
+        model.searchSongs("Hush")
+        until("failed again") { model.uiState.songSearchFailed && !model.uiState.isAskingForSongs }
+        fake.handler = { request ->
+            assertFalse(model.uiState.songSearchFailed)
+            FakeSpotify.html(request, """{"data":[],"results":[]}""")
+        }
+        model.searchSongs("Moon")
+        until("answered") { model.uiState.songSearchQuery == "Moon" && !model.uiState.isSearchingSongs }
+        assertFalse(model.uiState.songSearchFailed)
+        assertTrue(model.uiState.songSearch.isEmpty())
+    }
+
+    @Test
     fun aSongSearchShowsWhatTheCatalogueHoldsAndChoosingOneResolvesItsOwnLink() {
         searchableCatalogue(FakeOpenAi(System::currentTimeMillis))
         val model = model(songSearcher = SongSearcher(fake.client(), country = "AR", ioDispatcher = Dispatchers.Unconfined))
@@ -7381,6 +7451,18 @@ class MainViewModelTest {
         openAi.reply = { _ ->
             200 to FakeOpenAi.stream("""[{"title":"Stars","artist":"Corvo feat. Orbit Sky"},{"title":"Moon","artist":"Luna"}]""")
         }
+        model.searchSongs("songs about a quiet night")
+        until("named") { model.uiState.songsFromChatGpt > 0 }
+        assertEquals(listOf("Moon"), model.uiState.songSearch.map { it.title })
+    }
+
+    @Test
+    fun aSongChatGptNamesIsLeftOutWhenItsSearchFails() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val model = searchingModel(openAi)
+        val answer = fake.handler
+        fake.handler = { request -> if ("Hush" in request.url.toString()) FakeSpotify.html(request, "", code = 500) else answer(request) }
+        openAi.reply = { _ -> 200 to FakeOpenAi.stream("""[{"title":"Hush","artist":"Band"},{"title":"Moon","artist":"Luna"}]""") }
         model.searchSongs("songs about a quiet night")
         until("named") { model.uiState.songsFromChatGpt > 0 }
         assertEquals(listOf("Moon"), model.uiState.songSearch.map { it.title })
@@ -9594,6 +9676,47 @@ class MainViewModelTest {
         until("looked the pasted link up") { !model.uiState.isLoading }
         model.pasteLink("  An unrelated name  ")
         assertEquals("An unrelated name", model.uiState.linkText)
+    }
+
+    /** The first link to music is what the text is about, however it's written, and not the first address in it. */
+    @Test
+    fun theFirstMusicLinkOfAPastedTextIsLookedUp() {
+        val looked = CountDownLatch(1)
+        fake.handler = { request ->
+            looked.await(10, TimeUnit.SECONDS)
+            FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987"))
+        }
+        val song = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
+        for ((text, link) in listOf(
+            "spotify:track:4cOdK2wGLETKBW3PvgPWqT\nhttps://www.deezer.com/track/1" to song,
+            "https://example.com/a\nspotify:track:4cOdK2wGLETKBW3PvgPWqT" to song,
+            "https://example.com/a and https://spotify.link/abc" to "https://spotify.link/abc"
+        )) {
+            val model = model()
+            model.pasteLink(text)
+            assertEquals(text, link, model.uiState.linkText)
+            assertNull(text, model.uiState.error)
+            until("asked for it") { fake.requestedUrls.any { it.startsWith(link) } }
+            assertTrue(text, fake.requestedUrls.none { "deezer" in it || "example" in it })
+            fake.requestedUrls.clear()
+        }
+        // The same for one another app shares, and for an older Shazam link, asked for by its key.
+        val short = "https://example.com/a and https://spotify.link/abc"
+        val shazam = "https://example.com/a\nhttps://www.shazam.com/track/20066955/kiss-the-rain"
+        for ((text, link) in listOf(short to "https://spotify.link/abc", shazam to "https://www.shazam.com/track/20066955")) {
+            val pasted = model()
+            pasted.pasteLink(text)
+            assertEquals(text, link, pasted.uiState.linkText)
+            val shared = model()
+            shared.resolveIncoming(text, null, show = true, after = AfterLookup.OPEN, keepWords = false)
+            assertEquals(text, link, shared.uiState.linkText)
+        }
+        looked.countDown()
+        // One that's no music's is shown, and why it doesn't open.
+        val model = model()
+        model.pasteLink("See https://example.com/a")
+        assertEquals("https://example.com/a", model.uiState.linkText)
+        assertEquals(AppError.INVALID_URL, model.uiState.error)
     }
 
     private val ytMusic = MusicService.YOUTUBE_MUSIC.packageName

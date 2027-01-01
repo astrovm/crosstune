@@ -41,7 +41,8 @@ class MatcherTakeAsLongAsLinkTest {
         appleDown: Boolean = false,
         artistId: Long? = ARTIST_ID,
         artistLookupFails: Boolean = false,
-        krSearch: String = ""
+        krSearch: String = "",
+        album: String? = null
     ): ExactMatcher.Lookup {
         val idField = artistId?.let { ""","artistId":$it""" }.orEmpty()
         val us = """{"trackId":7$idField,"trackName":"$TITLE","artistName":"$LATIN_SINGER","collectionName":"Album","trackTimeMillis":$lengthMs}"""
@@ -71,7 +72,7 @@ class MatcherTakeAsLongAsLinkTest {
             }
         }
         val matcher = ExactMatcher(fake.client(), "US")
-        return runBlocking { matcher.lookup(MusicService.YOUTUBE_MUSIC, MusicMetadata(TITLE, LATIN_SINGER, lengthMs = linkMs)) }
+        return runBlocking { matcher.lookup(MusicService.YOUTUBE_MUSIC, MusicMetadata(TITLE, LATIN_SINGER, lengthMs = linkMs, album = album)) }
     }
 
     private fun find(
@@ -81,8 +82,9 @@ class MatcherTakeAsLongAsLinkTest {
         appleDown: Boolean = false,
         artistId: Long? = ARTIST_ID,
         artistLookupFails: Boolean = false,
-        krSearch: String = ""
-    ): String? = (lookup(songs, lengthMs, linkMs, appleDown, artistId, artistLookupFails, krSearch).match as? ExactMatcher.Match.Found)?.url
+        krSearch: String = "",
+        album: String? = null
+    ): String? = (lookup(songs, lengthMs, linkMs, appleDown, artistId, artistLookupFails, krSearch, album).match as? ExactMatcher.Match.Found)?.url
 
     private val prayer = song("A fake prayer (가짜 기도)", "prayer00000", "3:45", album = "Destiny")
     private val pray = song("A fake pray (가짜 기도)", "pray0000000", "3:44", album = "Love")
@@ -131,6 +133,15 @@ class MatcherTakeAsLongAsLinkTest {
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, original), krSearch = conflictingKr))
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("가짜 기도 (Live)", "live0000000", "3:47", artist = SINGER))))
         assertEquals(WATCH + "prayer00000", find(listOf(prayer, song("가짜 기도 (From The First Take)", "rerec000000", "3:47", artist = SINGER))))
+    }
+
+    @Test
+    fun aLiveAlbumsLinkOpensNoStudioSongInAnotherScript() {
+        val studio = song("가짜 기도", "studio00000", "3:47")
+        val onStage = song("가짜 노래", "onstage0000", "3:47", album = "Album (Live)")
+        assertEquals(WATCH + "studio00000", find(listOf(studio)))
+        assertNull(find(listOf(studio), album = "Album (Live)"))
+        assertEquals(WATCH + "onstage0000", find(listOf(studio, onStage), album = "Album (Live)"))
     }
 
     @Test

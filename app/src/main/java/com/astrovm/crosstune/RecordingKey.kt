@@ -20,6 +20,19 @@ internal object RecordingKey {
             instrumentalAlbumKey(song)?.let { "\u0000$it" }.orEmpty()
     }
 
+    /** What [song]'s words are kept under. The signs of a name that's nothing else come first: "♪" isn't "★". */
+    fun ofWords(song: MusicMetadata): String = signsAlone(song.title) + signsAlone(song.artist) + of(song)
+
+    /**
+     * Every key [song]'s words may be kept under, [ofWords] first. Before the signs were in it, "♪" and "★" shared one, which is
+     * this song's only when it says which recording it is.
+     */
+    fun everyOfWords(song: MusicMetadata): List<String> =
+        listOfNotNull(ofWords(song), withLinkWhenIdBlank(song).takeIf { identifiesRecording(song) }).distinct()
+
+    /** The start of [ofWords] for any recording of [song]. */
+    fun nameOfWords(song: MusicMetadata): String = ofWords(MusicMetadata(song.title, song.artist))
+
     /** A blank player ID cannot distinguish tracks, so use the link when it names one. */
     fun withLinkWhenIdBlank(song: MusicMetadata): String = of(song.copy(recordingId = song.recordingId?.takeIf { it.isNotBlank() }))
 

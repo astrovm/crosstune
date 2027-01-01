@@ -14,6 +14,9 @@ private const val TITLE_CASE_SHARE = 0.4
 /** How long a word is for each letter another copy may spell otherwise and it still be the same name. */
 private const val LETTERS_PER_MISSPELLING = 4
 
+/** More letters than any word has. Longer ones aren't compared, which would take a while. */
+internal const val MOST_LETTERS = 100
+
 /** Capitals from other copies of the same words, only where a capital there can mean a name. */
 internal class LyricCase(copies: List<String>) {
     /** Each copy's words, and which of them can say something about being a name. */
@@ -50,6 +53,7 @@ internal class LyricCase(copies: List<String>) {
     private fun respelled(word: String, other: String?) = other?.takeIf { sameName(word, it) }?.take(1)
 
     private fun sameName(one: String, other: String): Boolean {
+        if (maxOf(one.length, other.length) > MOST_LETTERS) return false
         val a = plain(one)
         val b = plain(other)
         return a.first() == b.first() && lettersApart(a, b) <= maxOf(a.length, b.length) / LETTERS_PER_MISSPELLING
@@ -122,32 +126,50 @@ internal fun inCapitals(words: String): Boolean {
  * [line], written in capitals, as a sentence is written: a capital to start it and each sentence in
  * it, and I. Letter for letter, a letter past U+FFFF whole, so words timed one by one can be cut from it again.
  */
-internal fun inSentenceCase(line: String): String {
-    val letters = line.codePoints().map(Character::toLowerCase).toArray()
-    var capital = true
+internal fun inSentenceCase(line: String, dotlessI: Boolean): String {
+    val smallI = if (dotlessI) 'ı'.code else 'i'.code
+    val letters = line.codePoints().map { if (it == 'I'.code) smallI else Character.toLowerCase(it) }.toArray()
+    var starts = true
     for (i in letters.indices) {
         val letter = letters[i]
-        val alone = letters.getOrNull(i - 1)?.let(Character::isLetter) != true && letters.getOrNull(i + 1)?.let(Character::isLetter) != true
+        val first = letters.getOrNull(i - 1)?.let(Character::isLetter) != true
+        val last = letters.getOrNull(i + 1)?.let(Character::isLetter) != true
         when {
-            letter in SENTENCE_ENDS -> capital = true
+            letter in SENTENCE_ENDS -> starts = true
             !Character.isLetter(letter) -> Unit
-            capital -> letters[i] = Character.toUpperCase(letter).also { capital = false }
-            letter == 'i'.code && alone -> letters[i] = 'I'.code
+            starts -> letters[i] = capital(letter, dotlessI).also { starts = false }
+            first && last && letter == smallI -> letters[i] = 'I'.code
+            !first && last && letter == 'σ'.code -> letters[i] = 'ς'.code
         }
     }
     return String(letters, 0, letters.size)
 }
 
+private fun capital(letter: Int, dotlessI: Boolean) = if (dotlessI && letter == 'i'.code) 'İ'.code else Character.toUpperCase(letter)
+
+/**
+ * Whether "I" is the capital of "ı" in [words], and not of "i", as in Turkish: they have at least half as many of its own letters
+ * as "I"s, more than the one "İstanbul" of a song in English.
+ */
+internal fun hasDotlessI(words: String): Boolean {
+    val own = words.count { it in "İıĞğŞş" }
+    return own > 0 && own * 2 >= words.count { it == 'I' }
+}
+
 /** What ends a sentence in a line: ".", "!" or "?". */
 private val SENTENCE_ENDS = ".!?".map(Char::code)
 
-/**
- * Consecutive capital words are a phrase; spelled-out letters such as Y M C A aren't words. Read letter by letter, a
- * letter past U+FFFF whole, "𐐀" (Deseret) too.
- */
+/** Read letter by letter, a letter past U+FFFF whole, "𐐀" (Deseret) too. */
 private fun capitalWord(word: String) = word.codePoints().anyMatch(Character::isUpperCase) && word.codePoints().noneMatch(Character::isLowerCase)
 
-/** Where each letter of [line]'s capital phrases is, as `\S+` reads its words: between spaces a pattern reads. */
+/** Whether a capital [word] is more than letters said one by one, as "I", "B-I-G" and "U.S.A." are. */
+private fun saidWhole(word: String) = word.split('-', '.').any { part -> part.codePoints().filter(Character::isLetter).count() > 1 }
+
+/**
+ * Where each letter of [line]'s capital phrases is: consecutive capital words, two of them more than letters. One alone can be a
+ * name, as in "in LA I", and so can those of a list in a line, as in "the FBI, CIA and others". Its words are those `\S+` reads,
+ * between spaces a pattern reads.
+ */
 internal fun capitalLetters(line: String): Set<Int> {
     val words = mutableListOf<IntRange>()
     var start = -1
@@ -159,8 +181,14 @@ internal fun capitalLetters(line: String): Set<Int> {
         if (space) start = -1 else if (start == -1) start = at
         at++
     }
-    return words.windowed(2).filter { pair -> pair.all { capitalWord(line.substring(it)) } && pair.any { line.substring(it).codePoints().filter(Character::isLetter).count() > 1 } }
-        .flatten().flatMap { it }.toSet()
+    val runs = mutableListOf(mutableListOf<IntRange>())
+    words.forEach { if (capitalWord(line.substring(it))) runs.last().add(it) else runs.add(mutableListOf()) }
+    fun whole(word: IntRange) = saidWhole(line.substring(word))
+    fun phrase(run: List<IntRange>): Boolean {
+        val whole = run.filter(::whole)
+        return whole.size > 1 && (run.size == words.size || whole.dropLast(1).any { line[it.last] != ',' })
+    }
+    return runs.filter(::phrase).flatMap { run -> run.windowed(2).filter { it.any(::whole) }.flatten() }.flatMap { it }.toSet()
 }
 
 internal fun capitalLine(line: String) = capitalLetters(line).isNotEmpty()

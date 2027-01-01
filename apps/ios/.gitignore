@@ -1,0 +1,4 @@
+# Made by prepare.sh.
+Generated/
+*.xcodeproj
+DerivedData/

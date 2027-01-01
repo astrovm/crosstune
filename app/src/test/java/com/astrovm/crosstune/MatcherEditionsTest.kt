@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -194,6 +195,16 @@ class MatcherEditionsTest {
         assertTrue(opens(song.copy(album = null), takes, emptyList(), null) != "collab00000")
     }
 
+    /** The live take as long as a plain link is its artist's own, not another's with the same guest. */
+    @Test
+    fun aLinkAsLongAsTheLiveTakeOpensItsArtistsOwn() {
+        val link = MusicMetadata("Song", "Artist feat. Choir", lengthMs = 300_000)
+        val studio = row("Song", "Artist • Album • 4:00", "studio00000")
+        fun live(credit: String) = row("Song (Live)", "$credit • Live at Budokan • 5:00", "live0000000")
+        for (credit in listOf("Artist", "Artist feat. Choir")) assertEquals(credit, "live0000000", opens(link, listOf(studio, live(credit)), emptyList(), null))
+        assertEquals("studio00000", opens(link, listOf(studio, live("Another feat. Choir")), emptyList(), null))
+    }
+
     @Test
     fun aRadioEditOrItsVideoWinsOverTheLongAlbumTake() {
         val link = MusicMetadata("Song", "Artist", lengthMs = 210_000)
@@ -325,6 +336,246 @@ class MatcherEditionsTest {
         // The remix's own link still opens it.
         assertEquals("remix000000", opens(link.copy(title = "Song (Live Remix)"), listOf(live, remix), emptyList(), ""))
     }
+
+    /** "Mix" in a guest's name is no mix. */
+    @Test
+    fun aGuestsNameIsNoVersionOfALiveLink() {
+        fun opened(link: String, name: String) =
+            opens(MusicMetadata(link, "Artist", lengthMs = 240_000), listOf(row(name, "Artist • Live at X • 4:00", "take0000000")), emptyList(), "")
+        assertEquals("take0000000", opened("Song (Live)", "Song (Live) (feat. Little Mix)"))
+        assertNull(opened("Song (Live)", "Song (Live) (feat. Little Mix) (Club Mix)"))
+        assertEquals("take0000000", opened("Song (Live)", "Song (Live)（feat. Little Mix）"))
+        assertNull(opened("Song (Live)", "Song (Live) feat. Guest（Club Mix）"))
+        assertNull(opened("Song (Live) (feat. Little Mix)", "Song (Live) (Club Mix)"))
+    }
+
+    /** "Live" in a song's own name says nothing of a concert. */
+    @Test
+    fun aLiveLinkOpensNoStudioSongWithLiveInItsName() {
+        val studio = row("Live Forever", "Artist • Album • 4:00", "studio00000")
+        val live = row("Live Forever (Live)", "Artist • Live at X • 4:00", "live0000000")
+        val onLive = row("Live Forever", "Artist • Album (Live) • 4:00", "album000000")
+        fun opened(link: String, vararg rows: String) = opens(MusicMetadata(link, "Artist", lengthMs = 240_000), rows.toList(), emptyList(), "")
+        assertNull(opened("Live Forever (Live)", studio))
+        assertEquals("live0000000", opened("Live Forever (Live)", studio, live))
+        assertEquals("album000000", opened("Live Forever (Live)", studio, onLive))
+        // Nor does a studio link open its live take.
+        assertNull(opened("Live Forever", live))
+        assertEquals("studio00000", opened("Live Forever", live, studio))
+    }
+
+    /** Nor does a queue, which takes a song named loosely when none is named the same. */
+    @Test
+    fun aLiveLinkInAQueueOpensNoStudioSongWithLiveInItsName() {
+        val link = MusicMetadata("Live Forever Tonight (Live)", "Artist", lengthMs = 240_000)
+        fun queued(name: String) = queue(link, listOf(row(name, "Artist • Album • 4:00", "song0000000")), "")
+        assertEquals("song0000000", queued("Tonight, Live Forever (Live)"))
+        assertNull(queued("Tonight, Live Forever"))
+    }
+
+    /** The same of a video, whose title can have its band's name too. */
+    @Test
+    fun aLiveLinkOpensNoStudioVideoWithLiveInItsName() {
+        for ((link, video, expected) in listOf(
+            Triple("Live Forever (Live)" to "Band", "Live Forever", false),
+            Triple("Live Forever (Live)" to "Band", "Band - Live Forever (Official Video)", false),
+            Triple("Live Forever (Live)" to "Band", "Band - Live Forever (Live at X)", true),
+            Triple("Live Forever (Live)" to "Band", "Band - Live Forever Live", true),
+            Triple("Live Forever" to "Band", "Band - Live Forever", true),
+            Triple("Song (Live)" to "Band", "Band - Song Live", true),
+            Triple("Song (Live)" to "Live", "Live - Song (Official Video)", false),
+            Triple("Song (Live)" to "Live", "Live - Song (Live)", true),
+            Triple("Song (Live)" to "Live", "Live - Song Live", true),
+            Triple("Song" to "Live", "Live - Song", true),
+        )) assertEquals("$link: $video", expected, opensVideo(link.first, link.second, video))
+    }
+
+    /** A guest whose name has "Mix" in it makes no mix the song's. */
+    @Test
+    fun aGuestsNameMakesNoMixTheSongsVideo() {
+        for ((link, video, expected) in listOf(
+            Triple("Song (feat. Little Mix)", "Band - Song (Club Mix)", false),
+            Triple("Song (feat. Little Mix)", "Band - Song (feat. Little Mix) [Club Mix]", false),
+            Triple("Song (feat. Little Mix)", "Band - Song (feat. Little Mix)", true),
+            Triple("Song (feat. Little Mix)", "Band - Song (with Little Mix)", true),
+            Triple("Song (feat. Little Mix)", "Band - Song", true),
+            Triple("Song (Club Mix) (feat. Little Mix)", "Band - Song (Club Mix)", true),
+        )) assertEquals("$link: $video", expected, opensVideo(link, "Band", video))
+    }
+
+    /** "(Part 2)" is of another recording, however the part is written and whatever tag comes after it. */
+    @Test
+    fun aVideoOfAPartIsNotTheWholeSong() {
+        for ((link, video, expected) in listOf(
+            Triple("Song", "Band - Song (Part 2)", false),
+            Triple("Song", "Band - Song (Pt. 2) (Official Video)", false),
+            Triple("Song", "Band - Song (Live, Part 2)", false),
+            Triple("Song", "Band - Song [Part II]", false),
+            Triple("Song", "Band - Song (Part Two) [HD]", false),
+            Triple("Song", "Band - Song (Part 2 of 3, HD)", false),
+            Triple("Song", "Band - Song (Official Video Part 2 of 3)", false),
+            Triple("Song", "Band - Song (Official Video Part 9 of 10)", false),
+            Triple("Song", "Band - Song (Official Video Part 10 of 10)", false),
+            Triple("Song", "Band - Song (Official Video, Part 2 of 3)", false),
+            Triple("Song", "Band - Song (Part 1/2) [HD]", false),
+            Triple("Song", "Band - Song (Part ２)", false),
+            Triple("Song", "Band - Song, Pt. II", false),
+            Triple("Song", "Band - Song Part 2 of 3", false),
+            Triple("Song", "Band - Song Part 1/2", false),
+            Triple("Song", "BAND - SONG (VISUALIZER PART 2 OF 3)", false),
+            // One with all is the whole song, and either way of naming a part is the same.
+            Triple("Song", "Band - Song (Pt. 1 & 2)", true),
+            Triple("Song", "Band - Song (Part 1 And 2) (Official Audio)", true),
+            Triple("Song", "Band - Song (Part One + Part Two)", true),
+            Triple("Song", "Band - Song (Part 1 & 2 of 2)", true),
+            Triple("Song", "Band - Song (Pt. I & II / II)", true),
+            Triple("Song", "Band - Song (Pt. 1 & 2, HD)", true),
+            Triple("Song", "Band - Song (Pt. 1-5)", true),
+            Triple("Song", "Band - Song (Part I–V)", true),
+            Triple("Song", "Band - Song (Pt. 1~3)", true),
+            Triple("Song", "Band - Song (Pt. 1〜3)", true),
+            Triple("Song", "Band - Song (Pt. 1～3)", true),
+            Triple("Song", "Band - Song (Part 1 to 5) [HD]", true),
+            Triple("Song", "Band - Song (Part One Through Five)", true),
+            Triple("Song", "Band - Song (Part 1, 2 & 3)", true),
+            Triple("Song", "Band - Song (Part 1, 2, 3 and Pt. 4 of 4)", true),
+            Triple("Song", "Band - Song (Pt. 1-99)", true),
+            Triple("Song", "Band - Song (Pt. 01-03)", true),
+            Triple("Song", "Band - Song (Pt. 1-9)", true),
+            // Two of more are still not all of it.
+            Triple("Song", "Band - Song (Part 1 & 2 of 3)", false),
+            Triple("Song", "Band - Song (Pt. 2 & Pt. 3 of 4)", false),
+            Triple("Song", "Band - Song (Part One + Two / Three)", false),
+            Triple("Song", "Band - Song (Pt. 2 & 3)", false),
+            Triple("Song", "Band - Song (Pt. 6-9)", false),
+            Triple("Song", "Band - Song (Pt. 6~9)", false),
+            Triple("Song", "Band - Song (Part 1-3 of 4)", false),
+            Triple("Song", "Band - Song (Parts 2 & 3)", false),
+            Triple("Song", "Band - Song (Pts. 2 & 3) [HD]", false),
+            Triple("Song", "Band - Song (Parts 1 & 2)", true),
+            Triple("Song", "Band - Song (Pts. 1-5) [HD]", true),
+            // Nor is a list that skips one, though a run has all between its ends.
+            Triple("Song", "Band - Song (Part 1 & 3)", false),
+            Triple("Song", "Band - Song (Part 1-1 & 2)", false),
+            Triple("Song", "Band - Song (Part 1 & 3 of 3)", false),
+            Triple("Song", "Band - Song (Pt. I & III)", false),
+            Triple("Song", "Band - Song (Part 1, 3 and 4 of 4)", false),
+            Triple("Song", "Band - Song (Part 1 & 2 & 4)", false),
+            Triple("Song", "Band - Song (Part 1-3, 5)", false),
+            Triple("Song", "Band - Song (Part 1-3 & 3)", false),
+            Triple("Song", "Band - Song (Parts 1, 2, and 3 of 4)", false),
+            Triple("Song", "Band - Song (Parts 1, 2, and 4)", false),
+            Triple("Song", "Band - Song (Parts 1, 2, and 3)", true),
+            Triple("Song", "Band - Song (Parts 1, 2, & 3 of 3)", true),
+            Triple("Song", "Band - Song (Pt. 1-3 & 4)", true),
+            Triple("Song", "Band - Song (Pt. 1 & 2-5)", true),
+            // What's said of one part.
+            Triple("Song", "Band - Song (Part 1, 2024)", false),
+            Triple("Song", "Band - Song (Part 1, 1 & 2)", false),
+            Triple("Song", "Band - Song (Part 02 of 03)", false),
+            Triple("Song", "Band - Song (Part 1, HD)", false),
+            Triple("Song", "Band - Song (Part 1 - Two Hearts)", false),
+            Triple("Song", "Band - Song (Part 1 - 100)", false),
+            Triple("Song", "Band - Song (Part 2 & 1)", false),
+            Triple("Song, Pt. II", "Band - Song (Pt. II) (Official Video)", true),
+            Triple("Song", "Band - Song (Official Video)", true),
+            Triple("Song (Part 2)", "Band - Song (Part 2)", true),
+            // The word alone numbers none, and the song's own name can start with it.
+            Triple("Song", "Band - Song (Part) [HD]", true),
+            Triple("Song", "Band - Song (Part:) [HD]", true),
+            Triple("Song", "Band - Song (Part ٢)", true),
+            Triple("Part of Me", "Band - Part Of Me (Official Video)", true),
+            Triple("Part-Time Lover", "Band - Part-Time Lover", true),
+            Triple("Part of Me", "Band - Part Of Me (Part 2) [HD]", false),
+            // The part of something else the song is from.
+            Triple("Song", "Band - Song (From Film Part 2 Soundtrack)", true),
+            Triple("Song", "Band - Song (From Film: The End Part 1)", true),
+            Triple("Song", "Band - Song (From Film: The End Part 1) (Audio)", true),
+            Triple("Song", "Band - Song (From \"Film - Part 1\" Soundtrack) (Official Video)", true),
+            Triple("Song", "Band - Song (From Film Ⅱ)", true),
+            Triple("Song", "Band - Song (Film Ⅱ) [HD]", true),
+            Triple("Song", "Band - Song (Film: The End Part 1) [HD]", true),
+            Triple("Song", "Band - Song (映画 Part 2) [HD]", true),
+            Triple("Song", "[도깨비 OST Part 9] Band - Song (Official Audio)", true),
+            Triple("Song", "[Show OST Part 9] Band - Song", true),
+            Triple("Song", "Band - Song (Show(도깨비) OST Part.9)", true),
+            Triple("Song", "Band - Song [Film Original Soundtrack Part 2]", true),
+            Triple("Song (From Film Part 2)", "Band - Song (From Film Part 2) [HD]", true),
+            // The song's own is still another recording beside a film's name, or a concert's.
+            Triple("Song", "Band - Song (From Film) Part 2", false),
+            Triple("Song", "Band - Song (Another Name, Pt. 2)", false),
+            Triple("Song (Live)", "Band - Song (Live at Home, Part 2) [HD]", false),
+            Triple("Song (Live)", "Band - Song (Live at Home - Part 2) [HD]", false),
+            Triple("Song", "Band - Song (Official Video - Part 2) [HD]", false),
+            Triple("Song", "Band - Song (Pt2) [HD]", false),
+            Triple("Song", "Band - Song Pt. 2 - Official Video", false),
+            Triple("Song", "Band - Song Pt. 2 [HD] - Official Video", false),
+        )) assertEquals("$link: $video", expected, opensVideo(link, "Band", video))
+        // An artist's name can be written as a part's.
+        for (artist in listOf("Part Two Hearts", "Part Two Young Hearts", "Part One of the Band")) assertEquals(artist, true, opensVideo("Song", artist, "$artist - Song (Official Video)"))
+    }
+
+    /** A remaster of a concert is no studio song, in Spanish or Portuguese as in English: "(En Vivo; 2020 Remasterizado)". */
+    @Test
+    fun aRemasteredConcertOpensNoStudioSong() {
+        val studio = row("Song", "Band • Hits • 4:36", "studio00000")
+        for (note in listOf("En Vivo; 2020 Remasterizado", "Ao Vivo Remasterizado", "En Directo / Remastered 2003", "Live; Remastered 2003")) {
+            val live = row("Song ($note)", "Band • Concert • 5:39", "live0000000")
+            val link = MusicMetadata("Song ($note)", "Band", lengthMs = 339_000)
+            assertEquals(note, "live0000000", opens(link, listOf(studio, live), emptyList(), ""))
+            assertEquals(note, null, opens(link, listOf(studio), emptyList(), ""))
+        }
+    }
+
+    /** Nor when it's all that's found, by a song's row or a video's. */
+    @Test
+    fun aChangedCopyOfAVersionIsNotIt() {
+        for (title in listOf("Song", "Song (Acoustic)", "Song (Live)")) for (copy in listOf("[Sped Up]", "- Slowed + Reverb", "(8D Audio)", "- Nightcore")) {
+            for (lengthMs in listOf(null, 240_000L)) {
+                val link = MusicMetadata(title, "Band", lengthMs = lengthMs)
+                val changed = row("$title $copy", "Band • Hits • 4:00", "changed0000")
+                assertEquals("$title $copy, $lengthMs", null, opens(link, listOf(changed), emptyList(), ""))
+                assertEquals("$title $copy, $lengthMs", null, opens(link, emptyList(), listOf(row("Band - $title $copy", "Band • 1M views • 4:00", "changed0000")), ""))
+                assertEquals("$title $copy, $lengthMs", "own00000000", opens(link, listOf(changed, row(title, "Band • Hits • 4:00", "own00000000")), emptyList(), ""))
+                assertEquals("$title $copy, $lengthMs", "changed0000", opens(link.copy(title = "$title $copy"), listOf(changed), emptyList(), ""))
+            }
+        }
+    }
+
+    /** The word can be the song's own, as in Coldplay's "Speed of Sound", which its video has after the artist's name. */
+    @Test
+    fun aSongNamedForItsSpeedHasItsOwnVideo() {
+        for (title in listOf("Speed Of Sound", "Speed Of Sound (Remastered 2020)", "Speed Of Sound (Sped Up)")) {
+            fun opened(note: String) = opensVideo(title, "Band", "Band - Speed Of Sound $note".trim())
+            val own = if (title.endsWith("(Sped Up)")) listOf("(Sped Up)", "[Sped Up] (Official Audio)", "- Sped Up") else listOf("", "(Official Video)", "[HD] - Official Video")
+            for (note in own) assertEquals("$title: $note", true, opened(note))
+            for (note in listOf("(Speed Up)", "- Slowed + Reverb", "[8D Audio]", "Nightcore")) assertEquals("$title: $note", false, opened(note))
+        }
+        assertEquals(true, opensVideo("Speed Of Sound (Live)", "Band", "Band - Speed Of Sound (Live)"))
+        assertEquals(false, opensVideo("Speed Of Sound (Live)", "Band", "Band - Speed Of Sound (Live) [Slowed]"))
+    }
+
+    /** A concert's album says it's one, and the song's own name can too, in words that name no take: "(MTV Unplugged)". */
+    @Test
+    fun aConcertsVideoOpensByTheNoteItsLinkHasToo() {
+        for ((title, album) in listOf(
+            "Song (MTV Unplugged)" to "MTV Unplugged - Summer Solstice",
+            "Song (Acústico MTV)" to "Hits (En Vivo)",
+            "Song (BBC Session)" to "Hits (Live)",
+        )) {
+            val link = MusicMetadata(title, "Band", album = album, lengthMs = 240_000)
+            fun opened(video: String) = opens(link, emptyList(), listOf(row(video, "Band • 1M views • 4:00", "video000000")), "")
+            assertEquals(title, "video000000", opened("Band - $title"))
+            assertEquals(title, null, opened("Band - ${title.substringBefore(" (")} (Official Video)"))
+        }
+        // One whose name notes none has its album say so, and so does the video.
+        val link = MusicMetadata("Song", "Band", album = "Hits (Live)", lengthMs = 240_000)
+        assertEquals(null, opens(link, emptyList(), listOf(row("Band - Song (BBC Session)", "Band • 1M views • 4:00", "video000000")), ""))
+    }
+
+    /** Whether a song listed only as a [video], its artist's own, opens it. */
+    private fun opensVideo(title: String, artist: String, video: String): Boolean =
+        opens(MusicMetadata(title, artist, lengthMs = 240_000), emptyList(), listOf(row(video, "$artist • 1M views • 4:00", "video000000")), "") != null
 
     /**
      * PR #1335's review: a live link's take that says how or where it was played is the link's, alone or after a live
@@ -687,6 +938,37 @@ class MatcherEditionsTest {
         assertEquals(listOf(null, null, null), opensOfAnother("ソーダ feat. Guest", "コーラ feat. Guest"))
     }
 
+    private data class Guested(val title: String, val artist: String, val name: String, val credit: String, val seconds: Int, val isIt: Boolean)
+
+    /** Spotify names a guest by "with", which others name by "feat.", or only credit. */
+    @Test
+    fun aGuestSaidByWithIsOneTheCreditsName() {
+        val both = "Ann, Bea & Cam"
+        for (case in listOf(
+            Guested("Song (with Bea)", both, "Song", "Ann", 243, true),
+            Guested("Song", "Ann", "Song (With Bea & Cam)", both, 243, true),
+            Guested("Song [with Bea] (Remix)", both, "Song (feat. Bea) [Remix]", both, 300, true),
+            Guested("Song (with Bea)", "Ann", "Song (with Bea)", both, 300, true),
+            // Sung anew with a guest, it's another recording, as "with" anyone no one credits, or with an orchestra.
+            Guested("Song (with Bea)", both, "Song", "Ann", 244, false),
+            Guested("Song (with Dan)", both, "Song", both, 240, false),
+            Guested("Song (with Strings)", "Ann, Strings", "Song", "Ann, Strings", 240, false),
+            Guested("Song (with The Royal Philharmonic Orchestra)", "Ann, Royal Philharmonic Orchestra", "Song", "Ann", 240, false),
+            Guested("Song (with !)", "Ann", "Song", "Ann", 240, false),
+            Guested("Song (with Bea)", both, "Song (Live)", both, 240, false),
+        )) {
+            val link = MusicMetadata(case.title, case.artist, lengthMs = case.seconds * 1000L)
+            val onYouTube = opens(link, listOf(row(case.name, "${case.credit} • Hits • 4:00", "song0000000")), emptyList(), "")
+            assertEquals("$case", if (case.isIt) "song0000000" else null, onYouTube)
+            serve(emptyList(), emptyList(), "", deezer = """[{"id":1,"title":"${case.name}","artist":{"name":"${case.credit}"},"duration":240,"link":"https://www.deezer.com/track/1"}]""")
+            val onDeezer = runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.DEEZER, link) }
+            assertEquals("$case", if (case.isIt) "https://www.deezer.com/track/1" else null, onDeezer)
+        }
+        // A queue takes a song that has all the words of the other's.
+        val link = MusicMetadata("Old Song (with Bea)", both, lengthMs = 240_000)
+        assertEquals("song0000000", queue(link, listOf(row("The Old Song", "Ann • Hits • 4:00", "song0000000")), ""))
+    }
+
     /** Issue #1250: for a plain link, an unmarked row as long as it beats a disco version's row listed before it. */
     @Test
     fun anUnmarkedRowAsLongAsTheLinkBeatsAnEarlierDiscoRow() {
@@ -718,6 +1000,42 @@ class MatcherEditionsTest {
         val link = MusicMetadata("Song", "Artist", lengthMs = 210_000)
         assertEquals("studio00000", opens(link, listOf(live, studio), emptyList(), editions))
         assertEquals("studio00000", opens(link, listOf(studio, live), emptyList(), editions))
+    }
+
+    /** The live row as long as the link is the link's, unless its album says it's a take that isn't live. */
+    @Test
+    fun aLinksAlbumOfAnotherTakeHasNoLiveRow() {
+        for ((album, opened) in listOf("Hits" to "live0000000", "Hits (Live)" to "live0000000", "Hits (Instrumental)" to null)) {
+            val rows = listOf(row("Song", "Artist • $album • 4:00", "first000000"), row("Song (Live)", "Artist • Live at Hall • 3:20", "live0000000"))
+            assertEquals(album, opened, opens(MusicMetadata("Song", "Artist", album = album, lengthMs = 200_000), rows, emptyList(), ""))
+        }
+        // Nor is a karaoke album's, live or not, the song that's sung.
+        val rows = listOf(row("Song", "Artist • Hits • 4:00", "first000000"), row("Song (Live)", "Artist • Karaoke Hits Ao Vivo Em Salvador • 3:20", "live0000000"))
+        assertEquals(null, opens(MusicMetadata("Song", "Artist", album = "Hits", lengthMs = 200_000), rows, emptyList(), ""))
+    }
+
+    /** A live album says what its song's name leaves out, and not that another recording is the live one. */
+    @Test
+    fun aLiveAlbumsInstrumentalIsNotTheLiveSong() {
+        val link = MusicMetadata("Song (Live)", "Artist", lengthMs = 200_000)
+        for ((name, opened) in listOf("Song" to "wembley0000", "Song (Live at Wembley)" to "wembley0000", "Song (Instrumental)" to null, "Song (Demo)" to null)) {
+            assertEquals(name, opened, opens(link, listOf(row(name, "Artist • Live at Wembley • 3:20", "wembley0000")), emptyList(), ""))
+        }
+    }
+
+    /** A note right after a guest's name is the recording's: a club mix isn't the song, and a disco mix is its disco version. */
+    @Test
+    fun aNoteAfterAGuestsNameSaysWhichRecordingItIs() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        fun opened(link: MusicMetadata, name: String, service: MusicService): String? {
+            serve(listOf(row(name, "Artist • Album • 4:00", "take0000000")), emptyList(), "")
+            return runBlocking { ExactMatcher(fake.client(), "US").find(service, link) }?.substringAfterLast('=')
+        }
+        for (service in listOf(MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE)) {
+            assertEquals("$service", "take0000000", opened(link, "Song feat. Guest", service))
+            assertNull("$service", opened(link, "Song feat. Guest (Club Mix)", service))
+            assertEquals("$service", "take0000000", opened(link.copy(title = "Song (Disco Version)"), "Song feat. Guest (Disco Mix)", service))
+        }
     }
 
     /** What YouTube Music has for [metadata], with the rows [songs] and Apple's search [appleResults], and whether it lasts. */
@@ -780,6 +1098,9 @@ class MatcherEditionsTest {
         }
         val osaka = row("Song", "Artist • Live in Osaka • 5:00", "osaka000000")
         assertEquals("tokyo000000", opens(link, listOf(tokyo, osaka, studio), emptyList(), editions))
+        // A link on an album without a voice isn't a singer's live take, however long it is.
+        assertEquals(null, opens(link.copy(album = "Hits (Instrumental)"), listOf(tokyo, budokan, studio), emptyList(), editions))
+        assertEquals("budokan0000", opens(link.copy(album = "Hits (Live)"), listOf(tokyo, budokan, studio), emptyList(), editions))
     }
 
     /**
@@ -847,11 +1168,12 @@ class MatcherEditionsTest {
     }
 
     @Test
-    fun aLiveNameAlonePicksNeitherOfTwoAlbumsNamedWithSigns() {
+    fun aLiveNameAndItsLengthPickTheFirstOfTwoAlbumsNamedWithSigns() {
         val link = song.copy(title = "Song (Live)", album = null)
         val divide = row(link.title, "Artist • ÷ • 4:00", "divide00000")
         val plus = row(link.title, "Artist • + • 4:00", "plus0000000")
-        assertEquals(null, opens(link, listOf(plus, divide), emptyList(), ""))
+        assertEquals("plus0000000", opens(link, listOf(plus, divide), emptyList(), ""))
+        assertEquals(null, opens(link.copy(lengthMs = null), listOf(plus, divide), emptyList(), ""))
         assertEquals("divide00000", opens(link.copy(album = "÷"), listOf(plus, divide), emptyList(), ""))
     }
 

@@ -28,6 +28,9 @@ internal data class KeptOffline(
     val unread: Set<String> = emptySet()
 ) {
     val done: Boolean get() = songs.all { OfflineSongs.keyOf(it) in saved }
+
+    /** Whether it's [other] that's kept. By what it is too: an older version's [id], which its words stay under, left out the signs of a name such as "♪". */
+    fun isOf(other: MusicMetadata): Boolean = OfflineSongs.idOf(other).let { it == id || it == OfflineSongs.idOf(item) }
 }
 
 /**
@@ -48,13 +51,12 @@ internal class OfflineSongs(
 
     /** Keeps [item] for offline: a song, or an album's or playlist's songs. Already kept, nothing changes. */
     suspend fun keep(item: MusicMetadata): KeptOffline = lock.withLock {
-        val id = idOf(item)
         // Its songs are kept beside it, once.
-        loaded().firstOrNull { it.id == id } ?: KeptOffline(id, item.copy(tracks = emptyList()), item.tracks.ifEmpty { listOf(item) }).also { save(loaded() + it) }
+        loaded().firstOrNull { it.isOf(item) } ?: KeptOffline(idOf(item), item.copy(tracks = emptyList()), item.tracks.ifEmpty { listOf(item) }).also { save(loaded() + it) }
     }
 
     /** Whether [item] is kept for offline. */
-    suspend fun has(item: MusicMetadata): KeptOffline? = lock.withLock { loaded().firstOrNull { it.id == idOf(item) } }
+    suspend fun has(item: MusicMetadata): KeptOffline? = lock.withLock { loaded().firstOrNull { it.isOf(item) } }
 
     /** [song] of the one kept as [id] has all it needs, or all but its sung readings when [unread]. */
     suspend fun saved(id: String, song: MusicMetadata, unread: Boolean = false) = lock.withLock {
@@ -122,7 +124,10 @@ internal class OfflineSongs(
         val item = json?.optJSONObject("item")?.let(::song) ?: return null
         val songs = json.optJSONArray("songs").objects().mapNotNull { song(it) }
         val saved = json.optJSONArray("saved").strings().toSet()
-        return KeptOffline(json.optString("id").ifEmpty { idOf(item) }, item, songs, saved, json.optJSONArray("liked").strings().toSet(), json.optJSONArray("unread").strings().toSet())
+        val liked = json.optJSONArray("liked").strings().toSet()
+        // One liked under a name that left out its signs isn't liked again. Its words, kept so, could be another's, and are asked for again.
+        val likedBefore = songs.filter { RecordingKey.of(it) in liked }.map(::keyOf)
+        return KeptOffline(json.optString("id").ifEmpty { idOf(item) }, item, songs, saved, liked + likedBefore, json.optJSONArray("unread").strings().toSet())
     }
 
     private fun song(song: MusicMetadata) = JSONObject()
@@ -154,6 +159,8 @@ internal class OfflineSongs(
         fun idOf(item: MusicMetadata): String =
             if (item.type == ItemType.TRACK) "song:${keyOf(item)}" else "${item.type.name.lowercase()}:${item.url ?: "${item.title}\u0000${item.artist}"}"
 
-        fun keyOf(song: MusicMetadata): String = RecordingKey.of(song)
+        /** By its recording, or else by its name, whose signs tell it apart when it's nothing else. */
+        fun keyOf(song: MusicMetadata): String =
+            if (RecordingKey.identifiesRecording(song)) RecordingKey.of(song) else RecordingKey.ofWords(song)
     }
 }

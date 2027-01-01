@@ -50,11 +50,30 @@ class GeniusLyricsTest {
     }
 
     @Test
+    fun moreLinesThanAnySongHasAreNoSongs() {
+        fun page(lines: Int) = "<div data-lyrics-container=\"true\">${List(lines) { "Sung" }.joinToString("<br/>")}</div>"
+        respond(page = page(10_000))
+        assertEquals(10_000, (lookup() as Lyrics.Found).words.lines().size)
+        respond(page = page(10_001))
+        assertEquals(Lyrics.None, lookup())
+    }
+
+    @Test
     fun guestCreditCannotSupplyTheWordsOfABandInsideItsName() {
         respond(search(hit(artists = "Fake Duo (with Walkers Band)")))
         assertEquals(Lyrics.None, lookup())
         respond(search(hit(artists = "Fake Duo (with Walkers)")))
         assertTrue(lookup() is Lyrics.Found)
+    }
+
+    @Test
+    fun aSongWithNoPageOfItsOwnHasNoWords() {
+        for (path in listOf(JSONObject.NULL, "", " ", "The-walkers-river-road-lyrics", "https://genius.com/x")) {
+            val hit = hit()
+            hit.getJSONObject("result").put("path", path)
+            respond(search(hit))
+            assertEquals("$path", Lyrics.None, lookup())
+        }
     }
 
     @Test
@@ -90,6 +109,9 @@ class GeniusLyricsTest {
         respond(search(hit(title = "별빛 (River Road)", artists = "걷는 사람 (The Walkers)")))
         assertEquals(LyricsFinder.GENIUS, (lookup() as Lyrics.Found).source)
         respond(search(hit(title = "별빛 (River Rood)", artists = "걷는 사람 (The Walkers)")))
+        assertEquals(LyricsFinder.GENIUS, (lookup() as Lyrics.Found).source)
+        // A name in Japan's script can be one rare character, which is two of Kotlin's.
+        respond(search(hit(title = "𠮷 (River Road)", artists = "걷는 사람 (The Walkers)")))
         assertEquals(LyricsFinder.GENIUS, (lookup() as Lyrics.Found).source)
         respond(search(hit(title = "별빛 (River Rood)", artists = "Someone Else")))
         assertEquals(Lyrics.None, lookup())
@@ -298,6 +320,12 @@ class GeniusLyricsTest {
         val unnamed = JSONObject().put("type", "song").put("result", JSONObject().put("title", song.title).put("artist_names", "Someone Else").put("path", "/x"))
         respond(search(unnamed))
         assertEquals(Lyrics.None, lookup())
+        // Nor is JSON's null someone called that, or a song.
+        fun without(vararg names: String) = hit().apply { names.forEach { getJSONObject("result").put(it, JSONObject.NULL) } }
+        respond(search(without("artist_names", "primary_artist_names")))
+        assertEquals(Lyrics.None, lookup(of = MusicMetadata(song.title, "Null")))
+        respond(search(without("title")))
+        assertEquals(Lyrics.None, lookup(of = MusicMetadata("Null", song.artist)))
         // Not even for a band named in signs only, as !!! is, which reads as no name at all.
         respond(search(hit(artists = "")))
         assertEquals(Lyrics.None, lookup(of = MusicMetadata(song.title, "!!!")))

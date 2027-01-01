@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Crosstune: licenses</title>
+<style>
+  :root { color-scheme: light dark }
+  body { font: -apple-system-body; margin: 0; padding: 1rem; background: #fbfaff; color: #1b1a22 }
+  a { color: #5132db }
+  pre { font: 0.8em ui-monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+  summary { padding: 0.6rem 0 }
+  @media (prefers-color-scheme: dark) {
+    body { background: #0e0d13; color: #edeaf4 }
+    a { color: #bbaaff }
+  }
+</style>
+<p>Crosstune is free software under the <a href="https://github.com/astrovm/crosstune/blob/main/LICENSE">GNU General Public License, version 3</a>. It's made with these works by others.</p>
+<p>How Chinese is written in its other script comes from Unicode's <a href="https://github.com/unicode-org/cldr">CLDR</a>, under the Unicode License, whose text is below with those of the libraries.</p>
+{{#each licenses}}
+<details>
+<summary>{{name}}: {{#each used_by}}{{#if @index}}, {{/if}}{{crate.name}} {{crate.version}}{{/each}}</summary>
+<pre>{{text}}</pre>
+</details>
+{{/each}}
+</html>

@@ -599,7 +599,7 @@ internal class PlayerSession(
         // What names no song has no words to look up.
         val song = uiState.player?.takeIf { !it.songless }?.song ?: return
         val asked = asPlayed(song)
-        val key = RecordingKey.of(asked)
+        val key = RecordingKey.ofWords(asked)
         keptWords(key, asked)?.let { words ->
             if (words.canPreview == true) return showPeek(song, words.lines, words.lyrics, words.timedByEar)
             if (words.canPreview == false) return

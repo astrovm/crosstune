@@ -1233,6 +1233,7 @@ def hear(args):
 # Words found with no timing, put in time by the singing heard (SungTiming.kt), held against when each line is sung.
 # Its patterns use the JVM phone tables. test_untimed_sources.py checks this list with the dependency parser.
 UNTIMED_TIMING = ("app/src/main/java/com/astrovm/crosstune/SungTiming.kt", "app/src/main/java/com/astrovm/crosstune/SyncedLyrics.kt",
+                  "app/src/main/java/com/astrovm/crosstune/PerformanceNotes.kt",
                   "app/src/main/java/com/astrovm/crosstune/Patterns.kt", "app/src/main/java/com/astrovm/crosstune/PhoneRegex.kt",
                   "app/src/main/java/com/astrovm/crosstune/PhoneRegexTable.kt", "app/src/test/java/com/astrovm/crosstune/IcuPattern.kt",
                   "app/src/test/java/com/astrovm/crosstune/PhoneRegexSets.kt")

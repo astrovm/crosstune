@@ -1,0 +1,3 @@
+# A test may stop at what it needs and doesn't have. What ships may not.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

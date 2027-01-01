@@ -58,7 +58,7 @@ internal class MusicBrainz(
         val aliases = try {
             val url = "$API/artist".toHttpUrl().newBuilder().addQueryParameter("query", "artist:${quoted(name)}")
                 .addQueryParameter("limit", "10").build()
-            val artists = get(url).optJSONArray("artists").objects().filter { it.optString("id").isNotBlank() }.map { artist ->
+            val artists = get(url).getJSONArray("artists").objects().filter { it.optString("id").isNotBlank() }.map { artist ->
                 (listOf(artist.optString("name")) + artist.optJSONArray("aliases").objects()
                     .filter { it.optString("type") == "Artist name" }.map { it.optString("name") }).filter(String::isNotBlank).toSet()
             }.filter { names -> names.any { SongNames.normalize(it) == wanted } }

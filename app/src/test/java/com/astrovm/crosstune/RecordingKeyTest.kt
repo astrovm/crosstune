@@ -144,4 +144,18 @@ class RecordingKeyTest {
         assertNull(RecordingKey.playing("app", " ", 0))
         assertNull(RecordingKey.playing("app", null, null))
     }
+
+    @Test fun wordsAreKeptByTheSignsOfANameThatIsNothingElseAndReadAsTheyWereKeptBefore() {
+        val note = song.copy(title = "♪", recordingId = "app:one", lengthMs = 200_000)
+        val named = song.copy(recordingId = "app:one", lengthMs = 200_000)
+        assertEquals(listOf(RecordingKey.ofWords(note), RecordingKey.of(note)), RecordingKey.everyOfWords(note))
+        assertNotEquals(RecordingKey.ofWords(note), RecordingKey.of(note))
+        // A name in letters has one key, and one that says no recording might be any song named by signs.
+        assertEquals(listOf(RecordingKey.of(named)), RecordingKey.everyOfWords(named))
+        val any = note.copy(recordingId = null, lengthMs = null)
+        assertEquals(listOf(RecordingKey.ofWords(any)), RecordingKey.everyOfWords(any))
+        // A blank ID is any song's, so only its link says which this is.
+        val linked = note.copy(recordingId = " ", url = "https://www.deezer.com/track/123")
+        assertEquals(listOf(RecordingKey.ofWords(linked), RecordingKey.of(linked.copy(recordingId = null))), RecordingKey.everyOfWords(linked))
+    }
 }

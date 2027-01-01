@@ -37,6 +37,8 @@ class LabelTitlesTest {
     fun anInitialedReleaseIsTriedOnlyForTheArtistAndWithoutAnotherTake() {
         val artist = "Cloud Harbor"
         assertEquals("W X T", LabelTitles.initials("Cloud Harbor - Winter × Tide (Night Drive)", artist))
+        // A rare letter takes two characters.
+        assertEquals("𠮷 X Q", LabelTitles.initials("Cloud Harbor - 𠮷野家 x queen", artist))
         assertNull(LabelTitles.initials("Winter X Tide", artist))
         assertNull(LabelTitles.initials("Cloud Harbor - Winter X Tide", "A Different Band"))
         assertNull(LabelTitles.initials("? - Winter X Tide", "?"))
@@ -488,6 +490,15 @@ class LabelTitlesTest {
         assertEquals(3_000L, testScheduler.currentTime)
     }
 
+    /** Each dash is read against all that comes after it, so a title of thousands would take minutes. */
+    @Test
+    fun aSongIsNamedAfterTwentyDashesAtMost() {
+        for ((dashes, isFound) in listOf(0 to true, 19 to true, 20 to false)) {
+            val song = "Song (${" - ".repeat(dashes)})"
+            assertEquals("$dashes", song.takeIf { isFound }, LabelTitles.song(LabelTitles.parts("$song - Film | Singer | Label")))
+        }
+    }
+
     @Test
     fun aTitleWithNothingToLeaveOutIsNotAskedAgain() {
         val finder = finder(mapOf(("Fake Song" to "Fake Singer") to sung))
@@ -497,5 +508,14 @@ class LabelTitlesTest {
         asked.clear()
         assertEquals(Lyrics.None, runBlocking { finder.lyricsOf(MusicMetadata("Fake Song Full Song", "Fake-Label")) })
         assertEquals(listOf("Fake Song Full Song" to "Fake-Label"), asked.distinct())
+    }
+
+    /** A film's dash is looked for past those inside a version's brackets, and past 20 of them the title is no label's. */
+    @Test
+    fun aFilmsDashIsLookedForPastAVersionsOwn() {
+        fun song(dashes: Int) = LabelTitles.song(listOf("Song (Remix${" - a".repeat(dashes)}) - Film", "Singer", "Label"))
+        assertEquals("Song (Remix${" - a".repeat(19)})", song(19))
+        assertNull(song(20))
+        assertNull(song(21))
     }
 }

@@ -271,10 +271,61 @@ class CiTest(unittest.TestCase):
         self.assertEqual({"app"}, self.picked("docs/A.kt", "docs/b.md", moved={"docs/A.kt": "app/src/main/A.kt"}))
         self.assertEqual(set(), self.picked("docs/new.md", moved={"docs/new.md": "docs/old.md"}))
 
+    def test_the_other_apps_and_their_core_leave_this_app_alone(self):
+        others = ("apps/desktop/src/app.rs", "apps/ios/project.yml", "scripts/ios/texts.py", "bridge/src/lib.rs",
+                  ".github/workflows/apps.yml", ".github/workflows/desktop-packages.yml", ".github/actions/desktop-headers/action.yml")
+        self.assertEqual(set(), self.picked(*others))
+        # The extension runs the core.
+        self.assertEqual({"extension"}, self.picked("core/Cargo.lock", "core/src/names.rs", "core/data/languages.txt"))
+        # Both are held to the same answers.
+        self.assertEqual({"app", "extension"}, self.picked("core/tests/answers/links.tsv.gz"))
+        # Nothing the app's tests name in the core's folders is left out.
+        read = set()
+        for test in (ROOT / "app/src/test/java/com/astrovm/crosstune").glob("*.kt"):
+            read.update(re.findall(r'File\("\.\./((?:core|apps|bridge)/[^"]*)', test.read_text(encoding="utf-8")))
+        self.assertGreater(len(read), 1)
+        for file in read:
+            self.assertIn("app", self.picked(file), file)
+
     def test_the_play_job_reads_only_what_its_filter_names(self):
         play = self.ci.split("\n  play:\n", 1)[1].split("\n  extension:\n", 1)[0]
         self.assertIn("    if: needs.changes.outputs.play == 'true'\n", play)
         self.assertIn("          sparse-checkout: .github/play\n", play)
+
+
+class ReleaseTest(unittest.TestCase):
+    """The apps' own releases, which only go out when no one released their version yet."""
+
+    def asked(self, name, answer):
+        """What [name]'s step says of its version, and to the steps after it, when git ends with [answer]."""
+        step = (WORKFLOWS / name).read_text(encoding="utf-8").split("      - name: Is this version new?\n", 1)[1].split("\n\n", 1)[0]
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            for tool, does in (("git", f'echo "$@" >> "$ASKED"; exit {answer}'), ("node", "echo 1.2.3"), ("python3", "echo 1.2.3")):
+                (Path(directory) / tool).write_text(f"#!/bin/sh\n{does}\n")
+                (Path(directory) / tool).chmod(0o755)
+            output, asked = Path(directory) / "output", Path(directory) / "asked"
+            env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(output), "ASKED": str(asked)}
+            ran = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, capture_output=True, text=True, check=False)
+            return ran.returncode, output.read_text().split() if output.exists() else [], asked.read_text().split()[-1]
+
+    def test_a_version_goes_out_once_and_only_when_git_can_tell(self):
+        # git says 0 for a tag that's there, 2 for none, and anything else when it couldn't ask.
+        for answer, desktop, extension in (
+            (0, (1, []), (0, ["version=1.2.3", "new=false"])),
+            (2, (0, ["version=1.2.3"]), (0, ["version=1.2.3", "new=true"])),
+            (128, (1, []), (1, ["version=1.2.3"])),
+        ):
+            with self.subTest(answer=answer):
+                self.assertEqual(self.asked("desktop-release.yml", answer), (*desktop, "refs/tags/desktop-1.2.3"))
+                self.assertEqual(self.asked("extension-release.yml", answer), (*extension, "refs/tags/extension-1.2.3"))
+
+    def test_only_the_android_app_is_ever_the_latest_release(self):
+        # The app's update check and the site's download button take the latest one.
+        text = (WORKFLOWS / "desktop-release.yml").read_text(encoding="utf-8")
+        created = re.findall(r"gh release create (?:.*\\\n)*.*", text)
+        self.assertEqual(len(created), 1)
+        self.assertIn("--latest=false", created[0])
 
 
 LANGUAGES = ["actions", "c-cpp", "java-kotlin", "javascript-typescript", "python"]
@@ -353,7 +404,7 @@ class CodeqlTest(unittest.TestCase):
         tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.splitlines()
         code = [file for file in tracked if re.search(r"\.(py|[cm]?[jt]s|[jt]sx|html)$", file)]
         left_out = {file for file in code if any(pattern.fullmatch(file) for pattern in patterns)}
-        self.assertGreater(len(left_out), 90)
+        self.assertGreater(len(left_out), 75)
         self.assertEqual([], self.picked(*sorted(left_out)))
         for file in sorted(set(code) - left_out)[::7]:
             self.assertNotEqual([], self.picked(file), file)

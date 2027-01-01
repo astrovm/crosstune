@@ -1811,7 +1811,8 @@ private fun SongSearchSheet(
                     // Offline, nothing found means nothing asked: the field's icon says so, and it's asked again once back.
                     if (state.songSearch.isEmpty() && !state.isAskingForSongs && !state.offline) {
                         Text(
-                            stringResource(R.string.song_search_none, state.songSearchQuery),
+                            if (state.songSearchFailed) stringResource(R.string.error_service_unavailable)
+                            else stringResource(R.string.song_search_none, state.songSearchQuery),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(vertical = 12.dp)
                         )
@@ -2310,7 +2311,7 @@ private fun MoreTools(tools: List<Tool>) {
  */
 @Composable
 private fun keepOffline(result: MusicMetadata, state: UiState, actions: ScreenActions): Tool {
-    val kept = state.keptOffline.firstOrNull { it.id == OfflineSongs.idOf(result) }
+    val kept = state.keptOffline.firstOrNull { it.isOf(result) }
     val saved = kept?.songs?.count { OfflineSongs.keyOf(it) in kept.saved } ?: 0
     val full = kept != null && !kept.done && state.offlineUsedBytes >= state.offlineSpaceMb * MainViewModel.BYTES_PER_MB
     return Tool(

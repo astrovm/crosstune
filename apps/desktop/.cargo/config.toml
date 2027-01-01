@@ -1,0 +1,3 @@
+# Windows doesn't come with Microsoft's C++ library, so it's part of the app.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

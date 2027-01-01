@@ -61,6 +61,11 @@ class LinkResolverTest {
         // No cover is none, not an empty address to load.
         respond("""{"title":"Demo","subtitle":"Band","images":{}}""")
         assertEquals(MusicMetadata("Demo", "Band"), (resolve("https://www.shazam.com/track/5/demo") as Resolution.Resolved).metadata)
+        // Nor is what it says is null: not the song "null" on Apple Music, by "null".
+        respond("""{"title":"Demo","subtitle":null,"images":{"coverart":null},"trackadamid":null}""")
+        assertEquals(MusicMetadata("Demo", ""), (resolve("https://www.shazam.com/track/6/demo") as Resolution.Resolved).metadata)
+        respond("""{"title":null,"subtitle":"Band"}""")
+        assertEquals(Resolution.Failed(AppError.METADATA_UNAVAILABLE), resolve("https://www.shazam.com/track/7/demo"))
 
         // Shazam answers an unknown key with nothing, and one with no title isn't usable.
         respond("", code = 204)
@@ -154,6 +159,37 @@ class LinkResolverTest {
         )
     }
 
+    /** Picked from its album, "Song" on "Hits (Live)" isn't the studio's, though its page says so only once. */
+    @Test
+    fun anAlbumsSongsAreOnIt() {
+        val songs = { list: List<Pair<String, String?>> -> list.map { (title, album) -> MusicMetadata(title, "Band", album = album) } }
+        respond("""<meta property="og:title" content="Hits (Live), by Band"><script type="application/ld+json">
+            {"byArtist":{"name":"Band"},"track":{"itemListElement":[{"item":{"name":"Song"}},{"item":{"name":"Other"}}]}}</script>""")
+        val album = (resolve("https://band.bandcamp.com/album/hits-live") as Resolution.Resolved).metadata
+        assertEquals(songs(listOf("Song" to "Hits (Live)", "Other" to "Hits (Live)")), album.tracks)
+        // One that says its own keeps it, and a playlist is no album.
+        val results = """{"wrapperType":"collection","collectionName":"Hits","artistName":"Band"},
+            {"wrapperType":"track","trackName":"Song","artistName":"Band","collectionName":"Hits - Single"}"""
+        respond("""{"resultCount":2,"results":[$results]}""")
+        val apple = (resolve("https://music.apple.com/us/album/hits/1") as Resolution.Resolved).metadata
+        assertEquals("Hits", apple.title)
+        assertEquals(listOf<String?>("Hits - Single"), apple.tracks.map { it.album })
+        val embed = """{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[{"title":"Song","subtitle":"Band"}]}}}}}}"""
+        respond("""<meta property="og:title" content="Hits (Live)"/><script id="__NEXT_DATA__" type="application/json">$embed</script>""")
+        fun first(kind: String) = (resolve("https://open.spotify.com/$kind/2noRn2Aes5aoNVsU6iWThc") as Resolution.Resolved).metadata.tracks.single()
+        assertEquals(MusicMetadata("Song", "Band", album = "Hits (Live)"), first("album"))
+        assertEquals(MusicMetadata("Song", "Band"), first("playlist"))
+    }
+
+    @Test
+    fun anAlbumsNameOnItsSongsCantFillTheMemory() {
+        val tracks = List(64) { """{"title":"a"}""" }.joinToString(",")
+        val embed = """{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[$tracks]}}}}}}"""
+        respond("""<meta property="og:title" content="${"x".repeat(1024 * 1024)}"/><script id="__NEXT_DATA__" type="application/json">$embed</script>""")
+        val album = (resolve("https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc") as Resolution.Resolved).metadata
+        assertEquals(31, album.tracks.size)
+    }
+
     @Test
     fun unreadableJsonAndPrivateVideosFailWithTheLinkAttached() {
         respond("<html>not json</html>")
@@ -238,15 +274,17 @@ class LinkResolverTest {
 
     @Test
     fun youTubeMusicsAlbumAndArtistPagesAreNamedByTheirHeaders() {
-        val song = { title: String -> """{"musicResponsiveListItemRenderer":{"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$title"}]}}}]}}""" }
+        val column = { text: String -> """{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$text"}]}}}""" }
+        val song = { title: String -> """{"musicResponsiveListItemRenderer":{"flexColumns":[${column(title)},${column(if (title == "Duet") "Duo" else " ")}]}}""" }
         respond(
             // Text comes in pieces, put back together as they come.
             """{"header":{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"Pocket "},{"text":"Park"}]},"straplineTextOne":{"runs":[{"text":"Miki Matsubara"}]},
             "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://yt3/small"},{"url":"https://yt3/big"}]}}}}},
-            "contents":{"shelf":{"contents":[${song("真夜中のドア")},${song("Cross My Heart")}]}}}"""
+            "contents":{"shelf":{"contents":[${song("真夜中のドア")},${song("Cross My Heart")},${song("Duet")}]}}}"""
         )
         assertEquals(
-            MusicMetadata("Pocket Park", "Miki Matsubara", ItemType.ALBUM, "https://yt3/big", listOf(MusicMetadata("真夜中のドア", "Miki Matsubara"), MusicMetadata("Cross My Heart", "Miki Matsubara"))),
+            MusicMetadata("Pocket Park", "Miki Matsubara", ItemType.ALBUM, "https://yt3/big", listOf(MusicMetadata("真夜中のドア", "Miki Matsubara", album = "Pocket Park"), MusicMetadata("Cross My Heart", "Miki Matsubara", album = "Pocket Park"),
+                MusicMetadata("Duet", "Duo", album = "Pocket Park"))),
             (resolve("https://music.youtube.com/browse/MPREb_yB069tmn6yf") as Resolution.Resolved).metadata
         )
         assertTrue(fake.requestBodies.last().contains("\"browseId\":\"MPREb_yB069tmn6yf\""))
@@ -387,7 +425,7 @@ class LinkResolverTest {
         val set = resolve("https://soundcloud.com/friend/sets/party") as Resolution.Resolved
         assertEquals(listOf("Tune"), set.metadata.tracks.map { it.title })
         val album = resolve("https://audiomack.com/rapper/album/record") as Resolution.Resolved
-        assertEquals(listOf(MusicMetadata("Track", "Rapper", url = "https://audiomack.com/rapper/song/track")), album.metadata.tracks)
+        assertEquals(listOf(MusicMetadata("Track", "Rapper", url = "https://audiomack.com/rapper/song/track", album = "Party by Friend")), album.metadata.tracks)
 
         // A list whose songs can't be read still shows, without them: offline, or another answer than expected.
         fake.handler = { request ->
@@ -423,7 +461,7 @@ class LinkResolverTest {
         assertEquals(
             MusicMetadata(
                 "Kind Of Blue", "Miles Davis", ItemType.ALBUM, "https://img/m.jpg",
-                tracks = listOf(MusicMetadata("So What", "Miles Davis", artworkUrl = "https://img/m.jpg", lengthMs = 547_000))
+                tracks = listOf(MusicMetadata("So What", "Miles Davis", artworkUrl = "https://img/m.jpg", lengthMs = 547_000, album = "Kind Of Blue"))
             ),
             album.metadata
         )

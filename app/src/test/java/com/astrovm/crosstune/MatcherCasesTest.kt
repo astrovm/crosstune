@@ -510,6 +510,13 @@ class MatcherCasesTest {
     }
 
     @Test
+    fun withholdingAVideoOfAnotherPartDoesNotOfferASongWithNeitherName() {
+        val case = fuzzed()[2709].modes[2]
+        assertEquals("video0", find(case))
+        assertEquals("song0", find(case.copy(songs = listOf(row("Brain", length = "1:34")))))
+    }
+
+    @Test
     fun thePickerDoesNotSubstituteAnotherUnprovedTakeForARejectedVideo() {
         val search = Case("other takes", null, songs = listOf(row("偽の歌", "Live at Budokan"), row("別の歌 (Karaoke)")),
             videos = listOf(video("Fake Song (English Version)"), video("別の歌")))
@@ -892,6 +899,14 @@ class MatcherCasesTest {
             assertEquals("video0", find(case.copy(videos = listOf(video(title, channel = "Fan")))))
         }
         assertEquals(null, find(case.copy(videos = listOf(video("Fake Band - Other Song (여행을 떠나요) Lyrics [Color Coded]", channel = "Fan")))))
+    }
+
+    /** A guest's name in another script doesn't make it the link's song in that script. */
+    @Test
+    fun anotherSongWithAGuestInAnotherScriptIsNoTranslation() {
+        val case = Case("guest in another script", null, title = "Hello", lengthMs = 150_000, linkMs = 150_000, songs = listOf(row("Goodbye (feat. 강승원)", length = "2:30")))
+        assertEquals(null, find(case))
+        assertEquals("video0", find(case.copy(videos = listOf(video("Fake Band - Hello (Official Video)", "2:30")))))
     }
 
     @Test

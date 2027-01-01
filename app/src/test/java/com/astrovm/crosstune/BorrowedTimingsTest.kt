@@ -26,6 +26,38 @@ class BorrowedTimingsTest {
         assertNull(BorrowedTimings.matchingLines(listOf(words.joinToString(" ")), timed))
     }
 
+    @Test
+    fun sheetsLongerThanAnySongsArentCompared() {
+        fun sheet(lines: Int) = List(lines) { LyricLine(0, "one here") }
+        assertEquals(2_000, BorrowedTimings.sameLines(sheet(2_000), sheet(2_000)).size)
+        for (lines in listOf(2_000 to 2_001, 1_000_000 to 1_000_000)) {
+            assertEquals(emptyList<Pair<LyricLine, LyricLine>>(), BorrowedTimings.sameLines(sheet(lines.first), sheet(lines.second)))
+        }
+    }
+
+    @Test
+    fun aSheetOfOneLineIsPairedWithItWhereverItIs() {
+        val line = LyricLine(0, "one here")
+        val other = LyricLine(0, "two there")
+        assertEquals(listOf(line to line), BorrowedTimings.sameLines(listOf(line), listOf(other, line)))
+        assertEquals(listOf(line to line), BorrowedTimings.sameLines(listOf(other, line), listOf(line)))
+    }
+
+    @Test
+    fun asManyLinesPairUpAsCan() {
+        val words = listOf("one here", "two there", "three now").mapIndexed { at, text -> LyricLine(at.toLong(), text) }
+        fun most(one: List<LyricLine>, other: List<LyricLine>): Int = if (one.isEmpty() || other.isEmpty()) 0 else maxOf(
+            most(one.drop(1), other), most(one, other.drop(1)), if (one.first() == other.first()) 1 + most(one.drop(1), other.drop(1)) else 0
+        )
+        // Every sheet of up to three lines out of three.
+        val sheets = generateSequence(listOf(emptyList<LyricLine>())) { shorter -> shorter.flatMap { sheet -> words.map { sheet + it } } }.take(4).flatten().toList()
+        for (one in sheets) for (other in sheets) {
+            val pairs = BorrowedTimings.sameLines(one, other)
+            assertEquals("$one $other", most(one, other), pairs.size)
+            assertTrue("$one $other", pairs.all { (its, the) -> its == the })
+        }
+    }
+
     /** [lines] timed a second apart from 1 s. */
     private fun timedEachSecond(lines: List<String>) = lines.mapIndexed { i, text -> LyricLine(1_000L * (i + 1), text) }
 
@@ -75,9 +107,9 @@ class BorrowedTimingsTest {
     }
 
     @Test
-    fun borrowingAnExactCueKeepsEveryMillisecondEvenWithAnOversizedLrcOffset() {
+    fun borrowingAnExactCueKeepsEveryMillisecondEvenPastWhatADoubleHolds() {
         // Beyond 2^53 a Double loses odd milliseconds. An exact cue needs no estimate.
-        val timed = SyncedLyrics.parse("[offset:-9007199254740993]\n[00:01.00]Follow me\n[00:04.00]Down to the shore")
+        val timed = listOf(LyricLine(9_007_199_254_741_993, "Follow me"), LyricLine(9_007_199_254_744_993, "Down to the shore"))
         val text = timed.map { it.text }
         val spoken = text.map(BorrowedTimings::sound)
         assertEquals(timed, BorrowedTimings.retime(text, spoken, timed, spoken))

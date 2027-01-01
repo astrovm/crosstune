@@ -7,6 +7,7 @@
   "optionsAccess": { "message": "Crosstune нужен доступ к музыкальным сайтам, чтобы открывать ссылки и показывать тексты." },
   "optionsAmazon": { "message": "Показывать тексты песен в Amazon Music" },
   "optionsAllow": { "message": "Разрешить" },
+  "optionsLicenses": { "message": "Лицензии" },
   "lyricsNoSong": { "message": "Включите песню на музыкальном сайте" },
   "lyricsLoading": { "message": "Ищем текст" },
   "lyricsNone": { "message": "Для этой песни нет текста" },

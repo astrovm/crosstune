@@ -173,13 +173,13 @@ internal class Shazam(
     private fun parse(body: String): Heard {
         // No match comes without a track.
         val track = JSONObject(body).optJSONObject("track") ?: return Heard.Nothing
-        val title = track.optString("title").takeIf { it.isNotBlank() } ?: return Heard.Nothing
+        val title = track.text("title") ?: return Heard.Nothing
         val actions = track.optJSONObject("hub")?.optJSONArray("actions") ?: JSONArray()
         val appleMusicId = actions.objects()
             .firstOrNull { it.optString("type") == "applemusicplay" }.text("id")
         val metadata = MusicMetadata(
             title = title,
-            artist = track.optString("subtitle"),
+            artist = track.text("subtitle").orEmpty(),
             artworkUrl = track.optJSONObject("images").text("coverart")
         )
         val match = JSONObject(body).optJSONArray("matches")?.optJSONObject(0)
@@ -188,12 +188,12 @@ internal class Shazam(
             ?.takeIf { it >= 0 && it < Long.MAX_VALUE.toDouble() }?.toLong()
         // How much faster the sound plays than the recording matched, e.g. 0.035 for an upload sped up
         // that much: its place moves on that much faster. A rate too large for the clock is unknown.
-        val speed = match?.optDouble("timeskew")?.plus(1.0)?.toFloat()?.takeIf { it.isFinite() } ?: 1f
+        val speed = match?.optDouble("timeskew")?.plus(1.0)?.toFloat()?.takeIf { it.isFinite() && it > 0 } ?: 1f
         return Heard.Song(metadata, appleMusicId, offsetMs, matchId = match.text("id"), speed = speed)
     }
 
-    /** What Shazam says under [key], when it says anything. */
-    private fun JSONObject?.text(key: String): String? = if (this == null) null else optString(key).takeIf { it.isNotBlank() }
+    /** What Shazam says under [key], when it says anything: Android's optString reads JSON's null as "null". */
+    private fun JSONObject?.text(key: String): String? = if (this == null || isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
 
     companion object {
         private val JSON = "application/json".toMediaType()

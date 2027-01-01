@@ -217,6 +217,31 @@ internal object SongNames {
 
     private val guestCredit = phoneRegex("""[$tagOpenClass]\s*(?:feat|ft|featuring)\b\.?\s*([^$tagBracketClass]*)[$tagCloseClass]""", RegexOption.IGNORE_CASE)
 
+    /** Guests a title names by "with", as Spotify does: "STAY (with Justin Bieber)". */
+    private val byWith = phoneRegex("""[$tagOpenClass]\s*with\s+([^\s$tagBracketClass][^$tagBracketClass]*)[$tagCloseClass]""", RegexOption.IGNORE_CASE)
+
+    /** Who a song is recorded anew with: "Burning Love (with The Royal Philharmonic Orchestra)" is another than "Burning Love". */
+    private val players = phoneRegex(
+        """\b(?:orchest|orquest|orkest|philharmon|filarm|symphon|sinf[oó]n|choir|chorus|quartet|strings)""", RegexOption.IGNORE_CASE
+    )
+
+    /** [title] with the guests it names by "with" said by "feat.", as other services do, when they're [credited] with it. */
+    fun sayingGuests(title: String, credited: (String) -> Boolean): String {
+        val tag = byWith.find(title) ?: return title
+        val guests = tag.groupValues[1]
+        return if (players.containsMatchIn(guests) || !credited(guests)) title else title.replaceRange(tag.range, "(feat. $guests)")
+    }
+
+    /** A remaster said by words alone after an album's name. */
+    private val remasteredLast = phoneRegex("""(?<=\S)\s++remaster(?:ed|iz(?:ed|ado|ada))?(?:\s++\d{4})?$""", RegexOption.IGNORE_CASE)
+
+    /** An [album]'s name with its remaster in brackets, as other services write it: Deezer has "Canción Animal Remastered". */
+    fun albumWithItsEdition(album: String): String {
+        val name = album.trim()
+        val last = remasteredLast.find(name)?.takeIf { withoutEditionTag(name) == name } ?: return album
+        return "${name.take(last.range.first)} (${last.value.trim()})"
+    }
+
     /**
      * A trailing tag that names no other recording: "Remastered 2012" and "Mono" anywhere in
      * it, a whole "Album Version" or "Original", or what film or show it's the song of,
@@ -338,10 +363,10 @@ internal object SongNames {
     /** Its two ways, when it's written in Chinese, Japanese or Korean and then in Latin letters, apart by a wide space. */
     private fun bothWays(name: String): List<String> {
         val ways = name.split(WIDE_SPACE).map(String::trim).filter(String::isNotEmpty)
-        return ways.takeIf { it.size == 2 && it.first().any(::isEastAsian) && it.last().none(::isEastAsian) && it.last().any(Char::isLetter) }.orEmpty()
+        return ways.takeIf { it.size == 2 && isEastAsian(it.first()) && !isEastAsian(it.last()) && it.last().codePoints().anyMatch(Character::isLetter) }.orEmpty()
     }
 
-    private fun isEastAsian(letter: Char) = Character.UnicodeScript.of(letter.code) in EAST_ASIAN
+    private fun isEastAsian(name: String) = scripts(name).any(EAST_ASIAN::contains)
 
     private const val WIDE_SPACE = '\u3000'
     internal val EAST_ASIAN = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.HANGUL)
@@ -460,6 +485,18 @@ internal object SongNames {
         return versionMarks.any { it in letters && it !in normalize(title) && it !in normalize(artist) }
     }
 
+    /**
+     * [name] says nothing but which version a song is, "Live", "En Vivo", "Acoustic Version" or "ライブ": the half after a
+     * title's dash that is no name of the song.
+     */
+    fun isOnlyAVersion(name: String): Boolean {
+        val words = wordList(name)
+        return words.any(VERSION_WORDS::contains) && words.all { it in VERSION_WORDS || it in BESIDE_A_VERSION } || normalize(name) in VERSION_MARKS
+    }
+
+    /** What goes with a version's own word. */
+    private val BESIDE_A_VERSION = setOf("version", "en", "ao")
+
     /** Live notes have the same vocabulary when they identify a take or are ignored by a broader version check. */
     val liveWords = setOf("live", "vivo", "directo")
     // Some live marks count only in an explicit note. A matching video can name a concert when that is all it says.
@@ -525,7 +562,11 @@ internal object SongNames {
     private const val MIN_SONGS_IN_A_TITLE = 3
 
     /** Words in a tag that make it another recording, though it also says it's remastered or in mono. */
-    private val OTHER_RECORDING = setOf("live", "remix", "acoustic", "demo", "instrumental", "unplugged", "karaoke", "cover", "session", "sessions")
+    private val OTHER_RECORDING = setOf(
+        "live", "vivo", "directo", "concert", "concierto", "remix", "remixes", "acoustic", "acustico", "acustica", "acoustique", "demo",
+        "demos", "instrumental", "instrumentals", "unplugged", "karaoke", "cover", "covers", "session", "sessions", "acapella", "acapellas",
+        "acappella", "acappellas", "cappella", "cappellas"
+    )
 
     /**
      * "A & B feat. C" is credited as just "A" on some services, so each name counts on its own,
@@ -558,15 +599,47 @@ internal object SongNames {
         // Where each name between the separators starts, and where it ends.
         val starts = listOf(0) + cuts.map { it.last + 1 }
         val ends = cuts.map { it.first } + narrow.length
+        val said = SaidTogether(narrow, starts, ends)
         val names = mutableListOf<String>()
         var at = 0
         while (at < starts.size) {
             // The fewest names from here that together are all of it.
-            val last = (at until starts.size).firstOrNull { artistName(narrow.substring(starts[at], ends[it])) == name }
+            val last = said.lastOf(name, at)
             names += if (last == null) narrow.substring(starts[at], ends[at]).trim().split(conjunction) else listOf(narrow.substring(starts[at], ends[last]))
             at = (last ?: at) + 1
         }
         return (names + written).map(::artistName).filter { it.isNotEmpty() }.toSet()
+    }
+
+    /**
+     * The letters of a credit's names, from [starts] to [ends] in [narrow], in one text. A credit can list thousands of guests, so
+     * what several of them say together is looked up here instead of read again for each.
+     */
+    private class SaidTogether(private val narrow: String, private val starts: List<Int>, private val ends: List<Int>) {
+        private val said = StringBuilder()
+        // Where in it each name's letters start, and where they end.
+        private val from = mutableListOf<Int>()
+        private val to = mutableListOf<Int>()
+
+        init {
+            for ((at, next) in (starts.drop(1) + narrow.length).withIndex()) {
+                from += said.length
+                said.append(normalize(narrow.substring(starts[at], ends[at])))
+                to += said.length
+                said.append(normalize(narrow.substring(ends[at], next)))
+            }
+        }
+
+        /** The first name that ends all of [name], from the name [at] on, with or without an article before; null if none does. */
+        fun lastOf(name: String, at: Int): Int? = listOf(0, ARTICLE.length).firstNotNullOfOrNull { article ->
+            val end = from[at] + article + name.length
+            // Names of no letters end where the one before them does. A search that never says it found one gives the first.
+            val last = -to.binarySearch(at) { if (it < end) -1 else 1 } - 1
+            last.takeIf {
+                to.getOrNull(last) == end && said.startsWith(name, from[at] + article) &&
+                    leadingArticle.containsMatchIn(narrow.substring(starts[at], ends[last])) == article > 0
+            }
+        }
     }
 
     /** All of [credit] as one name, as [artists] reads the whole credit, whatever width, accents, case or spaces write it. */
@@ -644,11 +717,12 @@ internal object SongNames {
 
     /**
      * [one] and [other] read as one name. A name of marks only, as "♪♪♪", has no letters for [normalize] to keep, so it's
-     * the same only as those marks: "♪" and "★" are other songs.
+     * the same only as those marks: "♪" and "★" are other songs, and so are "÷ (Deluxe)" and "+ (Deluxe)", with a note after.
      */
-    private fun sameName(one: String, other: String): Boolean {
-        val name = normalize(one)
-        return name == normalize(other) && (name.isNotEmpty() || marks(one) == marks(other))
+    fun sameName(one: String, other: String): Boolean {
+        if (normalize(one) != normalize(other)) return false
+        val names = listOf(bareTitle(one), bareTitle(other))
+        return names.any { normalize(it).isNotEmpty() } || marks(names[0]) == marks(names[1])
     }
 
     private fun marks(name: String) = narrow(name).filterNot(Char::isWhitespace)
@@ -677,31 +751,45 @@ internal object SongNames {
      * and most of the name the same.
      */
     fun sameButKanji(one: String, other: String): Boolean {
-        val first = normalize(withoutEditionTag(one))
-        val second = normalize(withoutEditionTag(other))
-        if (first.length != second.length) return false
+        // Some kanji take two characters, as "𠮷" does.
+        val first = normalize(withoutEditionTag(one)).codePoints().toArray()
+        val second = normalize(withoutEditionTag(other)).codePoints().toArray()
+        if (first.size != second.size) return false
         val differ = first.indices.filter { first[it] != second[it] }
-        return differ.all { Readings.isHan(first[it]) && Readings.isHan(second[it]) } && differ.size * 2 < first.length
+        return differ.all { isKanji(first[it]) && isKanji(second[it]) } && differ.size * 2 < first.size
     }
+
+    private fun isKanji(code: Int) = Character.UnicodeScript.of(code) == Character.UnicodeScript.HAN
 
     /**
      * [candidate] is the recording [title] names, also when it says what version that is other
      * than in its name: "Song (Remix)" is "Song (2022 Remix)", or "Song" on the album "NEVER
-     * ENDING SUMMER REMIX". The original "Song", on an album that doesn't say so, is another.
+     * ENDING SUMMER REMIX". The original "Song", on an album that doesn't say so, is another, and
+     * so is "Song (Remix) [Sped Up]".
      */
     fun sameVersion(title: String, candidate: String, album: String = ""): Boolean {
         if (same(title, candidate)) return true
         val named = withoutEditionTag(title).trim()
         val bare = bareTitle(named)
         val song = withoutEditionTag(candidate)
-        if (bare == named || !sameName(bare, bareTitle(song))) return false
-        // What the tags say, "(Remix)", has to be said there too.
-        val version = wordList(named.removePrefix(bare))
-        val track = wordList(candidate)
-        if (version.isEmpty() || !(track.toSet() + words(album)).containsAll(version)) return false
+        val bareSong = bareTitle(song)
+        if (bare == named || !sameName(bare, bareSong) || !Takes.sounds(title).containsAll(Takes.sounds(candidate))) return false
+        // What the tags say, "(Remix)", has to be said there too, in the notes: "Live Forever" isn't "Live Forever (Live)".
+        val version = versionWords(named.removePrefix(bare))
+        val said = listOf(candidate.trim().removePrefix(bareSong), album).flatMap { spelledOut(it) + Takes.labelsInEnglish(it).filterNotNull() }
+        if (version.isEmpty() || !said.containsAll(version)) return false
         // "Song" on "Song (Part 2)" can leave the part to the album. "Hits 1" cannot change a track's part.
-        return parts(track).containsAll(parts(version)) || sameName(bare, song) && same(named, album)
+        return parts(wordList(candidate)).containsAll(parts(version)) || sameName(bare, song) && same(named, album)
     }
+
+    /** The words of a title's [notes], or what they say in another script when that's all they say, as "(ライブ)" does. */
+    private fun versionWords(notes: String): List<String> = spelledOut(notes).ifEmpty {
+        val labels = Takes.labelsInEnglish(notes)
+        labels.filterNotNull().takeIf { it.size == labels.size }.orEmpty()
+    }
+
+    /** The words of a title's [notes], with "Ver." as the "Version" it stands for. */
+    private fun spelledOut(notes: String): List<String> = wordList(notes).map { if (it == "ver") "version" else it }
 
     private fun parts(words: List<String>) = words.zipWithNext().filter { (label) -> label == "pt" || label == "part" }.toSet()
 
@@ -1241,7 +1329,7 @@ internal object SongNames {
         val otherPlain = withoutEditionTag(other)
         // Entirely non-Latin titles have no words below. Two empty sets say nothing about
         // whether they name the same song; compare their actual letters first.
-        if (normalize(onePlain) == normalize(otherPlain) && normalize(one).isNotEmpty()) return true
+        if (normalize(one).isNotEmpty() && sameName(onePlain, otherPlain)) return true
         // Nor do they have words for a note in brackets: "小幸运 (电影《我的少女时代》主题曲)" is "小幸运".
         if (words(one).isEmpty() && words(other).isEmpty()) {
             val bare = normalize(bareTitle(one))
@@ -1550,7 +1638,7 @@ internal object SongNames {
      * for Chinese characters alone. Null for names in none of those.
      */
     fun homeStore(names: String): String? {
-        val scripts = names.map { Character.UnicodeScript.of(it.code) }.toSet()
+        val scripts = scripts(names)
         return homeStores.entries.firstOrNull { it.key in scripts }?.value
     }
 
@@ -1560,9 +1648,12 @@ internal object SongNames {
      * Japanese song's name in Hangul, as Korea's store writes Japanese artists, doesn't make Korea's the only one.
      */
     fun storesWriting(names: String): Set<String> {
-        val scripts = names.map { Character.UnicodeScript.of(it.code) }.toSet()
+        val scripts = scripts(names)
         return scriptStores.filterKeys { it in scripts }.values.flatten().toSet()
     }
+
+    /** The scripts [names] are in, by whole characters: a rare kanji, 𠮷, is two of Kotlin's. */
+    private fun scripts(names: String) = names.codePoints().toArray().map(Character.UnicodeScript::of).toSet()
 
     private val scriptStores = mapOf(
         Character.UnicodeScript.HANGUL to listOf("KR"), Character.UnicodeScript.HIRAGANA to listOf("JP"),
@@ -1751,8 +1842,8 @@ internal object SongNames {
         var at = 0
         while (at < read.length) {
             if (kept.isNotEmpty() && narrow.breaksAt(at)) {
-                val bracketEnd = bracketedGuestEnd(read, at)
-                if (bracketEnd != null && narrow.breaksAt(bracketEnd)) {
+                val bracketEnd = bracketedGuestEnd(narrow, at)
+                if (bracketEnd != null) {
                     at = bracketEnd
                     continue
                 }
@@ -1764,8 +1855,9 @@ internal object SongNames {
         return kept.toString().trim(::isPatternSpace)
     }
 
-    /** Where a bracketed guest starting at [at] in [read] ends when it holds a real guest, or null. */
-    private fun bracketedGuestEnd(read: String, at: Int): Int? {
+    /** Where a bracketed guest starting at [at] in [narrow] ends when it holds a real guest and the credit can be cut there, or null. */
+    private fun bracketedGuestEnd(narrow: NarrowText, at: Int): Int? {
+        val read = narrow.read
         val open = TitleDelimiters.tagOpens.indexOf(read[at])
         if (open < 0) return null
         var start = at + 1
@@ -1773,7 +1865,7 @@ internal object SongNames {
         val guestStart = guestMarkerEnd(read, start) ?: return null
         val close = read.indexOf(TitleDelimiters.tagCloses[open], guestStart)
         if (close < 0) return null
-        return (close + 1).takeIf { normalize(read.substring(guestStart, close)).isNotEmpty() }
+        return (close + 1).takeIf { narrow.breaksAt(it) && normalize(read.substring(guestStart, close)).isNotEmpty() }
     }
 
     /**

@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,6 +70,20 @@ class MusicLinksTest {
         // The search isn't encoded, so "&" and "+" stay as they are.
         assertEquals(MusicMetadata("Mrs. Robinson", "Simon & Garfunkel"), recognized(nowPlaying("Mrs. Robinson by Simon & Garfunkel")))
         assertEquals(MusicMetadata("Gonna Make You Sweat", "C+C Music Factory"), recognized(nowPlaying("Gonna Make You Sweat by C+C Music Factory")))
+        // A name can be written like a place in the wording.
+        assertEquals(MusicMetadata("%2\$s", "Band"), recognized(nowPlaying("%2\$s by Band")))
+        assertEquals(MusicMetadata("{artist}", "Band"), recognized(nowPlaying("{artist} by Band")))
+        assertEquals(MusicMetadata("Song", "{title} %1\$s"), recognized(nowPlaying("Song by {title} %1\$s")))
+    }
+
+    @Test
+    fun aNowPlayingSongIsReadBesideWhatElseIsShared() {
+        val song = MusicMetadata("A Song", "Band")
+        // An app can share its search alone too, or as an address, which is encoded.
+        for (before in listOf("https://www.google.com/search?q=A+Song+by+Band", "https://www.google.com/search?q=Canci%C3%B3n", "Heard today:", "a\u2028b", "\r\n")) {
+            assertEquals(before, song, recognized("$before\n ${nowPlaying("A Song by Band")}"))
+        }
+        assertNull(recognized("${nowPlaying("A Song by Band")}\nhttps://www.google.com/search?q=A+Song+by+Band"))
     }
 
     @Test
@@ -290,10 +305,45 @@ class MusicLinksTest {
     }
 
     @Test
+    fun anApostropheInsideAWordIsPartOfTheLink() {
+        val link = "https://music.apple.com/us/album/don't-stop-me-now/1440806041?i=1440806768"
+        for (text in listOf(link, "Listen: '$link' now", "'$link'", "\"$link\"")) {
+            assertEquals(text, link, MusicLinks.extractFirstUrl(text))
+        }
+        for (slug in listOf("rock-'n'-roll", "don't-stop-believin'", "l'été-d'Œuvre")) {
+            val album = "https://music.apple.com/us/album/$slug/1440806041?i=1440806768"
+            assertEquals(album, MusicLinks.extractFirstUrl("'$album' https://www.deezer.com/track/1"))
+        }
+        // One that ends a word closes a quote.
+        val short = "https://www.deezer.com/track/3135556"
+        for (text in listOf("'$short'", "'$short', 'https://other.example/a'", "$short' and", "$short'", "'$short'를 들어봐", "先に'$short'を再生して https://youtu.be/dQw4w9WgXcQ")) assertEquals(text, short, MusicLinks.extractFirstUrl(text))
+        // However many there are, reading them takes no more of the phone's memory.
+        val long = "https://a.example/" + "a'".repeat(50_000) + "b"
+        assertEquals(long, MusicLinks.extractFirstUrl(long))
+    }
+
+    @Test
     fun linksWrappedInQuotesOrBracketsAreFound() {
         val spotify = "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl"
-        listOf("\"$spotify\"", "'$spotify'", "<$spotify>", "「$spotify」", "Listen: $spotify。")
-            .forEach { assertEquals(it, spotify, link(it)?.url) }
+        listOf("\"$spotify\"", "'$spotify'", "<$spotify>", "「$spotify」", "Listen: $spotify。", "“$spotify”", "‘$spotify’", "„$spotify“", "«$spotify»")
+            .forEach {
+                assertEquals(it, spotify, link(it)?.url)
+                assertEquals(it, spotify, link("$it https://www.deezer.com/track/3135556")?.url)
+                assertEquals(it, spotify, link(it.replace("https://", ""))?.url)
+            }
+        // An artist's own address could start with anything.
+        val album = "https://artist.bandcamp.com/album/record"
+        for (text in listOf("“%s”", "‘%s’", "„%s“", "«%s»", "\"%s\"", "'%s'", "<%s>", "「%s」", "(%s)", "[%s]", "{%s}", "(“%s”)", " “%s”. ")) {
+            assertEquals(text, album, link(text.format("artist.bandcamp.com/album/record"))?.url)
+            assertEquals(text, album, link(text.format(album))?.url)
+        }
+        assertEquals(album, link("Record:“artist.bandcamp.com/album/record”")?.url)
+        // A note right after one is no part of it, but one that's all of the text has quotes of its own.
+        for (note in listOf("「private」", "“new”", "（新曲）", "\"")) assertEquals(note, "https://soundcloud.com/theweeknd/blinding-lights", link("soundcloud.com/theweeknd/blinding-lights$note")?.url)
+        assertEquals("1039796877", link(" music.apple.com/us/album/“heroes”/1039796877. ")?.id)
+        assertNull(link("music.apple.com/us/album/“heroes”/1039796877 now"))
+        // What closes one address opens the next one's words.
+        assertEquals(spotify, link("https://example.com/a'(spotify:track:11dFghVXANMlKmJXsNCbNl)")?.url)
     }
 
     @Test
@@ -301,7 +351,10 @@ class MusicLinksTest {
         assertEquals("https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl", link("open.spotify.com/track/11dFghVXANMlKmJXsNCbNl")?.url)
         assertEquals("https://www.youtube.com/watch?v=4NRXx6U8ABQ", link("www.youtube.com/watch?v=4NRXx6U8ABQ")?.url)
         assertEquals(LinkInput.ShortLink("https://spotify.link/AbCdEf"), MusicLinks.parse("spotify.link/AbCdEf"))
+        // A sentence's end is no part of one alone either.
+        assertEquals("https://soundcloud.com/theweeknd/blinding-lights", link("soundcloud.com/theweeknd/blinding-lights.")?.url)
         assertNull(MusicLinks.parse("example.com/track/11dFghVXANMlKmJXsNCbNl"))
+        assertNull(MusicLinks.parse("g.co/kgs/AbC123"))
         assertNull(MusicLinks.parse("just some words"))
     }
 
@@ -322,12 +375,21 @@ class MusicLinksTest {
             "music.youtube.com"
         ).forEach { assertTrue(it, MusicLinks.looksLikeALink(it)) }
 
+        // A host can end in a dot, which a sentence or a name can too.
+        for (text in listOf("example.com./private", "example.com.:443/a", "deezer.com.")) assertTrue(text, MusicLinks.looksLikeALink(text))
+        for (text in listOf("Mr.Big.", "S.O.S.", "S.O.S./a", "feat./a", "example.com.")) assertFalse(text, MusicLinks.looksLikeALink(text))
+
         // What made a link before still does: a scheme, a bare path, a bare id.
         listOf("spotify:track:11dFghVXANMlKmJXsNCbNl", "/track/11dFghVXANMlKmJXsNCbNl", "11dFghVXANMlKmJXsNCbNl")
             .forEach { assertTrue(it, MusicLinks.looksLikeALink(it)) }
 
         assertFalse("   ", MusicLinks.looksLikeALink("   "))
         assertFalse("just some words", MusicLinks.looksLikeALink("just some words"))
+        assertTrue(MusicLinks.looksLikeALink(" https://example.com/news\nhttps://example.org "))
+        val messages = listOf("https://example.com/news song", "Meet me at 8,\ndetails (HTTPS://example.com)", "See WWW.example.com/invite?code=demo",
+            "Hear (www.example.com/private)", "Hear <www.example.com/private>", "Hear “www.example.com/private”", "Hear ((www.example.com/a?b))", "Hear ①www.example.com/private")
+        for (text in messages) assertTrue(text, MusicLinks.looksLikeALink(text))
+        for (text in listOf("example.com/news song", "song https://", "http song", "www.memory Band", "www. Band", "(www.memory) Band")) assertFalse(text, MusicLinks.looksLikeALink(text))
         assertFalse(MusicLinks.looksLikeALink("example.t/song"))
     }
 
@@ -366,6 +428,71 @@ class MusicLinksTest {
         )
         // None of them music is no link.
         assertNull(link("https://example.com/a https://example.org/b"))
+    }
+
+    @Test
+    fun aLinkWithoutItsSchemeIsFoundOnALineOfItsOwn() {
+        val id = "4cOdK2wGLETKBW3PvgPWqT"
+        val url = "https://open.spotify.com/track/$id"
+        for (own in listOf("open.spotify.com/track/$id", "spotify:track:$id", " Spotify:track:$id ")) {
+            for (text in listOf(own, "https://example.com/a\n$own", "Hear this:\r\n$own\r\nhttps://www.deezer.com/track/1", "a\r$own\rb")) {
+                assertLink(text, MusicService.SPOTIFY, ItemType.TRACK, id, url)
+            }
+        }
+        assertLink("https://www.deezer.com/track/1\nspotify:track:$id", MusicService.DEEZER, ItemType.TRACK, "1", "https://www.deezer.com/track/1")
+        // A bare ID is one alone, as a word can be as long.
+        assertLink("\n $id\n", MusicService.SPOTIFY, ItemType.TRACK, id, url)
+        assertNull(link("a\n$id"))
+        assertLink("$id\nhttps://www.deezer.com/track/1", MusicService.DEEZER, ItemType.TRACK, "1", "https://www.deezer.com/track/1")
+        assertLink("https://open.spotify.com/?uri=$id", MusicService.SPOTIFY, ItemType.TRACK, id, url)
+    }
+
+    @Test
+    fun theFirstLinkOfALineIsTheOneHoweverItsWritten() {
+        val id = "4cOdK2wGLETKBW3PvgPWqT"
+        val url = "https://open.spotify.com/track/$id"
+        val deezer = "https://www.deezer.com/track/1"
+        for (own in listOf("spotify:track:$id", "open.spotify.com/track/$id", "(Spotify:track:$id),", "'spotify:track:$id'", "「spotify:track:$id」", "\"[open.spotify.com/track/$id]\".")) {
+            for (text in listOf("$own $deezer", "Hear $own or $deezer", "https://example.com/a $own $deezer", "https://example.com/a or $own", "Hear $own now", "$own, $own")) {
+                assertLink(text, MusicService.SPOTIFY, ItemType.TRACK, id, url)
+            }
+            assertLink("$deezer $own", MusicService.DEEZER, ItemType.TRACK, "1", deezer)
+        }
+        // A word as long as an ID is still a word.
+        assertNull(link("Hear $id now"))
+        // What's written after an address without its scheme is no part of it.
+        val song = "https://soundcloud.com/band/song"
+        for (text in listOf("soundcloud.com/band/song", " soundcloud.com/band/song ", "soundcloud.com/band/song meet at gate seven", "soundcloud.com/band/song\u00a0or spotify:track:$id")) {
+            assertLink(text, MusicService.SOUNDCLOUD, ItemType.TRACK, "band/song", song)
+        }
+        // Any host a link of music's can be on.
+        for (own in listOf("itunes.apple.com/album/id1499385848", "itunes.apple.com/us/album/hits/id1499385848", "yewtu.be/watch?v=dQw4w9WgXcQ")) {
+            assertNotNull(own, link("https://$own"))
+            for (text in listOf(own, "$own $deezer")) assertEquals(text, link("https://$own"), link(text))
+        }
+        assertLink("itunes.apple.com/search?term=a $deezer", MusicService.DEEZER, ItemType.TRACK, "1", deezer)
+        assertLink("deezer.com/track/3135556 deezer.com/track/1", MusicService.DEEZER, ItemType.TRACK, "3135556", "https://www.deezer.com/track/3135556")
+    }
+
+    @Test
+    fun aLinkBeforeWhatNowPlayingSharesIsTheFirst() {
+        val id = "4cOdK2wGLETKBW3PvgPWqT"
+        for (before in listOf("https://open.spotify.com/track/$id", "Hear spotify:track:$id", "https://example.com/a\nopen.spotify.com/track/$id")) {
+            assertLink("$before\n${nowPlaying("Moon by Luna")}", MusicService.SPOTIFY, ItemType.TRACK, id, "https://open.spotify.com/track/$id")
+        }
+        assertEquals(MusicMetadata("Moon", "Luna"), recognized("https://example.com/a\n${nowPlaying("Moon by Luna")}"))
+    }
+
+    @Test
+    fun aLinkIsShownAsTheOneThatsLookedUp() {
+        for ((text, shown) in listOf(
+            "https://example.com/a https://www.deezer.com/en/track/1?utm=x" to "https://www.deezer.com/track/1",
+            "https://example.com/a http://spotify.link/abc" to "https://spotify.link/abc",
+            "https://example.com/a https://www.shazam.com/track/20066955/kiss-the-rain" to "https://www.shazam.com/track/20066955",
+            "https://example.com/a\n${nowPlaying("Moon by Luna")}" to "Moon by Luna"
+        )) {
+            assertEquals(text, shown, MusicLinks.parse(text)?.text)
+        }
     }
 
     @Test

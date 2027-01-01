@@ -111,7 +111,7 @@ export async function toFirefox({ env, zip, source, listing, guid, fetch, sleep 
   const submission = new FormData();
   submission.append("upload", uuid);
   submission.append("source", new Blob([await readFile(source)]), basename(source));
-  submission.append("approval_notes", "Build with Node 24: npm ci && npm run build. The add-on is dist/firefox.");
+  submission.append("approval_notes", "Build with Node 26 and Rust from rustup, which reads the exact version: cd extension && npm ci && npm run build. The add-on is extension/dist/firefox. core.wasm is compiled from core/ and extension/core/.");
   await json(await fetch(`${addon}/versions/`, { method: "POST", headers: auth(), body: submission }), "Firefox version");
   return "sent for review";
 }

@@ -11,6 +11,12 @@ export const WATCHED_HOSTS = [
   "soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com",
 ] as const;
 
+/** Whether a page's navigation is looked at, Spotify's short links included, which are on a subdomain for each sender. */
+export function isWatched(url: string): boolean {
+  const { hostname } = new URL(url);
+  return hostname.endsWith(".spotify.link") || WATCHED_HOSTS.some((host) => host === hostname);
+}
+
 /** Services' own endpoints that are asked and aren't pages a link opens on. */
 export const API_HOSTS = [
   "api.deezer.com", "api.tidal.com", "api-v2.soundcloud.com", "a-v2.sndcdn.com", "labs.api.listenbrainz.org",

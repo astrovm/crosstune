@@ -8,6 +8,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.lang.management.ManagementFactory
+import java.text.BreakIterator
+import java.text.CharacterIterator
 import java.util.zip.GZIPInputStream
 
 /** The edges of comparing names: Android versions that can't write kanji as China does, names with no letters, and credits that hold each other. Runs under Robolectric for the Android version. */
@@ -491,6 +493,7 @@ class SongNamesEdgesTest {
         assertEquals(setOf("acdc", "acdcacdc"), SongNames.artists("AC/DC, AC/DC", "AC/DC"))
         // A name it holds that a conjunction joins is whole too; other names are split as ever.
         assertEquals(setOf("zionylennox", "q", "zionylennoxq"), SongNames.artists("Zion y Lennox & Q", "Zion y Lennox"))
+        assertEquals(setOf("zionylennox"), SongNames.artists("Zion y Lennox", "Zion y Lennox"))
         assertEquals(setOf("simongarfunkel"), SongNames.artists("Simon & Garfunkel", "Other"))
         assertEquals(SongNames.artists("A & B"), SongNames.artists("A & B", null))
         assertEquals(SongNames.artists("A & B"), SongNames.artists("A & B", " "))
@@ -505,11 +508,30 @@ class SongNamesEdgesTest {
         assertEquals(setOf("acdc", "guest", "acdcguest"), SongNames.artists("AC / DC & Guest", "AC/DC"))
         assertEquals(setOf("acdc", "guest", "acdcguest"), SongNames.artists("The AC/DC & Guest", "AC/DC"))
         assertEquals(setOf("guest", "acdc", "guesttheacdc"), SongNames.artists("Guest, The AC/DC", "AC/DC"))
+        assertEquals(setOf("saltpepper", "guest", "saltpepperguest"), SongNames.artists("The Salt & Pepper & Guest", "Salt & Pepper"))
+        assertEquals(setOf("guest", "saltpepper", "guestthesaltpepper"), SongNames.artists("Guest, The Salt & Pepper", "Salt & Pepper"))
         // Only on a name's bounds: "MAC/DC" holds "AC/DC" in its letters, but is another name.
         assertEquals(SongNames.artists("MAC/DC & Guest"), SongNames.artists("MAC/DC & Guest", "AC/DC"))
         assertEquals(SongNames.artists("AC/DCX & Guest"), SongNames.artists("AC/DCX & Guest", "AC/DC"))
         // A name of no letters is no name.
         assertEquals(setOf("acdc"), SongNames.artists("AC/DC & ???", "AC/DC"))
+        assertEquals(setOf("acdc", "acdcacdc"), SongNames.artists("AC/DC, ?, AC/DC", "AC/DC"))
+        // An article is a word of its own, and may be all of a name.
+        assertEquals(setOf("the", "acdc", "theacdc"), SongNames.artists("The, AC/DC", "AC/DC"))
+        assertEquals(setOf("theac", "dc", "theacdc"), SongNames.artists("TheAC/DC", "AC/DC"))
+        assertEquals(setOf("the", "guest", "theguest"), SongNames.artists("The The & Guest", "The The"))
+        assertEquals(setOf("the", "guest"), SongNames.artists("The & Guest", "The"))
+        // It ends where a name does, wherever its own separators are.
+        assertEquals(setOf("acdc", "d", "acdcd"), SongNames.artists("ACD/C & D", "AC/DC"))
+        assertEquals(setOf("earth", "wind", "earthwind"), SongNames.artists("Earth, Wind", "Earth, Wind & Fire"))
+    }
+
+    /** A credit made to be long is read in one go: each of its names with all after it would take minutes. */
+    @Test(timeout = 60_000)
+    fun aCreditOfThousandsIsReadInTime() {
+        val guests = "AC/DC feat. " + List(100_000) { "Z" }.joinToString()
+        assertEquals(3, SongNames.artists(guests, "AC/DC").size)
+        assertEquals(3, SongNames.artists(guests, "Z, ".repeat(50_000) + "Y").size)
     }
 
     @Test
@@ -653,6 +675,44 @@ class SongNamesEdgesTest {
             newClusters = make
         }
         assertEquals(readers.associateWith { 1 }, made.toMap())
+    }
+
+    /** The JDK's iterator reads all of a name each time it's told it, so it's told once however many places are asked of. */
+    @Test
+    fun aBreakIteratorIsToldANameOnce() {
+        val told = mutableListOf<String>()
+        val breaks = mutableListOf<Boolean>()
+        val reader = Thread {
+            val (one, other) = listOf("가 & 나", "다\u0301 & 라").map(::NarrowText)
+            breaks += listOf(one.breaksAt(1), one.breaksAt(4), other.breaksAt(1), one.breaksAt(1))
+        }
+        val make = newClusters
+        newClusters = { if (Thread.currentThread() === reader) Told(make(), told) else make() }
+        try {
+            reader.start()
+            reader.join()
+        } finally {
+            newClusters = make
+        }
+        assertEquals(listOf(true, true, false, true), breaks)
+        assertEquals(listOf("가 & 나", "다\u0301 & 라", "가 & 나"), told)
+    }
+
+    /** The iterator [own], with each text it's [told]. */
+    private class Told(private val own: BreakIterator, private val told: MutableList<String>) : BreakIterator() {
+        override fun setText(text: CharacterIterator) {
+            told += (text.beginIndex until text.endIndex).map(text::setIndex).joinToString("")
+            own.text = text
+        }
+
+        override fun getText(): CharacterIterator = own.text
+        override fun first() = own.first()
+        override fun last() = own.last()
+        override fun next(count: Int) = own.next(count)
+        override fun next() = own.next()
+        override fun previous() = own.previous()
+        override fun following(offset: Int) = own.following(offset)
+        override fun current() = own.current()
     }
 
     /**
@@ -982,6 +1042,9 @@ class SongNamesEdgesTest {
         // Nothing but marks has no letters to be the same by.
         assertFalse(SongNames.wordsMatch("♪", "♪"))
         assertFalse(SongNames.wordsMatch("♪ (Live)", "♪♪"))
+        // Nor does the note after them make two of them one.
+        assertTrue(SongNames.wordsMatch("÷ (Live)", "÷ - Live"))
+        assertFalse(SongNames.wordsMatch("÷ (Live)", "+ (Live)"))
     }
 
     @Test

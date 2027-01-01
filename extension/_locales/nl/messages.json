@@ -7,6 +7,7 @@
   "optionsAccess": { "message": "Crosstune heeft toegang tot de muzieksites nodig om links te openen en songteksten te tonen." },
   "optionsAmazon": { "message": "Songteksten weergeven op Amazon Music" },
   "optionsAllow": { "message": "Toestaan" },
+  "optionsLicenses": { "message": "Licenties" },
   "lyricsNoSong": { "message": "Speel een nummer af op een muzieksite" },
   "lyricsLoading": { "message": "Songtekst zoeken" },
   "lyricsNone": { "message": "Geen songtekst voor dit nummer" },

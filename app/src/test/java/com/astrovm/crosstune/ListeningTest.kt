@@ -1648,7 +1648,7 @@ class ListeningTest {
             HistoryStore.KEY_HISTORY,
             """[$newer,{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$url","url":"$url","title":"Technologic",
               "artist":"Daft Punk • Recommended for you","tracks":[],"length":284000,"destinations":{"YOUTUBE_MUSIC":
-              {"url":"https://music.youtube.com/watch?v=wrongsong00","exact":true,"matchingEnabled":true,"matcher":$YOUTUBE_SEARCH_MATCH_VERSION}}}]"""
+              {"url":"https://music.youtube.com/watch?v=wrongsong00","exact":true,"matchingEnabled":true,"matcher":$SONG_MATCH_VERSION}}}]"""
         ).commit()
         fake.handler = { request ->
             if (request.url.host == "lrclib.net") FakeSpotify.html(request, """[{"trackName":"Technologic","artistName":"Daft Punk","plainLyrics":"Buy it, use it"}]""")
@@ -3145,6 +3145,20 @@ class ListeningTest {
     fun aSongKeptOfflineKeepsItsTranslationWhenSwitchedOn() {
         prefs().edit().putString("translate_into", "de").commit()
         assertTrue(hostsAskedKeepingWith("lyrics_translation").any { GOOGLE_TRANSLATE_HOST in it && "tl=de" in it })
+    }
+
+    @Test
+    fun aSongKeptOfflineInALanguageItsReaderKnowsIsNotSentToBeTranslated() {
+        prefs().edit().putString("translate_into", "de-AT").putStringSet("untranslated_languages", setOf("fr")).commit()
+        MainActivity.lyricsLanguageFactory = { LyricsLanguage { "de" } }
+        assertFalse(hostsAskedKeepingWith("lyrics_translation").any { GOOGLE_TRANSLATE_HOST in it || "mymemory" in it })
+    }
+
+    @Test
+    fun aSongKeptOfflineInALanguageLeftUntranslatedIsNotSentToBeTranslated() {
+        prefs().edit().putString("translate_into", "de").putStringSet("untranslated_languages", setOf("fr")).commit()
+        MainActivity.lyricsLanguageFactory = { LyricsLanguage { "fr" } }
+        assertFalse(hostsAskedKeepingWith("lyrics_translation").any { GOOGLE_TRANSLATE_HOST in it || "mymemory" in it })
     }
 
     @Test

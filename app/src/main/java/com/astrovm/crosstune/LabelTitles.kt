@@ -15,6 +15,9 @@ internal object LabelTitles {
     private val spacedDashes = TitleDelimiters.DASHES.map { " $it " }
     private const val SPACED_DASH_WIDTH = 3
 
+    /** The most dashes looked at in one title. No song has as many. */
+    private const val MOST_DASHES = 20
+
     /** Any one word, as the language in "Song With Telugu Lyrics". */
     private const val ANY = "*"
 
@@ -51,7 +54,7 @@ internal object LabelTitles {
         val name = withoutVideoNote(title)
         if (name == title) return null
         val parts = name.split(" - ", limit = 3).map(String::trim)
-        if (parts.size != 2 || parts.any { part -> part.none(Char::isLetterOrDigit) }) return null
+        if (parts.size != 2 || parts.any { part -> part.codePoints().noneMatch(Character::isLetterOrDigit) }) return null
         return parts.first() to parts.last()
     }
 
@@ -71,9 +74,12 @@ internal object LabelTitles {
         val joined = joinedNames.matchEntire(bare) ?: return null
         // The suffix alone says which take it is. A band called "Live Harbor" doesn't make "(Live)" a studio label.
         if (Takes.saysAnotherTake(name) != null || SongNames.saysAnotherVersion(name.removePrefix(bare), "", "")) return null
-        val (_, first, last) = joined.groupValues
-        return "${first.first().uppercaseChar()} X ${last.first().uppercaseChar()}"
+        val (first, last) = joined.destructured.toList().map(::initial)
+        return "$first X $last"
     }
+
+    /** The first letter of a [name], which takes two characters when it's rare, as "𠮷" is. */
+    private fun initial(name: String): String = String(Character.toChars(Character.toUpperCase(name.codePointAt(0))))
 
     /**
      * The song [part], a label title's first part, names, without what says what the upload is: "Film: Song Full Song",
@@ -111,13 +117,14 @@ internal object LabelTitles {
     /** The song before a spaced dash in [part] ("Song - Film"), or null when there is none outside version brackets. */
     private fun beforeFilmDash(part: String): String? {
         var from = 0
-        while (true) {
+        repeat(MOST_DASHES) {
             val at = spacedDashes.map { part.indexOf(it, from) }.filter { it != -1 }.minOrNull() ?: return null
             val before = part.substring(0, at).trim()
             val after = part.substring(at + SPACED_DASH_WIDTH)
             if (!TitleDelimiters.insideVersionBrackets(before, after)) return before.takeIf(String::isNotEmpty)
             from = at + SPACED_DASH_WIDTH
         }
+        return null
     }
 
     /** Whether [words] end on [upload], each word of it ignoring case, [ANY] being any word. */

@@ -274,8 +274,10 @@ internal fun inOnePathSegment(query: String): String = query.replace(slashes, " 
 private val slashes = phoneRegex("""$SPACES_START\s*+/\s*+""")
 
 /** Without a tag that names no other recording, which some services' names leave out, and then find nothing. */
-internal fun searchQuery(metadata: MusicMetadata): String =
-    listOf(SongNames.withoutEditionTag(metadata.title), metadata.artist).filter { it.isNotBlank() }.joinToString(" ")
+internal fun searchQuery(metadata: MusicMetadata): String {
+    val title = if (metadata.type == ItemType.ALBUM) SongNames.albumWithItsEdition(metadata.title) else metadata.title
+    return listOf(SongNames.withoutEditionTag(title), metadata.artist).filter { it.isNotBlank() }.joinToString(" ")
+}
 
 /** Whether the app with [packageName] is installed, as Android lets Crosstune see it. */
 internal fun Context.hasApp(packageName: String): Boolean = runCatching { packageManager.getPackageInfo(packageName, 0) }.isSuccess

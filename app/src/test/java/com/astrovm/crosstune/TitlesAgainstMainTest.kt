@@ -117,6 +117,47 @@ class TitlesAgainstMainTest {
     }
 
     @Test
+    fun anEditionIsToldByAllOfItsWords() {
+        val rule = BETTER.single { it.name == "an edition after a dash is told by all of its words" }
+        fun applies(title: String, here: String, main: String) = rule.applies(reading(title, here = here, main = main, field = "youtubeVideo"))
+        fun name(song: String, artist: String) = "$song${TitleFuzz.PART}$artist"
+        for (edition in listOf("Remaster2 HQ", "Mono (Lyrics)", "Stereo ft. X", "Original [ft. X] Stereo", "2011 Remaster - Demo")) {
+            assertTrue(edition, applies("Song - $edition", name("Song - $edition", "Band"), name(edition, "Song")))
+            assertFalse(edition, applies("Song - $edition", name(edition, "Song"), name("Song - $edition", "Band")))
+        }
+        for (song in listOf("Stereo Love", "Mono No Aware (Remaster)")) {
+            assertTrue(song, applies("Band - $song", name(song, "Band"), name("Band - $song", "Label")))
+            assertFalse(song, applies("Band - $song", name("Band - $song", "Label"), name(song, "Band")))
+        }
+        // Nor does it say anything of a dash before other words.
+        assertFalse(applies("Band - Song", name("Song", "Band"), name("Band - Song", "Label")))
+        assertFalse(applies("Song - HQ", name("Song - HQ", "Band"), name("HQ", "Song")))
+    }
+
+    @Test
+    fun aSongNamedForItsSoundIsItsOwnChannels() {
+        val rule = BETTER.single { it.name == "a song named for its sound is its own channel's" }
+        fun applies(title: String, here: String, main: String) = rule.applies(reading(title, here = here, main = main, field = "youtubeVideo"))
+        fun name(song: String, artist: String) = "$song${TitleFuzz.PART}$artist"
+        for (song in listOf("Stereo", "Mono", "MONO")) {
+            assertTrue(song, applies("Band - $song", name(song, "Band"), name("Band - $song", "Band")))
+            assertFalse(song, applies("Band - $song", name("Band - $song", "Band"), name(song, "Band")))
+            assertFalse(song, applies("Song - $song", name(song, "Song"), name("Song - $song", "Band")))
+        }
+        assertFalse(applies("Band - Demo", name("Demo", "Band"), name("Band - Demo", "Band")))
+    }
+
+    @Test
+    fun aRareKanjiIsReadAsTheCommonOne() {
+        val rule = BETTER.single { it.name == "a rare kanji is read as any other" }
+        fun applies(title: String, here: String) = rule.applies(reading(title, here = here, main = title, field = "youtubeVideo"))
+        val song = "Song${TitleFuzz.PART}Band"
+        assertTrue(applies("Band - Song 𠮷田 - 曲", song))
+        assertFalse(applies("Band - Song 𠮷田 - 曲", "Song 𠮷田 - 曲${TitleFuzz.PART}Band"))
+        assertFalse(applies("Band - Song 吉田 - 曲", song))
+    }
+
+    @Test
     fun aTakeInWideBracketsEndsAGuestOnlyWhereItsOwnReadingSaysSo() {
         val rule = BETTER.single { it.name == TAKE_ENDS_GUEST }
         assertTrue(rule.applies(reading("Song ft. X（Remix）", here = "Song（Remix）", main = "Song")))
@@ -185,10 +226,10 @@ class TitlesAgainstMainTest {
     }
 
     /** A reading of [title]'s featuring field: [here], [main]'s, and main's of the title with its wide guest written [plain]. */
-    private fun reading(title: String, here: String, main: String, plain: String? = null): Reading {
-        fun readings(featuring: String) = Readings(TitleFuzz.FIELDS.map { if (it == "featuring") featuring else null }, emptyList())
+    private fun reading(title: String, here: String, main: String, plain: String? = null, field: String = "featuring"): Reading {
+        fun readings(text: String) = Readings(TitleFuzz.FIELDS.map { if (it == field) text else null }, emptyList())
         val variants = listOfNotNull(plain?.let { TitleFuzz.PLAIN_GUEST to readings(it) }).toMap()
-        return Reading(TitleFuzz.Title(title, "", ""), "featuring", readings(here).whole, readings(main), variants)
+        return Reading(TitleFuzz.Title(title, "", ""), field, readings(here).whole, readings(main), variants)
     }
 
     private class Readings(val whole: List<String?>, val cuts: List<List<String?>>) {
@@ -208,6 +249,9 @@ class TitlesAgainstMainTest {
 
         /** The readings here of the title in its [mainBracketsForm]. */
         val mainBracketsForm: List<String?> by lazy { TitleFuzz.readings(source.copy(text = mainBracketsForm(title))) }
+
+        /** The readings here of the title [withCommonKanji]. */
+        val commonKanji: List<String?> by lazy { TitleFuzz.readings(source.copy(text = withCommonKanji(title))) }
     }
 
     /** A way a reading of one of [fields] differs from main's that is better: when it [applies]. */
@@ -221,6 +265,9 @@ class TitlesAgainstMainTest {
 
         /** Whether [text] has a tag in a tag, by the brackets [opens] starts, and each of those brackets closes in order, with its own kind. */
         fun nested(text: String, opens: String) = TitleFuzz.depth(text, opens) >= 2
+
+        /** [text] with 𠮷, a kanji that's two of Kotlin's characters, as 吉, which it's another way to write. */
+        fun withCommonKanji(text: String) = text.replace("𠮷", "吉")
 
         /** The song a reading names, before its artist. */
         fun song(reading: String?) = reading?.substringBefore(TitleFuzz.PART)
@@ -387,6 +434,19 @@ class TitlesAgainstMainTest {
                 (asciiForm(reading.title) != reading.title || TitleDelimiters.EM_DASH in reading.title || " – " in reading.title) &&
                     (halves(reading.main(), reading.here()) || halves(reading.here(), reading.main()))
             },
+            // "Song - 2009 Stereo Mix HQ" is that song's edition, as each word after the dash is one of an edition, and "Band -
+            // Stereo Love" is "Stereo Love" by "Band", as one isn't. Main went by the end of the title alone.
+            Better("an edition after a dash is told by all of its words", SONGS) { reading ->
+                val here = song(reading.here()).orEmpty()
+                halves(reading.here(), reading.main()) && isAnEdition(song(reading.main()).orEmpty()) ||
+                    halves(reading.main(), reading.here()) && SOUND.containsMatchIn(here) && !isAnEdition(here)
+            },
+            // On its artist's own channel "Pavement - Stereo" is their song "Stereo". Main took it for a song's edition.
+            Better("a song named for its sound is its own channel's", SONGS) { reading ->
+                val (here, main) = listOf(reading.here(), reading.main()).map { it.orEmpty().split(TitleFuzz.PART) }
+                halves(reading.main(), reading.here()) && here.first().trim().lowercase() in setOf("mono", "stereo") &&
+                    SongNames.same(here.last(), main.last())
+            },
             Better("a dash inside wide brackets does not split artist and song", SONGS) { reading ->
                 val main = reading.main()?.split(TitleFuzz.PART)?.takeIf { it.size == 2 } ?: return@Better false
                 val here = reading.here()?.split(TitleFuzz.PART)?.takeIf { it.size == 2 }
@@ -404,6 +464,12 @@ class TitlesAgainstMainTest {
             Better("a tag ends at its first close", setOf("coverOf")) { reading ->
                 reading.here() == null && mainBracketsForm(reading.title) != reading.title &&
                     reading.mainBracketsForm[TitleFuzz.FIELDS.indexOf("coverOf")] == null
+            },
+            // "Song 𠮷田 - 曲" is "Song", as "Song 吉田 - 曲" is: the title says it all again in Japanese, artist and all. Main
+            // read a kanji of two of Kotlin's characters as none, so it kept the whole title.
+            Better("a rare kanji is read as any other", SONGS) { reading ->
+                withCommonKanji(reading.title) != reading.title &&
+                    reading.commonKanji[TitleFuzz.FIELDS.indexOf(reading.field)] == reading.here()?.let(::withCommonKanji)
             },
             // "Band（feat. X）" is "Band", as main read "Band (feat. X)": a guest opened by a wide bracket, or marked in wide
             // letters, is cut as the plain one is (Issue #1471). Held to main's reading of the title with its wide guest
@@ -436,6 +502,18 @@ class TitlesAgainstMainTest {
             val beforeHereSong = mainSong.substring(0, mainSong.length - hereSong.length)
             return beforeHereSong.startsWith(rest) && Regex("^$DASH_BETWEEN$").matches(beforeHereSong.substring(rest.length))
         }
+
+        /** Whether what's [said] after a dash, up to a bracket, a guest or another dash, is an edition's words, one for its sound among them. */
+        private fun isAnEdition(said: String): Boolean {
+            val words = said.replace(GUEST_BETWEEN, " ").split(AFTER_THE_NOTE, 2).first().lowercase().split(NO_WORD).filter(String::isNotEmpty)
+            return words.any(SOUND::containsMatchIn) && words.all { word -> word in EDITION_WORDS || word.startsWith("remaster") || word.all(Char::isDigit) }
+        }
+
+        private val GUEST_BETWEEN = Regex("""[(\[]\s*(?:ft|feat|featuring)\b[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
+        private val AFTER_THE_NOTE = Regex("""[(\[]|\s[-–—]\s|\s(?:ft|feat|featuring)\b""", RegexOption.IGNORE_CASE)
+        private val NO_WORD = Regex("""[^\p{L}\p{N}]+""")
+        private val SOUND = Regex("""\b(?:mono|stereo|remaster)""", RegexOption.IGNORE_CASE)
+        private val EDITION_WORDS = setOf("mono", "stereo", "mix", "version", "original", "album", "single", "edit", "audio", "live", "acoustic", "demo", "hq", "hd")
 
         private const val DASH_BETWEEN = """[\s\p{Z}]*[-–—][\s\p{Z}]*"""
 

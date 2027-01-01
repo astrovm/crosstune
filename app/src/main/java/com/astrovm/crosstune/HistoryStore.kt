@@ -221,8 +221,9 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
             playedBy = playedByOf(link)
         )
         val missingAlbum = if (type == ItemType.TRACK) album == null else tracks.any { it.album == null }
+        val checked = (!link.hasCatalogAlbum || has("album") || !missingAlbum) && !metadata.editionUnread
         return HistoryEntry(
-            link, metadata, prepared, albumChecked = (!link.hasCatalogAlbum || has("album") || !missingAlbum) && !metadata.editionUnread,
+            link, metadata.asKept(checked), prepared, albumChecked = checked,
             spotifyWordsOff = optBoolean("spotifyWordsOff"),
             playedByUnknown = playedByUnknownOf(link)
         )
@@ -233,14 +234,15 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val value = optJSONObject(key) ?: return@mapNotNull null
         val url = value.optString("url").ifBlank { return@mapNotNull null }
         val exact = value.optBoolean("exact")
-        // An old miss may be found now that a link can supply the recording code itself.
+        // An old miss may be found now, as the take only the link's album says it is.
         val service = destinationService(key)
         val matchingEnabled = value.optBoolean("matchingEnabled")
-        val songMiss = (isYouTubeSearchSong(service, type) || isTidalSong(service, type) || isSpotifySong(service, type)) && matchingEnabled
+        val songMiss = service != null && type == ItemType.TRACK && matchingEnabled
         val checkVersion = exact || foundAsAlbum(type) || isTidalArtist(service, type) || songMiss
         val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(link, service) }
-        // Even offline, never reuse a Deezer song's old TIDAL link. It may open the opposite edition.
-        if (older != null && isTidalSong(service, type) && link.service == MusicService.DEEZER) return@mapNotNull null
+        // Even offline, never reuse a Deezer song's TIDAL link from before its own edition counted. It may open the opposite one.
+        val beforeSongEditions = older != null && older < FIRST_TIDAL_SONG_EDITION_MATCH_VERSION
+        if (beforeSongEditions && isTidalSong(service, type) && link.service == MusicService.DEEZER) return@mapNotNull null
         val retry = value.optJSONObject("retry")?.let { ExactMatcher.Retry.fromJson(it) }
         key to PreparedLink(url, exact, matchingEnabled, retry, older)
     }.toMap()
@@ -254,7 +256,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     private fun destinationMatchVersion(link: MusicLink, service: MusicService?): Int {
         // An exact destination for a playlist comes from the album lookup for a set without tracks.
         val type = if (link.type == ItemType.PLAYLIST) ItemType.ALBUM else link.type
-        return matchVersion(service, type, link)
+        return matchVersion(service, type)
     }
 
     private fun destinationService(key: String): MusicService? {
@@ -280,6 +282,8 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
          * could have kept the explicit one (Issue #1368).
          */
         internal const val FIRST_TIDAL_EDITION_MATCH_VERSION = 21
+        /** TIDAL's songs from 32, when a Deezer song's own recording and edition opened there. */
+        internal const val FIRST_TIDAL_SONG_EDITION_MATCH_VERSION = 32
     }
 }
 
@@ -342,6 +346,9 @@ private val MusicLink.tellsEdition: Boolean
 private val MusicLink.hasCatalogAlbum: Boolean
     get() = isSpotifySong(service, type) ||
         type != ItemType.ARTIST && (service == MusicService.APPLE_MUSIC || service == MusicService.DEEZER)
+
+/** Kept before an album's songs said they're on it, it isn't asked for them again, unless its catalogue still has to be [checked]. */
+private fun MusicMetadata.asKept(checked: Boolean): MusicMetadata = if (checked && type == ItemType.ALBUM) withItsNameOnSongs() else this
 
 /** Fill missing catalogue details while keeping the saved tracks in order. */
 private fun MusicMetadata.withMissingCatalogueDetails(latest: MusicMetadata): MusicMetadata =

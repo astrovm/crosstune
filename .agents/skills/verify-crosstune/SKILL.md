@@ -29,14 +29,14 @@ For **drift against singing**, use a prepared recording from [Replaying songs](.
 
 ## Browser extension
 
-Keep the full checkout. Store disclosure tests read the root README and site translations. Use [the extension's Node version](../../../extension/README.md). In a fresh checkout install the locked packages and Playwright's Chromium. Rebuild before checking the panel.
+Keep the full checkout. Store disclosure tests read the root README and site translations. Use [the extension's Node version, and Rust](../../../extension/README.md), which compiles the core it shares with the other apps. In a fresh checkout install the locked packages and Playwright's Chromium.
 
 ```sh
 (cd extension && npm ci --ignore-scripts && npx playwright install chromium) &&
 python3 scripts/verify-crosstune/verify.py panel
 ```
 
-1. The command checks the unit totals (all passed), rebuilds the extension and requires the sync and ad steps in the panel run. Check any additional affected steps in the harness. Screenshots in `dist/panel-shots/` can survive a failed run.
+1. The command rebuilds the extension with its core, checks the unit totals (all passed) and requires the sync and ad steps in the panel run. Check any additional affected steps in the harness. Screenshots in `dist/panel-shots/` can survive a failed run.
 2. For sync, the simulated player advances to 15.4 seconds and the panel highlights line two. During an ad, the title stays on the song and no new lyrics lookup starts.
 3. The [panel harness](../../../extension/scripts/e2e-panel.mjs) supplies recorded responses and toggles connectivity. Chromium must start online. In an isolated container use an internal bridge with no external access. Loopback alone can make the first lookup appear offline.
 4. For link routing, `npm run e2e` and `npm run e2e:firefox` need internet access. Firefox also needs geckodriver. Check that the Spotify link opens a YouTube Music song and Back stays on Spotify. Confirm the recording separately if matching changed. The scripts check the URL pattern, not the song identity.

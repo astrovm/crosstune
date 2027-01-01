@@ -643,7 +643,7 @@ internal class ChordFinder(
         val page = fetch(search.toString()) { code, body -> code == 500 && body.isBlank() }
         // Each song's page, by its row counted from the last.
         val files = laCuerdaFiles.firstBetween(page)?.split(',')?.map { it.trim().trim('\'') }.orEmpty()
-        val last = laCuerdaLast.firstGroup(page)?.toInt() ?: return emptyList()
+        val last = laCuerdaLast.firstGroup(page)?.toIntOrNull() ?: return emptyList()
         var artist: Pair<String, String>? = null
         val found = mutableListOf<Pair<Boolean, String>>()
         laCuerdaResult.matchesIn(page).forEach { match ->
@@ -653,7 +653,7 @@ internal class ChordFinder(
                 return@forEach
             }
             val (by, byName) = artist ?: return@forEach
-            val file = files.getOrNull(last - row.toInt()) ?: return@forEach
+            val file = row.toIntOrNull()?.let { files.getOrNull(last - it) } ?: return@forEach
             if (!named(unescape(listed), title, byArtist(byName, song))) return@forEach
             // Words and chords, not a tab or a bass part.
             takes.filter(Char::isDigit).map { it.digitToInt() }.filter { kinds.getOrNull(it - 1) == 'R' }.forEach { take ->
@@ -697,7 +697,7 @@ internal class ChordFinder(
             val sheet = cifraClubSheet.firstBetween(page) ?: return@searchByTitle null
             // Its chords as Ultimate Guitar marks them, over the words they're played on, without its tabs.
             val content = unescape(cifraClubChord.replaceParts(cifraClubTabs.cutFrom(sheet)) { "[ch]$it[/ch]" }.let { withoutTags(it, least = 0) }.replace("\u200B", ""))
-            ChordSheet(ChordSheets.fromUltimateGuitar(content), capo = cifraClubCapo.firstGroup(page)?.toInt() ?: 0, site = ChordSite.CIFRA_CLUB, url = url)
+            ChordSheet(ChordSheets.fromUltimateGuitar(content), capo = cifraClubCapo.firstGroup(page)?.toIntOrNull() ?: 0, site = ChordSite.CIFRA_CLUB, url = url)
         }
 
     /** The pages of Cifra Club's sheets for [title] by [song]'s artist, searched for by [key]: by the artist first, as its search puts them. */
@@ -900,18 +900,23 @@ internal class ChordFinder(
         private val titleWords = phoneRegex("""[\p{L}\p{N}]+""")
 
         val entity = phoneRegex("""&(#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);""")
-        /** The entities pages use most, and one read otherwise than HTML says: a hidden hyphen is no letter of the word. */
-        val named = mapOf("quot" to "\"", "amp" to "&", "lt" to "<", "gt" to ">", "apos" to "'", "nbsp" to " ", "shy" to "")
+        /** The entities pages use most, two that [android.text.Html] drops, and one read otherwise than HTML says: a hidden hyphen is no letter of the word. */
+        val named = mapOf("quot" to "\"", "amp" to "&", "lt" to "<", "gt" to ">", "apos" to "'", "nbsp" to " ", "Tab" to "\t", "NewLine" to "\n", "shy" to "")
 
         /** An HTML attribute's text as written, spaces and all, which [android.text.Html] would run together. */
-        fun unescape(text: String): String = entity.replaceEach(text) { match ->
+        fun unescape(text: String): String = withoutHalves(entity.replaceEach(text) { match ->
             val name = match.groupValues[1]
             when {
                 name.startsWith("#x") -> codePoint(name.substring(2).toIntOrNull(16), match.value)
                 name.startsWith("#") -> codePoint(name.substring(1).toIntOrNull(), match.value)
-                // Any other by name, as Ultimate Guitar writes "wei&szlig;", "c&oelig;ur" and "&bdquo;".
-                else -> named[name] ?: Html.fromHtml(match.value, Html.FROM_HTML_MODE_LEGACY).toString()
+                // Any other by name, as Ultimate Guitar writes "wei&szlig;", "c&oelig;ur" and "&bdquo;". Between letters, as a space alone, "&ensp;", would be read as none.
+                else -> named[name] ?: Html.fromHtml("x${match.value}x", Html.FROM_HTML_MODE_LEGACY).toString().removeSurrounding("x")
             }
+        })
+
+        /** [text] with "\uFFFD", as browsers show it, for half of a letter that takes two numbers, "&#55356;" of "&#55356;&#57269;". */
+        fun withoutHalves(text: String): String = if (text.none(Char::isSurrogate)) text else buildString {
+            text.codePoints().forEach { code -> appendCodePoint(if (code in 0xD800..0xDFFF) 0xFFFD else code) }
         }
 
         /** The character of a numbered entity, or the entity as it is when the number is no character. */

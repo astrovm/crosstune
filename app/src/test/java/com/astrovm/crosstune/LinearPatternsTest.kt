@@ -24,6 +24,28 @@ class LinearPatternsTest {
         assertEquals(emptyList<String>(), slow)
     }
 
+    /**
+     * A word that can be read in two ways at each syllable is read in a million by its end, when it doesn't fit there.
+     * That's on a phone: the JVM remembers where a group failed, but not in a pattern that looks back at what a group read.
+     */
+    @Test
+    fun noPatternInTheAppReadsAWordInManyWays() {
+        val words = SYLLABLES.map { it.repeat(25) + "x" }
+        fun manyWays(pattern: Pattern) = words.filter { word ->
+            val group = pattern.matcher("").groupCount() + 1
+            val forgetful = Pattern.compile("${pattern.pattern()}|(?!)()\\$group", pattern.flags())
+            try {
+                looksToReadAll(forgetful, word)
+                false
+            } catch (_: Looks.TooMany) {
+                true
+            }
+        }
+        assertEquals(listOf(words.first()), manyWays(Pattern.compile("^(?:y?y?a)+$")))
+        val slow = AppPatterns.ofApp().found.mapNotNull { (where, _, pattern) -> manyWays(pattern).firstOrNull()?.let { "$where $it" } }
+        assertEquals(emptyList<String>(), slow)
+    }
+
     @Test
     fun everyPatternInTheAppIsRead() {
         val app = AppPatterns.ofApp()
@@ -216,6 +238,7 @@ class LinearPatternsTest {
          */
         const val LOOKS_A_LETTER = 5_000L
         val RUNS = listOf("x", " ", "\n", "<", "<a ", "<p>", "[", "(", "（", "a ", "&#", "-", "歌", "x\"")
+        val SYLLABLES = listOf("ya", "ka", "na", "aka", "kka", "akk", "nga", "ang", "ae", "yae", "tsu", "nn", "a ", "-a", "0", "ア")
         const val OPERATORS = "\\[](){}?*+|^$."
         const val ESCAPED_PLAIN = "<>\"'/=.-:()[]{}?+*|&#;"
     }

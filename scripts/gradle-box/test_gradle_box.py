@@ -153,7 +153,8 @@ class GradleBoxTest(unittest.TestCase):
             root.mkdir()
             subprocess.run(["git", "init", "--quiet", str(root)], check=True,
                            env={**os.environ, "HOME": str(self.home)})
-            shutil.copytree(BOX.parent, root / "scripts" / "gradle-box")
+            # Not Python's own cache: tests of this folder that run beside these write it meanwhile.
+            shutil.copytree(BOX.parent, root / "scripts" / "gradle-box", ignore=shutil.ignore_patterns("__pycache__"))
             self.checkouts[name] = root
         return self.checkouts[name]
 

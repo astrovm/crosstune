@@ -1,3 +1,6 @@
 node_modules/
 dist/
 .cache/
+core/.shared
+core/pkg/
+core/target/
