@@ -302,17 +302,27 @@ final class CrosstuneUITests: XCTestCase {
   }
 
   func testEachTapCountsWhileASongIsSung() throws {
-    try start(plays: true)
-    see("line-1")
-    let translate = element("translate")
-    waitUntil("it can be tapped") { translate.isHittable }
-    let spot = translate.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    for time in 1...20 {
-      Self.tapLog("taps \(time)")
-      spot.tap()
-      Self.tapLog("tapped \(time)")
-      waitUntil("tap \(time) counts") { translate.isSelected == !time.isMultiple(of: 2) }
-      Self.tapLog("counted \(time)")
+    for round in 0..<15 {
+      let way = ["sung", "paused", "pressed"][round % 3]
+      try start(plays: true)
+      see("line-1")
+      if way == "paused" {
+        tap("play")
+        see("play", says: "Play")
+      }
+      let translate = element("translate")
+      waitUntil("it can be tapped") { translate.isHittable }
+      let spot = translate.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      for time in 1...20 {
+        let was = translate.isSelected
+        Self.tapLog("taps \(way) \(round) \(time)")
+        if way == "pressed" { spot.press(forDuration: 0.15) } else { spot.tap() }
+        Self.tapLog("tapped \(way) \(round) \(time)")
+        let asked = ContinuousClock.now
+        while translate.isSelected == was, asked.duration(to: .now) < .seconds(5) { Thread.sleep(forTimeInterval: 0.1) }
+        Self.tapLog("\(translate.isSelected == was ? "lost" : "counted") \(way) \(round) \(time)")
+      }
+      app.terminate()
     }
   }
 

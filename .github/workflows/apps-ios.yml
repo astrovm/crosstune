@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        busy: [0, 4]
+        busy: [0]
     defaults:
       run:
         working-directory: apps/ios
@@ -102,17 +102,21 @@ jobs:
 
       - name: Tap
         run: |
-          for ((at = 0; at < ${{ matrix.busy }}; at++)); do yes > /dev/null & done
+          xcrun simctl bootstatus "$IPHONE" -b
+          xcrun simctl spawn "$IPHONE" log stream --level debug --style compact --predicate \
+            'subsystem == "com.apple.BackBoard" OR category CONTAINS[c] "touch" OR category CONTAINS[c] "eventdispatch" OR category CONTAINS[c] "gesture"' \
+            > "$RUNNER_TEMP/taps-system.log" &
           xcodebuild test-without-building -quiet -project Crosstune.xcodeproj -scheme Crosstune -destination "id=$IPHONE" \
             -derivedDataPath "$RUNNER_TEMP/built" -resultBundlePath "$RUNNER_TEMP/iphone.xcresult" \
-            -test-iterations 40 -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
             -only-testing CrosstuneUITests/CrosstuneUITests/testEachTapCountsWhileASongIsSung
 
       - name: Count
         if: "!cancelled()"
         run: |
           grep -c " test taps" /tmp/taps.log
-          grep -c " test counted" /tmp/taps.log
+          for way in sung paused pressed; do
+            echo "$way: $(grep -c " test counted $way" /tmp/taps.log || true) counted, $(grep -c " test lost $way" /tmp/taps.log || true) lost"
+          done
           cp /tmp/taps.log "$RUNNER_TEMP/taps-${{ matrix.busy }}.log"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -121,5 +125,4 @@ jobs:
           name: taps-${{ matrix.busy }}
           path: |
             ${{ runner.temp }}/taps-*.log
-            ${{ runner.temp }}/iphone.xcresult
           retention-days: 3

@@ -40,6 +40,7 @@ static NSString *Recognizers(UITouch *touch) {
 
 - (void)touchLog_sendEvent:(UIEvent *)event {
   NSTimeInterval late = NSProcessInfo.processInfo.systemUptime - event.timestamp;
+  TapLog([NSString stringWithFormat:@"event %ld with %lu touches", (long)event.type, (unsigned long)event.allTouches.count]);
   for (UITouch *touch in event.allTouches) {
     CGPoint at = [touch locationInView:nil];
     TapLog([NSString stringWithFormat:@"touch %ld at %.0f,%.0f late %.3f view %@", (long)touch.phase, at.x, at.y, late,
