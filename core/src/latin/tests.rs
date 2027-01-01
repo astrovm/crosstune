@@ -210,7 +210,7 @@ fn hindi_and_its_neighbours_are_written_as_theyre_said() {
         ("दिल धड़कने दो", "dil dhadakne do"),
         ("कृपा", "kripa"),
         ("संपर्क मुंबई", "sampark mumba'i"),
-        ("संंपर्क", "sanmpark"),
+        ("संंपर्क", "sammpark"),
         ("शहर", "shahar"),
         ("अच्छा", "achchha"),
         // A word of one vowel keeps its own.
