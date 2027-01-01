@@ -1,12 +1,12 @@
 // The logic all of Crosstune's apps share, written in Rust in the repository's core/ folder and compiled
 // for the browser. It names songs, reads links, finds a song elsewhere, and finds and translates its words.
 
-import init, { Core, services } from "../core/pkg/core.js";
+import init, { Core, Japanese, services, type Readings, type Sheet } from "../core/pkg/core.js";
 import { browserWithKept } from "./browser.ts";
 import { DEFAULTS } from "./settings.ts";
 
 export { beginLook } from "./browser.ts";
-export { Showing, Song, fitsLength, linkOf, services, translatedInto, type Line, type Look, type Outcome, type Playing, type Sheet } from "../core/pkg/core.js";
+export { Showing, Song, fitsLength, linkOf, services, translatedInto, type Line, type Look, type Outcome, type Playing, type Readings, type Ruby, type Sheet } from "../core/pkg/core.js";
 
 /** Loads the core, for what it knows without asking anyone. */
 export async function load(): Promise<void> {
@@ -37,6 +37,21 @@ export function theCore(): Promise<Core> {
     throw error;
   });
   return made;
+}
+
+let japanese: Promise<Japanese | undefined> | undefined;
+
+/** Opens the Japanese dictionary, far larger than all the rest, so only once there's a song to read with it. */
+async function openJapanese(): Promise<Japanese | undefined> {
+  const files = Japanese.files().map(async (name) => (await fetch(chrome.runtime.getURL(`japanese/${name}`))).arrayBuffer());
+  return Japanese.open((await Promise.all(files)).map((file) => new Uint8Array(file)));
+}
+
+/** What helps read a song's lines, worked out here. A Japanese one has nothing when the dictionary can't be opened, which the next one tries again. */
+export async function readingsOf(sheet: Sheet): Promise<Readings> {
+  if (!sheet.isJapanese) return sheet.readings();
+  japanese ??= openJapanese().catch(() => (japanese = undefined));
+  return (await japanese)?.readings(sheet) ?? sheet.readings();
 }
 
 /** Something asked of the core, until it's done or something else takes its place. */

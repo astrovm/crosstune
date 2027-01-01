@@ -61,6 +61,11 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install --no-self-update
 
+      - name: Fetch the Japanese dictionary
+        if: matrix.crate == 'desktop'
+        shell: bash
+        run: ../../core/dictionaries.sh
+
       - name: Format
         run: cargo fmt --check
       - name: Lint

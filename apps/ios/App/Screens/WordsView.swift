@@ -26,7 +26,7 @@ struct WordsView: View {
 
   private var tools: some View {
     WordsTools(
-      choices: choices.now, hasLatin: words.latin != nil, translation: WordsTools.Translation(words.layer), choose: choose,
+      choices: choices.now, sign: words.readings.sign, hasLatin: words.readings.latin != nil, translation: WordsTools.Translation(words.layer), choose: choose,
       translate: words.translate
     )
     .equatable()
@@ -66,7 +66,7 @@ private struct LinesView: View {
     VStack(alignment: .leading, spacing: 14) {
       ForEach(Array(words.lines.enumerated()), id: \.offset) { at, line in
         LineView(
-          line: line, layers: layers(at), lit: sung.lit.flatMap { $0.line == at ? $0 : nil }, isFollowing: words.isFollowing,
+          line: line, over: choices.now.showsReadings ? words.readings.over?[at] : nil, layers: layers(at), lit: sung.lit.flatMap { $0.line == at ? $0 : nil }, isFollowing: words.isFollowing,
           scale: choices.now.wordsScale, play: words.canPlay(from: line) ? { words.play(from: line) } : nil
         )
         .accessibilityIdentifier("line-\(at)")
@@ -84,7 +84,7 @@ private struct LinesView: View {
   /// What's under a line: how it's said in Latin letters, and its translation.
   private func layers(_ at: Int) -> [String] {
     var layers: [String?] = []
-    if choices.now.showsLatin, let latin = words.latin { layers.append(latin[at]) }
+    if choices.now.showsLatin, let latin = words.readings.latin { layers.append(latin[at]) }
     if choices.now.showsTranslation, case .lines(let lines) = words.layer { layers.append(lines[at]) }
     return layers.compactMap { $0 }
   }
@@ -107,13 +107,15 @@ private struct WordsTools: View, Equatable {
   }
 
   let choices: Settings
+  /// What the button for the readings over the words shows, when there are some.
+  let sign: String?
   let hasLatin: Bool
   let translation: Translation
   let choose: ((inout Settings) -> Void) -> Void
   let translate: () -> Void
 
   nonisolated static func == (one: Self, other: Self) -> Bool {
-    one.choices == other.choices && one.hasLatin == other.hasLatin && one.translation == other.translation
+    one.choices == other.choices && one.sign == other.sign && one.hasLatin == other.hasLatin && one.translation == other.translation
   }
 
   var body: some View {
@@ -124,12 +126,20 @@ private struct WordsTools: View, Equatable {
       }
       Spacer(minLength: 0)
       if choices.showsTranslation, translation == .asking { ProgressView() }
+      if let sign {
+        tool(Icon(says: .lyricsReadings, name: sign, isLetter: true), isOn: choices.showsReadings) {
+          choose { $0.showsReadings.toggle() }
+        }
+          .accessibilityIdentifier("readings")
+      }
       if hasLatin {
-        tool(.lyricsRomanized, "textformat.abc", isOn: choices.showsLatin) { choose { $0.showsLatin.toggle() } }
+        tool(Icon(says: .lyricsRomanized, name: "textformat.abc"), isOn: choices.showsLatin) { choose { $0.showsLatin.toggle() } }
           .accessibilityIdentifier("latin")
       }
       if translation != .notNeeded {
-        tool(.lyricsTranslation, "character.bubble", isOn: choices.showsTranslation) { choose { $0.showsTranslation.toggle() } }
+        tool(Icon(says: .lyricsTranslation, name: "character.bubble"), isOn: choices.showsTranslation) {
+          choose { $0.showsTranslation.toggle() }
+        }
           .accessibilityIdentifier("translate")
       }
       Menu {
@@ -142,9 +152,9 @@ private struct WordsTools: View, Equatable {
     .padding(.horizontal, 12)
   }
 
-  private func tool(_ says: Phrase, _ icon: String, isOn: Bool, act: @escaping () -> Void) -> some View {
+  private func tool(_ icon: Icon, isOn: Bool, act: @escaping () -> Void) -> some View {
     Button(action: act) {
-      Icon(says: says, name: icon)
+      icon
         .background(isOn ? Shade.high.color : .clear, in: RoundedRectangle(cornerRadius: 13).inset(by: 5))
     }
     .accessibilityAddTraits(isOn ? .isSelected : [])
@@ -166,6 +176,8 @@ struct WordsSizes: View {
 /// One line, with what's under it.
 private struct LineView: View {
   let line: Line
+  /// The line in parts with their readings over them, when they're shown.
+  let over: [[Ruby]]?
   let layers: [String]
   /// How much of it has been sung, when it's the one being sung.
   let lit: Lit?
@@ -181,7 +193,11 @@ private struct LineView: View {
 
   private var text: some View {
     VStack(alignment: .leading, spacing: 2) {
-      Text(said).font(.system(size: letters * scale, weight: .bold))
+      if let over {
+        ReadOver(units: over, sung: lit?.parts?.sung.unicodeScalars.count, shade: shade, letters: letters * scale).equatable()
+      } else {
+        Text(said).font(.system(size: letters * scale, weight: .bold))
+      }
       ForEach(Array(layers.enumerated()), id: \.offset) { _, layer in
         Text(layer).font(.system(size: letters * scale * 0.75, weight: .medium)).foregroundColor(Shade.dim.color)
       }
@@ -201,8 +217,10 @@ private struct LineView: View {
       return part
     }
     if let parts = lit?.parts { return part(parts.sung, .text) + part(parts.left, .dim) }
-    return part(line.text, isFollowing && lit == nil ? .dim : .text)
+    return part(line.text, shade)
   }
+
+  private var shade: Shade { isFollowing && lit == nil ? .dim : .text }
 }
 
 /// Keeps the screen on while someone reads what's sung, without touching it.

@@ -4,18 +4,21 @@ mod outside;
 
 use crosstune_core::destination;
 use crosstune_core::finder::{Device, Finder};
+use crosstune_core::japanese;
 use crosstune_core::languages::target_for;
 use crosstune_core::latin::is_korean;
 use crosstune_core::links::{link_for, service_for};
 use crosstune_core::lyrics::{Clock, Lyrics, is_same_length, is_same_recording};
 use crosstune_core::matcher;
 use crosstune_core::players::page_song;
+use crosstune_core::readings;
 use crosstune_core::services::{ItemType, Service};
 use crosstune_core::translation::Translation;
 use crosstune_core::{Song as Named, sheet};
 use futures_util::future::{Either, select};
-use js_sys::Promise;
+use js_sys::{Promise, Uint8Array};
 use outside::{Asker, Browser, Drawer};
+use std::borrow::Cow;
 use std::pin::pin;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
@@ -284,9 +287,6 @@ impl Showing {
 pub struct Line {
     #[wasm_bindgen(readonly)]
     pub text: String,
-    /// The same in Latin letters, when it isn't in them and can be written so in the browser.
-    #[wasm_bindgen(readonly)]
-    pub latin: Option<String>,
     /// Whether it breaks only between its words.
     #[wasm_bindgen(readonly, js_name = isKorean)]
     pub is_korean: bool,
@@ -299,9 +299,20 @@ pub struct Sheet(sheet::Sheet);
 impl Sheet {
     #[must_use]
     pub fn lines(&self) -> Vec<Line> {
-        let mut latin = self.0.latin().unwrap_or_default().into_iter();
-        let texts = self.0.texts().into_iter();
-        texts.map(|text| Line { is_korean: is_korean(&text), latin: latin.next().flatten(), text }).collect()
+        self.0.texts().into_iter().map(|text| Line { is_korean: is_korean(&text), text }).collect()
+    }
+
+    /// Whether it takes a `Japanese` to read it.
+    #[wasm_bindgen(getter, js_name = isJapanese)]
+    #[must_use]
+    pub fn is_japanese(&self) -> bool {
+        self.0.is_japanese()
+    }
+
+    /// What helps read its lines. Japanese has nothing here.
+    #[must_use]
+    pub fn readings(&self) -> Readings {
+        Readings(self.0.readings(None))
     }
 
     /// Whether they can follow the song.
@@ -322,6 +333,76 @@ impl Sheet {
     pub fn lit(&self, position_ms: f64) -> Option<usize> {
         let clock = Clock { position_ms: position_ms as i64, at_ms: 0, speed: 1., playing: false };
         self.0.lit(&clock, 0).map(|lit| lit.line)
+    }
+}
+
+/// A piece of a line, and how it's read when that isn't plain from it.
+#[wasm_bindgen(getter_with_clone)]
+#[derive(Clone)]
+pub struct Ruby {
+    #[wasm_bindgen(readonly)]
+    pub text: String,
+    #[wasm_bindgen(readonly)]
+    pub reading: Option<String>,
+}
+
+/// What helps read a song's lines.
+#[wasm_bindgen]
+pub struct Readings(readings::Readings);
+
+#[wasm_bindgen]
+impl Readings {
+    /// What a button for those over the line shows, or none when there are none.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn sign(&self) -> Option<String> {
+        self.0.sign().map(str::to_string)
+    }
+
+    /// A line in parts, some with their reading, or none when it has nothing to read.
+    #[must_use]
+    pub fn over(&self, line: usize) -> Option<Vec<Ruby>> {
+        let parts = self.0.over.as_ref()?.get(line)?.as_ref()?;
+        Some(parts.iter().map(|part| Ruby { text: part.text.clone(), reading: part.reading.clone() }).collect())
+    }
+
+    /// Whether any line can be written in Latin letters and isn't.
+    #[wasm_bindgen(getter, js_name = hasLatin)]
+    #[must_use]
+    pub fn has_latin(&self) -> bool {
+        self.0.latin.is_some()
+    }
+
+    /// A line in Latin letters, or none for one that's in them already.
+    #[must_use]
+    pub fn latin(&self, line: usize) -> Option<String> {
+        self.0.latin.as_ref()?.get(line)?.clone()
+    }
+}
+
+/// Reads Japanese, by a dictionary too large to load with the rest.
+#[wasm_bindgen]
+pub struct Japanese(japanese::Japanese);
+
+#[wasm_bindgen]
+impl Japanese {
+    /// The names of the files it's read from.
+    #[must_use]
+    pub fn files() -> Vec<String> {
+        japanese::files().map(str::to_string).collect()
+    }
+
+    /// Opens `files`, in the order of their names, or none when they aren't those.
+    #[must_use]
+    pub fn open(files: Vec<Uint8Array>) -> Option<Self> {
+        let file = |name: &str| japanese::files().zip(&files).find(|(each, _)| *each == name).map(|(_, file)| Cow::Owned(file.to_vec()));
+        japanese::Japanese::open(file).map(Self)
+    }
+
+    /// What helps read a song's lines.
+    #[must_use]
+    pub fn readings(&self, sheet: &Sheet) -> Readings {
+        Readings(sheet.0.readings(Some(&self.0)))
     }
 }
 
@@ -382,6 +463,8 @@ impl Core {
         let device = Device {
             outside: browser.clone(),
             linguist: browser.clone(),
+            // It would take longer to load than most songs take to find, and hardly any is found only by it.
+            dictionary: || None,
             country: country.to_string(),
             version: version.to_string(),
             waits: matcher::Waits { help_ms: Some(HELP_MS), ..matcher::Waits::default() },

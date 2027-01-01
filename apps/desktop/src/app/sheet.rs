@@ -1,11 +1,15 @@
-//! A song's words, following it as it plays, with what's added under each line: the line in Latin letters, and its translation.
+//! A song's words, following it as it plays, with how they're read over them, and under each line the same in Latin letters and its
+//! translation.
 
 use super::header::tool;
+use super::read_over::{ReadOver, Units};
 use super::state::{state, waiting};
 use crate::texts::{Language, Phrase};
 use crosstune_core::Song;
 use crosstune_core::finder::Finder;
+use crosstune_core::japanese::shipped;
 use crosstune_core::lyrics::{Clock, Lyrics};
+use crosstune_core::readings::{Readings, units};
 use crosstune_core::sheet::{Changed, Lit, Showing};
 use crosstune_core::translation::Translation;
 use gpui_kit::assets::IconName;
@@ -31,6 +35,7 @@ const LETTERS: f32 = 20.;
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Reading {
     pub(super) language: Language,
+    pub(super) shows_readings: bool,
     pub(super) shows_latin: bool,
     pub(super) shows_translation: bool,
     /// The language they're translated into.
@@ -52,6 +57,7 @@ pub(super) struct Place {
 /// What someone did with the words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Did {
+    TurnReadings,
     TurnLatin,
     TurnTranslation,
     /// Wants the song from this many milliseconds in.
@@ -102,6 +108,8 @@ impl Glide {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Shown {
     pub(super) text: String,
+    /// The line in parts with their readings over them. None when it has none, or they're off.
+    pub(super) over: Option<Units>,
     /// The line in Latin letters and its translation, those there are.
     pub(super) layers: Vec<String>,
     pub(super) is_lit: bool,
@@ -118,8 +126,10 @@ pub(super) struct Sheet {
     pub(super) song: Song,
     reading: Reading,
     words: Showing,
-    /// Each line in Latin letters, if the song isn't in them.
-    latin: Option<Vec<Option<String>>>,
+    /// What helps read them, once it's worked out.
+    readings: Readings,
+    /// Of each line, its parts as they're drawn.
+    over: Vec<Option<Units>>,
     layer: Layer,
     place: Option<Place>,
     lit: Option<Lit>,
@@ -134,6 +144,7 @@ pub(super) struct Sheet {
     is_off: bool,
     laid: Laid,
     looking: Option<Task<()>>,
+    being_read: Option<Task<()>>,
     lighting: Option<Task<()>>,
     translating: Option<Task<()>>,
 }
@@ -147,7 +158,8 @@ impl Sheet {
             words: Showing::new(song.length_ms),
             song,
             reading,
-            latin: None,
+            readings: Readings::default(),
+            over: Vec::new(),
             layer: Layer::None,
             place: None,
             lit: None,
@@ -159,6 +171,7 @@ impl Sheet {
             is_off: false,
             laid: Laid::Still,
             looking: None,
+            being_read: None,
             lighting: None,
             translating: None,
         };
@@ -214,7 +227,7 @@ impl Sheet {
             return;
         }
         if changed == Changed::Words {
-            self.latin = self.words.sheet().latin();
+            self.read_lines(cx);
             self.layer = Layer::None;
             self.translating = None;
             self.scroll.set_offset(point(px(0.), px(0.)));
@@ -225,6 +238,22 @@ impl Sheet {
         self.light(cx);
         self.translate(cx);
         cx.notify();
+    }
+
+    /// Works out how the lines are read, away from the window: Japanese has a dictionary to open first.
+    fn read_lines(&mut self, cx: &mut Context<Self>) {
+        (self.readings, self.over) = (Readings::default(), Vec::new());
+        let lines = self.words.sheet().texts();
+        let read = cx.background_spawn(async move { Readings::of(&lines, shipped()) });
+        self.being_read = Some(cx.spawn(async move |this, cx| {
+            let readings = read.await;
+            let _ = this.update(cx, |this, cx| {
+                this.over = readings.over.iter().flatten().map(|line| line.as_deref().map(|parts| units(parts).into())).collect();
+                this.readings = readings;
+                this.lines_changed();
+                cx.notify();
+            });
+        }));
     }
 
     /// Follows the song from this place in it, or none to be only read.
@@ -362,7 +391,16 @@ impl Sheet {
             .flex()
             .rounded(cx.theme().radius)
             .bg(cx.theme().background)
-            .when(self.latin.is_some(), |tools| {
+            .when_some(self.readings.sign(), |tools, sign| {
+                let readings = Button::new("readings")
+                    .ghost()
+                    .label(sign)
+                    .accessibility_label(say(Phrase::LyricsReadings))
+                    .tooltip(say(Phrase::LyricsReadings));
+                let readings = readings.selected(self.reading.shows_readings);
+                tools.child(readings.on_click(cx.listener(|_, _, _, cx| cx.emit(Did::TurnReadings))))
+            })
+            .when(self.readings.latin.is_some(), |tools| {
                 let latin = Button::new("latin")
                     .ghost()
                     .label("Aa")
@@ -397,7 +435,8 @@ impl Sheet {
     /// Each line, by where the song is and what's chosen.
     pub(super) fn shown(&self) -> Vec<Shown> {
         let place = self.place.filter(|_| self.words.sheet().is_timed());
-        let latin = self.latin.as_deref().filter(|_| self.reading.shows_latin).unwrap_or_default();
+        let over = if self.reading.shows_readings { self.over.as_slice() } else { &[] };
+        let latin = self.readings.latin.as_deref().filter(|_| self.reading.shows_latin).unwrap_or_default();
         let translated = match &self.layer {
             Layer::Lines(lines) if self.reading.shows_translation => lines.as_slice(),
             _ => &[],
@@ -408,6 +447,7 @@ impl Sheet {
             let can_seek = line.is_timed() && place.is_some_and(|place| place.can_seek);
             Shown {
                 text: line.text.clone(),
+                over: over.get(at).cloned().flatten(),
                 layers: layers.into_iter().flatten().collect(),
                 is_lit: lit.is_some(),
                 is_dim: place.is_some() && lit.is_none(),
@@ -426,7 +466,12 @@ impl Sheet {
         let letters = px(LETTERS * self.reading.scale);
         let lines = self.shown().into_iter().enumerate().map(|(at, line)| {
             let says = std::iter::once(&line.text).chain(&line.layers).map(String::as_str).collect::<Vec<_>>().join("\n");
-            let left = line.left.map(|left| (left, HighlightStyle::color(dim)));
+            let words = match line.over {
+                Some(units) => ReadOver { units, left: line.left, dim }.into_any_element(),
+                None => {
+                    StyledText::new(line.text).with_highlights(line.left.map(|left| (left, HighlightStyle::color(dim)))).into_any_element()
+                }
+            };
             div()
                 .id(("line", at))
                 .test_support()
@@ -437,7 +482,7 @@ impl Sheet {
                 .min_h(letters)
                 .text_color(if line.is_dim { dim } else { cx.theme().foreground })
                 .when(line.is_lit, |shown| shown.font_semibold())
-                .child(StyledText::new(line.text).with_highlights(left))
+                .child(words)
                 .children(line.layers.into_iter().map(|layer| div().text_size(letters * 0.75).font_normal().text_color(dim).child(layer)))
                 .when_some(line.seek, |shown, from| {
                     shown.cursor_pointer().on_click(cx.listener(move |_, _, _, cx| cx.emit(Did::Seek(from))))

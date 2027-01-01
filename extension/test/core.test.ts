@@ -1,9 +1,11 @@
 // The shared core's own tests are in the repository's core/ folder. These are of what TypeScript gets of it.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Showing, Song, canMatch, coreInNode, fitsLength, linkOf, redirected, serviceOf, services, translatedInto, type Look, type Playing } from "../scripts/node-core.ts";
-import { Work, countryIn, theCore } from "../src/core.ts";
+import { japaneseFile } from "../scripts/japanese.ts";
+import { Japanese, Showing, Song, canMatch, coreInNode, fitsLength, linkOf, redirected, serviceOf, services, translatedInto, type Look, type Playing, type Readings } from "../scripts/node-core.ts";
+import { Work, countryIn, readingsOf, theCore } from "../src/core.ts";
 import { sleep } from "../src/browser.ts";
 import { DEFAULTS } from "../src/settings.ts";
 import { GOOGLE, LRCLIB, PLAYING, settled, sheetOf, urlOf, web } from "./support.ts";
@@ -101,9 +103,44 @@ test("lines in other scripts are in Latin letters too, and ones in them already 
     ["दिल की राह", "dil ki rah"], ["I love you", undefined],
   ] as const) {
     web(t, { [LRCLIB]: [sheetOf({ duration: 200, syncedLyrics: `[00:10.00]${line}\n[00:20.00]Baby` })] });
-    const sheet = shown(await coreInNode().look(songOf({ lengthMs: 200_000 }), never())).sheet();
-    assert.deepEqual(sheet.lines().map(({ latin }) => latin), [latin, undefined]);
+    const readings = shown(await coreInNode().look(songOf({ lengthMs: 200_000 }), never())).sheet().readings();
+    assert.deepEqual([0, 1, 2].map((at) => readings.latin(at)), [latin, undefined, undefined]);
+    assert.equal(readings.hasLatin, latin !== undefined);
   }
+});
+
+/** A line's parts, those with a reading as "text:reading". */
+const overOf = (readings: Readings, line: number) => readings.over(line)?.map(({ text, reading }) => (reading === undefined ? text : `${text}:${reading}`));
+
+test("Chinese has pinyin over its characters, and Japanese kana over its kanji once its dictionary is open", async (t) => {
+  web(t, { [LRCLIB]: [sheetOf({ duration: 200, syncedLyrics: "[00:10.00]我爱你, baby\n[00:20.00]Baby" })] });
+  const chinese = shown(await coreInNode().look(songOf({ lengthMs: 200_000 }), never())).sheet();
+  assert.equal(chinese.isJapanese, false);
+  assert.deepEqual([overOf(chinese.readings(), 0), overOf(chinese.readings(), 1), overOf(chinese.readings(), 9)], [["我:wǒ", "爱:ài", "你:nǐ", ", baby"], undefined, undefined]);
+  assert.equal(chinese.readings().sign, "拼");
+
+  web(t, { [LRCLIB]: [sheetOf({ duration: 200, syncedLyrics: "[00:10.00]君が明ける\n[00:20.00]Baby" })] });
+  const sheet = shown(await coreInNode().look(songOf({ lengthMs: 200_000 }), never())).sheet();
+  assert.equal(sheet.isJapanese, true);
+  const none = sheet.readings();
+  assert.deepEqual([none.sign, none.hasLatin, none.over(0), none.latin(0)], [undefined, false, undefined, undefined]);
+  const files = Japanese.files().map((name) => new Uint8Array(readFileSync(japaneseFile(name))));
+  const readings = Japanese.open(files)?.readings(sheet);
+  assert.ok(readings);
+  assert.deepEqual([readings.sign, readings.hasLatin], ["あ", true]);
+  assert.deepEqual([overOf(readings, 0), readings.latin(0), overOf(readings, 1)], [["君:きみ", "が", "明:あ", "ける"], "kimi ga akeru", undefined]);
+  // Files that aren't the dictionary's open nothing.
+  assert.equal(Japanese.open(files.slice(1)), undefined);
+});
+
+test("a dictionary that can't be opened leaves a song without readings, and the next one tries again", async (t) => {
+  web(t, { [LRCLIB]: [sheetOf({ duration: 200, syncedLyrics: "[00:10.00]君が明ける\n[00:20.00]Baby" })] });
+  const sheet = shown(await coreInNode().look(songOf({ lengthMs: 200_000 }), never())).sheet();
+  const gone = t.mock.method(globalThis, "fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  assert.equal((await readingsOf(sheet)).sign, undefined);
+  gone.mock.restore();
+  web(t);
+  assert.equal((await readingsOf(sheet)).sign, "あ");
 });
 
 test("words are found, fitted to the recording, and lit where the song is", async (t) => {
@@ -112,7 +149,7 @@ test("words are found, fitted to the recording, and lit where the song is", asyn
   assert.deepEqual([words.outcome, words.isFallback, words.hasTimes], ["words", false, true]);
   assert.deepEqual([words.lasts(200_000), words.lasts(undefined), words.lasts(200_400)], [false, false, true]);
   const sheet = words.sheet();
-  assert.deepEqual(sheet.lines().map(({ text, latin, isKorean }) => [text, latin, isKorean]).slice(0, 2), [["One", undefined, false], ["사랑해", "saranghae", true]]);
+  assert.deepEqual(sheet.lines().map(({ text, isKorean }) => [text, isKorean]).slice(0, 2), [["One", false], ["사랑해", true]]);
   assert.equal(sheet.isTimed, true);
   assert.deepEqual([0, 10_000, 15_000].map((at) => sheet.lit(at)), [undefined, 0, 1]);
   // Another recording's times are no good for this one, though its words are.

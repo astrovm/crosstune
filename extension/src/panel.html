@@ -28,7 +28,7 @@
     .tool[aria-pressed="true"] { color: var(--accent); }
     .tool[aria-busy="true"] svg { animation: pulse 1.4s ease-in-out infinite; }
     #settings { margin-left: auto; }
-    #latin { font-weight: 700; font-size: 18px; }
+    #readings, #latin { font-weight: 700; font-size: 18px; }
     #translate-failed { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 4px 16px; text-align: start; flex: none; }
     #translate-failed svg { color: var(--accent); flex: none; }
     svg { fill: currentColor; display: block; }
@@ -36,6 +36,7 @@
     #words { padding: 8px 16px 40vh; font-size: 1.25rem; line-height: 1.45; overflow-wrap: anywhere; }
     #words p { margin: 0 0 0.6em; white-space: pre-wrap; }
     #words p.gap { min-height: 0.8em; }
+    #words rt { font-size: 0.5em; font-weight: 400; color: var(--dim); user-select: none; }
     /* Korean breaks only between words; Japanese and Chinese keep breaking between characters, as their own rules for 、 and 。 want. */
     #words p.korean, #words .layer[lang|="ko"] { word-break: keep-all; }
     /* What's under a Korean line is in other letters, and breaks as they do: a translation into Japanese, between characters. */
@@ -56,6 +57,7 @@
 <body>
   <header>
     <div id="song" hidden><div id="title"></div><div id="artist"></div></div>
+    <button id="readings" class="tool" type="button" data-i18n-label="lyricsReadings" aria-pressed="false" hidden></button>
     <button id="latin" class="tool" type="button" data-i18n-label="lyricsLatin" aria-pressed="false" hidden>Aa</button>
     <button id="translate" class="tool" type="button" data-i18n-label="lyricsTranslation" aria-pressed="false" hidden>
       <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="m12.9 15.1-2.6-2.5A17.5 17.5 0 0 0 14.1 6H17V4h-7V2H8v2H1v2h11.2A15.8 15.8 0 0 1 9 11.4 15.6 15.6 0 0 1 6.7 8h-2a17.6 17.6 0 0 0 3 4.6l-5.1 5L4 19l5-5 3.1 3.1.8-2ZM18.5 10h-2L12 22h2l1.1-3h4.8l1.1 3h2l-4.5-12Zm-2.6 7 1.6-4.3 1.6 4.3h-3.2Z"/></svg>

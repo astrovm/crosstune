@@ -1,6 +1,6 @@
 # Crosstune for computers
 
-Opens a music link in the service you pick, finds a song by its name or by what the microphone hears, and shows the lyrics of what plays on the computer, with a translation and in Latin letters. For Linux, Windows and macOS, in Rust with [GPUI](https://gpui.rs).
+Opens a music link in the service you pick, finds a song by its name or by what the microphone hears, and shows the lyrics of what plays on the computer, with a translation, in Latin letters and with the readings over Japanese and Chinese words. For Linux, Windows and macOS, in Rust with [GPUI](https://gpui.rs).
 
 ## What's where
 
@@ -16,6 +16,7 @@ The app's texts are the Android app's, read from its `strings.xml` files when it
 It needs [Rust](https://rustup.rs), which installs the version in `rust-toolchain.toml` by itself. On Ubuntu or Debian it also needs the packages in [`desktop-headers`](../../.github/actions/desktop-headers/action.yml), a C compiler and CMake. Windows needs Visual Studio's C++ tools, and macOS needs Xcode's.
 
 ```bash
+../../core/dictionaries.sh    # once: the dictionary Japanese is read with, which goes inside the app
 cargo run
 cargo test
 cargo clippy --all-targets
@@ -25,7 +26,7 @@ Run the same in `apps/device` and `core` after a change there. The **Core** work
 
 ## Pack it
 
-`cargo about generate about.hbs --output-file licenses.html` writes the page that **Settings** links to, with the license of every library in the app. An app built without it has no such link. [`desktop-packages.yml`](../../.github/workflows/desktop-packages.yml) says the versions of the tools and the steps on each system. The scripts take the app from `cargo build --release`.
+`cargo about generate about.hbs --output-file licenses.html` writes the page that **Settings** links to, with the license of every library in the app. An app built without it has no such link. [`desktop-packages.yml`](../../.github/workflows/desktop-packages.yml) says the versions of the tools and the steps on each system. The scripts take the app from `cargo build --release`. 35 MB of it is the dictionary.
 
 - **Linux.** Runs where glibc is 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40.
 - **Windows.** 10 (1809) or newer, 64-bit. It installs for one person, with no administrator.

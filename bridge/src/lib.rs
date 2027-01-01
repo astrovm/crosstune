@@ -7,11 +7,12 @@ mod types;
 mod words;
 
 pub use phone::{Header, Phone, WebAnswer, WebError, WebRequest};
-pub use words::{Lit, Parts, Place, Sheet, Showing, is_line_timed};
+pub use words::{Lit, Parts, Place, Readings, Sheet, Showing, is_line_timed};
 
 use crosstune_core::Song;
 use crosstune_core::destination::{Missing, Opening, named};
 use crosstune_core::finder::{Device, Finder, Found as Item};
+use crosstune_core::japanese::shipped;
 use crosstune_core::languages::{TRANSLATED_INTO, target_for};
 use crosstune_core::links::{self, parse};
 use crosstune_core::lyrics::{self, FirstLook, Lyrics};
@@ -62,7 +63,8 @@ impl Crosstune {
     pub fn new(phone: Arc<dyn Phone>, folder: String, country: String, version: String) -> Self {
         let phone = Arc::new(ThisPhone::new(phone));
         let folder = PathBuf::from(folder);
-        let device = Device { outside: phone.clone(), linguist: phone, country, version, waits: Waits::default() };
+        let (outside, waits) = (phone.clone(), Waits::default());
+        let device = Device { outside, linguist: phone, dictionary: shipped, country, version, waits };
         Self { finder: Arc::new(Finder::new(device, |name| Arc::new(FileShelf::new(&folder, name)))) }
     }
 

@@ -26,6 +26,9 @@ const SECOND_LINE = "We sang until the morning came";
 /** The same song's words in Korean, for the Latin letters and the translation. */
 const KOREAN = [["Paper boats along the river", "강물 따라 종이배"], ["We sang until the morning came", "아침이 올 때까지 노래했어"], ["Every window holds a lantern", "창문마다 등불이 있어"], ["And the night forgets its name", "밤은 이름을 잊어"]];
 const lrclibKorean = KOREAN.reduce((body, [english, korean]) => body.replaceAll(english, korean), lrclibAfrica.replaceAll('"Africa"', '"Korean Song"'));
+/** And in Japanese, for the readings over them, each written as its parts are: 紙:かみ. */
+const JAPANESE = [["Paper boats along the river", "川:かわ に 浮:う かぶ 紙:かみ の 舟:ふね"], ["We sang until the morning came", "朝:あさ が 来:く るまで 歌:うた った"], ["Every window holds a lantern", "窓:まど ごとに 明:あ かりがある"], ["And the night forgets its name", "夜:よる は 名前:なまえ を 忘:わす れる"]];
+const lrclibJapanese = JAPANESE.reduce((body, [english, japanese]) => body.replaceAll(english, japanese.replaceAll(/:[^ ]+| /g, "")), lrclibAfrica.replaceAll('"Africa"', '"Japanese Song"'));
 /** An English song with a Spanish verse, each line long enough for the browser to be sure of its language. */
 const MIXED = [["Paper boats along the river", "I will wait for you until the end of time and the river runs dry"], ["We sang until the morning came", "Quiero que bailes conmigo esta noche bajo las estrellas"], ["Every window holds a lantern", "Every single night I dream of you and the summer we spent by the sea"], ["And the night forgets its name", "Cuando la luna se esconde detrás de las montañas del sur"]];
 const lrclibMixed = MIXED.reduce((body, [english, mixed]) => body.replaceAll(english, mixed), lrclibAfrica.replaceAll('"Africa"', '"Mixed Song"'));
@@ -587,6 +590,29 @@ try {
     await panel.waitForTimeout(1_000);
     assert.equal(await panel.locator("#translate").isVisible(), false);
     assert.equal(await panel.locator("#latin").isVisible(), false);
+  });
+
+  await step("readings: a Japanese song has the tool, off until it's pressed, then kana over its kanji, sending nothing and not copied", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibJapanese });
+    await music.evaluate(() => window.say("Japanese Song", "Toto"));
+    await waitForWords(panel, "川に浮かぶ紙の舟");
+    const before = asked.length;
+    await panel.locator("#readings").waitFor({ state: "visible" });
+    assert.equal(await panel.locator("#readings").innerText(), "あ");
+    assert.equal(await panel.locator("#readings").getAttribute("aria-pressed"), "false");
+    assert.equal(await panel.locator("#readings").getAttribute("aria-label"), "Readings over the words");
+    assert.equal(await panel.locator("#words ruby").count(), 0);
+    await panel.locator("#readings").click();
+    assert.equal(await panel.locator("#readings").getAttribute("aria-pressed"), "true");
+    const parts = await panel.locator("#words p").evaluateAll((lines) => lines.map((line) => [...line.childNodes].map((part) => part.nodeName === "RUBY" ? `${part.firstChild.textContent}:${part.lastChild.textContent}` : part.textContent).join(" ")));
+    assert.deepEqual(parts, JAPANESE.map(([, japanese]) => japanese));
+    assert.equal(await panel.evaluate(() => { getSelection().selectAllChildren(document.querySelector("#words p")); const copied = getSelection().toString(); getSelection().removeAllRanges(); return copied.trim(); }), "川に浮かぶ紙の舟");
+    assert.deepEqual(asked.slice(before), []);
+    await panel.locator("#words p.now").waitFor();
+    await both(panel, "readings");
+    await panel.locator("#readings").click();
+    assert.equal(await panel.locator("#words ruby").count(), 0);
   });
 
   await step("Latin letters: a Korean song has the tool, off until it's pressed, then each line in Latin letters, sending nothing", async () => {

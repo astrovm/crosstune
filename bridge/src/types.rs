@@ -7,6 +7,7 @@ use crosstune_core::links::{Frontend, Link};
 use crosstune_core::lyrics::{FirstLook, Found as Words, Line, Lyrics, Word};
 use crosstune_core::matcher::Retry;
 use crosstune_core::pages::Failure;
+use crosstune_core::readings::Ruby;
 use crosstune_core::resolver::Resolved;
 use crosstune_core::services::{ItemType, Service};
 use crosstune_core::shazam::Heard;
@@ -189,4 +190,10 @@ pub enum Translation {
     NotNeeded,
     Lines(Vec<Option<String>>),
     Failed,
+}
+
+#[uniffi::remote(Record)]
+pub struct Ruby {
+    pub text: String,
+    pub reading: Option<String>,
 }

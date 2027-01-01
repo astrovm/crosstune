@@ -18,5 +18,6 @@
   "lyricsSettings": { "message": "設定" },
   "lyricsTranslation": { "message": "翻訳" },
   "lyricsTranslationFailed": { "message": "今は翻訳できませんでした。" },
-  "lyricsLatin": { "message": "ローマ字" }
+  "lyricsLatin": { "message": "ローマ字" },
+  "lyricsReadings": { "message": "単語の上に読み" }
 }

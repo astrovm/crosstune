@@ -18,5 +18,6 @@
   "lyricsSettings": { "message": "설정" },
   "lyricsTranslation": { "message": "번역" },
   "lyricsTranslationFailed": { "message": "지금은 번역할 수 없습니다." },
-  "lyricsLatin": { "message": "라틴 문자로" }
+  "lyricsLatin": { "message": "라틴 문자로" },
+  "lyricsReadings": { "message": "단어 위에 읽기" }
 }

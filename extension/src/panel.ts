@@ -1,11 +1,11 @@
 // The lyrics panel: the words of what's playing. Chrome, Edge and Brave show it in their side panel,
 // Firefox in its sidebar. It asks the lyrics sites only while it's open and only for the song
 // playing, so nothing is looked up until someone wants to read it. The words can be shown in Latin
-// letters, worked out here, and translated, which sends them to Google Translate only once someone
-// turns that on, and never when they're in the language they'd go into. The shared core finds the words
-// and says which line is sung; this page tells it what plays, and draws.
+// letters and with their readings over them, worked out here, and translated, which sends them to Google
+// Translate only once someone turns that on, and never when they're in the language they'd go into. The
+// shared core finds the words and says which line is sung; this page tells it what plays, and draws.
 
-import { Showing, Song, Work, beginLook, fitsLength, load, theCore, translatedInto, type Line, type Look, type Sheet } from "./core.ts";
+import { Showing, Song, Work, beginLook, fitsLength, load, readingsOf, theCore, translatedInto, type Look, type Readings, type Ruby, type Sheet } from "./core.ts";
 import { host, type Layers } from "./host.ts";
 import { viewOf, type View } from "./panelview.ts";
 import { currentSong, sameRecording, type PlayerPosition, type TabSong } from "./song.ts";
@@ -46,6 +46,7 @@ const nodes = {
   skeleton: element("skeleton"),
   message: element("message"),
   action: element("action"),
+  readings: element("readings"),
   latin: element("latin"),
   translate: element("translate"),
   translateFailed: element("translate-failed"),
@@ -86,12 +87,14 @@ let looking: Work | undefined;
 let askedMs: number | undefined;
 let view: View = "noSong";
 
-/** What's added under each line, off until someone turns it on, as in the app; kept on this device. */
-const layers: Layers = { latin: false, translate: false };
+/** What's added to each line, off until someone turns it on, as in the app; kept on this device. */
+const layers: Partial<Layers> = {};
 let target = "";
-/** The words on the page, and their lines. */
+/** The words on the page, and their lines, each with where it's drawn. */
 let drawn: Sheet | undefined;
-let lines: Line[] = [];
+let lines: { text: string; row: HTMLElement }[] = [];
+/** What helps read them, once it's worked out. */
+let readings: Readings | undefined;
 let lit: number | undefined;
 let scrolledAt = 0;
 /** Whether the lines may be in another language than the reader's. */
@@ -116,6 +119,7 @@ function clearWords(): void {
   translatingWork = undefined;
   drawn = undefined;
   lines = [];
+  readings = undefined;
   isTranslatable = false;
   translations = undefined;
   translating = "idle";
@@ -127,30 +131,48 @@ function drawWords(words: Sheet): void {
   if (drawn?.hasSameWords(words)) return;
   clearWords();
   drawn = words;
-  lines = words.lines();
-  nodes.words.append(
-    ...lines.map(({ text, isKorean }) => {
-      const line = document.createElement("p");
-      line.textContent = text;
-      if (text === "") line.className = "gap";
-      else if (isKorean) line.className = "korean";
-      return line;
-    }),
-  );
+  lines = words.lines().map(({ text, isKorean }) => {
+    const row = document.createElement("p");
+    row.textContent = text;
+    if (text === "") row.className = "gap";
+    else if (isKorean) row.className = "korean";
+    return { text, row };
+  });
+  nodes.words.append(...lines.map(({ row }) => row));
   nodes.scroller.scrollTop = 0;
-  drawLayers();
+  void readLines(words);
   void readLanguage(words);
 }
 
-/** Under each line, what's turned on: the line in Latin letters, and its translation once it's come. */
+async function readLines(words: Sheet): Promise<void> {
+  const read = await readingsOf(words);
+  if (drawn !== words) return;
+  readings = read;
+  drawLayers();
+  drawTools();
+}
+
+/** Draws each line with what's turned on: readings over its words, and under it the line in Latin letters, and its translation once it's come. */
 function drawLayers(): void {
-  [...nodes.words.children].forEach((line, at) => {
-    for (const layer of line.querySelectorAll(".layer")) layer.remove();
-    const latin = layers.latin ? (lines[at]?.latin ?? "") : "";
+  lines.forEach(({ text, row }, at) => {
+    const over = layers.readings ? readings?.over(at) : undefined;
+    row.replaceChildren(...(over?.map(partOf) ?? [text]));
+    const latin = layers.latin ? (readings?.latin(at) ?? "") : "";
     const translation = layers.translate ? (translations?.[at] ?? "") : "";
-    if (latin !== "") line.append(layerOf("latin", latin));
-    if (translation !== "") line.append(layerOf("translation", translation, target));
+    if (latin !== "") row.append(layerOf("latin", latin));
+    if (translation !== "") row.append(layerOf("translation", translation, target));
   });
+}
+
+/** A piece of a line under its reading, which isn't the song's: it's neither read aloud nor copied. */
+function partOf({ text, reading }: Ruby): string | HTMLElement {
+  if (reading === undefined) return text;
+  const over = document.createElement("rt");
+  over.textContent = reading;
+  over.setAttribute("aria-hidden", "true");
+  const part = document.createElement("ruby");
+  part.append(text, over);
+  return part;
 }
 
 function layerOf(kind: string, text: string, lang?: string): HTMLElement {
@@ -163,11 +185,14 @@ function layerOf(kind: string, text: string, lang?: string): HTMLElement {
 
 /** The tools for what can be added: each only where it can add something, and pressed while it does. */
 function drawTools(): void {
-  nodes.latin.hidden = lines.every(({ latin }) => latin === undefined);
-  nodes.latin.setAttribute("aria-pressed", String(layers.latin));
+  nodes.readings.hidden = readings?.sign === undefined;
+  nodes.readings.textContent = readings?.sign ?? "";
+  nodes.readings.setAttribute("aria-pressed", String(layers.readings === true));
+  nodes.latin.hidden = readings?.hasLatin !== true;
+  nodes.latin.setAttribute("aria-pressed", String(layers.latin === true));
   nodes.translate.hidden = !isTranslatable;
-  nodes.translate.setAttribute("aria-pressed", String(layers.translate));
-  nodes.translate.setAttribute("aria-busy", String(layers.translate && translating === "asking"));
+  nodes.translate.setAttribute("aria-pressed", String(layers.translate === true));
+  nodes.translate.setAttribute("aria-busy", String(layers.translate === true && translating === "asking"));
   // Said once, in words, under the tools: it couldn't be had, or there's no network to ask with.
   const problem = translating === "failed" || translating === "offline";
   nodes.translateFailed.hidden = nodes.translate.hidden || !layers.translate || !problem;
@@ -395,7 +420,7 @@ nodes.action.addEventListener("click", () => {
   if (nodes.action.dataset["view"] === "access") void host.requestAccess().then(readAccess);
   else retry();
 });
-for (const kind of ["latin", "translate"] as const) {
+for (const kind of ["readings", "latin", "translate"] as const) {
   nodes[kind].addEventListener("click", () => {
     const change = { [kind]: !layers[kind] };
     setLayers(change);

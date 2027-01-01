@@ -1,10 +1,11 @@
 //! Lyrics in Latin letters: Korean as it's sung, Chinese in pinyin, and Cyrillic, Greek, Arabic, Hebrew, Thai and India's scripts
-//! letter by letter. Worked out here, so nothing is sent. Japanese needs a dictionary, which only the Android app has.
+//! letter by letter. Japanese needs a dictionary, as [`crate::japanese`] has it.
 
 mod said;
 
 use crate::hangul::{is_hangul, is_syllable, romaja};
 use crate::kana::{is_han, is_kana};
+use crate::readings::{Ruby, together};
 use crate::text::{is_letter, is_name_letter, normalize, trim};
 use crate::transform;
 use unicode_script::UnicodeScript;
@@ -12,6 +13,7 @@ use unicode_script::UnicodeScript;
 /// A script that can be written in Latin letters here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Script {
+    Japanese,
     Korean,
     Chinese,
     Cyrillic,
@@ -30,7 +32,7 @@ pub enum Script {
 pub fn script_of(lines: &[String]) -> Option<Script> {
     let has = |is_one: fn(char) -> bool| lines.iter().any(|line| line.contains(is_one));
     if has(is_kana) {
-        return None;
+        return Some(Script::Japanese);
     }
     let (is_korean, has_han) = (has(is_hangul), has(is_han));
     if is_korean && (has_han || has(is_syllable)) {
@@ -61,28 +63,49 @@ fn script_of_letter(letter: char) -> Option<Script> {
     }
 }
 
-/// A line of a song in Latin letters, or none for one that already is, as an English one in a Korean song, or has nothing to say.
+/// A line of a song in Latin letters, or none for one that already is, as an English one in a Korean song, or has nothing to say. One
+/// in Japanese has none here.
 #[must_use]
 pub fn latin_line(line: &str, script: Script) -> Option<String> {
     let latin = match script {
+        Script::Japanese => String::new(),
         Script::Korean => romaja(line),
         Script::Chinese => pinyin(line),
         _ => trim(&transform::plain_latin(&said::as_said(line))).to_string(),
     };
+    (!latin.is_empty() && !is_same(&latin, line)).then_some(latin)
+}
+
+/// Whether a line in Latin letters is the line as written: an English one in a Korean song isn't written out again.
+pub(crate) fn is_same(latin: &str, line: &str) -> bool {
     let letters = |text: &str| text.chars().filter(|letter| is_name_letter(*letter)).collect::<String>().to_lowercase();
-    (!latin.is_empty() && letters(&latin) != letters(line)).then_some(latin)
+    letters(latin) == letters(line)
 }
 
 /// A line in Chinese as it's said, in pinyin: "我听见" as "wǒ tīng jiàn".
 pub(crate) fn pinyin(line: &str) -> String {
-    // Bopomofo is a reading already, so it's left as it's said, and so is a 一 next to it, which is its ㄧ.
+    trim(&transform::pinyin(&with_bopomofo(line))).to_string()
+}
+
+/// The line with each of its characters' pinyin over it.
+pub(crate) fn pinyin_over(line: &str) -> Vec<Ruby> {
+    let part = |letter: char| {
+        let text = letter.to_string();
+        if is_han(letter) { Ruby::read(text.clone(), transform::pinyin(&text)) } else { Ruby::plain(text) }
+    };
+    let said = with_bopomofo(line);
+    together(line.chars().zip(said.chars()).map(|(letter, said)| if said == letter { part(letter) } else { Ruby::plain(letter) }))
+}
+
+/// Bopomofo is a reading already, so it's left as it's said, and so is a 一 next to it, which is its ㄧ.
+fn with_bopomofo(line: &str) -> String {
     let letters: Vec<char> = line.chars().collect();
     let is_spelled = |at: Option<usize>| at.and_then(|at| letters.get(at)).is_some_and(|&letter| is_bopomofo(letter));
     let said = letters.iter().enumerate().map(|(at, &letter)| {
         let is_i = letter == '一' && (is_spelled(at.checked_sub(1)) || is_spelled(Some(at + 1)));
         if is_i { 'ㄧ' } else { letter }
     });
-    trim(&transform::pinyin(&said.collect::<String>())).to_string()
+    said.collect()
 }
 
 /// A bopomofo letter, or a tone mark written with them.

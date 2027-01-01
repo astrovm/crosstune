@@ -2,6 +2,8 @@
 
 use crate::Song;
 use crate::destination::{Opening, opening, redirect};
+use crate::japanese::Japanese;
+use crate::kana::romaji;
 use crate::kept::Shelf;
 use crate::languages::{Linguist, as_sung, song_language};
 use crate::links::{Input, looks_like_a_link, parse};
@@ -20,12 +22,35 @@ use std::sync::Arc;
 /// How long a song that wasn't in a service is left there before it's looked for again.
 const MISSING_FOR_MS: u64 = 30 * 60 * 1000;
 
-/// A device with nothing of its own to tell songs apart by.
-struct NoGuide;
+/// What reads Japanese in an app, or none until it can be read.
+pub type Dictionary = fn() -> Option<&'static Japanese>;
 
-impl Guide for NoGuide {
+/// A device with no one to ask which song is the one. It can read Japanese.
+struct Names(Dictionary);
+
+impl Guide for Names {
     fn pick<'a>(&'a self, _: &'a Song, _: &'a [String], _: bool) -> Waiting<'a, Option<usize>> {
         Box::pin(std::future::ready(None))
+    }
+
+    fn japanese(&self, text: &str) -> String {
+        self.0().map_or_else(|| romaji(text), |japanese| japanese.read(text).typed)
+    }
+}
+
+/// What the words' finder asks: the song's video, and how its lines are said.
+struct Lines {
+    matcher: Arc<Matcher>,
+    dictionary: Dictionary,
+}
+
+impl lyrics::Guide for Lines {
+    fn youtube_song<'a>(&'a self, song: &'a Song) -> Waiting<'a, Option<String>> {
+        self.matcher.youtube_song(song)
+    }
+
+    fn japanese(&self, line: &str) -> String {
+        (self.dictionary)().map_or_else(|| romaji(line), |japanese| japanese.read(line).said)
     }
 }
 
@@ -49,6 +74,7 @@ pub struct Device {
     pub version: String,
     /// How long a lookup waits for each thing.
     pub waits: Waits,
+    pub dictionary: Dictionary,
 }
 
 pub struct Finder {
@@ -65,13 +91,14 @@ pub struct Finder {
 impl Finder {
     /// What it finds is kept on the shelf `kept` gives for each name.
     pub fn new(device: Device, kept: impl Fn(&str) -> Arc<dyn Shelf>) -> Self {
-        let Device { outside, linguist, country, version, waits } = device;
+        let Device { outside, linguist, country, version, waits, dictionary } = device;
         let directory = MusicBrainz::new(outside.clone(), &version, Some(kept("artists.json")));
-        let matcher = Matcher::new(outside.clone(), Arc::new(NoGuide), Arc::new(directory), &country).waiting(waits);
+        let matcher = Matcher::new(outside.clone(), Arc::new(Names(dictionary)), Arc::new(directory), &country).waiting(waits);
         let matcher = Arc::new(matcher.remembering(Some(kept("songs.json")), MISSING_FOR_MS));
         Self {
             resolver: Resolver::new(outside.clone(), &country),
-            lyrics: lyrics::Finder::new(outside.clone(), matcher.clone(), &version).remembering(kept("lyrics.json")),
+            lyrics: lyrics::Finder::new(outside.clone(), Arc::new(Lines { matcher: matcher.clone(), dictionary }), &version)
+                .remembering(kept("lyrics.json")),
             translator: Translator::new(outside.clone(), Some(kept("translations.json"))),
             linguist,
             matcher,
@@ -138,8 +165,10 @@ mod tests {
     use super::*;
     use crate::destination::How;
     use crate::destination::named;
+    use crate::japanese::shipped;
     use crate::kept::tests::Paper;
     use crate::languages::Told;
+    use crate::lyrics::Guide as _;
     use crate::replay::{Replay, answer};
     use crate::web_access::Request;
     use serde_json::{Value, json};
@@ -169,15 +198,25 @@ mod tests {
             country: "AR".to_string(),
             version: "1.0".to_string(),
             waits: Waits::default(),
+            dictionary: || None,
         };
         Finder::new(device, |_| Arc::new(Paper::default()))
     }
 
     #[test]
-    fn a_device_of_its_own_tells_nothing_of_a_song() {
+    fn japanese_is_read_once_it_can_be() {
         let web = web(&[]);
-        assert_eq!(web.run(NoGuide.pick(&Song::new("Song", "Band"), &["Song | Band".to_string()], false)), None);
-        assert_eq!(NoGuide.japanese("あい"), "ai");
+        assert_eq!(web.run(Names(|| None).pick(&Song::new("Song", "Band"), &["Song | Band".to_string()], false)), None);
+        assert_eq!(
+            (Names(|| None).japanese("先生あい"), Names(shipped).japanese("先生を")),
+            ("先生ai".to_string(), "sensei wo".to_string())
+        );
+        let matcher = finder(&web).matcher;
+        let lines = |dictionary| Lines { matcher: matcher.clone(), dictionary };
+        assert_eq!(
+            (lines(|| None).japanese("先生あい"), lines(shipped).japanese("先生を")),
+            ("先生ai".to_string(), "sensee o".to_string())
+        );
     }
 
     #[test]
@@ -284,6 +323,7 @@ mod tests {
             country: String::new(),
             version: "1.0".to_string(),
             waits: Waits::default(),
+            dictionary: || None,
         };
         let spanish = Finder::new(device, |_| Arc::new(Paper::default()));
         let lines = ["Hola".to_string()];

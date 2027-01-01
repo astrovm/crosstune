@@ -1,6 +1,6 @@
 # Crosstune for iPhone and iPad
 
-Opens a music link in the service you pick, finds a song by its name or by what the microphone hears, and shows the lyrics of what plays in Apple Music, with a translation and in Latin letters. For iOS 16.4 and newer, in SwiftUI.
+Opens a music link in the service you pick, finds a song by its name or by what the microphone hears, and shows the lyrics of what plays in Apple Music, with a translation, in Latin letters and with the readings over Japanese and Chinese words. For iOS 16.4 and newer, in SwiftUI.
 
 ## What's where
 
@@ -16,7 +16,7 @@ The app's texts are the Android app's, read from its `strings.xml` files by [`sc
 It needs a Mac with an Apple processor, Xcode 26, [Rust](https://rustup.rs) with the targets `aarch64-apple-ios` and `aarch64-apple-ios-sim`, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [cargo-about](https://github.com/EmbarkStudios/cargo-about).
 
 ```bash
-bridge/ios.sh          # the core, again only when bridge/ or core/ change
+bridge/ios.sh          # the core with its Japanese dictionary, again only when bridge/ or core/ change
 apps/ios/prepare.sh    # the texts, the licenses and Crosstune.xcodeproj
 open apps/ios/Crosstune.xcodeproj
 ```

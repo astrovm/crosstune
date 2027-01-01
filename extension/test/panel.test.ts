@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { Japanese } from "../core/pkg/core.js";
 import type { Playing } from "../src/core.ts";
 import { tabKey, type PlayerPosition, type TabSong } from "../src/song.ts";
 import { GOOGLE, LRCLIB, chosenOf, settled, sheetOf, urlOf, web, type Web } from "./support.ts";
 
 /** As much of an element as the panel uses. */
 class Node extends EventTarget {
-  children: Node[] = [];
-  parent: Node | undefined;
-  text = "";
+  nodes: (Node | string)[] = [];
   hidden = false;
   classes = new Set<string>();
   dataset: Record<string, string> = {};
@@ -18,9 +17,15 @@ class Node extends EventTarget {
   scrollTop = 0;
   scrolls = 0;
   focused = false;
+  readonly tag: string;
+  constructor(tag = "") {
+    super();
+    this.tag = tag;
+  }
   classList = { add: (name: string) => void this.classes.add(name), remove: (name: string) => void this.classes.delete(name) };
-  get textContent() { return this.text; }
-  set textContent(text: string) { this.text = text; }
+  get children(): Node[] { return this.nodes.filter((node) => typeof node !== "string"); }
+  get textContent(): string { return this.nodes.map((node) => (typeof node === "string" ? node : node.textContent)).join(""); }
+  set textContent(text: string) { this.nodes = [text]; }
   get className() { return [...this.classes].join(" "); }
   set className(names: string) {
     this.classes.clear();
@@ -29,10 +34,8 @@ class Node extends EventTarget {
   setAttribute(name: string, value: string) { this.attributes[name] = value; }
   removeAttribute(name: string) { delete this.attributes[name]; }
   toggleAttribute(name: string, on: boolean) { if (on) this.attributes[name] = ""; else delete this.attributes[name]; }
-  append(...nodes: Node[]) { for (const node of nodes) { node.parent = this; this.children.push(node); } }
-  replaceChildren() { this.children = []; }
-  remove() { if (this.parent !== undefined) this.parent.children = this.parent.children.filter((node) => node !== this); }
-  querySelectorAll(selector: string) { return this.children.filter(({ classes }) => classes.has(selector.slice(1))); }
+  append(...nodes: (Node | string)[]) { this.nodes.push(...nodes); }
+  replaceChildren(...nodes: (Node | string)[]) { this.nodes = nodes; }
   scrollIntoView() { this.scrolls++; }
   focus() { this.focused = true; }
   click() { this.dispatchEvent(new Event("click")); }
@@ -47,6 +50,10 @@ interface Options {
   /** Settles once the browser gives what the core kept, which starts the core. Only the first panel of all waits for it. */
   kept?: Promise<void>;
 }
+
+/** A line as the song has it, with neither its readings nor what's under it. */
+const said = (line: Node): string =>
+  line.nodes.map((node) => (typeof node === "string" ? node : node.classes.has("layer") ? "" : node.nodes[0])).join("");
 
 /** The core outlives a panel here, so each test plays a song of its own. */
 let opened = 0;
@@ -74,7 +81,7 @@ async function open(t: TestContext, web: Web, { access = true, layers = {}, lang
     getElementById: node,
     querySelector: (selector: string) => node(selector.slice("svg#".length)),
     querySelectorAll: () => [],
-    createElement: () => new Node(),
+    createElement: (tag: string) => new Node(tag),
   };
   Object.defineProperty(globalThis, "navigator", { value: { language, get onLine() { return browser.onLine; } }, configurable: true });
   Object.assign(globalThis, {
@@ -85,7 +92,7 @@ async function open(t: TestContext, web: Web, { access = true, layers = {}, lang
       runtime: { getURL: urlOf, getManifest: () => ({ version: "0.0.0" }), openOptionsPage: () => void browser.saved.push({ options: true }) },
       permissions: {
         contains: async () => {
-          first ??= [node("latin").hidden, node("translate").hidden];
+          first ??= ["readings", "latin", "translate"].map((tool) => node(tool).hidden);
           return browser.access;
         },
         request: async () => (browser.access = true),
@@ -127,12 +134,14 @@ async function open(t: TestContext, web: Web, { access = true, layers = {}, lang
     node, words, clocks, browser,
     /** The song it plays unless told otherwise. */
     title: `Song ${opened}`,
-    lines: () => words.children.map(({ textContent }) => textContent),
+    lines: () => words.children.map(said),
     /** The line lit. */
-    lit: () => words.children.find(({ classes }) => classes.has("now"))?.textContent,
+    lit: () => words.children.filter(({ classes }) => classes.has("now")).map(said)[0],
     /** What it says instead of words. */
     message: () => (node("message").hidden ? "" : node("message").textContent),
-    layersUnder: () => words.children.map(({ children }) => children.map(({ textContent }) => textContent)),
+    layersUnder: () => words.children.map(({ children }) => children.filter(({ classes }) => classes.has("layer")).map(({ textContent }) => textContent)),
+    /** What's over each line's words, each after a colon. */
+    over: () => words.children.map(({ nodes }) => nodes.map((node) => (typeof node === "string" ? node : node.nodes.map((part) => (typeof part === "string" ? part : part.textContent)).join(":"))).join("|")),
     /** Has a tab say what it plays. */
     play(playing: Partial<Playing>, change: Partial<TabSong> = {}) {
       const tabId = change.tabId ?? 1;
@@ -168,7 +177,7 @@ async function open(t: TestContext, web: Web, { access = true, layers = {}, lang
     shows: (check: () => void) => t.waitFor(check, { interval: 5, timeout: 5_000 }),
   };
   await panel.shows(() => assert.notEqual(panel.message(), ""));
-  assert.deepEqual(first, [true, true], "there's no tool before there are words");
+  assert.deepEqual(first, [true, true, true], "there's no tool before there are words");
   return panel;
 }
 
@@ -329,7 +338,7 @@ test("where a player was as the next song came lights no line of that one", asyn
 test("a line with no words is a gap between those that have some", async (t) => {
   const panel = await open(t, web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: "[00:10.00]One\n[00:15.00]\n[00:30.00]Three" }) }));
   panel.play({ lengthMs: 200_000 });
-  await panel.shows(() => assert.deepEqual(panel.words.children.map(({ textContent, className }) => [textContent, className]), [["One", ""], ["", "gap"], ["Three", ""]]));
+  await panel.shows(() => assert.deepEqual(panel.words.children.map(({ tag, textContent, className }) => [tag, textContent, className]), [["p", "One", ""], ["p", "", "gap"], ["p", "Three", ""]]));
 });
 
 test("only songs are shown and looked for, the one playing first", async (t) => {
@@ -924,10 +933,62 @@ test("lines are shown in Latin letters where they can be, once that's turned on"
   assert.ok(panel.words.children[0]?.classes.has("korean"));
   panel.node("latin").click();
   assert.deepEqual(panel.layersUnder().slice(0, 2), [["saranghae"], []]);
+  assert.equal(panel.words.children[0]?.children[0]?.className, "layer latin");
   assert.deepEqual(panel.browser.saved, [{ latin: true }]);
   // Turned off in another window.
   panel.turn({ latin: { newValue: false } });
   assert.deepEqual(panel.layersUnder().slice(0, 2), [[], []]);
+});
+
+// Before any other with a Japanese song, as the dictionary opens once.
+test("only a Japanese song opens the dictionary, and it has its words before that", async (t) => {
+  const sing = (title: string, syncedLyrics: string) => {
+    known.answers = { [LRCLIB]: [{ ...sheetOf({ duration: 200, syncedLyrics }), trackName: title }] };
+    panel.play({ title, lengthMs: 200_000 });
+  };
+  const opens = t.mock.method(Japanese, "open");
+  const { promise, resolve: arrive } = Promise.withResolvers<void>();
+  const known = Object.assign(web(t), { dictionary: promise });
+  const panel = await open(t, known, { layers: { latin: true } });
+  const shown = () => [panel.over(), panel.node("readings").hidden, panel.node("readings").textContent];
+  const korean = [["사랑해|saranghae"], true, ""];
+  sing("Korean", "[00:10.00]사랑해");
+  await panel.shows(() => assert.deepEqual(shown(), korean));
+  sing("Late", "[00:10.00]君が明ける");
+  await panel.shows(() => assert.deepEqual(shown(), [["君が明ける"], true, ""]));
+  panel.node("readings").click();
+  assert.deepEqual(shown(), [["君が明ける"], true, ""]);
+  // By the time it's open another song plays.
+  sing("Korean again", "[00:10.00]사랑해");
+  await panel.shows(() => assert.deepEqual(shown(), korean));
+  arrive();
+  await panel.shows(() => assert.equal(opens.mock.callCount(), 1));
+  await settled();
+  assert.deepEqual(shown(), korean);
+});
+
+test("kana are shown over a Japanese song's kanji, once that's turned on", async (t) => {
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: "[00:10.00]君が明ける\n[00:15.00]Baby" }) });
+  const panel = await open(t, known, { layers: { latin: true } });
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual(panel.layersUnder(), [["kimi ga akeru"], []]));
+  const button = panel.node("readings");
+  assert.deepEqual([button.hidden, button.textContent, button.attributes["aria-pressed"]], [false, "あ", "false"]);
+  assert.deepEqual(panel.over(), ["君が明ける|kimi ga akeru", "Baby"]);
+  button.click();
+  assert.deepEqual([panel.over(), button.attributes["aria-pressed"]], [["君:きみ|が|明:あ|ける|kimi ga akeru", "Baby"], "true"]);
+  assert.deepEqual([panel.lines(), panel.browser.saved], [["君が明ける", "Baby"], [{ readings: true }]]);
+  const [part] = panel.words.children[0]?.children ?? [];
+  const reading = part?.children[0];
+  // It isn't the song's, so it's not read aloud.
+  assert.deepEqual([part?.tag, reading?.tag, reading?.attributes["aria-hidden"]], ["ruby", "rt", "true"]);
+  const opens = t.mock.method(Japanese, "open");
+  known.answers = { [LRCLIB]: [{ ...sheetOf({ duration: 200, syncedLyrics: "[00:10.00]夜だ" }), trackName: "Kana again" }] };
+  panel.play({ title: "Kana again", lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual(panel.over(), ["夜:よる|だ|yoru da"]));
+  assert.equal(opens.mock.callCount(), 0, "it's open already");
+  panel.turn({ readings: { newValue: false } });
+  assert.deepEqual(panel.over(), ["夜だ|yoru da"]);
 });
 
 const TRANSLATED = { [GOOGLE]: ({ body }: { body: string }) => new URLSearchParams(body).getAll("q").map((line) => [`<${line}>`, "es"]) };
@@ -940,8 +1001,9 @@ test("lines are translated once that's turned on, and not again", async (t) => {
   await panel.shows(() => assert.equal(panel.node("translate").hidden, false));
   assert.equal(panel.node("latin").hidden, true, "they're in Latin letters already");
   assert.equal(sent(), 0, "nothing is sent until someone asks");
+  assert.equal(panel.node("translate").attributes["aria-pressed"], "false");
   panel.node("translate").click();
-  assert.equal(panel.node("translate").attributes["aria-busy"], "true");
+  assert.deepEqual([panel.node("translate").attributes["aria-pressed"], panel.node("translate").attributes["aria-busy"]], ["true", "true"]);
   await panel.shows(() => assert.deepEqual(panel.layersUnder(), LINES.map((line) => [`<${line}>`])));
   const translation = panel.words.children[0]?.children[0];
   assert.deepEqual([translation?.lang, translation?.className, panel.node("translate").attributes["aria-busy"]], ["en-US", "layer translation", "false"]);

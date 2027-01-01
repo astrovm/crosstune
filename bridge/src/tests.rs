@@ -4,6 +4,7 @@ use super::*;
 use crosstune_core::destination::How;
 use crosstune_core::languages::Told;
 use crosstune_core::lyrics::Line;
+use crosstune_core::readings::Ruby;
 use crosstune_core::services::ItemType;
 use crosstune_core::sheet::Changed;
 use futures_util::FutureExt;
@@ -211,7 +212,8 @@ fn a_songs_words_are_found_followed_and_translated() {
     let place = Place { position_ms: 1_500, at_ms: 0, speed: 1., playing: true };
     assert_eq!(sheet.lit(place, 0), Some(Lit { line: 0, parts: None }));
     assert_eq!(sheet.until_next(place, 0), Some(1_200));
-    assert_eq!(sheet.latin(), Some(vec![Some("Privet".to_string()), Some("Mir".to_string())]));
+    let latin = Some(vec![Some("Privet".to_string()), Some("Mir".to_string())]);
+    assert_eq!(sheet.readings(), Readings { latin, ..Readings::default() });
     // Spanish by the phone, so there's something to translate only into another language.
     assert_eq!(now(app.translate(lines.clone(), "es-AR".to_string())), Translation::NotNeeded);
     let hello = vec![Some("Hi".to_string()), Some("World".to_string())];
@@ -220,6 +222,19 @@ fn a_songs_words_are_found_followed_and_translated() {
     let Some(form) = asked.iter().find(|request| request.url.contains("translate_a/t")) else { panic!("not asked") };
     let kind = Header { name: "Content-Type".to_string(), value: "application/x-www-form-urlencoded".to_string() };
     assert!(form.headers.contains(&kind) && form.body.as_ref().is_some_and(|body| body.starts_with("q=")), "{form:?}");
+}
+
+#[test]
+fn a_japanese_song_has_kana_over_its_kanji() {
+    let lines = ["君が、明ける", "Hello"].map(|text| Line::new(Line::UNMATCHED, text)).to_vec();
+    let showing = Showing::new(None);
+    showing.found(Lyrics::Found(crosstune_core::lyrics::Found { lines, ..Default::default() }));
+    let read = showing.sheet().readings();
+    let ruby = |text: &str, reading: Option<&str>| Ruby { text: text.to_string(), reading: reading.map(str::to_string) };
+    let units = [ruby("君", Some("きみ")), ruby("が、", None), ruby("明", Some("あ")), ruby("け", None), ruby("る", None)];
+    let units = units.map(|ruby| vec![ruby]).to_vec();
+    assert_eq!((read.sign.as_deref(), read.over), (Some("あ"), Some(vec![Some(units), None])));
+    assert_eq!(read.latin, Some(vec![Some("kimi ga、 akeru".to_string()), None]));
 }
 
 #[test]
@@ -309,6 +324,7 @@ fn it_fits_in_a_phones_threads() {
         a_text_is_a_link_a_song_or_neither();
         a_song_is_named_by_its_sound();
         a_songs_words_are_found_followed_and_translated();
+        a_japanese_song_has_kana_over_its_kanji();
     };
     let run = std::thread::Builder::new().stack_size(512 * 1024).spawn(all);
     assert!(run.is_ok_and(|thread| thread.join().is_ok()));

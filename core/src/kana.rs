@@ -1,6 +1,7 @@
 //! Kana in Latin letters, the Hepburn way.
 
 use crate::text::{is_letter, narrow, nfc};
+use std::ops::Range;
 
 const KATAKANA_TO_HIRAGANA: u32 = 0x60;
 
@@ -83,7 +84,7 @@ pub(crate) fn is_han(letter: char) -> bool {
     matches!(letter, '一'..='鿿' | '㐀'..='䶿' | '々')
 }
 
-fn is_kana_letter(letter: char) -> bool {
+pub(crate) fn is_kana_letter(letter: char) -> bool {
     is_kana(letter) && is_letter(letter) && letter != 'ｰ'
 }
 
@@ -108,34 +109,82 @@ fn voiced(kana: char, mark: char) -> Option<char> {
     letters.next().filter(|_| letters.next().is_none())
 }
 
-/// `line` with each kana joined to the mark written after it, and half-width ones written wide.
-fn joined(line: &str) -> String {
-    let mut text: Vec<char> = Vec::new();
-    for letter in line.chars() {
-        let last = text.last().copied();
-        let base = last.filter(|&last| is_kana_letter(last));
-        if let (Some(mark), Some(base), Some(at)) = (voicing(letter), base, text.len().checked_sub(1))
-            && let Some(kana) = voiced(base, mark)
-        {
-            text[at] = kana;
-        } else if matches!(letter, 'ｦ'..='ﾝ') && (letter != 'ｰ' || last.is_some_and(is_kana_letter)) {
-            text.extend(narrow(&letter.to_string()).chars());
-        } else {
-            text.push(letter);
+/// A line with each kana joined to the mark written after it, and half-width ones written wide, and where each of its letters is in the
+/// line.
+pub(crate) struct Joined {
+    line: Vec<char>,
+    pub(crate) text: Vec<char>,
+    places: Vec<usize>,
+}
+
+impl Joined {
+    /// With `attach`, a mark stays with its kana even when it can't voice it, as in a strained あ゙: the text has only the あ, and what it's
+    /// written as both. One that spaces, ゛, and makes no kana stays a letter of its own.
+    pub(crate) fn new(line: &str, attach: bool) -> Self {
+        let line: Vec<char> = line.chars().collect();
+        let (mut text, mut places): (Vec<char>, Vec<usize>) = (Vec::new(), Vec::new());
+        for (at, &letter) in line.iter().enumerate() {
+            let last = text.last().copied();
+            let is_first_mark = at.checked_sub(1).is_none_or(|before| voicing(line[before]).is_none());
+            if let Some((mark, base)) = voicing(letter).zip(last.filter(|&last| is_kana_letter(last))) {
+                if let Some(kana) = voiced(base, mark).filter(|_| is_first_mark) {
+                    text.pop();
+                    text.push(kana);
+                    continue;
+                }
+                if attach && letter == mark {
+                    continue;
+                }
+            }
+            places.push(at);
+            if matches!(letter, 'ｦ'..='ﾝ') && (letter != 'ｰ' || last.is_some_and(is_kana_letter)) {
+                text.extend(narrow(&letter.to_string()).chars());
+            } else {
+                text.push(letter);
+            }
         }
+        places.push(line.len());
+        Self { line, text, places }
     }
-    text.into_iter().collect()
+
+    /// Where a place in the text is in the line.
+    pub(crate) fn place(&self, at: usize) -> usize {
+        self.places[at]
+    }
+
+    /// What a part of the text is written as in the line.
+    pub(crate) fn written(&self, part: Range<usize>) -> String {
+        self.line[self.place(part.start)..self.place(part.end)].iter().collect()
+    }
+}
+
+/// The text of [`Joined`].
+pub(crate) fn joined(line: &str, attach: bool) -> String {
+    Joined::new(line, attach).text.into_iter().collect()
 }
 
 /// Katakana as hiragana.
 pub(crate) fn hiragana(katakana: &str) -> String {
-    joined(katakana)
+    joined(katakana, false)
         .chars()
         .map(|letter| if matches!(letter, 'ァ'..='ヶ') { shifted(letter, -(KATAKANA_TO_HIRAGANA as i32)) } else { letter })
         .collect()
 }
 
-fn two_kana(first: char, small: char) -> Option<String> {
+/// `text` with the dashes that draw a kana out as the long mark. In ordinary lyrics one may just separate two words.
+pub(crate) fn long_marks(text: &str) -> String {
+    let mut last = None;
+    let long = |letter: char| {
+        let is_long = "〜～~‐−－―ｰ".contains(letter) && last.is_some_and(is_kana_letter);
+        let letter = if is_long { 'ー' } else { letter };
+        last = Some(letter);
+        letter
+    };
+    text.chars().map(long).collect()
+}
+
+/// How a kana and a small one after it are said when they make a sound of their own.
+pub(crate) fn two_kana(first: char, small: char) -> Option<String> {
     let vowel = match small {
         'ゃ' => "a",
         'ゅ' => "u",
@@ -156,8 +205,27 @@ fn one_kana(kana: char) -> Option<String> {
     })
 }
 
+/// The Latin letter a kana ends in: the vowel it's said with, or ん's n.
+pub(crate) fn ending_letter(kana: char) -> Option<char> {
+    one_kana(kana)?.chars().next_back()
+}
+
+/// Hiragana as katakana.
+pub(crate) fn katakana(hiragana: &str) -> String {
+    hiragana.chars().map(|kana| if matches!(kana, 'ぁ'..='ゖ') { shifted(kana, KATAKANA_TO_HIRAGANA as i32) } else { kana }).collect()
+}
+
 /// Kana in Latin letters: しゃ is sha, っ doubles what follows, ー lengthens the vowel before.
 pub(crate) fn romaji(kana: &str) -> String {
+    latin(kana, false)
+}
+
+/// The same as a keyboard has it typed: を is wo.
+pub(crate) fn typed_romaji(kana: &str) -> String {
+    latin(kana, true)
+}
+
+fn latin(kana: &str, is_typed: bool) -> String {
     // A standalone ヶ usually counts something. With a long mark it spells the sound ケー.
     let kana: Vec<char> = hiragana(kana).replace("ゖー", "けー").chars().collect();
     let mut out = String::new();
@@ -167,7 +235,8 @@ pub(crate) fn romaji(kana: &str) -> String {
     while at < kana.len() {
         let two = kana.get(at + 1).and_then(|&small| two_kana(kana[at], small));
         let taken = if two.is_some() { 2 } else { 1 };
-        let Some(syllable) = two.or_else(|| one_kana(kana[at])) else {
+        let one = || if is_typed && kana[at] == 'を' { Some("wo".to_string()) } else { one_kana(kana[at]) };
+        let Some(syllable) = two.or_else(one) else {
             match kana[at] {
                 'っ' => {
                     // A small っ cuts the sound off before long marks and has no consonant to double.

@@ -8,6 +8,10 @@ repository = "https://github.com/astrovm/crosstune"
 publish = false
 description = "What every Crosstune app shares: how songs are named, matched and looked up."
 
+[features]
+# What Japanese is read with in the app itself, 35 MB. dictionaries.sh fetches most of it.
+japanese = []
+
 [dependencies]
 base64 = "0.22"
 fancy-regex = "0.22.0"

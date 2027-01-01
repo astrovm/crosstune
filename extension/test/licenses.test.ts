@@ -13,3 +13,9 @@ test("the page of licences names each crate in the core's module, in the version
   assert.deepEqual(missing, [], "run npm run licenses");
   assert.match(read("src/options.html"), /href="licenses\.html"/);
 });
+
+test("the page of licences is made with what its template says of the data", () => {
+  const [data] = read("core/about.hbs").match(/<h2>Data<\/h2>[^]*?(?=<h2>)/) ?? [];
+  assert.match(data ?? "", /IPADIC[^]*JMdict[^]*Nara Institute/);
+  assert.ok(read("core/licenses.html").includes(data ?? "?"), "run npm run licenses");
+});

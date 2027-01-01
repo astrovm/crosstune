@@ -36,11 +36,11 @@ test("the panel asks the browser for its words, its leave and what plays", async
   host.openSettings();
   assert.deepEqual(asked, [["query", {}], ["get", ["tab:1", "tab:2"]], [2, { type: "crosstune-position" }], "options"]);
   // Off until someone turns them on, and only by a yes.
-  assert.deepEqual(await host.layers(), { latin: false, translate: false });
+  assert.deepEqual(await host.layers(), { readings: false, latin: false, translate: false });
   host.saveLayers({ latin: true });
-  assert.deepEqual([kept, await host.layers()], [{ latin: true }, { latin: true, translate: false }]);
-  Object.assign(kept, { latin: "yes", translate: true });
-  assert.deepEqual(await host.layers(), { latin: false, translate: true });
+  assert.deepEqual([kept, await host.layers()], [{ latin: true }, { readings: false, latin: true, translate: false }]);
+  Object.assign(kept, { readings: true, latin: "yes", translate: true });
+  assert.deepEqual(await host.layers(), { readings: true, latin: false, translate: true });
 });
 
 test("the panel is told of what plays, and of the layers turned on elsewhere, and of nothing else", () => {
@@ -59,7 +59,8 @@ test("the panel is told of what plays, and of the layers turned on elsewhere, an
   tell({ latin: { newValue: true }, service: { newValue: "tidal" } }, "local");
   tell({ latin: { newValue: false }, translate: { newValue: true } }, "local");
   tell({ translate: {} }, "local");
-  assert.deepEqual([songs, layers], [1, [{ latin: true }, { latin: false, translate: true }, { translate: false }]]);
+  tell({ readings: { newValue: true } }, "local");
+  assert.deepEqual([songs, layers], [1, [{ latin: true }, { latin: false, translate: true }, { translate: false }, { readings: true }]]);
 });
 
 test("the panel is told when its leave changes, where the browser says so", () => {
