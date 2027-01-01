@@ -17,13 +17,59 @@ static NSString *Recognizers(UITouch *touch) {
   return [all componentsJoinedByString:@","];
 }
 
+static NSString *Said(UIView *view) {
+  if (view == nil) { return @"nothing"; }
+  return [NSString stringWithFormat:@"%@ %d %d %.2f", NSStringFromClass(view.class), view.userInteractionEnabled, view.hidden, view.alpha];
+}
+
+static void Swap(Class type, SEL own, SEL ours) {
+  Method one = class_getInstanceMethod(type, own);
+  Method other = class_getInstanceMethod(type, ours);
+  if (class_addMethod(type, own, method_getImplementation(other), method_getTypeEncoding(other))) {
+    class_replaceMethod(type, ours, method_getImplementation(one), method_getTypeEncoding(one));
+  } else {
+    method_exchangeImplementations(one, other);
+  }
+}
+
+// What a touch on the button would reach, asked all the time. Only what's new is written.
+static void Probe(NSString *when) {
+  static NSString *before = nil;
+  for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+    if (![scene isKindOfClass:UIWindowScene.class]) { continue; }
+    for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+      if (![NSStringFromClass(window.class) isEqualToString:@"UIWindow"]) { continue; }
+      UIView *hit = [window hitTest:CGPointMake(324, 198) withEvent:nil];
+      NSString *now = [NSString stringWithFormat:@"%@ window %@ root %@", Said(hit), Said(window), Said(window.rootViewController.view)];
+      if (![now isEqualToString:before]) { TapLog([NSString stringWithFormat:@"probe %@: %@", when, now]); }
+      before = now;
+    }
+  }
+}
+
+@interface UIWindow (TouchLog)
+@end
+
+@implementation UIWindow (TouchLog)
+- (UIView *)touchLog_hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+  UIView *hit = [self touchLog_hitTest:point withEvent:event];
+  if (event != nil) { TapLog([NSString stringWithFormat:@"hit test of %@ finds %@", NSStringFromClass(self.class), Said(hit)]); }
+  return hit;
+}
+@end
+
 @interface UIApplication (TouchLog)
 @end
 
 @implementation UIApplication (TouchLog)
 + (void)load {
-  method_exchangeImplementations(
-    class_getInstanceMethod(self, @selector(sendEvent:)), class_getInstanceMethod(self, @selector(touchLog_sendEvent:)));
+  Swap(self, @selector(sendEvent:), @selector(touchLog_sendEvent:));
+  Swap(UIWindow.class, @selector(hitTest:withEvent:), @selector(touchLog_hitTest:withEvent:));
+  CFRunLoopObserverRef observer = CFRunLoopObserverCreateWithHandler(
+    NULL, kCFRunLoopBeforeSources | kCFRunLoopBeforeWaiting, true, 0, ^(CFRunLoopObserverRef one, CFRunLoopActivity activity) {
+      if (UIApplication.sharedApplication != nil) { Probe(activity == kCFRunLoopBeforeSources ? @"before sources" : @"before waiting"); }
+    });
+  CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
   // How long the main thread stands still.
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
     while (true) {

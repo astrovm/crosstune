@@ -60,6 +60,7 @@ private struct LinesView: View {
 
   private func bring(_ brought: SongWords.Brought?, with scroll: ScrollViewProxy, glides: Bool) {
     guard let line = brought?.line(whenHeard: isHeard) else { return }
+    let glides = glides && ProcessInfo.processInfo.environment["TRY"] != "jump"
     withAnimation(glides ? .easeOut(duration: 0.35) : nil) { scroll.scrollTo(line, anchor: Self.sungAt) }
   }
 

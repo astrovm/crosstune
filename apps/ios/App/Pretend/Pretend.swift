@@ -103,8 +103,8 @@ enum PretendWeb {
   /// The words of the song that plays, a line every four seconds from 40 seconds in, its words timed.
   private static let tune = (0..<40).map { at in
     let words = ["Привет, мир", "Это моя песня", "Всё хорошо"][at % 3].split(separator: " ")
-    let start = 40 + at * 4
-    let timed = words.enumerated().map { "<\(clock(start + $0))>\($1)" }.joined(separator: " ")
+    let start = 48 + at
+    let timed = words.map { "<\(clock(start))>\($0)" }.joined(separator: " ")
     return "[\(clock(start))] \(timed)"
   }
 
