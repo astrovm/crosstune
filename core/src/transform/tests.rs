@@ -122,6 +122,16 @@ fn the_whole_table_is_read() {
     assert_eq!(named.max(), sets.checked_sub(1));
 }
 
+/// Git writes the file with Windows's line ends there.
+#[test]
+fn a_table_with_windows_line_ends_is_read() {
+    let table = "set a-c\npass 0\n\t@0;\t\t1\ntransform T\nonly [a-d]\nrules 0\nend\nnfc\nrules 0\ntransform U\nrules 0\n";
+    for table in [table.to_string(), table.replace('\n', "\r\n")] {
+        assert_eq!(by_table(table.clone(), "abd"), "11d", "{table:?}");
+        assert_eq!(Table::read(table.leak()).transforms.len(), 2);
+    }
+}
+
 /// Were each rule to look through a whole line, or to move it, these would take minutes. Digits of two scripts are all written in
 /// ones that are in neither, which ICU goes back over at each.
 #[test]

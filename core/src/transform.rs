@@ -5,7 +5,7 @@ use crate::phone::{LETTER, MARK, Runs};
 use crate::thai;
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::iter::Rev;
+use std::iter::{Peekable, Rev};
 use std::str::{Chars, Lines};
 use std::sync::{Arc, LazyLock};
 use std::vec::IntoIter;
@@ -14,6 +14,8 @@ use unicode_script::{Script, UnicodeScript};
 
 static TABLE: LazyLock<Table> = LazyLock::new(|| Table::read(include_str!("../data/transforms.txt")));
 
+/// What the line that starts a transform's steps starts with.
+const TRANSFORM: &str = "transform ";
 /// What a set has when it also takes the start or the end of a text.
 const EDGE: char = '\u{ffff}';
 /// How many times rules are tried for each letter of a run, so none that writes what it's for goes on forever.
@@ -362,10 +364,10 @@ impl Table {
 
     /// From a file with its sets of letters first, then its rules, and then the steps of each transform.
     fn read(file: &'static str) -> Self {
-        let (rules, transforms) = file.split_once("\ntransform ").unwrap_or((file, ""));
+        let mut lines = file.lines().peekable();
         let mut sets = Vec::new();
         let mut passes: Vec<Vec<Rule>> = Vec::new();
-        for line in rules.lines() {
+        while let Some(line) = lines.next_if(|line| !line.starts_with(TRANSFORM)) {
             if let Some(set) = line.strip_prefix("set ") {
                 sets.push(Arc::new(read_set(&mut set.chars())));
             } else if line.starts_with("pass ") {
@@ -375,18 +377,18 @@ impl Table {
             }
         }
         let passes: Vec<Arc<Pass>> = passes.into_iter().map(|rules| Arc::new(Pass::of(rules))).collect();
-        let transforms = transforms.split("\ntransform ").filter_map(|transform| {
-            let (name, steps) = transform.split_once('\n')?;
-            Some((name, read_steps(&mut steps.lines(), &sets, &passes)))
-        });
-        Self { transforms: transforms.collect() }
+        let mut transforms = HashMap::new();
+        while let Some(name) = lines.next().and_then(|line| line.strip_prefix(TRANSFORM)) {
+            transforms.insert(name, read_steps(&mut lines, &sets, &passes));
+        }
+        Self { transforms }
     }
 }
 
-/// The steps up to the end of the file's part, or of the "only" they're in.
-fn read_steps(lines: &mut Lines, sets: &[Arc<Runs>], passes: &[Arc<Pass>]) -> Vec<Step> {
+/// The steps up to the next transform, or to the end of the "only" they're in.
+fn read_steps(lines: &mut Peekable<Lines>, sets: &[Arc<Runs>], passes: &[Arc<Pass>]) -> Vec<Step> {
     let mut steps = Vec::new();
-    while let Some(line) = lines.next().filter(|line| *line != "end") {
+    while let Some(line) = lines.next_if(|line| !line.starts_with(TRANSFORM)).filter(|line| *line != "end") {
         let (step, of) = line.split_once(' ').unwrap_or((line, ""));
         steps.extend(match step {
             "only" => read_pieces(&mut of.chars(), sets, &mut 0).into_iter().find_map(|piece| match piece {

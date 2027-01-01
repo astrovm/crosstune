@@ -165,6 +165,8 @@ mod tests {
             "ไปฮฮฮฮ|รัก",
             "ไปฮฮ",
             "รัก|ฮฮ",
+            // The list's "ฯลฯ", for "and so on", isn't looked for there, as no word starts with its sign.
+            "ฮฮฮฮฯลฯ|รัก",
             // The signs for a word cut short and for one said twice go with it, once each.
             "กรุงเทพฯ",
             "กรุงเทพ|ฯลฯ",
