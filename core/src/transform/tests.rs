@@ -82,6 +82,9 @@ fn the_first_rule_for_a_place_writes_it() {
 #[test]
 fn rules_that_go_on_forever_are_stopped() {
     assert_eq!(by_rules("\ta\t\t|ab", "aa"), format!("a{}a", "b".repeat(32)));
+    // Each run as many times as it has letters for, however many come after it.
+    let only = "pass 0\n\ta\t\t|ab\ntransform T\nonly [a]\nrules 0\nend\n";
+    assert_eq!(by_table(only.to_string(), "aaccc"), format!("a{}accc", "b".repeat(32)));
 }
 
 /// The breathing mark at a word's end is for its first vowel, however many there are.
