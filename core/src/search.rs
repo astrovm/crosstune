@@ -5,7 +5,8 @@
 
 use crate::Song;
 use crate::json::{self, Json};
-use crate::matcher::{Guide, album_name_key as key};
+use crate::latin::pinyin_letters;
+use crate::matcher::album_name_key as key;
 use crate::names::{bare_title, cover_of, says_another_version, without_article};
 use crate::notes::word_list;
 use crate::pages::{Failure, deezer_error, deezer_title};
@@ -35,15 +36,14 @@ static RECORDING_MARKS: LazyLock<Vec<String>> =
 
 pub struct Searcher {
     outside: Arc<dyn Outside>,
-    guide: Arc<dyn Guide>,
     country: String,
 }
 
 impl Searcher {
     /// `country` is the two letters of the person's, or blank when unknown.
     #[must_use]
-    pub fn new(outside: Arc<dyn Outside>, guide: Arc<dyn Guide>, country: &str) -> Self {
-        Self { outside, guide, country: country.to_string() }
+    pub fn new(outside: Arc<dyn Outside>, country: &str) -> Self {
+        Self { outside, country: country.to_string() }
     }
 
     /// Songs named like what's typed, best first, or none when neither service has any. A service that won't answer costs only
@@ -83,14 +83,11 @@ impl Searcher {
 
     /// A Chinese song typed as it's said, "qing tian jay chou", which only Hong Kong's store looks up by.
     async fn spoken(&self, typed: &str) -> Vec<Song> {
-        if !typed.is_ascii() || !self.guide.reads_chinese() {
+        if !typed.is_ascii() {
             return Vec::new();
         }
         let letters = normalize(typed);
-        let is_said = |song: &Song| {
-            let said = self.guide.pinyin(&bare_title(&song.title)).map(|said| normalize(&said));
-            said.is_some_and(|said| !said.is_empty() && letters.contains(&said))
-        };
+        let is_said = |song: &Song| pinyin_letters(&bare_title(&song.title)).is_some_and(|said| letters.contains(&said));
         self.apple(typed, PINYIN_STORE).await.unwrap_or_default().into_iter().filter(is_said).collect()
     }
 

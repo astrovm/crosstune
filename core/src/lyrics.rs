@@ -302,11 +302,6 @@ pub trait Guide: Shared {
     fn japanese(&self, line: &str) -> String {
         romaji(line)
     }
-
-    /// A line in Chinese as it's said, in Latin letters: pinyin. Without a dictionary it's left as it is.
-    fn chinese(&self, line: &str) -> String {
-        line.to_string()
-    }
 }
 
 /// A matcher finds a song's video. An app that has a dictionary too needs a guide of its own.

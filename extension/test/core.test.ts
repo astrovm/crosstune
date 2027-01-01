@@ -95,6 +95,17 @@ test("lengths within three seconds are one recording, or there's no telling they
   assert.equal(fitsLength(100_000, Infinity), false);
 });
 
+test("lines in other scripts are in Latin letters too, and ones in them already aren't", async (t) => {
+  for (const [line, latin] of [
+    ["我听见雨滴", "wǒ tīng jiàn yǔ dī"], ["Привет, мир", "Privet, mir"], ["Καλημέρα", "Kalemera"], ["ฉันรักเธอ", "chan rak thex"],
+    ["दिल की राह", "dil ki rah"], ["I love you", undefined],
+  ] as const) {
+    web(t, { [LRCLIB]: [sheetOf({ duration: 200, syncedLyrics: `[00:10.00]${line}\n[00:20.00]Baby` })] });
+    const sheet = shown(await coreInNode().look(songOf({ lengthMs: 200_000 }), never())).sheet();
+    assert.deepEqual(sheet.lines().map(({ latin }) => latin), [latin, undefined]);
+  }
+});
+
 test("words are found, fitted to the recording, and lit where the song is", async (t) => {
   web(t, { [LRCLIB]: [sheetOf({ duration: 200, syncedLyrics: "[00:10.00]One\n[00:15.00]사랑해\n[00:20.00]" })] });
   const words = shown(await coreInNode().look(songOf({ lengthMs: 200_000 }), never()), 200_000);

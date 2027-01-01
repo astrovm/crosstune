@@ -1,5 +1,5 @@
-use super::{Script, is_korean, latin_line, script_of};
-use crate::recorded::{cell, compare, escaped};
+use super::{Script, is_korean, latin_line, pinyin, pinyin_letters, script_of};
+use crate::recorded::{cell, compare, escaped, readings};
 
 fn lines(lines: &[&str]) -> Vec<String> {
     lines.iter().map(|line| (*line).to_string()).collect()
@@ -9,19 +9,24 @@ fn lines(lines: &[&str]) -> Vec<String> {
 fn answers(text: &str, _: &str) -> Vec<String> {
     let script = script_of(&lines(&[text]));
     let said = |script| cell(latin_line(text, script).as_deref(), text);
-    // What else is in a line mostly in another script, only the app writes in Latin letters.
-    let cyrillic = if script == Some(Script::Cyrillic) { said(Script::Cyrillic) } else { "-".to_string() };
-    let named = match script {
-        Some(Script::Korean) => "korean",
-        Some(Script::Cyrillic) => "cyrillic",
-        None => "-",
-    };
-    vec![escaped(text), named.to_string(), said(Script::Korean), cyrillic]
+    let named = script.map_or_else(|| "-".to_string(), |script| format!("{script:?}").to_lowercase());
+    let own = script.filter(|script| *script != Script::Korean).map_or_else(|| "-".to_string(), said);
+    vec![escaped(text), named, said(Script::Korean), own]
 }
 
 #[test]
 fn each_line_is_written_as_the_app_writes_it() -> std::io::Result<()> {
     compare("latin", answers)
+}
+
+#[test]
+fn each_text_is_read_in_pinyin_as_the_app_reads_it() -> std::io::Result<()> {
+    let recorded = readings("pinyin")?;
+    assert!(recorded.values().filter(|said| !said.is_empty()).count() > 100);
+    for (text, said) in recorded {
+        assert_eq!(latin(&text, Script::Chinese), said, "{text}");
+    }
+    Ok(())
 }
 
 /// `line` as `script` has it, or "" when it's in Latin letters already.
@@ -178,6 +183,57 @@ fn russian_ukrainian_and_the_rest_read_as_theyre_said() {
 }
 
 #[test]
+fn chinese_is_written_in_pinyin() {
+    let said = [
+        ("我听见雨滴落在青青草地", "wǒ tīng jiàn yǔ dī luò zài qīng qīng cǎo de"),
+        ("旧词 Old", "jiù cí Old"),
+        // Bopomofo is a reading already, and a 一 next to it is its ㄧ.
+        ("ㄒ一ㄤ 想", "ㄒㄧㄤ xiǎng"),
+        ("一ˊ 一", "ㄧˊ yī"),
+        ("一個", "yī gè"),
+    ];
+    for (line, wanted) in said {
+        assert_eq!(latin(line, Script::Chinese), wanted);
+    }
+    assert_eq!(latin_line("Oh, baby", Script::Chinese), None);
+    assert_eq!(pinyin(" 晴天 "), "qíng tiān");
+    assert_eq!(pinyin_letters("晴天 (Live)").as_deref(), Some("qingtian"));
+    assert_eq!(pinyin_letters("Sunny Day"), None);
+}
+
+#[test]
+fn hindi_and_its_neighbours_are_written_as_theyre_said() {
+    let said = [
+        // The a no one says goes, at the end and in the middle.
+        ("प्यार", "pyar"),
+        ("समझना", "samajhna"),
+        ("दिल धड़कने दो", "dil dhadakne do"),
+        ("कृपा", "kripa"),
+        ("संपर्क मुंबई", "sampark mumba'i"),
+        ("संंपर्क", "sanmpark"),
+        ("शहर", "shahar"),
+        ("अच्छा", "achchha"),
+        // A word of one vowel keeps its own.
+        ("न", "na"),
+        ("ਪਿਆਰ", "pi'ar"),
+        ("પ્રેમ", "prem"),
+        // Tamil's and Telugu's words say theirs.
+        ("நண்பன்", "nanpan"),
+        ("ప్రేమ", "prema"),
+        ("চাঁদ", "chanda"),
+    ];
+    for (line, wanted) in said {
+        assert_eq!(latin(line, Script::Indic), wanted, "{line}");
+    }
+}
+
+#[test]
+fn a_long_word_is_written_at_once() {
+    let word = latin(&"कम".repeat(100_000), Script::Indic);
+    assert!(word.starts_with("kamkamkam") && word.len() > 200_000, "{}", word.chars().take(20).collect::<String>());
+}
+
+#[test]
 fn a_line_already_in_latin_letters_isnt_written_out_again() {
     assert_eq!(latin_line("baby, I love you", Script::Korean), None);
     assert_eq!(latin_line("Oh, baby", Script::Cyrillic), None);
@@ -188,7 +244,7 @@ fn a_line_already_in_latin_letters_isnt_written_out_again() {
 }
 
 #[test]
-fn the_script_is_korean_for_any_hangul_and_cyrillic_when_most_of_the_letters_are() {
+fn the_script_is_korean_or_chinese_for_any_of_their_letters_and_another_when_most_are_in_it() {
     let script = |said: &[&str]| script_of(&lines(said));
     assert_eq!(script(&["사랑해 baby"]), Some(Script::Korean));
     assert_eq!(script(&["Привет, мир", "baby"]), Some(Script::Cyrillic));
@@ -197,17 +253,32 @@ fn the_script_is_korean_for_any_hangul_and_cyrillic_when_most_of_the_letters_are
     assert_eq!(script(&["OK", "да"]), None);
     assert_eq!(script(&["Only English", "♪", ""]), None);
     assert_eq!(script(&[]), None);
-    // Japanese and Chinese need the app's dictionaries; Hanja among Hangul is still Korean.
+    // Any kana is Japanese, which needs the app's dictionary. Hanja among Hangul is still Korean.
     assert_eq!(script(&["愛してる"]), None);
     assert_eq!(script(&["Привет, мир", "の"]), None);
-    assert_eq!(script(&["我爱你"]), None);
-    assert_eq!(script(&["Привет, мир", "愛"]), None);
+    assert_eq!(script(&["我爱你"]), Some(Script::Chinese));
+    assert_eq!(script(&["Привет, мир", "愛"]), Some(Script::Chinese));
     assert_eq!(script(&["사랑 愛"]), Some(Script::Korean));
+    assert_eq!(script(&["ㅋㅋ 愛"]), Some(Script::Korean));
     // A laugh in Hangul's loose letters doesn't make a Russian song Korean.
     assert_eq!(script(&["Привет, мир ㅋㅋ"]), Some(Script::Cyrillic));
     assert_eq!(script(&["ㅋㅋㅋ"]), Some(Script::Korean));
-    // Greek and the rest need Android's letters-to-Latin.
-    assert_eq!(script(&["Αγάπη μου"]), None);
+    for (line, wanted) in [
+        ("Αγάπη μου", Script::Greek),
+        ("يا حبيبي", Script::Arabic),
+        ("אהבה שלי", Script::Hebrew),
+        ("ความรัก", Script::Thai),
+        ("प्यार", Script::Indic),
+        ("ভালোবাসা", Script::Indic),
+        ("காதல் प्यार", Script::Indic),
+    ] {
+        assert_eq!(script(&[line]), Some(wanted), "{line}");
+    }
+    // One no one here can write in Latin letters, and half of them in one script, which isn't most.
+    assert_eq!(script(&["სიყვარული"]), None);
+    assert_eq!(script(&["любов", "Αγάπη"]), None);
+    // Letters past the first 65,536 aren't counted, as the Android app reads none there.
+    assert_eq!(script(&["да 𝐋𝐨𝐯𝐞"]), Some(Script::Cyrillic));
 }
 
 #[test]

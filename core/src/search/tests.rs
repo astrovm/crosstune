@@ -1,43 +1,12 @@
 use super::*;
 use crate::replay::{Replay, answer};
-use crate::web_access::{Answer, Trouble, Waiting};
+use crate::web_access::{Answer, Trouble};
 use serde_json::json;
-
-/// Someone who knows how one Chinese song is said.
-struct Speaker;
-
-impl Guide for Speaker {
-    fn pick<'a>(&'a self, _: &'a Song, _: &'a [String], _: bool) -> Waiting<'a, Option<usize>> {
-        Box::pin(std::future::ready(None))
-    }
-
-    fn reads_chinese(&self) -> bool {
-        true
-    }
-
-    fn pinyin(&self, text: &str) -> Option<String> {
-        match text {
-            "晴天" => Some("qíng tiān".to_string()),
-            "七里香" => Some("qī lǐ xiāng".to_string()),
-            "…" => Some("…".to_string()),
-            _ => None,
-        }
-    }
-}
-
-/// Someone who knows no Chinese.
-struct Foreigner;
-
-impl Guide for Foreigner {
-    fn pick<'a>(&'a self, _: &'a Song, _: &'a [String], _: bool) -> Waiting<'a, Option<usize>> {
-        Box::pin(std::future::ready(None))
-    }
-}
 
 const NOTHING: &str = r#"{"results":[],"data":[]}"#;
 
 fn searched(web: &Arc<Replay>, country: &str, typed: &str) -> Result<Vec<Song>, Failure> {
-    web.run(Searcher::new(web.clone(), Arc::new(Speaker), country).search(typed))
+    web.run(Searcher::new(web.clone(), country).search(typed))
 }
 
 fn found_by(web: &Arc<Replay>, country: &str, typed: &str) -> Vec<Song> {
@@ -126,13 +95,6 @@ fn a_song_is_found_with_its_own_link_and_cover() {
     let web = stores(NOTHING, NOTHING);
     assert_eq!(found_by(&web, "", "Song"), []);
     assert!(web.asked().iter().any(|(_, asked)| asked.url == "https://itunes.apple.com/search?term=Song&entity=song&limit=20"));
-}
-
-#[test]
-fn hong_kong_is_only_asked_when_what_it_says_can_be_read() {
-    let web = stores(NOTHING, NOTHING);
-    assert_eq!(web.run(Searcher::new(web.clone(), Arc::new(Foreigner), "AR").search("qing tian")), Ok(Vec::new()));
-    assert!(web.asked().iter().all(|(_, asked)| !asked.url.ends_with("country=HK")));
 }
 
 #[test]

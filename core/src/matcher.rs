@@ -70,16 +70,6 @@ pub trait Guide: Shared {
     fn japanese(&self, text: &str) -> String {
         crate::kana::romaji(text)
     }
-
-    /// Whether it can tell how Chinese is said.
-    fn reads_chinese(&self) -> bool {
-        false
-    }
-
-    /// How a text's Chinese is said, "晴天" as "qing tian", or none when it has none or that can't be told.
-    fn pinyin(&self, _text: &str) -> Option<String> {
-        None
-    }
 }
 
 /// An artist another catalogue keeps a page as.

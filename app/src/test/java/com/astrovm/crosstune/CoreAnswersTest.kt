@@ -36,12 +36,12 @@ class CoreAnswersTest {
     }
 
     @Test
-    fun `the app writes Korean and Cyrillic in Latin letters as the shared core does`() = compare("latin") { text, _ ->
+    fun `the app writes each script in Latin letters as the shared core does`() = compare("latin") { text, _ ->
         fun said(script: Script) = cell(Readings.of(listOf(text), script).single().romanized.ifEmpty { null }, text)
-        val script = Readings.displayScriptOf(listOf(text))
-        // What else is in a line mostly in another script, only the app writes in Latin letters.
-        val cyrillic = if (script == Script.CYRILLIC) said(Script.CYRILLIC) else "-"
-        listOf(escaped(text), if (script == Script.KOREAN || script == Script.CYRILLIC) script.name.lowercase() else "-", said(Script.KOREAN), cyrillic).joinToString("\t")
+        // Japanese is only read by the app.
+        val script = Readings.displayScriptOf(listOf(text)).takeIf { it != Script.JAPANESE }
+        val own = script?.takeIf { it != Script.KOREAN }?.let(::said) ?: "-"
+        listOf(escaped(text), script?.name?.lowercase() ?: "-", said(Script.KOREAN), own).joinToString("\t")
     }
 
     @Test
