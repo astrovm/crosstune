@@ -25,8 +25,7 @@ struct WordsView: View {
   }
 
   private var tools: some View {
-    let _ = tapLog("screen made")
-    return WordsTools(
+    WordsTools(
       choices: choices.now, hasLatin: words.latin != nil, translation: WordsTools.Translation(words.layer), choose: choose,
       translate: words.translate
     )
@@ -119,7 +118,6 @@ private struct WordsTools: View, Equatable {
   }
 
   var body: some View {
-    let _ = tapLog("tools made: \(choices.showsTranslation) \(translation)")
     HStack(spacing: 0) {
       if choices.showsTranslation, translation == .failed {
         Button(action: translate) { Label(Phrase.lyricsTranslationFailed.text, systemImage: "arrow.clockwise").font(.footnote) }
@@ -133,8 +131,7 @@ private struct WordsTools: View, Equatable {
       }
       if translation != .notNeeded {
         tool(.lyricsTranslation, "character.bubble", isOn: choices.showsTranslation) {
-          tapLog("acts")
-          choose { $0.showsTranslation.toggle() }
+          if ProcessInfo.processInfo.environment["TAP"] == nil { choose { $0.showsTranslation.toggle() } }
         }
           .accessibilityIdentifier("translate")
       }

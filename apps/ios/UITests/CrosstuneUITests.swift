@@ -302,22 +302,14 @@ final class CrosstuneUITests: XCTestCase {
   }
 
   func testEachTapCountsWhileASongIsSung() throws {
-    for round in 0..<28 {
-      let way = ["glide", "jump"][round % 2]
-      try start(plays: true, with: ["TRY": way])
+    for round in 0..<24 {
+      let way = ["glide", "jump", "deaf", "still"][round % 4]
+      try start(plays: true, with: ["TRY": way, "TAP": "1"])
       see("line-1")
-      let translate = element("translate")
-      waitUntil("it can be tapped") { translate.isHittable }
-      let spot = translate.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-      for time in 1...12 {
-        let was = translate.isSelected
-        Self.tapLog("taps \(way) \(round) \(time)")
-        spot.tap()
-        Self.tapLog("tapped \(way) \(round) \(time)")
-        let asked = ContinuousClock.now
-        while translate.isSelected == was, asked.duration(to: .now) < .seconds(3) { Thread.sleep(forTimeInterval: 0.1) }
-        Self.tapLog("\(translate.isSelected == was ? "lost" : "counted") \(way) \(round) \(time)")
-      }
+      if way == "still" { tap("play") }
+      Self.tapLog("starts \(way) \(round)")
+      Thread.sleep(forTimeInterval: 36)
+      if round < 4 { shot("tapped-\(way)") }
       app.terminate()
     }
   }

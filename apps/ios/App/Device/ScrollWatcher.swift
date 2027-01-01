@@ -4,7 +4,11 @@ import SwiftUI
 struct ScrollWatcher: UIViewRepresentable {
   let moved: () -> Void
 
-  func makeUIView(context: Context) -> Watcher { Watcher() }
+  func makeUIView(context: Context) -> Watcher {
+    let watcher = Watcher()
+    watcher.isUserInteractionEnabled = ProcessInfo.processInfo.environment["TRY"] != "deaf"
+    return watcher
+  }
 
   func updateUIView(_ watcher: Watcher, context: Context) {
     watcher.moved = moved

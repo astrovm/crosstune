@@ -113,10 +113,19 @@ jobs:
       - name: Count
         if: "!cancelled()"
         run: |
-          grep -c " test taps" /tmp/taps.log
-          for way in glide jump; do
-            echo "$way: $(grep -c " test counted $way" /tmp/taps.log || true) counted, $(grep -c " test lost $way" /tmp/taps.log || true) lost"
-          done
+          python3 - <<'E'
+          import collections, re
+          asked, began, lost = (collections.Counter() for _ in range(3))
+          last = None
+          for line in open('/tmp/taps.log'):
+              if ' tapper lost ' in line: lost[line.split()[3].strip(',')] += 1
+              if told := re.search(r'tapper (\w+) asked (\d+) began (\d+)', line):
+                  way, more, sent = told[1], int(told[2]), int(told[3])
+                  if last and last[0] == way and last[1] < more: more, sent = more - last[1], sent - last[2]
+                  asked[way] += more; began[way] += sent
+                  last = way, int(told[2]), int(told[3])
+          for way in asked: print(f'{way}: {asked[way]} counted, {began[way]} began, {lost[way]} lost')
+          E
           cp /tmp/taps.log "$RUNNER_TEMP/taps-${{ matrix.busy }}.log"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
