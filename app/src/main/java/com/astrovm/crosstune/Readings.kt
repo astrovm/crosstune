@@ -229,10 +229,10 @@ internal object Readings {
     private fun pieces(line: String): List<Piece> {
         val joined = joinedMarks(line, attach = true)
         var at = 0
-        return piecesOf(joined?.text ?: line).map { piece ->
+        return piecesOf(if (joined == null) line else joined.text).map { piece ->
             val start = at
             at += piece.surface.length
-            piece.writtenAs(joined?.slice(start, at) ?: line.substring(start, at))
+            piece.writtenAs(if (joined == null) line.substring(start, at) else joined.slice(start, at))
         }
     }
 
