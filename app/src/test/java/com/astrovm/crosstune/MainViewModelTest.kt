@@ -7711,6 +7711,37 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aCardLetGoWhileItsReadInItsSongsScriptStaysGone() {
+        prefs().edit().putBoolean("lyrics_readings", false).commit()
+        val other = skyKeptAsJapanese.copy(title = "Other", readWith = Readings.VERSION)
+        SavedLinesStore(prefs()).addAll(listOf(skyKeptAsJapanese.copy(readWith = Readings.VERSION), other))
+        fake.handler = { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Hush","artistName":"Band","duration":60,"plainLyrics":"天空・世界\n我爱你"}]""" else "")
+        }
+        // Held from when the words show, which is when the card is to be read.
+        var shown: MainViewModel? = null
+        val reading = ArrayDeque<Runnable>()
+        val held = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) =
+                if (shown?.uiState?.wordLines.isNullOrEmpty()) block.run() else reading.addLast(block)
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val model = playingModel(FakePlayback().apply { playing.value = following() }, lyricsFinder = finder, lookAhead = false, systemDispatcher = held)
+        shown = model
+        model.playerLyrics()
+        until("showed the words") { model.uiState.wordLines == listOf("天空・世界", "我爱你") }
+        idle()
+        assertTrue("The card must still be on its way to be read", reading.isNotEmpty())
+        model.toggleSavedLine(0)
+        while (reading.isNotEmpty()) {
+            reading.removeFirst().run()
+            idle()
+        }
+        assertEquals(listOf(other), model.uiState.savedLines)
+        assertEquals(listOf(other), SavedLinesStore(prefs()).load())
+    }
+
+    @Test
     fun aKanjiCardOfAJapaneseSongStaysJapaneseOnceItOpens() {
         val people = skyKeptAsJapanese.copy(text = "人・人々", reading = "ひと・ひと々", ruby = listOf(Ruby("人", "ひと"), Ruby("・"), Ruby("人", "ひと"), Ruby("々")))
         for (readings in listOf(false, true)) {

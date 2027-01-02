@@ -173,7 +173,7 @@ internal data class SavedLine(
 
     /** It as [shown], when it can be, spelled as the [lyrics] are: its kanji in kana, for Japanese, or its Latin letters; otherwise as written. */
     fun shownAs(shown: WordsAs, lyrics: Learning): String = when (shown) {
-        WordsAs.KANA -> (ruby?.kana ?: reading)?.takeIf { it.any(Readings::isJapanese) }?.inHiragana(lyrics.katakanaAsHiragana)
+        WordsAs.KANA -> (if (ruby != null) ruby.kana else reading)?.takeIf { it.any(Readings::isJapanese) }?.inHiragana(lyrics.katakanaAsHiragana)
         WordsAs.LATIN -> latin(lyrics.romajiTyped)
         WordsAs.WRITTEN -> null
     } ?: text

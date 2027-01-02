@@ -58,6 +58,8 @@ class CardOptionsTest {
         assertEquals("むねのどあをたたいても", door.shownAs(WordsAs.KANA, Learning(katakanaAsHiragana = true)))
         // Kept before it had its parts, it's the reading as it is.
         assertEquals("むねのどあをたたいても", door.copy(ruby = null).shownAs(WordsAs.KANA, Learning()))
+        // With no reading at all, it's the line as written.
+        assertEquals("胸のドアを叩いても", door.copy(ruby = null, reading = null).shownAs(WordsAs.KANA, Learning()))
     }
 
     @Test

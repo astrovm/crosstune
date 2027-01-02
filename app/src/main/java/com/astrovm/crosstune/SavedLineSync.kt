@@ -197,7 +197,10 @@ internal class SavedLineSync(
         scope.launch {
             updates.withLock {
                 store.change(systemDispatcher) { kept ->
-                    kept.map { saved -> if (mistaken(saved)) saved.readBy(script?.let { Readings.of(listOf(saved.text), it).single() }) else saved }
+                    // Null once none is kept so any more, as when it was let go meanwhile.
+                    kept.takeIf { it.any(mistaken) }?.map { saved ->
+                        if (mistaken(saved)) saved.readBy(script?.let { Readings.of(listOf(saved.text), it).single() }) else saved
+                    }
                 }?.let { uiState = uiState.copy(savedLines = it) }
             }
         }
