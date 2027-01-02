@@ -3815,7 +3815,7 @@ internal object Readings {
     }
 
     fun isKana(c: Char) = c in 'ぁ'..'ゟ' || c in '゠'..'ヿ' || c in 'ｦ'..'ﾝ'
-    fun isHangul(c: Char) = c in '가'..'힣' || c in 'ᄀ'..'ᇿ' || c in '㄰'..'㆏'
+    private fun isHangul(c: Char) = c in '가'..'힣' || c in 'ᄀ'..'ᇿ' || c in '㄰'..'㆏'
     fun isHan(c: Char) = c in '一'..'鿿' || c in '㐀'..'䶿' || c == '々'
 
     /** Whether [c] tells that words are in Japanese: any kana, but none of the marks Unicode keeps with them, as 我爱你・我想你 has one too. */

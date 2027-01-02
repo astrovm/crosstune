@@ -393,48 +393,43 @@ class SavedLinesRereadTest {
         SavedLine(text, reading = reading, title = title, artist = "Singer", ruby = parts.toList().takeIf { it.isNotEmpty() }, readWith = 39)
 
     @Test
-    fun aLineTakenForJapaneseForItsDotIsReadInItsOwnScript() {
-        // China's own characters had no reading in Japanese. Nor had a Korean line's letters, whose line kept no reading at all.
-        val chinese = keptBefore40("我爱你・我想你", "わが爱你・わがそう你", Ruby("我", "わが"), Ruby("爱你・"), Ruby("我", "わが"), Ruby("想", "そう"), Ruby("你"))
-        val hanja = keptBefore40("愛・사랑", "あい・사랑", Ruby("愛", "あい"), Ruby("・사랑"), title = "Hanja")
-        val korean = keptBefore40("너・나", null, title = "Korean")
-        val again = checkNotNull(readAgain(listOf(chinese, hanja, korean)))
-        assertEquals(listOf("wǒ", "ài", "nǐ", "wǒ", "xiǎng", "nǐ"), again[0].read().map { it.reading })
-        // As the song's own lines read, in Korean.
-        assertEquals(listOf("愛・사랑", "너・나").map { Readings.of(listOf(it), Script.KOREAN).single().reading }, again.drop(1).map { it.reading })
-        assertEquals("neo・na", again[2].reading)
-        assertEquals(List(3) { Readings.VERSION }, again.map { it.readWith })
-        assertTrue(again.none { line -> line.reading.orEmpty().any(Readings::isJapanese) })
-    }
-
-    @Test
-    @Config(sdk = [28])
-    fun beforeAndroid10ALineTakenForJapaneseForItsDotIsLeftWithNoReading() {
-        val chinese = keptBefore40("我爱你・", "わが爱你・", Ruby("我", "わが"), Ruby("爱你・"))
-        assertEquals(SavedLine("我爱你・", title = "Song", artist = "Singer"), checkNotNull(readAgain(listOf(chinese))).single())
-    }
-
-    @Test
-    fun aKanjiLineWithADotStaysJapaneseWhenAnythingSaysItIs() {
-        fun SavedLine.again(vararg others: SavedLine) = checkNotNull(readAgain(listOf(this) + others)).first()
-        // All of it was read.
-        assertEquals("ほし・ゆめ", keptBefore40("星・夢", "ほし・む", Ruby("星", "ほし"), Ruby("・"), Ruby("夢", "む")).again().reading)
-        // One character wasn't, but another line of its song has kana.
-        val rare = keptBefore40("星・爱", "ほし・爱", Ruby("星", "ほし"), Ruby("・爱"))
-        assertEquals("ほし・爱", rare.again(keptBefore40("星の夢", "ほしのゆめ")).reading)
-        assertEquals("xīng", rare.again(keptBefore40("星の夢", "ほしのゆめ", title = "Other")).read().first().reading)
-        // Or a site, or the user, gave it kana.
-        val sung = rare.copy(ruby = listOf(Ruby("星", "せい", Reader.SUNG), Ruby("・爱")))
-        assertEquals(listOf(Ruby("星", "せい", Reader.SUNG)), sung.again().read())
-        assertEquals(listOf(Ruby("星", "せい", Reader.USER)), rare.copy(ruby = listOf(Ruby("星", "せい"), Ruby("・爱")), readByHand = true).again().read())
-        // With no mark in it, its song was Japanese.
-        assertEquals("ほし爱", keptBefore40("星爱", "ほし爱", Ruby("星", "ほし"), Ruby("爱")).again().reading)
-    }
-
-    @Test
-    fun aLineReadInPinyinKeepsItThoughThereIsADotInIt() {
+    fun aKanjiLineWithADotStaysAsItWasReadUntilItsSongSaysOtherwise() {
+        // The dictionary leaves 々 unread here, so what it can't read doesn't tell a Chinese line from a Japanese one.
+        val people = keptBefore40("人・人々", "ひと・ひと々", Ruby("人", "ひと"), Ruby("・"), Ruby("人", "ひと"), Ruby("々"))
+        val sky = keptBefore40("天空・世界", "てんくう・せかい", Ruby("天空", "てんくう"), Ruby("・"), Ruby("世界", "せかい"))
+        val korean = keptBefore40("너・나", null)
         val pinyin = keptBefore40("我爱你・", "wǒ ài nǐ ‧", Ruby("我", "wǒ"), Ruby("爱", "ài"), Ruby("你", "nǐ"), Ruby("・"))
-        assertNull(readAgain(listOf(pinyin)))
+        val again = checkNotNull(readAgain(listOf(people, sky, korean, pinyin)))
+        assertEquals(listOf(listOf("ひと", "ひと"), listOf("てんくう", "せかい")), again.take(2).map { line -> line.read().map { it.reading } })
+        assertEquals(List(2) { Readings.VERSION }, again.take(2).map { it.readWith })
+        // Neither was read as Japanese, so neither is read again as if it were.
+        assertEquals(listOf(korean, pinyin), again.drop(2))
+        assertNull(readAgain(listOf(korean, pinyin)))
+    }
+
+    @Test
+    fun onlyASongsOwnLineReadAsJapaneseIsTakenForJapaneseWhenItsWordsArent() {
+        val song = MusicMetadata("Song", "Singer")
+        val words = listOf("我爱你", "天空・世界")
+        val sky = keptBefore40("天空・世界", "てんくう・せかい", Ruby("天空", "てんくう"), Ruby("・"), Ruby("世界", "せかい"))
+        fun with(reader: Reader) = sky.copy(ruby = listOf(Ruby("天空", "てんくう", reader), Ruby("・"), Ruby("世界", "せかい")))
+        assertTrue(sky.takenForJapanese(song, words))
+        // Nor does the song need a mark in that line, and what the app heard or asked ChatGPT was asked as for a Japanese song.
+        assertTrue(keptBefore40("我爱你", "わが爱你", Ruby("我", "わが"), Ruby("爱你")).takenForJapanese(song, words))
+        assertTrue(with(Reader.HEARD).takenForJapanese(song, words))
+        assertTrue(with(Reader.CHATGPT).takenForJapanese(song, words))
+        // Kept with a reading and no parts.
+        assertTrue(sky.copy(ruby = null).takenForJapanese(song, words))
+        // Another song's, a line these words don't have, a word of a line, and one read in its own script.
+        assertFalse(sky.takenForJapanese(MusicMetadata("Other", "Singer"), words))
+        assertFalse(sky.takenForJapanese(song, listOf("天空", "世界")))
+        assertFalse(sky.copy(line = "天空・世界").takenForJapanese(song, words))
+        assertFalse(keptBefore40("天空・世界", "tiānkōng ‧ shìjiè", Ruby("天空", "tiānkōng"), Ruby("・"), Ruby("世界", "shìjiè")).takenForJapanese(song, words))
+        assertFalse(sky.copy(reading = null, ruby = null).takenForJapanese(song, words))
+        // What the user put right stays, and UtaTen's songs are Japanese.
+        assertFalse(with(Reader.USER).takenForJapanese(song, words))
+        assertFalse(with(Reader.SUNG).takenForJapanese(song, words))
+        assertFalse(sky.copy(readByHand = true).takenForJapanese(song, words))
     }
 
     @Test

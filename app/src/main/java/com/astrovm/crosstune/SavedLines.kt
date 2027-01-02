@@ -436,7 +436,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
      * kanji, are left to be worked out again, but for those put right by hand.
      */
     private fun asJapanWrites(lines: List<SavedLine>): List<SavedLine> {
-        val japanese = songsWithKana(lines)
+        val japanese = lines.filter { line -> line.text.any(Readings::isJapanese) }.map { it.title to it.artist }.toSet()
         return lines.map { line ->
             val text = Readings.asJapanWrites(line.text)
             val sungIn = line.line?.let(Readings::asJapanWrites)
@@ -703,10 +703,6 @@ private fun lettersMoved(was: String, now: String): IntArray {
     return moves
 }
 
-/** The songs of [lines], by name and artist, with kana in a line of theirs: they're in Japanese. */
-private fun songsWithKana(lines: List<SavedLine>): Set<Pair<String, String>> =
-    lines.filter { line -> line.text.any(Readings::isJapanese) }.map { it.title to it.artist }.toSet()
-
 /**
  * These parts of [line] in its own letters. Before version 40 a katakana word right after a kanji was kept in hiragana,
  * 空うめぇ for 空ウメェ. Parts that say something else stay as they are.
@@ -761,33 +757,24 @@ internal fun keeping(kept: List<LineReading>, now: List<LineReading>, from: Set<
 /**
  * [kept], the lines kept, with those read by an older dictionary read as this version's reads them, whether or not their
  * song is opened again, see [SavedLine.rereadAs]. A line counts as Japanese from what it stores itself:
- * kana in it, or in a reading kept for it. Not from kana in another line of the song. One taken for Japanese for a mark
- * alone is read in its own script, unless its song has kana. Each line is read alone, as a song's are. Null when none is.
+ * kana in it, or in a reading kept for it. Not from kana in another line of the song. Each line is read alone, as a song's are. Null when none is.
  */
 internal fun readAgain(kept: List<SavedLine>): List<SavedLine>? {
-    val japanese = songsWithKana(kept)
-    val mistaken = { line: SavedLine -> line.title to line.artist !in japanese && line.readForItsMarks() }
-    val older = { line: SavedLine -> line.readByOlder && line.rereadable && (line.wasReadAsJapanese() || mistaken(line)) }
+    val older = { line: SavedLine -> line.readByOlder && line.rereadable && line.wasReadAsJapanese() }
     if (kept.none(older)) return null
     return kept.map { line ->
-        when {
-            !older(line) -> line
-            mistaken(line) -> line.readBy(Readings.scriptOf(listOf(line.text))?.let { Readings.of(listOf(line.text), it).single() })
-            else -> line.copy(ruby = line.marked(Script.JAPANESE)).rereadAs(line.readBy(Readings.of(listOf(line.text), Script.JAPANESE).first()), Script.JAPANESE)
-        }
+        if (older(line)) line.copy(ruby = line.marked(Script.JAPANESE)).rereadAs(line.readBy(Readings.of(listOf(line.text), Script.JAPANESE).first()), Script.JAPANESE) else line
     }
 }
 
 /**
- * Whether only a mark made it Japanese, as the ・ of 我爱你・我想你 did before version 40. It has no kana, and was left with
- * a character or a Korean letter unread, as the Japanese dictionary leaves most lines in another language. What a site,
- * ChatGPT or the user put right in it says it is Japanese.
+ * Whether it's a line of [song] kept as read in Japanese though the song's [words], which aren't Japanese, have it. Before
+ * version 40 a ・ or ー alone made a whole song Japanese. Only its words can tell: 人・人々 is Japanese, and 天空・世界 can be
+ * Chinese too. One the user put right isn't, nor one UtaTen did, as its songs are Japanese.
  */
-private fun SavedLine.readForItsMarks(): Boolean {
-    val parts = ruby ?: listOf(Ruby(text))
-    return text.any(Readings::isKana) && text.none(Readings::isJapanese) && !readByHand && parts.none { it.by != null } &&
-        parts.any { part -> part.reading == null && part.text.any { Readings.isHan(it) || Readings.isHangul(it) } }
-}
+internal fun SavedLine.takenForJapanese(song: MusicMetadata, words: List<String>): Boolean =
+    isOf(song) && line == null && !readByHand && text in words && wasReadAsJapanese() &&
+        ruby.orEmpty().none { it.by == Reader.USER || it.by == Reader.SUNG }
 
 /** Legacy full lines only. An old hand edit can't reliably be told apart from the old dictionary's reading (Issue #963). */
 internal val SavedLine.needsCachedReading: Boolean
