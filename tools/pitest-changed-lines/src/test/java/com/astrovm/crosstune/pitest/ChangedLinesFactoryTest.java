@@ -640,8 +640,8 @@ public class ChangedLinesFactoryTest {
         String readings = "com/astrovm/crosstune/Readings";
         String boundary = "changed conditional boundary";
         String[][] same = {
-            {"okurigana", "1032"}, {"okurigana", "1035"}, {"ipadicPieces", "817"}, {"mixed", "1358"}, {"mixed", "1363"},
-            {"knownToday", "1180"}, {"withGiven", "1512"}, {"drawnAuxiliaryHead", "886"}
+            {"okurigana", "1037"}, {"okurigana", "1040"}, {"ipadicPieces", "822"}, {"mixed", "1363"}, {"mixed", "1368"},
+            {"knownToday", "1185"}, {"withGiven", "1517"}, {"drawnAuxiliaryHead", "891"}
         };
         for (String[] at : same) {
             assertTrue(at[0], AppMutationExclusions.matches(reading(readings, at[0], boundary, Integer.parseInt(at[1]), 1)));
@@ -649,43 +649,43 @@ public class ChangedLinesFactoryTest {
             assertFalse(at[0], AppMutationExclusions.matches(reading(readings, at[0], "negated conditional", Integer.parseInt(at[1]), 1)));
         }
         String added = "Replaced integer addition with subtraction";
-        assertTrue(AppMutationExclusions.matches(reading(readings, "writtenToday", added, 1153, 1)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "writtenToday", added, 1154, 1)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "writtenToday", boundary, 1153, 1)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "writtenToday", added, 1158, 1)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "writtenToday", added, 1159, 1)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "writtenToday", boundary, 1158, 1)));
         // On these lines only the one comparison is left out: the other boundary there changes what is read.
-        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1333, 57)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1333, 61)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1336, 110)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1336, 57)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1337, 110)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3982, 23)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3982, 19)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3983, 23)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1338, 57)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1338, 61)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1341, 110)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1341, 57)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1342, 110)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3994, 23)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3994, 19)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3995, 23)));
         // Only the step of one at least: another change on its line stays in scope.
-        assertTrue(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 2217, 64)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 2217, 63)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", boundary, 2217, 64)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 2218, 64)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "romaji", added, 3855, 187)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", added, 3855, 183)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", boundary, 3855, 187)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", added, 3856, 187)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 2222, 64)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 2222, 63)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", boundary, 2222, 64)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 2223, 64)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "romaji", added, 3867, 187)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", added, 3867, 183)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", boundary, 3867, 187)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", added, 3868, 187)));
         // The stem search changed. Its old boundaries must run again.
-        assertFalse(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2534, 261)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2539, 261)));
         // Another class in the file, and another method, keep theirs.
-        assertFalse(AppMutationExclusions.matches(reading("com/astrovm/crosstune/LineReading", "okurigana", boundary, 1032, 1)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3812, 8)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3812, 26)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3813, 8)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", "negated conditional", 3812, 8)));
+        assertFalse(AppMutationExclusions.matches(reading("com/astrovm/crosstune/LineReading", "okurigana", boundary, 1037, 1)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3817, 8)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3817, 26)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3818, 8)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", "negated conditional", 3817, 8)));
         String subtracted = "Replaced integer subtraction with addition";
-        assertTrue(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1507, 136)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1507, 144)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1512, 136)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1512, 144)));
         // The middle subtraction, what is cut already, is caught: ReadingsTest's readings in brackets throw with it.
-        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1507, 143)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1508, 136)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", added, 1507, 136)));
-        String[][] edges = {{"modernPiece", "1246"}, {"classical", "2883"}, {"stemOfVerb", "3014"}};
+        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1512, 143)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1513, 136)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", added, 1512, 136)));
+        String[][] edges = {{"modernPiece", "1251"}, {"classical", "2888"}, {"stemOfVerb", "3019"}};
         for (String[] at : edges) {
             int line = Integer.parseInt(at[1]);
             assertTrue(at[0], AppMutationExclusions.matches(reading(readings, at[0], boundary, line, 551)));

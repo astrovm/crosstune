@@ -364,7 +364,9 @@ class SavedLinesPracticeTest {
         val me = SavedLine("仆", reading = "ふ", translation = "yo", title = "Song", artist = "Band", line = "仆や君のため，")
         val byHand = SavedLine("终わらない，", reading = "おわらない，", title = "Song", artist = "Band", ruby = listOf(Ruby("终", "お"), Ruby("わらない，")), readByHand = true)
         val chinese = SavedLine("我爱你的时间，", reading = "wǒ ài nǐ de shí jiān，", title = "时间", artist = "Band")
-        SavedLinesStore(prefs).addAll(listOf(moment, me, byHand, chinese))
+        // The dot among the kana in Unicode makes no song Japanese.
+        val dotted = SavedLine("我爱你・你的时间，", reading = "wǒ ài nǐ‧nǐ de shí jiān，", title = "时间", artist = "Singer")
+        SavedLinesStore(prefs).addAll(listOf(moment, me, byHand, chinese, dotted))
         val loaded = SavedLinesStore(prefs).load()
         // Their readings, worked out from China's kanji, are left to be worked out again...
         assertEquals(moment.copy(text = "真実の瞬間はいつも", reading = null, romanized = null, ruby = null), loaded[0])
@@ -372,6 +374,6 @@ class SavedLinesPracticeTest {
         // ...but for those put right by hand.
         assertEquals(byHand.copy(text = "終わらない", ruby = listOf(Ruby("終", "お"), Ruby("わらない"))), loaded[2])
         // A Chinese song's are as China writes them.
-        assertEquals(chinese, loaded[3])
+        assertEquals(listOf(chinese, dotted), loaded.drop(3))
     }
 }

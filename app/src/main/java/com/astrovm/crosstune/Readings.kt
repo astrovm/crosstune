@@ -136,14 +136,16 @@ internal object Readings {
      * Read old and half-width kana, separate voicing marks and long vowels in lyrics and tapped words.
      * Keep kana adjectives whole after まじ, before ない and before んだ. Read the kana that end a noun only once.
      * 39 to write Serbian's and Macedonian's own letters, Kazakh's, Tatar's and others', and a й or ё written as two.
+     * 40 to read a Chinese song with a ・ in pinyin, keep a drawn-out katakana word after a kanji in katakana, and leave a
+     * kanji the dictionary has no reading for as it is.
      */
-    const val VERSION = 39
+    const val VERSION = 40
 
     /** The script [lines] are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does. */
     fun scriptOf(lines: List<String>): Script? {
         val text = lines.joinToString("")
         return when {
-            text.any(::isKana) -> Script.JAPANESE
+            text.any(::isJapanese) -> Script.JAPANESE
             text.any(::isHangul) -> Script.KOREAN
             text.any(::isHan) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> Script.CHINESE
             else -> null
@@ -220,14 +222,17 @@ internal object Readings {
         return readAsGiven(together(shiftedAdjectives(words)), given)
     }
 
-    /** Read the same kana in both dictionaries. Put the original letters back after the dictionaries agree on the cuts. */
+    /**
+     * Read the same kana in both dictionaries. Put the original letters back after the dictionaries agree on the cuts: those
+     * of half-width kana, and the katakana of a word after a kanji, ウメェ in 空ウメェ, which [okurigana] reads in hiragana.
+     */
     private fun pieces(line: String): List<Piece> {
-        val joined = joinedMarks(line, attach = true) ?: return piecesOf(line)
+        val joined = joinedMarks(line, attach = true)
         var at = 0
-        return piecesOf(joined.text).map { piece ->
+        return piecesOf(if (joined == null) line else joined.text).map { piece ->
             val start = at
             at += piece.surface.length
-            piece.writtenAs(joined.slice(start, at))
+            piece.writtenAs(if (joined == null) line.substring(start, at) else joined.slice(start, at))
         }
     }
 
@@ -1520,7 +1525,7 @@ internal object Readings {
      * or the last digit of one with a point, 1.5分.
      */
     private fun counts(line: String, at: Int) =
-        line.getOrNull(at - 1)?.isDigit() != true && !afterPoint(line, at) && line.getOrNull(at + 1)?.let { isHan(it) || it == 'つ' } == true
+        line.getOrNull(at - 1)?.isDigit() != true && !afterPoint(line, at) && (line.getOrNull(at + 1) == 'つ' || isKanjiAt(line, at + 1))
 
     /** Whether the digit at [at] comes after a point between digits, the 5 of 1.5 or 1．5. */
     private fun afterPoint(line: String, at: Int) = line.getOrNull(at - 1)?.let { it in POINTS } == true && line.getOrNull(at - 2)?.isDigit() == true
@@ -2505,7 +2510,7 @@ internal object Readings {
                 // An adjective's stem can't go on with て or た: 愛して and 楽して are the verbs, あいして and らくして.
                 // The dictionary reads the stem in its new form, 恋 for 戀 in 戀して, as it read the adjective.
                 last != null && stemOfVerb(last, piece) -> {
-                    val stem = tokenizer.tokenize(inNewForms(last.surface.dropLast(1))).joinToString("") { hiragana(it.reading ?: it.surface) }
+                    val stem = tokenizer.tokenize(inNewForms(last.surface.dropLast(1))).joinToString("") { hiragana(it.reading.takeIf { reading -> reading != "*" } ?: it.surface) }
                     out[out.lastIndex] = last.read(stem + "し", "動詞", "自立")
                     out += piece
                 }
@@ -2718,8 +2723,8 @@ internal object Readings {
     private fun digitsAsWritten(pieces: List<Piece>): List<Piece> = pieces.indices.flatMap { at ->
         val piece = pieces[at]
         if (piece.surface.first() !in PLAIN_DIGITS || piece.base == "1日中") return@flatMap listOf(piece)
-        val counter = piece.surface.getOrNull(1) ?: pieces.getOrNull(at + 1)?.let { it.surface.first() }
-        if (counter == null || !isHan(counter)) return@flatMap listOf(piece)
+        val counter = piece.surface.drop(1).ifEmpty { pieces.getOrNull(at + 1)?.surface.orEmpty() }
+        if (!isKanjiAt(counter, 0)) return@flatMap listOf(piece)
         val digit = piece.surface.first().digitToInt()
         val name = DIGIT_NAMES[digit]
         // Only いち, はち and ろく run into a counter, いっぷん, as ranInto has it: よっか, 4日, is a word of its own.
@@ -3812,6 +3817,13 @@ internal object Readings {
     fun isKana(c: Char) = c in 'ぁ'..'ゟ' || c in '゠'..'ヿ' || c in 'ｦ'..'ﾝ'
     private fun isHangul(c: Char) = c in '가'..'힣' || c in 'ᄀ'..'ᇿ' || c in '㄰'..'㆏'
     fun isHan(c: Char) = c in '一'..'鿿' || c in '㐀'..'䶿' || c == '々'
+
+    /** Whether [c] tells that words are in Japanese: any kana, but none of the marks Unicode keeps with them, as 我爱你・我想你 has one too. */
+    fun isJapanese(c: Char) = kanaLetter(c) && c != 'ー'
+
+    /** Whether [text] has a kanji at [at], also a rarer one: the 﨑 of names, or 𠮟, which takes two [Char]s. */
+    private fun isKanjiAt(text: String, at: Int) =
+        at < text.length && (isHan(text[at]) || text.codePointAt(at).let { it in 0xF900..0xFAFF || it in 0x20000..0x3FFFD })
 
     /** Join voicing marks before looking for a vowel, so ほ゛〜 draws out ぼ. */
     fun readingKana(reading: String) = longMarks(hiragana(reading))

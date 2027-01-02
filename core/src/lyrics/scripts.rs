@@ -1,7 +1,7 @@
 //! What script words are in, and words in Latin letters that are another language's, read out.
 
 use crate::hangul::is_hangul;
-use crate::kana::{is_han, is_kana};
+use crate::kana::{is_han, is_only_japanese};
 use crate::pattern::{Pattern, pattern};
 use crate::text::is_blank;
 use std::collections::HashMap;
@@ -18,7 +18,7 @@ pub enum Script {
 /// The script `lines` are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does.
 pub(super) fn script_of<'l>(lines: impl Iterator<Item = &'l str> + Clone) -> Option<Script> {
     let has = |is: fn(char) -> bool| lines.clone().any(|line| line.contains(is));
-    if has(is_kana) {
+    if has(is_only_japanese) {
         Some(Script::Japanese)
     } else if has(is_hangul) {
         Some(Script::Korean)

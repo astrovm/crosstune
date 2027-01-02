@@ -3173,7 +3173,7 @@ internal fun rowShifts(read: Set<Int>, rows: Int, room: Float): List<Float> {
  * otherwise broken between any two syllables. On older releases [SongLineText] supplies the breaks.
  */
 internal fun TextStyle.writing(text: String): TextStyle = when {
-    text.any(Readings::isKana) -> copy(localeList = LocaleList("ja"), lineBreak = LineBreak.Heading)
+    text.any(Readings::isJapanese) -> copy(localeList = LocaleList("ja"), lineBreak = LineBreak.Heading)
     text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HANGUL } ->
         copy(localeList = LocaleList("ko"), lineBreak = lineBreak.copy(wordBreak = LineBreak.WordBreak.Phrase))
     else -> this

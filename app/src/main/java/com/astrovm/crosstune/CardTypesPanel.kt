@@ -333,7 +333,7 @@ private fun WordsLayer(line: SavedLine, side: CardSide, wordsAs: List<WordsAs>, 
 
 /** The script [line]'s words are written in, which decides what can be shown over or beside them. */
 internal fun cardScript(line: SavedLine): Script? =
-    if (line.reading?.any(Readings::isKana) == true) Script.JAPANESE else Readings.displayScriptOf(listOf(line.text))
+    if (line.reading?.any(Readings::isJapanese) == true) Script.JAPANESE else Readings.displayScriptOf(listOf(line.text))
 
 /** The line's sound as a layer of a card's side: an eye to turn it on or off, and the button it makes. */
 @Composable

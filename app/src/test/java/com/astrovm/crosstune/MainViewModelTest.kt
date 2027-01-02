@@ -7665,6 +7665,103 @@ class MainViewModelTest {
         until("the kept line moved") { model.uiState.savedLines.single().text == "Two again" }
     }
 
+    private val skyKeptAsJapanese = SavedLine(
+        "天空・世界", reading = "てんくう・せかい", romanized = "tenkū・sekai", translation = "sky and world", title = "Hush", artist = "Band",
+        interval = 4, ease = 270, step = 1, due = 9_000, ruby = listOf(Ruby("天空", "てんくう"), Ruby("・"), Ruby("世界", "せかい")), readWith = 39
+    )
+
+    /** [cards], kept before, once [song]'s [words] show, with [readings] on or off. */
+    private fun cardsOnceShown(words: List<String>, cards: List<SavedLine>, readings: Boolean = false): List<SavedLine> {
+        prefs().edit().putBoolean("lyrics_readings", readings).commit()
+        SavedLinesStore(prefs()).addAll(cards)
+        val model = lyricsModel(FakePlayback(), answer = """[{"trackName":"Hush","artistName":"Band","duration":60,"plainLyrics":"${words.joinToString("\\n")}"}]""")
+        assertEquals(words, model.uiState.wordLines)
+        idle()
+        until("the readings are worked out") { model.learningField("readingsJob").let { it == null || (it as Job).isCompleted } }
+        assertEquals(readings, model.uiState.learning.lines.isNotEmpty())
+        return model.uiState.savedLines.also { assertEquals(it, SavedLinesStore(prefs()).load()) }
+    }
+
+    @Test
+    fun aCardKeptAsJapaneseForAMarkIsReadAsItsSongIsOnceItOpens() {
+        val love = skyKeptAsJapanese.copy(text = "我爱你", reading = "わが爱你", romanized = "waga爱你", ruby = listOf(Ruby("我", "わが"), Ruby("爱你")))
+        val byHand = skyKeptAsJapanese.copy(text = "山", reading = "やま", romanized = null, ruby = listOf(Ruby("山", "やま", Reader.USER)), readByHand = true, readWith = Readings.VERSION)
+        val other = skyKeptAsJapanese.copy(title = "Other", readWith = Readings.VERSION)
+        val words = listOf("天空・世界", "我爱你", "山")
+        val inPinyin = Readings.of(words, Script.CHINESE)
+        for (readings in listOf(false, true)) {
+            prefs().edit().remove("saved_lines").commit()
+            val cards = cardsOnceShown(words, listOf(skyKeptAsJapanese, love, byHand, other), readings)
+            // Practised as far as they were, and translated as they were.
+            assertEquals(listOf(skyKeptAsJapanese.readBy(inPinyin[0]), love.readBy(inPinyin[1]), byHand, other), cards)
+            assertEquals(listOf("wǒ", "ài", "nǐ"), cards[1].ruby?.map { it.reading })
+        }
+    }
+
+    @Test
+    fun aCardWhoseCharactersWereChangedToJapansTakesItsSongsLineAndReadingOnceItOpens() {
+        // Taken for Japanese, the song's own characters were too: 爱 was 愛.
+        val changed = skyKeptAsJapanese.copy(
+            text = "我愛你・我想你", reading = "わが愛你・わがそう你", romanized = "waga愛你・wagasō你",
+            ruby = listOf(Ruby("我", "わが"), Ruby("愛你・"), Ruby("我", "わが"), Ruby("想", "そう"), Ruby("你"))
+        )
+        val words = listOf("我爱你・我想你", "天空・世界")
+        val card = cardsOnceShown(words, listOf(changed), readings = true).single()
+        assertEquals(changed.copy(text = words[0]).readBy(Readings.of(words, Script.CHINESE).first()), card.copy(artworkUrl = null))
+    }
+
+    @Test
+    fun aCardLetGoWhileItsReadInItsSongsScriptStaysGone() {
+        prefs().edit().putBoolean("lyrics_readings", false).commit()
+        val other = skyKeptAsJapanese.copy(title = "Other", readWith = Readings.VERSION)
+        SavedLinesStore(prefs()).addAll(listOf(skyKeptAsJapanese.copy(readWith = Readings.VERSION), other))
+        fake.handler = { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Hush","artistName":"Band","duration":60,"plainLyrics":"天空・世界\n我爱你"}]""" else "")
+        }
+        // Held from when the words show, which is when the card is to be read.
+        var shown: MainViewModel? = null
+        val reading = ArrayDeque<Runnable>()
+        val held = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) =
+                if (shown?.uiState?.wordLines.isNullOrEmpty()) block.run() else reading.addLast(block)
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val model = playingModel(FakePlayback().apply { playing.value = following() }, lyricsFinder = finder, lookAhead = false, systemDispatcher = held)
+        shown = model
+        model.playerLyrics()
+        until("showed the words") { model.uiState.wordLines == listOf("天空・世界", "我爱你") }
+        idle()
+        assertTrue("The card must still be on its way to be read", reading.isNotEmpty())
+        model.toggleSavedLine(0)
+        while (reading.isNotEmpty()) {
+            reading.removeFirst().run()
+            idle()
+        }
+        assertEquals(listOf(other), model.uiState.savedLines)
+        assertEquals(listOf(other), SavedLinesStore(prefs()).load())
+    }
+
+    @Test
+    fun aKanjiCardOfAJapaneseSongStaysJapaneseOnceItOpens() {
+        val people = skyKeptAsJapanese.copy(text = "人・人々", reading = "ひと・ひと々", ruby = listOf(Ruby("人", "ひと"), Ruby("・"), Ruby("人", "ひと"), Ruby("々")))
+        for (readings in listOf(false, true)) {
+            prefs().edit().remove("saved_lines").commit()
+            val cards = cardsOnceShown(listOf("人・人々", "天空・世界", "人は歌う"), listOf(people, skyKeptAsJapanese), readings)
+            assertEquals(listOf("ひと・ひと々", "てんくう・せかい"), cards.map { it.reading })
+        }
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun beforeAndroid10ACardOfAChineseSongKeptAsJapaneseIsLeftWithNoReadingAndAKoreanOneIsReadInKorean() {
+        val unread = skyKeptAsJapanese.copy(reading = null, romanized = null, ruby = null, readWith = null)
+        assertEquals(listOf(unread), cardsOnceShown(listOf("天空・世界", "我爱你"), listOf(skyKeptAsJapanese)))
+        prefs().edit().remove("saved_lines").commit()
+        val korean = skyKeptAsJapanese.copy(text = "愛・사랑", reading = "あい・사랑", ruby = listOf(Ruby("愛", "あい"), Ruby("・사랑")))
+        val words = listOf("愛・사랑", "너・나")
+        assertEquals(listOf(korean.readBy(Readings.of(words, Script.KOREAN).first())), cardsOnceShown(words, listOf(korean)))
+    }
+
     @Test
     fun keptWordsOpenedAgainAreTranslatedWhenTranslationWasTurnedOnSince() {
         val model = lyricsModel(FakePlayback(), translator = failingTranslator("kept-then-translated"))

@@ -14,6 +14,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * A kept line read again as its song's words read now, keeping what UtaTen, ChatGPT or the user put right in it
@@ -379,6 +380,74 @@ class SavedLinesRereadTest {
         assertEquals("よんだり", again.reading)
         assertEquals("yondari", again.romanized)
         assertEquals(Readings.VERSION, again.readWith)
+    }
+
+    @Test
+    fun aLineWasReadAsJapaneseForItsKanaButNotForTheDotAmongThem() {
+        fun line(text: String) = SavedLine(text, title = "Song", artist = "Singer")
+        assertEquals(listOf(true, false), listOf("星・の", "我爱你・我想你").map { line(it).needsCachedReading })
+    }
+
+    /** [text] kept as version 39 read it, as [reading] and in [parts]. */
+    private fun keptBefore40(text: String, reading: String?, vararg parts: Ruby, title: String = "Song") =
+        SavedLine(text, reading = reading, title = title, artist = "Singer", ruby = parts.toList().takeIf { it.isNotEmpty() }, readWith = 39)
+
+    @Test
+    fun aKanjiLineWithADotStaysAsItWasReadUntilItsSongSaysOtherwise() {
+        // The dictionary leaves 々 unread here, so what it can't read doesn't tell a Chinese line from a Japanese one.
+        val people = keptBefore40("人・人々", "ひと・ひと々", Ruby("人", "ひと"), Ruby("・"), Ruby("人", "ひと"), Ruby("々"))
+        val sky = keptBefore40("天空・世界", "てんくう・せかい", Ruby("天空", "てんくう"), Ruby("・"), Ruby("世界", "せかい"))
+        val korean = keptBefore40("너・나", null)
+        val pinyin = keptBefore40("我爱你・", "wǒ ài nǐ ‧", Ruby("我", "wǒ"), Ruby("爱", "ài"), Ruby("你", "nǐ"), Ruby("・"))
+        val again = checkNotNull(readAgain(listOf(people, sky, korean, pinyin)))
+        assertEquals(listOf(listOf("ひと", "ひと"), listOf("てんくう", "せかい")), again.take(2).map { line -> line.read().map { it.reading } })
+        assertEquals(List(2) { Readings.VERSION }, again.take(2).map { it.readWith })
+        // Neither was read as Japanese, so neither is read again as if it were.
+        assertEquals(listOf(korean, pinyin), again.drop(2))
+        assertNull(readAgain(listOf(korean, pinyin)))
+    }
+
+    @Test
+    fun onlyASongsOwnLineReadAsJapaneseIsTakenForJapaneseWhenItsWordsArent() {
+        val song = MusicMetadata("Song", "Singer")
+        val words = listOf("我爱你", "天空・世界")
+        val sky = keptBefore40("天空・世界", "てんくう・せかい", Ruby("天空", "てんくう"), Ruby("・"), Ruby("世界", "せかい"))
+        fun with(reader: Reader) = sky.copy(ruby = listOf(Ruby("天空", "てんくう", reader), Ruby("・"), Ruby("世界", "せかい")))
+        assertTrue(sky.takenForJapanese(song, words))
+        // Nor does the song need a mark in that line, and what the app heard or asked ChatGPT was asked as for a Japanese song.
+        assertTrue(keptBefore40("我爱你", "わが爱你", Ruby("我", "わが"), Ruby("爱你")).takenForJapanese(song, words))
+        assertTrue(with(Reader.HEARD).takenForJapanese(song, words))
+        assertTrue(with(Reader.CHATGPT).takenForJapanese(song, words))
+        // Kept with a reading and no parts.
+        assertTrue(sky.copy(ruby = null).takenForJapanese(song, words))
+        // Another song's, a line these words don't have, a word of a line, and one read in its own script.
+        assertFalse(sky.takenForJapanese(MusicMetadata("Other", "Singer"), words))
+        assertFalse(sky.takenForJapanese(song, listOf("天空", "世界")))
+        assertFalse(sky.copy(line = "天空・世界").takenForJapanese(song, words))
+        assertFalse(keptBefore40("天空・世界", "tiānkōng ‧ shìjiè", Ruby("天空", "tiānkōng"), Ruby("・"), Ruby("世界", "shìjiè")).takenForJapanese(song, words))
+        assertFalse(sky.copy(reading = null, ruby = null).takenForJapanese(song, words))
+        // What the user put right stays, and UtaTen's songs are Japanese.
+        assertFalse(with(Reader.USER).takenForJapanese(song, words))
+        assertFalse(with(Reader.SUNG).takenForJapanese(song, words))
+        assertFalse(sky.copy(readByHand = true).takenForJapanese(song, words))
+    }
+
+    @Test
+    fun aKatakanaWordKeptInHiraganaAfterAKanjiIsInKatakanaAgain() {
+        fun loaded(line: SavedLine) = SavedLinesStore(prefs).run { addAll(listOf(line)); SavedLinesStore(prefs).load().first() }
+        val line = keptBefore40("空ウメェ", "そらうめぇ", Ruby("空", "そら"), Ruby("うめぇ"))
+        val again = checkNotNull(readAgain(listOf(loaded(line)))).single()
+        assertEquals(listOf(Ruby("空", "そら"), Ruby("ウメェ")), again.ruby)
+        assertEquals(Readings.VERSION, again.readWith)
+        // What the user put right stays.
+        prefs.edit().clear().commit()
+        val byHand = loaded(line.copy(ruby = listOf(Ruby("空", "から", Reader.USER), Ruby("うめぇ")), readByHand = true))
+        assertEquals(listOf(Ruby("空", "から", Reader.USER), Ruby("ウメェ")), checkNotNull(readAgain(listOf(byHand))).single().ruby)
+        // Parts of another line, or as long as another, are left as they are.
+        for (parts in listOf(listOf(Ruby("空", "そら"), Ruby("うまい")), listOf(Ruby("空", "そら"), Ruby("が")))) {
+            prefs.edit().clear().commit()
+            assertEquals(parts, loaded(line.copy(text = if (parts.last().text == "が") "空ｶﾞ" else line.text, ruby = parts)).ruby)
+        }
     }
 
     @Test

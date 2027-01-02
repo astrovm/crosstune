@@ -157,10 +157,12 @@ internal class SavedLineSync(
     /**
      * Lines of [song] kept from its words as they were, before they changed, e.g. found again on another
      * site, are kept as the lines they are now, practised as far as they had been: read and translated as
-     * these are, and where these are sung, with what was put right in them. One kept already as it is now is left as it was.
+     * these are, and where these are sung, with what was put right in them. One kept already as it is now is left as it was,
+     * but for one read as Japanese when these words aren't, see [takenForJapanese].
      */
     fun follow(song: MusicMetadata) {
         val lines = uiState.wordLines
+        readInOwnScript(song, lines, uiState.learning.script)
         val times = uiState.lyricLines.takeIf { it.isNotEmpty() }?.map { it.timeMs }
         val kept = uiState.savedLines.filter { it.isOf(song) }
         val taken = kept.mapTo(mutableSetOf()) { it.text }
@@ -183,6 +185,22 @@ internal class SavedLineSync(
             updates.withLock {
                 store.change(systemDispatcher) { current ->
                     followedSavedLines(current, changes, song, script)
+                }?.let { uiState = uiState.copy(savedLines = it) }
+            }
+        }
+    }
+
+    /** Lines of [song] kept as Japanese before its words were known not to be are read in [script], theirs; with none, they have no reading. */
+    private fun readInOwnScript(song: MusicMetadata, lines: List<String>, script: Script?) {
+        val mistaken = { saved: SavedLine -> saved.takenForJapanese(song, lines) }
+        if (script == Script.JAPANESE || uiState.savedLines.none(mistaken)) return
+        scope.launch {
+            updates.withLock {
+                store.change(systemDispatcher) { kept ->
+                    // Null once none is kept so any more, as when it was let go meanwhile.
+                    kept.takeIf { it.any(mistaken) }?.map { saved ->
+                        if (mistaken(saved)) saved.readBy(script?.let { Readings.of(listOf(saved.text), it).single() }) else saved
+                    }
                 }?.let { uiState = uiState.copy(savedLines = it) }
             }
         }

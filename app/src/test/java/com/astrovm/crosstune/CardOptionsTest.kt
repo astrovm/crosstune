@@ -58,6 +58,8 @@ class CardOptionsTest {
         assertEquals("むねのどあをたたいても", door.shownAs(WordsAs.KANA, Learning(katakanaAsHiragana = true)))
         // Kept before it had its parts, it's the reading as it is.
         assertEquals("むねのどあをたたいても", door.copy(ruby = null).shownAs(WordsAs.KANA, Learning()))
+        // With no reading at all, it's the line as written.
+        assertEquals("胸のドアを叩いても", door.copy(ruby = null, reading = null).shownAs(WordsAs.KANA, Learning()))
     }
 
     @Test
@@ -72,6 +74,15 @@ class CardOptionsTest {
         assertEquals(WordsAs.WRITTEN, CardSide().writes(chinese, WordsAs.KANA))
         assertEquals(WordsAs.LATIN, CardSide().writes(chinese, WordsAs.LATIN))
         assertEquals(WordsAs.WRITTEN, CardSide(wordsAs = WordsAs.LATIN).writes(english, WordsAs.KANA))
+    }
+
+    @Test
+    fun theMarksKeptWithTheKanaInAReadingMakeNoCardJapanese() {
+        val chinese = SavedLine("我爱你ーー", reading = "wǒ ài nǐーー", romanized = "wǒ ài nǐ ーー", title = "Night", artist = "Band", ruby = listOf(Ruby("我", "wǒ"), Ruby("爱", "ài"), Ruby("你", "nǐ"), Ruby("ーー")))
+        val korean = SavedLine("너・나", reading = "neo・na", title = "Night", artist = "Band")
+        assertEquals(listOf(Script.CHINESE, Script.KOREAN), listOf(chinese, korean).map(::cardScript))
+        assertEquals(WordsAs.WRITTEN, CardSide().writes(chinese, WordsAs.KANA))
+        assertEquals(listOf("我爱你ーー", "너・나"), listOf(chinese, korean).map { it.shownAs(WordsAs.KANA, Learning()) })
     }
 
     @Test
