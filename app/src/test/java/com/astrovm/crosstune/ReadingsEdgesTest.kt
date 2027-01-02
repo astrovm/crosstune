@@ -14,8 +14,41 @@ class ReadingsEdgesTest {
 
     @Test
     fun eachKanaBlockIsJapaneseFromItsFirstLetterToItsLast() {
-        for (kana in listOf('ぁ', 'ゟ', '゠', 'ヿ')) assertEquals("$kana", Script.JAPANESE, Readings.scriptOf(listOf("$kana")))
-        for (other in listOf('぀', '㄀')) assertNull("$other", Readings.scriptOf(listOf("$other")))
+        for (kana in listOf('ぁ', 'ゟ', 'ァ', 'ヿ', 'ｦ', 'ﾝ')) assertEquals("$kana", Script.JAPANESE, Readings.scriptOf(listOf("$kana")))
+        for (other in listOf('぀', '㄀', '･', 'ﾞ')) assertNull("$other", Readings.scriptOf(listOf("$other")))
+    }
+
+    @Test
+    fun theMarksKeptWithTheKanaMakeNoSongJapanese() {
+        // Nor does a place there no letter has yet, \u3097.
+        for (mark in listOf('・', '゠', 'ー', 'ｰ', '゛', '゜', '\u3099', '\u309a', '\u3097')) {
+            assertEquals("$mark", Script.CHINESE, Readings.scriptOf(listOf("我爱你${mark}我想你")))
+            assertNull("$mark", Readings.scriptOf(listOf("Hello${mark}World")))
+            assertEquals("$mark", Script.JAPANESE, Readings.scriptOf(listOf("Hello${mark}World", "ゝ")))
+        }
+    }
+
+    @Test
+    fun aKatakanaWordDrawnOutRightAfterAKanjiStaysInKatakana() {
+        fun parts(line: String) = Readings.of(listOf(line), Script.JAPANESE).single().parts
+        assertEquals(listOf(Ruby("心", "こころ"), Ruby("ダァイスキ")), parts("心ダァイスキ").map { Ruby(it.text, it.reading) })
+        assertEquals(listOf(Ruby("空", "そら"), Ruby("ウメェ")), parts("空ウメェ").map { Ruby(it.text, it.reading) })
+    }
+
+    @Test
+    fun aKanjiTheDictionaryHasNoReadingForStaysAsItIs() {
+        // 哀 is only in it as 哀しい. Its reading there is "*", which isn't one.
+        val read = Readings.of(listOf("哀してゐる"), Script.JAPANESE).single()
+        assertEquals(listOf(null), read.parts.map { it.reading })
+        assertEquals("哀shite iru", read.romanized)
+    }
+
+    @Test
+    fun aNumberBeforeAKanjiOfTwoCharsStaysInDigits() {
+        fun romaji(line: String) = Readings.of(listOf(line), Script.JAPANESE).single().romanized
+        // The first and last of those Unicode added later, and those kept apart for names.
+        for (kanji in listOf("𠮟", "\uD840\uDC00", "\uD8BF\uDFFD", "\uF900", "\uFAFF")) assertEquals("kimi 1", romaji("君１$kanji").take(6))
+        for (other in listOf("\uD83D\uDE00", "\uD83F\uDFFF", "\uD8BF\uDFFE", "\uF8FF", "\uFB00", "\uD840")) assertEquals("kimi ichi", romaji("君１$other").take(9))
     }
 
     @Test

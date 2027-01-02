@@ -436,7 +436,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
      * kanji, are left to be worked out again, but for those put right by hand.
      */
     private fun asJapanWrites(lines: List<SavedLine>): List<SavedLine> {
-        val japanese = lines.filter { line -> line.text.any(Readings::isKana) }.map { it.title to it.artist }.toSet()
+        val japanese = lines.filter { line -> line.text.any(Readings::isJapanese) }.map { it.title to it.artist }.toSet()
         return lines.map { line ->
             val text = Readings.asJapanWrites(line.text)
             val sungIn = line.line?.let(Readings::asJapanWrites)
@@ -766,7 +766,7 @@ internal val SavedLine.needsCachedReading: Boolean
  * [readWith] alone does not: a line of any script keeps that, and a Chinese reading is not kana.
  */
 private fun SavedLine.wasReadAsJapanese(): Boolean {
-    if (text.any(Readings::isKana)) return true
+    if (text.any(Readings::isJapanese)) return true
     return readingsKept().any { it.any(Readings::isKana) }
 }
 

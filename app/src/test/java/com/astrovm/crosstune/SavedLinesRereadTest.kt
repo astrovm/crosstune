@@ -382,6 +382,12 @@ class SavedLinesRereadTest {
     }
 
     @Test
+    fun aLineWasReadAsJapaneseForItsKanaButNotForTheDotAmongThem() {
+        fun line(text: String) = SavedLine(text, title = "Song", artist = "Singer")
+        assertEquals(listOf(true, false), listOf("星・の", "我爱你・我想你").map { line(it).needsCachedReading })
+    }
+
+    @Test
     fun aKanjiOnlyLineIsReadAgainFromWhatItKeepsAndAChineseLineWithNoReadingIsLeft() {
         // No kana in the line, and no other line of the song has any: it was still read as Japanese.
         val kanji = SavedLine("三本", reading = "さんほん", title = "Demo", artist = "Band", ruby = listOf(Ruby("三本", "さんほん")), readWith = 3)
