@@ -31,16 +31,19 @@ export const host = {
     return { readings: stored["readings"] === true, latin: stored["latin"] === true, translate: stored["translate"] === true };
   },
   saveLayers: (change: Partial<Layers>) => void chrome.storage.local.set(change),
-  /** Says when a player says something new, and when a layer is turned on or off somewhere else, such as another window's panel. */
-  onChange: (songs: () => void, layers: (change: Partial<Layers>) => void) => chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "session" && Object.keys(changes).some(isTabKey)) songs();
+  /** Says when a player says something new. */
+  onSongs: (changed: () => void) => chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "session" && Object.keys(changes).some(isTabKey)) changed();
+  }),
+  /** Says when a layer is turned on or off somewhere else, such as another window's panel. */
+  onLayers: (changed: (change: Partial<Layers>) => void) => chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     const change: Partial<Layers> = {};
     for (const kind of ["readings", "latin", "translate"] as const) {
-      const changed = changes[kind];
-      if (changed !== undefined) change[kind] = changed.newValue === true;
+      const one = changes[kind];
+      if (one !== undefined) change[kind] = one.newValue === true;
     }
-    if (Object.keys(change).length > 0) layers(change);
+    if (Object.keys(change).length > 0) changed(change);
   }),
   onAccess: (changed: () => void) => {
     chrome.permissions.onAdded?.addListener(changed);

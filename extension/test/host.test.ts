@@ -45,11 +45,13 @@ test("the panel asks the browser for its words, its leave and what plays", async
 
 test("the panel is told of what plays, and of the layers turned on elsewhere, and of nothing else", () => {
   type Changes = Record<string, { newValue?: unknown }>;
-  let tell = (_changes: Changes, _area: string) => {};
-  Object.assign(globalThis, { chrome: { storage: { onChanged: { addListener: (told: typeof tell) => { tell = told; } } } } });
+  const told: ((changes: Changes, area: string) => void)[] = [];
+  const tell = (changes: Changes, area: string) => told.forEach((one) => one(changes, area));
+  Object.assign(globalThis, { chrome: { storage: { onChanged: { addListener: (one: typeof tell) => void told.push(one) } } } });
   let songs = 0;
   const layers: Partial<Layers>[] = [];
-  host.onChange(() => songs++, (change) => void layers.push(change));
+  host.onSongs(() => songs++);
+  host.onLayers((change) => void layers.push(change));
   tell({ "core:lyrics.json": {}, "tab:1": {} }, "session");
   assert.equal(songs, 1);
   tell({ "core:lyrics.json": {} }, "session");

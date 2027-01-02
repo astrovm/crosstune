@@ -8,6 +8,11 @@ on:
       - apps/desktop/**
       - apps/device/**
       - core/**
+      # What Japanese is read with, which the app has too.
+      - app/src/main/resources/com/astrovm/crosstune/jmdict-readings.txt
+      - app/src/main/resources/com/astrovm/crosstune/old-kana.txt
+      - app/src/main/resources/com/astrovm/crosstune/shifted-words.txt
+      - app/src/main/resources/com/astrovm/crosstune/common-split-words.txt
       # The app's texts are Android's (apps/desktop/build.rs).
       - app/src/main/res/values*/strings.xml
       - .github/actions/desktop-headers/**

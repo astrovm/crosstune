@@ -42,9 +42,11 @@ export function theCore(): Promise<Core> {
 let japanese: Promise<Japanese | undefined> | undefined;
 
 /** Opens the Japanese dictionary, far larger than all the rest, so only once there's a song to read with it. */
-async function openJapanese(): Promise<Japanese | undefined> {
+async function openJapanese(): Promise<Japanese> {
   const files = Japanese.files().map(async (name) => (await fetch(chrome.runtime.getURL(`japanese/${name}`))).arrayBuffer());
-  return Japanese.open((await Promise.all(files)).map((file) => new Uint8Array(file)));
+  const opened = Japanese.open((await Promise.all(files)).map((file) => new Uint8Array(file)));
+  if (opened === undefined) throw new Error("The Japanese dictionary is damaged");
+  return opened;
 }
 
 /** What helps read a song's lines, worked out here. A Japanese one has nothing when the dictionary can't be opened, which the next one tries again. */

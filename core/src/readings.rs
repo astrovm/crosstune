@@ -1,8 +1,9 @@
 //! What helps read a song's lines: how its kanji are said, over them, and each line in Latin letters. Worked out here, so nothing is sent.
 
 use crate::japanese::Japanese;
-use crate::kana::{is_han, is_kana};
+use crate::kana::{is_kana, is_kanji};
 use crate::latin::{Script, latin_line, pinyin_over, script_of};
+use crate::phone;
 use crate::text::is_space;
 
 /// A piece of a line, and how it's read when that isn't plain from it: kanji and their kana.
@@ -50,10 +51,11 @@ impl Readings {
         Some(if first.contains(is_kana) { "あ" } else { "拼" })
     }
 
-    /// Of `lines`. Japanese has none without its dictionary.
+    /// Of `lines`. Japanese has none without its dictionary, which is opened for no other song.
     #[must_use]
-    pub fn of(lines: &[String], japanese: Option<&Japanese>) -> Self {
+    pub fn of<'j>(lines: &[String], japanese: impl FnOnce() -> Option<&'j Japanese>) -> Self {
         let Some(script) = script_of(lines) else { return Self::default() };
+        let japanese = if script == Script::Japanese { japanese() } else { None };
         let read = lines.iter().map(|line| {
             let (parts, latin) = read(line, script, japanese);
             (Some(parts).filter(|parts| parts.iter().any(|part| part.reading.is_some())), latin)
@@ -74,6 +76,12 @@ pub fn units(parts: &[Ruby]) -> Vec<Vec<Ruby>> {
     let mut units: Vec<Vec<Ruby>> = Vec::new();
     let mut before = None;
     for piece in pieces {
+        // A mark goes on the letter before it, also one with a reading over it: a voicing mark of its own, か゛, or one that picks a kanji's form.
+        let is_mark = piece.reading.is_none() && piece.text.contains(|letter| phone::MARK.contains(letter));
+        if let Some(last) = units.last_mut().and_then(|unit| unit.last_mut()).filter(|_| is_mark) {
+            last.text += &piece.text;
+            continue;
+        }
         let breaks = before.zip(piece.text.chars().next()).is_none_or(|(before, next)| is_break(before, next));
         before = piece.text.chars().next_back();
         match units.last_mut().filter(|_| !breaks) {
@@ -89,9 +97,10 @@ pub fn units(parts: &[Ruby]) -> Vec<Vec<Ruby>> {
 
 /// Whether a row can end between two letters.
 fn is_break(before: char, next: char) -> bool {
-    const OPENS: &str = "「『（【〈《〔［｛“‘([{";
-    const STAYS: &str = "」』）】〉》〕］｝”’)]}、。，．・：；！？,.:;!?…‥ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々ゝゞヽヾ〜～";
-    let is_own = |letter: char| is_han(letter) || is_kana(letter) || matches!(letter, '\u{3000}'..='〿' | '！'..='～');
+    const OPENS: &str = "「『（【〈《〔［｛“‘([{｢";
+    const STAYS: &str =
+        "」』）】〉》〕］｝”’)]}、。，．・：；！？,.:;!?…‥ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々ゝゞヽヾ〜～゛゜｣､｡･ｰｧｨｩｪｫｯｬｭｮﾞﾟ";
+    let is_own = |letter: char| is_kanji(letter) || is_kana(letter) || matches!(letter, '\u{3000}'..='〿' | '！'..='～');
     !is_space(next) && !OPENS.contains(before) && !STAYS.contains(next) && (is_space(before) || is_own(before) || is_own(next))
 }
 
@@ -112,7 +121,7 @@ mod tests {
     use crate::japanese::shipped;
 
     fn of(lines: &[&str], japanese: Option<&Japanese>) -> Readings {
-        Readings::of(&lines.iter().map(ToString::to_string).collect::<Vec<_>>(), japanese)
+        Readings::of(&lines.iter().map(ToString::to_string).collect::<Vec<_>>(), || japanese)
     }
 
     /// Each part as its text and, after a colon, its reading.
@@ -135,6 +144,17 @@ mod tests {
         let read = of(&["きみと"], shipped());
         assert_eq!((over(&read), latin(&read), read.sign()), (None, Some(vec!["kimi to"]), None));
         assert_eq!(of(&["君が明ける"], None), Readings::default());
+        // No other song opens the dictionary.
+        let opened = std::cell::Cell::new(0);
+        let open = || {
+            opened.set(opened.get() + 1);
+            shipped()
+        };
+        let asks = ["Hello", "Привет", "사랑해", "你好", "きみと"].map(|line| {
+            let read = Readings::of(&[line.to_string()], open);
+            (read.latin.is_some(), opened.get())
+        });
+        assert_eq!(asks, [(false, 0), (true, 0), (true, 0), (true, 0), (true, 1)]);
     }
 
     #[test]
@@ -155,6 +175,14 @@ mod tests {
         assert_eq!(units("君は my love (oh) だ!"), "君|は |my |love |(oh) |だ!");
         assert_eq!(units("君の・歌ー"), "君|の・|歌+ー");
         assert_eq!(units("Oh君love"), "Oh|君|love");
+        // A mark stays on its letter, and what's after it breaks as it would after that letter.
+        let texts = |text: &str| super::units(&[Ruby::plain(text)]).concat().into_iter().map(|part| part.text).collect::<Vec<_>>();
+        assert_eq!(texts("か\u{3099}君"), ["か\u{3099}", "君"]);
+        assert_eq!(texts("ｶﾞｯﾂだ゛｢ﾖｰ｣"), ["ｶﾞｯ", "ﾂ", "だ゛", "｢ﾖｰ｣"]);
+        assert_eq!(texts("cafe\u{301} 𠮟\u{fe00}る"), ["cafe\u{301} ", "𠮟\u{fe00}", "る"]);
+        assert_eq!(texts("\u{3099}"), ["\u{3099}"]);
+        let read = [Ruby::read("葛", "かつら"), Ruby::plain("\u{e0100}の")];
+        assert_eq!(super::units(&read), [[Ruby::read("葛\u{e0100}", "かつら")], [Ruby::plain("の")]]);
         assert_eq!(super::units(&[]), Vec::<Vec<Ruby>>::new());
     }
 

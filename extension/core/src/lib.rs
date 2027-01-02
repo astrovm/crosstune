@@ -312,7 +312,7 @@ impl Sheet {
     /// What helps read its lines. Japanese has nothing here.
     #[must_use]
     pub fn readings(&self) -> Readings {
-        Readings(self.0.readings(None))
+        Readings(self.0.readings(|| None))
     }
 
     /// Whether they can follow the song.
@@ -402,7 +402,7 @@ impl Japanese {
     /// What helps read a song's lines.
     #[must_use]
     pub fn readings(&self, sheet: &Sheet) -> Readings {
-        Readings(sheet.0.readings(Some(&self.0)))
+        Readings(sheet.0.readings(|| Some(&self.0)))
     }
 }
 

@@ -84,6 +84,12 @@ pub(crate) fn is_han(letter: char) -> bool {
     matches!(letter, '一'..='鿿' | '㐀'..='䶿' | '々')
 }
 
+/// The same, with the rarer ones only Unicode's later parts have: 𠮟 and the 﨑 of names. The app that came first takes those for no kanji, so what
+/// tells a song's script doesn't either.
+pub(crate) fn is_kanji(letter: char) -> bool {
+    is_han(letter) || matches!(letter, '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3fffd}')
+}
+
 pub(crate) fn is_kana_letter(letter: char) -> bool {
     is_kana(letter) && is_letter(letter) && letter != 'ｰ'
 }

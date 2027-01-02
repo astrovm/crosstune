@@ -4,7 +4,7 @@ use super::furigana;
 use super::piece::{Piece, Reader, before, full_size, is_said, length};
 use super::small_kana::{Token, cuts_short, feature, string};
 use super::{Japanese, Line};
-use crate::kana::{ending_letter, hiragana, is_han, is_kana, romaji};
+use crate::kana::{ending_letter, hiragana, is_kana, is_kanji, romaji};
 use crate::phone;
 use std::collections::HashSet;
 use std::ops::Range;
@@ -353,14 +353,14 @@ impl Japanese {
             let known = |which: usize| Some(told(which)).filter(|feature| feature != "*");
             let surface = string(&line.written[token.place.clone()]);
             // UniDic reads Latin letters too, "eh" as え and エイチ, which stay as written.
-            let said = known(unidic::SAID).filter(|_| surface.contains(|letter| is_han(letter) || is_kana(letter)));
+            let said = known(unidic::SAID).filter(|_| surface.contains(|letter| is_kanji(letter) || is_kana(letter)));
             let kind = told(unidic::KIND);
             let subkind = told(unidic::SUBKIND);
             // A verb that can follow another, 続ける in 見続ける, as IPADIC names it, so it's one word with it.
             let is_dependent = kind == "動詞" && subkind == "非自立可能";
             Piece {
                 kana: match &said {
-                    Some(said) if surface.contains(is_han) => spelled(said, &told(unidic::LISTED_READING)),
+                    Some(said) if surface.contains(is_kanji) => spelled(said, &told(unidic::LISTED_READING)),
                     _ => hiragana(&surface),
                 },
                 subkind: if is_dependent { "非自立".to_string() } else { subkind },
@@ -427,7 +427,7 @@ fn auxiliary_follows(pieces: &[Piece], end: usize) -> bool {
 /// the word before is one it can't be part of, as いつか in いつか日.
 fn is_noun_not_affix(ours: &Piece, theirs: &Piece, last: Option<&Piece>) -> bool {
     let is_plain_noun = theirs.is("名詞") && theirs.subkind == "普通名詞";
-    let is_one_kanji = ours.subkind == "接尾" && ours.only().is_some_and(is_han);
+    let is_one_kanji = ours.subkind == "接尾" && ours.only().is_some_and(is_kanji);
     let Some(last) = last.filter(|last| is_plain_noun && is_one_kanji && !last.is_number()) else { return false };
     // Words in kana a noun after can't be the second half of: いつか, a pronoun, and the names IPADIC makes up, いつの.
     let is_apart = matches!(last.subkind.as_str(), "副詞可能" | "代名詞" | "固有名詞") && last.surface.chars().all(is_said);

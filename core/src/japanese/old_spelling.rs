@@ -6,7 +6,7 @@ use super::cuts::long_vowels;
 use super::furigana::{self, Today, by_rule, in_old_kana, is_spelled_today, said_as_spelled};
 use super::piece::{Piece, Reader, is_word_letter, length, without_last, written};
 use super::small_kana::{Token, feature, string};
-use crate::kana::{hiragana, is_han, is_kana};
+use crate::kana::{hiragana, is_kana, is_kanji};
 use std::ops::Range;
 
 /// The most pieces a word in old kana is split into: 思 ひ 出, 植 ゑ る, て ふ て ふ.
@@ -146,10 +146,9 @@ impl Japanese {
             }
         };
         (at.saturating_sub(words.longest)..=at).any(|from| {
-            (at + 1..=line.len().min(from + words.longest)).any(|to| {
-                let spelling = string(&line[from..to]);
-                modern.contains(&spelling) && counts(from, to, &spelling)
-            })
+            let longest = string(&line[from..line.len().min(from + words.longest)]);
+            let ends = longest.char_indices().map(|(at, kana)| at + kana.len_utf8()).zip(from + 1..);
+            ends.skip(at - from).any(|(end, to)| modern.contains(&longest[..end]) && counts(from, to, &longest[..end]))
         })
     }
 
@@ -216,7 +215,7 @@ impl Japanese {
     fn ruled_today(&self, word: &[Piece]) -> Option<Today> {
         let text = written(word);
         let first = &word[0];
-        let is_kana_or_kanji = |piece: &Piece| !piece.is("記号") && piece.surface.chars().all(|letter| is_han(letter) || is_kana(letter));
+        let is_kana_or_kanji = |piece: &Piece| !piece.is("記号") && piece.surface.chars().all(|letter| is_kanji(letter) || is_kana(letter));
         // One piece the dictionary already reads as old kana, 思ふ as おもう, is left as it is.
         let is_read = word.len() == 1 && first.kana != text && furigana::is_old_by(&first.surface, &[&first.kana, first.said()]);
         if is_read || !word.iter().all(is_kana_or_kanji) {

@@ -4,7 +4,7 @@
 use super::Japanese;
 use super::piece::{Piece, Reader, first_of, length, without_first};
 use super::shifted::DRAWN_E;
-use crate::kana::{Joined, hiragana, is_han, long_marks};
+use crate::kana::{Joined, hiragana, is_kanji, long_marks};
 use crate::phone;
 use crate::readings::{Ruby, together};
 use crate::text::is_space;
@@ -25,7 +25,8 @@ pub(super) struct Given {
     brackets: String,
 }
 
-fn is_kanji(letter: char) -> bool {
+/// Whether the lyrics may give a reading for a letter: any of the Chinese script, 〇 too.
+fn takes_reading(letter: char) -> bool {
     phone::HAN.contains(letter)
 }
 
@@ -45,8 +46,8 @@ fn next_given(text: &[char], from: usize) -> Option<(Range<usize>, Range<usize>,
     let is_closing = |at: usize| text.get(at).is_some_and(|&letter| CLOSING.contains(letter));
     (from..text.len()).find_map(|start| {
         let last = start.checked_sub(1).map(|at| text[at]);
-        if !last.is_some_and(is_kanji) {
-            let end = run(start, &is_kanji);
+        if !last.is_some_and(takes_reading) {
+            let end = run(start, &takes_reading);
             let found = bracketed(text, if is_closing(end) { end + 1 } else { end }).filter(|_| end > start);
             if let Some((kana, brackets)) = found {
                 return Some((start..end, kana, brackets));
@@ -54,7 +55,8 @@ fn next_given(text: &[char], from: usize) -> Option<(Range<usize>, Range<usize>,
         }
         let end = run(start, &|letter| !is_space(letter) && !MARKS.contains(letter));
         let is_held = last.is_some_and(|last| OPENING.contains(last)) && is_closing(end);
-        let (kana, brackets) = bracketed(text, end + 1).filter(|_| is_held && text[start..end].iter().any(|&letter| is_kanji(letter)))?;
+        let (kana, brackets) =
+            bracketed(text, end + 1).filter(|_| is_held && text[start..end].iter().any(|&letter| takes_reading(letter)))?;
         Some((start..end, kana, brackets))
     })
 }
@@ -133,7 +135,7 @@ impl Japanese {
             }
             let (head, after) = (first_of(&surface, count), without_first(&surface, count));
             let read = |surface: &str, kana: String| Piece::ruled(surface, kana, &first.kind, &first.subkind).by(Reader::Lyrics);
-            if after.contains(is_han) {
+            if after.contains(is_kanji) {
                 out.push(read(head, reading.kana.clone()));
                 // The rest as the dictionary read the word, ごえ of 歌声, when it read the kanji so too; and as the lyrics read it, when they give a
                 // reading for it too, 声（こえ）.

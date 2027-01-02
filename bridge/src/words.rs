@@ -124,7 +124,7 @@ impl Sheet {
 
     /// What helps read its lines. Japanese has a dictionary to open first, so it's asked for away from the screen.
     pub fn readings(&self) -> Readings {
-        let read = self.0.readings(shipped());
+        let read = self.0.readings(shipped);
         let sign = read.sign().map(str::to_string);
         let over = read.over.map(|lines| lines.iter().map(|line| line.as_deref().map(units)).collect());
         Readings { sign, over, latin: read.latin }

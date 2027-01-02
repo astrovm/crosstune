@@ -442,10 +442,11 @@ window.addEventListener("online", () => {
 window.addEventListener("offline", draw);
 
 async function main(): Promise<void> {
-  const [chosen] = await Promise.all([host.layers(), load()]);
+  // Another window can change one while this one starts, which is newer than what was kept.
+  host.onLayers(setLayers);
+  await Promise.all([host.layers().then((kept) => setLayers({ ...kept, ...layers })), load()]);
   target = translatedInto(host.language());
-  setLayers(chosen);
-  host.onChange(() => void readSong(), setLayers);
+  host.onSongs(() => void readSong());
   host.onAccess(() => void readAccess());
   setInterval(() => void followMusic(), POSITION_MS);
   await readAccess();

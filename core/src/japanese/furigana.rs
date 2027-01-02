@@ -7,7 +7,7 @@
 //! おお, おー) are said as they're written, so nothing goes over them. The old ゐ and ゑ, ヶ, ふ said う, ひ said い, ほ said お, and は and へ said
 //! わ and え are not, so each gets what it's said as over it: い over ひ in 思ひ出.
 
-use crate::kana::{Joined, ending_letter, hiragana, is_han, is_kana, joined};
+use crate::kana::{Joined, ending_letter, hiragana, is_kana, is_kanji, joined};
 use crate::readings::{Ruby, together};
 
 /// A word with its reading over its kanji only, split around the kana written among them.
@@ -297,7 +297,7 @@ fn change(text: &[char], at: usize) -> Option<Change> {
         return Some(Change { said, length: 2, is_sure: true });
     }
     let before = at.checked_sub(1).map(|before| text[before]);
-    let is_after_kanji = before.is_some_and(is_han);
+    let is_after_kanji = before.is_some_and(is_kanji);
     let one = |said: &'static str, is_sure: bool| Some(Change { said, length: 1, is_sure });
     match text[at] {
         'ゐ' => one("い", true),

@@ -88,7 +88,7 @@ impl Sheet {
 
     /// What helps read its lines. Japanese has a dictionary to read first, which takes a moment.
     #[must_use]
-    pub fn readings(&self, japanese: Option<&Japanese>) -> Readings {
+    pub fn readings<'j>(&self, japanese: impl FnOnce() -> Option<&'j Japanese>) -> Readings {
         Readings::of(&self.texts(), japanese)
     }
 }
@@ -157,9 +157,9 @@ mod tests {
     #[test]
     fn a_songs_lines_have_their_readings() {
         let sheet = |words: &str| Sheet::of(&Found { words: words.to_string(), ..Found::default() }, None);
-        assert_eq!(sheet("Привет, мир\nHello").readings(None).latin, Some(vec![Some("Privet, mir".to_string()), None]));
-        assert_eq!(sheet("Hello").readings(shipped()), Readings::default());
-        assert!(sheet("夜が明ける").readings(shipped()).over.is_some());
+        assert_eq!(sheet("Привет, мир\nHello").readings(|| None).latin, Some(vec![Some("Privet, mir".to_string()), None]));
+        assert_eq!(sheet("Hello").readings(shipped), Readings::default());
+        assert!(sheet("夜が明ける").readings(shipped).over.is_some());
         assert_eq!(["夜が明ける", "Привет", ""].map(|words| sheet(words).is_japanese()), [true, false, false]);
     }
 }

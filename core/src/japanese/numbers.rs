@@ -3,7 +3,7 @@
 use super::piece::{Piece, before, first_of, is_all_blank, last_of, length, without_first, without_last};
 use super::small_kana::string;
 use super::{Japanese, Line, cuts};
-use crate::kana::is_han;
+use crate::kana::is_kanji;
 use crate::text::{digit_value, is_digit};
 use std::ops::Range;
 
@@ -66,7 +66,7 @@ fn is_after_point(line: &[char], at: usize) -> bool {
 /// of one with a point, 1.5分.
 fn counts_at(line: &[char], at: usize) -> bool {
     let is_first = !letter_before(line, at, 1).is_some_and(is_digit) && !is_after_point(line, at);
-    is_first && line.get(at + 1).is_some_and(|&next| is_han(next) || next == 'つ')
+    is_first && line.get(at + 1).is_some_and(|&next| is_kanji(next) || next == 'つ')
 }
 
 /// Where a line has a number with its digits grouped by threes, 1,234 or １，２３４, as prices and counts are written: its commas are part of it,
@@ -173,11 +173,11 @@ pub(super) fn is_counter(piece: &Piece) -> bool {
         return false;
     }
     let first = piece.first();
-    piece.only().is_some_and(is_han)
+    piece.only().is_some_and(is_kanji)
         || (piece.length() > 1
             && piece.subkind == "接尾"
-            && (is_han(first) || "ヶヵケ".contains(first))
-            && without_first(&piece.surface, 1).chars().all(is_han))
+            && (is_kanji(first) || "ヶヵケ".contains(first))
+            && without_first(&piece.surface, 1).chars().all(is_kanji))
 }
 
 /// How a number and the counter after it read, when the number runs into it: いち, はち and じゅう before k, s, t or h, いっかい, はっさい, じゅっぽん; ろく
@@ -355,7 +355,7 @@ pub(super) fn digits_as_written(pieces: Vec<Piece>) -> Vec<Piece> {
     let mut out = Vec::with_capacity(pieces.len());
     for (at, piece) in pieces.iter().enumerate() {
         let counter = piece.surface.chars().nth(1).or_else(|| pieces.get(at + 1).map(Piece::first));
-        let digit = Some(piece.first()).filter(|&first| is_plain_digit(first) && piece.base != "1日中" && counter.is_some_and(is_han));
+        let digit = Some(piece.first()).filter(|&first| is_plain_digit(first) && piece.base != "1日中" && counter.is_some_and(is_kanji));
         match digit.and_then(|digit| Some((digit, without_digit(digit, &piece.kana)?))) {
             Some((digit, rest)) => {
                 out.push(Piece::ruled(first_of(&piece.surface, 1), half_width(digit), "名詞", "数"));
@@ -406,7 +406,7 @@ impl Japanese {
 fn are_minutes(pieces: &[Piece], at: usize) -> bool {
     let is_after_number = before(pieces, at, 1).is_some_and(|number| number_of(&number.surface).is_some());
     let next = pieces[at + 1..].iter().find(|piece| !is_all_blank(&piece.surface));
-    let is_word = |piece: &Piece| (is_han(piece.first()) && !KANJI_NUMERALS.contains(piece.first())) || piece.is_katakana();
+    let is_word = |piece: &Piece| (is_kanji(piece.first()) && !KANJI_NUMERALS.contains(piece.first())) || piece.is_katakana();
     pieces[at].surface == "分の" && is_after_number && next.is_some_and(is_word)
 }
 

@@ -26,9 +26,10 @@ pub use shipped::shipped;
 
 use crate::kana::Joined;
 use crate::latin::is_same;
-use crate::readings::Ruby;
+use crate::readings::{Ruby, together};
+use crate::text::is_space;
 use old_kana::OldKana;
-use piece::Piece;
+use piece::{Piece, first_of};
 use small_kana::Splitter;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -75,6 +76,24 @@ pub struct Japanese {
     split_words: HashSet<String>,
 }
 
+/// The most letters read at once: the rules look back over all there is before a word, and no line is sung as long.
+const AT_ONCE: usize = 200;
+
+/// A line as it's read, a part at a time when it's longer than any song's, each up to a pause if it has one.
+fn at_once(line: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut rest = line;
+    while rest.len() > first_of(rest, AT_ONCE).len() {
+        let most = first_of(rest, AT_ONCE);
+        let paused = most.trim_end_matches(|letter| !is_space(letter) && !"、。！？!?".contains(letter));
+        let part = if paused.is_empty() { most } else { paused };
+        parts.push(part);
+        rest = &rest[part.len()..];
+    }
+    parts.push(rest);
+    parts
+}
+
 /// Kanji in their old forms, each before its new one, as lyrics keep them for their feel.
 const NEW_FORMS: &str = "燈灯戀恋櫻桜聲声體体國国學学氣気會会來来晝昼黑黒發発傳伝實実廣広獨独歸帰圓円驛駅舊旧\
     樂楽萬万與与爭争戰戦繪絵戲戯聽聴譯訳變変邊辺鐵鉄靜静顏顔惠恵濱浜擧挙寫写對対數数斷断曉暁歡歓歲歳殘残滿満\
@@ -100,9 +119,10 @@ fn lines(file: &str) -> impl Iterator<Item = &str> {
 }
 
 impl Japanese {
-    /// Reads with IPADIC and the lists, which `file` gives by their names in [`files`]. None when one is missing or is no such file.
+    /// Reads with IPADIC and the lists, which `file` gives by their names in [`files`]. None when one is missing, cut short or no such file.
     pub fn open(mut file: impl FnMut(&str) -> Option<Cow<'static, [u8]>>) -> Option<Self> {
-        let mut list = |name| String::from_utf8(file(name)?.into_owned()).ok();
+        // Each ends its last line, which one cut short doesn't.
+        let mut list = |name| String::from_utf8(file(name)?.into_owned()).ok().filter(|list| list.ends_with('\n'));
         let [old_kana, listed, shifted, split] = LISTS.map(&mut list);
         let shifted = shifted?;
         Some(Self {
@@ -124,11 +144,16 @@ impl Japanese {
     /// How a line reads.
     #[must_use]
     pub fn read(&self, line: &str) -> Reading {
-        let given = given::readings(line);
-        let pieces = self.line_pieces(line, &given);
+        let (mut pieces, mut parts) = (Vec::new(), Vec::new());
+        for line in at_once(line) {
+            let given = given::readings(line);
+            let read = self.line_pieces(line, &given);
+            parts.extend(given::with(read.iter().flat_map(words::rubied).collect(), &given));
+            pieces.extend(read);
+        }
         let said = Some(words::in_latin(&pieces, false)).filter(|said| !is_same(said, line));
         Reading {
-            parts: given::with(pieces.iter().flat_map(words::rubied).collect(), &given),
+            parts: together(parts),
             typed: said.as_ref().map_or(String::new(), |_| words::in_latin(&pieces, true)),
             said: said.unwrap_or_default(),
         }

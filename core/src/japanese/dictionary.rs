@@ -41,6 +41,17 @@ impl Bytes {
         usize::try_from(self.int(at)?).ok()
     }
 
+    /// The same, to add up to more than any file holds.
+    fn count(&self, at: u64) -> Option<u64> {
+        u64::try_from(self.int(usize::try_from(at).ok()?)?).ok()
+    }
+
+    /// The file, when it's as long as its own counts tell. One cut short isn't, nor is another kind of file.
+    fn whole(self, told: impl Fn(&Self) -> Option<u64>) -> Option<Self> {
+        let length = told(&self)?;
+        (u64::try_from(self.0.len()) == Ok(length)).then_some(self)
+    }
+
     /// A text after its length.
     fn text(&self, at: usize) -> Option<String> {
         let length = usize::from(self.unit(at)?);
@@ -80,13 +91,19 @@ impl Reader {
         self.many(Self::size)
     }
 
-    /// Lists by their number, for those that have one.
+    /// Lists by their number, for those that have one. No file has room to tell of more than its bytes.
     fn sparse(&mut self) -> Option<Vec<Vec<usize>>> {
-        let mut lists = vec![Vec::new(); self.size()?];
+        let count = self.size()?;
+        let mut lists = vec![Vec::new(); Some(count).filter(|&count| count <= self.bytes.0.len())?];
         while let Ok(at) = usize::try_from(self.int()?) {
             *lists.get_mut(at)? = self.sizes()?;
         }
         Some(lists)
+    }
+
+    /// Whether all of the file is read.
+    fn is_done(&self) -> bool {
+        self.at == self.bytes.0.len()
     }
 }
 
@@ -243,23 +260,33 @@ impl Dictionary {
         let by_letter = letters.sparse()?;
         let names = letters.many(Reader::text)?;
         let mut unknown = Reader { bytes: bytes("unknownDictionary.bin")?, at: 0 };
-        let connections = bytes("connectionCosts.bin")?;
+        let unknown_costs = unknown.many(|read| read.many(Reader::int))?;
+        let made_up = unknown.many(Reader::sizes)?;
+        let unknown_features = unknown.many(|read| read.many(Reader::text))?;
+        let connections = bytes("connectionCosts.bin")?.whole(|file| Some(8 + file.count(0)?.pow(2) * 2))?;
+        let trie = bytes("doubleArrayTrie.bin")?.whole(|file| Some(9 + file.count(1)? * 8 + file.count(5)? * 2))?;
+        let targets = bytes("tokenInfoTargetMap.bin")?.whole(|file| {
+            let runs = file.count(0)?;
+            Some((2 + runs + file.count(4 + runs * 4)?) * 4)
+        })?;
+        let mut counted = |name: &str| bytes(name)?.whole(|file| Some(4 + file.count(0)?));
         let is = |category: &Vec<usize>, which: usize| category.get(which) == Some(&1);
-        Some(Self {
-            trie: Trie::new(bytes("doubleArrayTrie.bin")?)?,
+        let dictionary = Self {
+            trie: Trie::new(trie)?,
             sides: connections.size(0)?,
             connections,
-            entries: Entries::new(bytes("tokenInfoDictionary.bin")?)?,
-            features: Texts(bytes("tokenInfoFeaturesMap.bin")?),
-            kinds: Texts(bytes("tokenInfoPartOfSpeechMap.bin")?),
-            targets: bytes("tokenInfoTargetMap.bin")?,
+            entries: Entries::new(counted("tokenInfoDictionary.bin")?)?,
+            features: Texts(counted("tokenInfoFeaturesMap.bin")?),
+            kinds: Texts(counted("tokenInfoPartOfSpeechMap.bin")?),
+            targets,
             categories: categories.iter().map(|one| Category { is_always: is(one, 0), is_grouped: is(one, 1) }).collect(),
             letters: by_letter,
             default: names.iter().position(|name| name == "DEFAULT").into_iter().collect(),
-            unknown_costs: unknown.many(|read| read.many(Reader::int))?,
-            made_up: unknown.many(Reader::sizes)?,
-            unknown_features: unknown.many(|read| read.many(Reader::text))?,
-        })
+            unknown_costs,
+            made_up,
+            unknown_features,
+        };
+        (letters.is_done() && unknown.is_done()).then_some(dictionary)
     }
 
     /// What it costs to have a word that's `left` on its left side after one that's `right` on its right side.

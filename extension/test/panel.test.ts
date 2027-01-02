@@ -44,6 +44,8 @@ class Node extends EventTarget {
 interface Options {
   access?: boolean;
   layers?: object;
+  /** What another window changes of them while this one asks for what's kept. */
+  meanwhile?: object;
   language?: string;
   /** The language the browser tells of the words, each time it's asked. */
   sung?: string | (() => Promise<string | undefined>);
@@ -59,7 +61,7 @@ const said = (line: Node): string =>
 let opened = 0;
 
 /** The panel, open in a browser of its own. */
-async function open(t: TestContext, web: Web, { access = true, layers = {}, language = "en-US", sung, kept }: Options = {}) {
+async function open(t: TestContext, web: Web, { access = true, layers = {}, meanwhile = {}, language = "en-US", sung, kept }: Options = {}) {
   const nodes = new Map<string, Node>();
   const node = (id: string): Node => {
     const known = nodes.get(id) ?? new Node();
@@ -70,7 +72,8 @@ async function open(t: TestContext, web: Web, { access = true, layers = {}, lang
   /** What each tab says of where its player is; one that isn't here is closed. */
   const clocks: Record<number, PlayerPosition | null | Promise<PlayerPosition>> = {};
   const browser = { access, saved: [] as object[], onLine: true };
-  let changed = (_changes: object, _area: string) => {};
+  const told: ((changes: object, area: string) => void)[] = [];
+  const changed = (changes: object, area: string) => told.forEach((one) => one(changes, area));
   let accessChanged = () => {};
   /** Whether each tool was hidden when it first asked for its leave, before anything else shows. */
   let first: boolean[] | undefined;
@@ -107,7 +110,7 @@ async function open(t: TestContext, web: Web, { access = true, layers = {}, lang
         },
       },
       storage: {
-        local: { get: async (defaults: object) => chosenOf(defaults, layers), set: async (change: object) => void browser.saved.push(change) },
+        local: { get: async (defaults: object) => (changed(meanwhile, "local"), chosenOf(defaults, layers)), set: async (change: object) => void browser.saved.push(change) },
         session: {
           get: async (keys: string[] | null) => {
             if (keys === null) await kept;
@@ -115,7 +118,7 @@ async function open(t: TestContext, web: Web, { access = true, layers = {}, lang
           },
           set: async () => {},
         },
-        onChanged: { addListener: (told: typeof changed) => { changed = told; } },
+        onChanged: { addListener: (one: typeof changed) => void told.push(one) },
       },
       i18n: {
         getMessage: (key: string) => key,
@@ -940,6 +943,14 @@ test("lines are shown in Latin letters where they can be, once that's turned on"
   assert.deepEqual(panel.layersUnder().slice(0, 2), [[], []]);
 });
 
+test("a layer turned on in another window while the panel starts stays on", async (t) => {
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: "[00:10.00]사랑해" }) });
+  const panel = await open(t, known, { layers: { latin: false }, meanwhile: { latin: { newValue: true } } });
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual(panel.layersUnder(), [["saranghae"]]));
+  assert.equal(panel.node("latin").attributes["aria-pressed"], "true");
+});
+
 // Before any other with a Japanese song, as the dictionary opens once.
 test("only a Japanese song opens the dictionary, and it has its words before that", async (t) => {
   const sing = (title: string, syncedLyrics: string) => {
@@ -965,15 +976,21 @@ test("only a Japanese song opens the dictionary, and it has its words before tha
   fails.reject(new TypeError("Failed to fetch"));
   await settled();
   assert.deepEqual(shown(), korean);
-  // The next one tries again.
+  // The next one tries again, and so does the one after it when what comes is no dictionary.
+  assert.equal(opens.mock.callCount(), 0);
+  opens.mock.mockImplementationOnce(() => undefined);
+  known.dictionary = Promise.resolve();
+  sing("Damaged", "[00:10.00]夜が明ける");
+  await panel.shows(() => assert.deepEqual([shown(), opens.mock.callCount()], [[["夜が明ける"], true, ""], 1]));
+  await settled();
   known.dictionary = arrives.promise;
   sing("Late again", "[00:10.00]君が明ける");
   await panel.shows(() => assert.deepEqual(shown(), [["君が明ける"], true, ""]));
   await settled();
-  assert.equal(opens.mock.callCount(), 0);
+  assert.equal(opens.mock.callCount(), 1);
   arrives.resolve();
   await panel.shows(() => assert.deepEqual(shown(), [["君:きみ|が|明:あ|ける|kimi ga akeru"], false, "あ"]));
-  assert.equal(opens.mock.callCount(), 1);
+  assert.equal(opens.mock.callCount(), 2);
 });
 
 test("kana are shown over a Japanese song's kanji, once that's turned on", async (t) => {

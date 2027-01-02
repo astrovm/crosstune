@@ -1,6 +1,6 @@
 //! A word as the dictionaries split a line, and what the rules ask of one.
 
-use crate::kana::{is_han, is_kana, joined, two_kana};
+use crate::kana::{is_kana, is_kanji, joined, two_kana};
 use crate::text::{is_blank, is_digit, is_letter};
 
 /// What gave a word its reading.
@@ -133,7 +133,7 @@ impl Piece {
     }
 
     pub(super) fn has_kanji(&self) -> bool {
-        self.surface.contains(is_han)
+        self.surface.contains(is_kanji)
     }
 
     /// Whether it has a letter or a digit in it, and isn't just a mark or a space.
@@ -148,7 +148,7 @@ impl Piece {
 
     /// Kanji, or the katakana after them, ニ or カナイ, that the dictionary can't read.
     pub(super) fn missed_kana(&self) -> bool {
-        self.is_unread && self.surface.contains(|letter| is_han(letter) || matches!(letter, 'ァ'..='ヺ'))
+        self.is_unread && self.surface.contains(|letter| is_kanji(letter) || matches!(letter, 'ァ'..='ヺ'))
     }
 
     /// A prefix or suffix of kanji with no word to be one of: a suffix fixes to a noun before it.
@@ -206,7 +206,7 @@ impl Piece {
 
     /// Whether it ends in kanji or katakana, as the first half of a compound does: 反対, サーバー, 日の丸.
     pub(super) fn ends_in_kanji_or_katakana(&self) -> bool {
-        joined(&self.surface, true).chars().next_back().is_some_and(|letter| is_han(letter) || is_katakana(letter))
+        joined(&self.surface, true).chars().next_back().is_some_and(|letter| is_kanji(letter) || is_katakana(letter))
     }
 
     pub(super) fn first(&self) -> char {

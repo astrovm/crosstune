@@ -8,7 +8,7 @@ use super::numbers::{
 };
 use super::piece::{Piece, Reader, before, is_said, last_kana, last_of, length, without_first, without_last, written};
 use super::small_kana::feature;
-use crate::kana::{hiragana, is_han};
+use crate::kana::{hiragana, is_kanji};
 use std::ops::Range;
 
 /// The most pieces a word JMdict lists is looked for in: 水車 小屋, 一言 一句.
@@ -44,7 +44,7 @@ fn is_mistaken_tari_verb(piece: &Piece) -> bool {
 /// dictionary takes for a name or an adverb in kana, いつか日 and いつの日, or how many times, 一度星 and いちど星 (a number and 度, or its kana). Then
 /// the suffix is the noun it is alone, ひ and ほし.
 fn stands_apart(last: &Piece, piece: &Piece) -> bool {
-    if piece.subkind != "接尾" || !piece.only().is_some_and(is_han) || !is_voiced(&piece.kana) {
+    if piece.subkind != "接尾" || !piece.only().is_some_and(is_kanji) || !is_voiced(&piece.kana) {
         return false;
     }
     let is_times = last.subkind == "接尾" && last.surface == "度";
@@ -59,7 +59,7 @@ fn ends_in_count(ahead: &[Piece]) -> bool {
     if last.length() == 1 {
         return is_counter(last) && ahead.last().is_some_and(Piece::is_number);
     }
-    without_last(&last.surface, 1).chars().all(is_numeral) && is_han(last.last()) && !is_numeral(last.last())
+    without_last(&last.surface, 1).chars().all(is_numeral) && is_kanji(last.last()) && !is_numeral(last.last())
 }
 
 /// Whether 君 after a piece follows a name: one the dictionary knows, or one in katakana.
@@ -75,7 +75,7 @@ fn has_side(piece: &Piece) -> bool {
 
 /// An adjective's stem of kanji and し, which can't go on with て or た: 愛して and 楽して are the verbs, あいして and らくして.
 fn verb_stem<'p>(last: &'p Piece, piece: &Piece) -> Option<&'p str> {
-    let stem = last.surface.strip_suffix('し').filter(|stem| !stem.is_empty() && stem.chars().all(is_han))?;
+    let stem = last.surface.strip_suffix('し').filter(|stem| !stem.is_empty() && stem.chars().all(is_kanji))?;
     (last.is("形容詞") && matches!(piece.first(), 'て' | 'た')).then_some(stem)
 }
 
@@ -289,12 +289,12 @@ impl Japanese {
         }
         // A suffix of kanji with no noun before it, after a mark or a space or starting the line, 心 after 走れ!, is the word it is on its own: こころ,
         // not しん.
-        let is_stray = piece.subkind == "接尾" && !last.is_some_and(Piece::is_word) && piece.surface.chars().all(is_han);
+        let is_stray = piece.subkind == "接尾" && !last.is_some_and(Piece::is_word) && piece.surface.chars().all(is_kanji);
         if let Some(kana) = is_stray.then(|| self.alone(&piece.surface)).flatten() {
             return alone(as_noun(piece, kana));
         }
         // A prefix of kanji goes before a word with kanji, 今世紀 or 前前前世; before one in kana, 今となり, it's a word: いま, not こん.
-        let prefix = last.filter(|last| last.is("接頭詞") && last.surface.chars().all(is_han) && !piece.has_kanji());
+        let prefix = last.filter(|last| last.is("接頭詞") && last.surface.chars().all(is_kanji) && !piece.has_kanji());
         if let Some((prefix, kana)) = prefix.and_then(|prefix| Some((prefix, self.alone(&prefix.surface)?))) {
             return instead(1, vec![as_noun(prefix, kana), piece.clone()]);
         }
@@ -335,7 +335,7 @@ impl Japanese {
         // katakana, チェック印, it's a mark.
         let is_mark = piece.surface == "印" && last.is("名詞") && !last.is_number() && last.ends_in_kanji_or_katakana();
         if is_mark && !self.listed.contains_key(&(last.surface.clone() + "印")) {
-            return alone(if last.subkind == "サ変接続" && is_han(last.last()) {
+            return alone(if last.subkind == "サ変接続" && is_kanji(last.last()) {
                 as_noun(piece, "いん")
             } else if piece.kana == "しるし" {
                 piece.read("じるし")
@@ -412,7 +412,7 @@ impl Japanese {
     /// はれ and ながれ, but the line ends it with る, as 晴るる空, so the kanji are は and なが. None when the kana after it don't make one, or JMdict has
     /// the modern verb written so, 洒落る しゃれる, whose れ is in its kanji: IPADIC reads 流る and 洒落る alike.
     fn classical(&self, piece: &Piece, next: Option<&Piece>) -> Option<String> {
-        let ending = piece.surface.trim_start_matches(is_han);
+        let ending = piece.surface.trim_start_matches(is_kanji);
         let kana = hiragana(ending);
         let over = piece.kana.strip_suffix(&kana)?.strip_suffix('れ').filter(|over| !over.is_empty())?;
         let after = if ending.is_empty() { next.map(Piece::first) } else { ending.chars().next() };
@@ -453,7 +453,7 @@ impl Japanese {
     /// on into the next word, 溺れ in 溺れ死にそう, not into a noun JMdict lists, 溺れ死に おぼれじに.
     fn listed_as(&self, word: &[Piece]) -> Option<Piece> {
         let (last, ahead) = word.split_last()?;
-        if !is_han(word[0].first()) || ahead.iter().any(|piece| piece.is_grammar() || piece.is_inflected()) {
+        if !is_kanji(word[0].first()) || ahead.iter().any(|piece| piece.is_grammar() || piece.is_inflected()) {
             return None;
         }
         let surface = written(word);
@@ -464,7 +464,7 @@ impl Japanese {
             return Some(Piece::ruled(surface, kana, &word[0].kind, &word[0].subkind).by(Reader::Dictionary));
         }
         let is_unread_ru = word.iter().any(Piece::is_unknown) && matches!(without_first(&surface, 1), "る" | "るる");
-        let is_word = !last.is_grammar() && !ahead.is_empty() && surface.chars().filter(|&letter| is_han(letter)).count() >= 2;
+        let is_word = !last.is_grammar() && !ahead.is_empty() && surface.chars().filter(|&letter| is_kanji(letter)).count() >= 2;
         if !is_unread_ru && !is_word {
             return None;
         }
@@ -529,8 +529,8 @@ fn goes_on_before(pieces: &[Piece], at: usize) -> bool {
 /// word that starts with no number goes on as JMdict reads it, 保湿剤.
 fn goes_on_past(pieces: &[Piece], place: Range<usize>) -> bool {
     pieces[place.start].is_number()
-        && is_han(pieces[place.end - 1].last())
-        && pieces.get(place.end).is_some_and(|next| is_han(next.first()) && !next.is_inflected())
+        && is_kanji(pieces[place.end - 1].last())
+        && pieces.get(place.end).is_some_and(|next| is_kanji(next.first()) && !next.is_inflected())
 }
 
 #[cfg(test)]

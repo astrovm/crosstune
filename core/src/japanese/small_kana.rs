@@ -172,6 +172,9 @@ impl Splitter {
     /// The word IPADIC knows for `text`, when it keeps it whole.
     pub(super) fn known_word(&self, text: &str) -> Option<Token> {
         let text: Vec<char> = text.chars().collect();
+        if !self.dictionary.has(&text) {
+            return None;
+        }
         let mut tokens = self.plain(&text);
         tokens.pop().filter(|token| tokens.is_empty() && token.is_known())
     }

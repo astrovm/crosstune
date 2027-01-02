@@ -4,7 +4,7 @@ use super::Japanese;
 use super::phrases::{explains, goes_on, has_object, is_question, marked_subject, phrase_ends, starts_phrase};
 use super::piece::{Piece, before, is_all_blank, is_pause, length, some_from, without_first, without_last, written};
 use super::small_kana::{Token, feature};
-use crate::kana::{hiragana, is_han};
+use crate::kana::{hiragana, is_kanji};
 use crate::text::is_letter;
 use std::borrow::Cow;
 
@@ -74,12 +74,12 @@ fn roots(surface: &str) -> Vec<String> {
             // かっけえ shifts かっこいい's こ and says its いい as え.
             roots.extend(row.chars().next_back().map(|kana| format!("{rest}{kana}いい")));
         }
-        roots.extend(is_han(last).then(|| format!("{stem}い")));
+        roots.extend(is_kanji(last).then(|| format!("{stem}い")));
     } else if surface.ends_with('い')
         && let Some((_, kana)) = SHIFTED_I.iter().find(|(shifted, _)| *shifted == last)
     {
         roots.push(format!("{rest}{kana}い"));
-        roots.extend(rest.ends_with(is_han).then(|| format!("{rest}い")));
+        roots.extend(rest.ends_with(is_kanji).then(|| format!("{rest}い")));
     }
     roots
 }
@@ -207,8 +207,8 @@ fn follows_possessor(ahead: &[Piece], next: Option<&Piece>) -> bool {
 
 /// Kana too short to be a word shifted, ねえ, and a kanji verb before え, 押せえ, are no adjective.
 fn can_shift(text: &str, first: &Piece) -> bool {
-    let has_kanji = text.contains(is_han);
-    (length(text) > 2 || text.starts_with(is_han)) && (!has_kanji || !first.is("動詞"))
+    let has_kanji = text.contains(is_kanji);
+    (length(text) > 2 || text.starts_with(is_kanji)) && (!has_kanji || !first.is("動詞"))
 }
 
 /// A noun right after a word, bar the ん and の that explain, and a noun said long, あめーちょうだい, candy.
@@ -304,7 +304,7 @@ impl Japanese {
     }
 
     fn shifted_noun(&self, surface: &str) -> Option<Piece> {
-        if length(surface) < 3 || !surface.ends_with(['え', 'ー']) || surface.contains(is_han) {
+        if length(surface) < 3 || !surface.ends_with(['え', 'ー']) || surface.contains(is_kanji) {
             return None;
         }
         let stem = without_last(surface, 1);
@@ -455,7 +455,7 @@ impl Japanese {
     pub(super) fn shifted_adjectives(&self, pieces: Vec<Piece>) -> Vec<Piece> {
         let line: Vec<char> = written(&pieces).chars().collect();
         // After a kanji, the stem of an adjective, 強ぇ and 痛ぇ, it draws out too.
-        let is_drawn = |at: usize| line[at] == 'ぇ' && (self.splitter.draws_out(&line, at) || (at > 0 && is_han(line[at - 1])));
+        let is_drawn = |at: usize| line[at] == 'ぇ' && (self.splitter.draws_out(&line, at) || (at > 0 && is_kanji(line[at - 1])));
         let full: Vec<char> = (0..line.len()).map(|at| if is_drawn(at) { 'え' } else { line[at] }).collect();
         if full == line {
             return self.shifted_read(&pieces);

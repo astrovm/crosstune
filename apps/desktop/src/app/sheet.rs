@@ -244,7 +244,7 @@ impl Sheet {
     fn read_lines(&mut self, cx: &mut Context<Self>) {
         (self.readings, self.over) = (Readings::default(), Vec::new());
         let lines = self.words.sheet().texts();
-        let read = cx.background_spawn(async move { Readings::of(&lines, shipped()) });
+        let read = cx.background_spawn(async move { Readings::of(&lines, shipped) });
         self.being_read = Some(cx.spawn(async move |this, cx| {
             let readings = read.await;
             let _ = this.update(cx, |this, cx| {
