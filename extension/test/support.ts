@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import type { TestContext } from "node:test";
 import type { Playing } from "../core/pkg/core.js";
+import { japaneseFile } from "../scripts/japanese.ts";
 
 export function read(path: string): string {
   return readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -22,11 +23,14 @@ export interface Web {
   /** What was asked, in order. */
   asked: Asked[];
   offline: boolean;
+  /** Settles once the Japanese dictionary can be read, when it takes a while. */
+  dictionary?: Promise<void>;
 }
 
 /** Where the fake browser has a file of the extension's. */
 export const urlOf = (file: string): string => `chrome-extension://crosstune/${file}`;
 const CORE_URL = urlOf("core.wasm");
+const JAPANESE_URL = urlOf("japanese/");
 
 /** Stands in for the browser's `fetch` until the test ends. */
 export function web(t: TestContext, answers: Record<string, Answer> = {}): Web {
@@ -36,6 +40,10 @@ export function web(t: TestContext, answers: Record<string, Answer> = {}): Web {
     if (url === CORE_URL) {
       const core = readFileSync(new URL("../core/pkg/core_bg.wasm", import.meta.url));
       return new Response(core, { headers: { "content-type": "application/wasm" } });
+    }
+    if (url.startsWith(JAPANESE_URL)) {
+      await known.dictionary;
+      return new Response(readFileSync(japaneseFile(url.slice(JAPANESE_URL.length))));
     }
     const asked = { url, body: String(init.body ?? "") };
     known.asked.push(asked);

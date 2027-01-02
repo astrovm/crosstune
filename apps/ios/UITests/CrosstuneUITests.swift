@@ -361,6 +361,23 @@ final class CrosstuneUITests: XCTestCase {
     XCTAssertEqual(element("line-0").label, "Привет, мир")
   }
 
+  func testReadingsGoOverTheWords() throws {
+    try start()
+    find("Yoru")
+    tap("song-0")
+    tap("words")
+    let line = see("line-0")
+    // They come once the dictionary is open.
+    see("readings", says: "Readings over the words")
+    let height = line.frame.height
+    tap("readings")
+    waitUntil("they're over the words") { element("readings").isSelected && line.frame.height > height }
+    XCTAssertEqual(line.label, "夜が明けるまで、君と二人で歌い続けた「約束の歌」")
+    shot("words-read")
+    tap("readings")
+    waitUntil("they're gone") { line.frame.height == height }
+  }
+
   func testASongWithNoWordsSaysSo() throws {
     try start()
     find("https://www.deezer.com/album/7")

@@ -38,10 +38,22 @@ class CoreAnswersTest {
     @Test
     fun `the app writes each script in Latin letters as the shared core does`() = compare("latin") { text, _ ->
         fun said(script: Script) = cell(Readings.of(listOf(text), script).single().romanized.ifEmpty { null }, text)
-        // Japanese is only read by the app.
+        // How Japanese is read is in files of its own.
         val script = Readings.displayScriptOf(listOf(text)).takeIf { it != Script.JAPANESE }
         val own = script?.takeIf { it != Script.KOREAN }?.let(::said) ?: "-"
         listOf(escaped(text), script?.name?.lowercase() ?: "-", said(Script.KOREAN), own).joinToString("\t")
+    }
+
+    @Test
+    fun `the app reads Japanese as the shared core does`() {
+        compare("japanese") { text, _ -> japanese(text) }
+        TestUniDic.reading { compare("japanese-unidic") { text, _ -> japanese(text) } }
+    }
+
+    private fun japanese(text: String): String {
+        val read = Readings.of(listOf(text), Script.JAPANESE).single()
+        val parts = read.parts.map { part -> part.text + part.reading?.let { "\u001e$it" }.orEmpty() }
+        return listOf(escaped(text), list(parts), cell(read.romanized, text), cell(read.typed, text)).joinToString("\t")
     }
 
     @Test

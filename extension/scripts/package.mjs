@@ -1,13 +1,14 @@
 // Zips the built extension for the stores into dist/: crosstune-<version>-chrome.zip (Chrome, Edge),
 // crosstune-<version>-firefox.zip, and crosstune-<version>-source.zip, the committed extension/ and core/
-// folders that Firefox's reviewers build it again from. Needs zip and git. The same code gives the same bytes.
+// folders, with the word lists, that Firefox's reviewers build it again from. Needs zip and git. The same code gives the same bytes.
 //   npm run build && node scripts/package.mjs
 
 import { execFileSync } from "node:child_process";
 import { readdir, rm, utimes } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import pkg from "../package.json" with { type: "json" };
+import { japaneseFile } from "./japanese.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
@@ -27,6 +28,7 @@ for (const target of ["chrome", "firefox"]) {
   console.log(zip);
 }
 const source = join(dist, `crosstune-${pkg.version}-source.zip`);
-// The core's tests hold a few megabytes of answers, which its build doesn't read.
-execFileSync("git", ["archive", "--format=zip", "-o", source, "HEAD", "--", "LICENSE", "extension", "core", ":(exclude)core/tests"], { cwd: join(root, "..") });
+// The core's tests hold a few megabytes of answers, which its build doesn't read. It does take the lists the Android app has.
+const lists = (await readdir(join(dist, "firefox", "japanese"))).filter((name) => name.endsWith(".txt")).map((name) => relative(join(root, ".."), japaneseFile(name)));
+execFileSync("git", ["archive", "--format=zip", "-o", source, "HEAD", "--", "LICENSE", "extension", "core", ":(exclude)core/tests", ...lists], { cwd: join(root, "..") });
 console.log(source);

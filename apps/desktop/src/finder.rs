@@ -1,6 +1,7 @@
 //! What this computer brings to finding songs.
 
 use crosstune_core::finder::{Device, Finder};
+use crosstune_core::japanese::shipped;
 use crosstune_core::languages::{Linguist, Told};
 use crosstune_core::matcher::Waits;
 use crosstune_core::shelf::FileShelf;
@@ -23,7 +24,8 @@ impl Linguist for ThisLinguist {
 /// What it finds is kept in `folder`. `country` is the person's, two letters, or blank when unknown.
 pub fn finder(outside: Arc<dyn Outside>, folder: &Path, country: &str) -> Finder {
     let (country, version) = (country.to_string(), env!("CARGO_PKG_VERSION").to_string());
-    let device = Device { outside, linguist: Arc::new(ThisLinguist), country, version, waits: Waits::default() };
+    let (linguist, waits) = (Arc::new(ThisLinguist), Waits::default());
+    let device = Device { outside, linguist, dictionary: shipped, country, version, waits };
     Finder::new(device, |name| Arc::new(FileShelf::new(folder, name)))
 }
 

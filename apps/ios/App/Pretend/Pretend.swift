@@ -127,6 +127,7 @@ enum PretendWeb {
     ("api.deezer.com/search/track?q=nothing", #"{"data":[]}"#),
     ("api.deezer.com/search/track?q=Tune", #"{"data":[\#(track(5, "Tune", "Singer", "Record", sea))]}"#),
     ("api.deezer.com/search/track?q=Heard", #"{"data":[\#(track(6, "Heard", "Singer", "Record", wood))]}"#),
+    ("api.deezer.com/search/track?q=Yoru", #"{"data":[\#(track(11, "Yoru", "Singer", "Record", dusk))]}"#),
     (
       "api.deezer.com/search/track",
       #"{"data":[\#(song),\#(track(9, "A Song for the Sea", "Sailors", "Harbor", sea)),\#(track(10, "Song of the Woods", "Trees", "Leaves", wood))]}"#
@@ -134,6 +135,10 @@ enum PretendWeb {
     ("amp.shazam.com", #"{"matches":[{"id":"1","offset":10.0}],"track":{"title":"Heard","subtitle":"Singer"}}"#),
     ("lrclib.net/api/search?track_name=Tune", words(of: "Tune", tune)),
     ("lrclib.net/api/search?track_name=Heard", words(of: "Heard", ["[00:09.00] One line", "[00:12.00] Another line"])),
+    (
+      "lrclib.net/api/search?track_name=Yoru",
+      words(of: "Yoru", ["[00:09.00] 夜が明けるまで、君と二人で歌い続けた「約束の歌」", "[00:12.00] Hello, 世界"])
+    ),
     (
       "lrclib.net/api/search?track_name=Other",
       #"[{"trackName":"Other","artistName":"Band","duration":200,"instrumental":true}]"#

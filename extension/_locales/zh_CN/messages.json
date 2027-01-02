@@ -18,5 +18,6 @@
   "lyricsSettings": { "message": "设置" },
   "lyricsTranslation": { "message": "翻译" },
   "lyricsTranslationFailed": { "message": "暂时无法翻译。" },
-  "lyricsLatin": { "message": "拉丁字母" }
+  "lyricsLatin": { "message": "拉丁字母" },
+  "lyricsReadings": { "message": "在文字上方显示读音" }
 }

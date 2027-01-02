@@ -4,8 +4,10 @@ mod showing;
 
 pub use showing::{Changed, Showing};
 
-use crate::latin::{latin_line, script_of};
+use crate::japanese::Japanese;
+use crate::latin::{Script, script_of};
 use crate::lyrics::{Clock, Found, Line, changes, line_at, words_sung_by};
+use crate::readings::Readings;
 
 /// A line lights a moment before it's sung, so it's read by then.
 const LEAD_MS: i64 = 300;
@@ -78,19 +80,23 @@ impl Sheet {
         line.text.split_at_checked(sung.min(line.text.len()))
     }
 
-    /// Each line in Latin letters, those that aren't in them already. None at all when that's all of them, or the song is in no
-    /// script that can be written so here.
+    /// Whether it takes Japan's dictionary to read its lines.
     #[must_use]
-    pub fn latin(&self) -> Option<Vec<Option<String>>> {
-        let script = script_of(&self.texts())?;
-        let latin: Vec<Option<String>> = self.lines.iter().map(|line| latin_line(&line.text, script)).collect();
-        latin.iter().any(Option::is_some).then_some(latin)
+    pub fn is_japanese(&self) -> bool {
+        script_of(&self.texts()) == Some(Script::Japanese)
+    }
+
+    /// What helps read its lines. Japanese has a dictionary to read first, which takes a moment.
+    #[must_use]
+    pub fn readings<'j>(&self, japanese: impl FnOnce() -> Option<&'j Japanese>) -> Readings {
+        Readings::of(&self.texts(), japanese)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::japanese::shipped;
     use crate::lyrics::Word;
 
     fn found(lines: Vec<Line>) -> Found {
@@ -149,12 +155,11 @@ mod tests {
     }
 
     #[test]
-    fn a_song_is_written_in_latin_letters() {
+    fn a_songs_lines_have_their_readings() {
         let sheet = |words: &str| Sheet::of(&Found { words: words.to_string(), ..Found::default() }, None);
-        let latin = sheet("Привет, мир\nHello").latin();
-        assert_eq!(latin, Some(vec![Some("Privet, mir".to_string()), None]));
-        assert_eq!(sheet("Hello").latin(), None);
-        // A laugh's loose letters have none.
-        assert_eq!(sheet("So funny ㅋㅋ").latin(), None);
+        assert_eq!(sheet("Привет, мир\nHello").readings(|| None).latin, Some(vec![Some("Privet, mir".to_string()), None]));
+        assert_eq!(sheet("Hello").readings(shipped), Readings::default());
+        assert!(sheet("夜が明ける").readings(shipped).over.is_some());
+        assert_eq!(["夜が明ける", "Привет", ""].map(|words| sheet(words).is_japanese()), [true, false, false]);
     }
 }

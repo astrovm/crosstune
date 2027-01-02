@@ -4,6 +4,9 @@
 set -eu
 cd "$(dirname "$0")"
 
+# What Japanese is read with goes inside the app.
+../core/dictionaries.sh
+
 export IPHONEOS_DEPLOYMENT_TARGET=16.4
 built=${CARGO_TARGET_DIR:-target}
 out=target/ios

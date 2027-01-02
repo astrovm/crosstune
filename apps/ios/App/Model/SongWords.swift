@@ -1,7 +1,8 @@
 import Combine
 import Foundation
 
-/// A song's words, following it as it plays, with what's added under each line: the line in Latin letters, and its translation.
+/// A song's words, following it as it plays, with how they're read over them, and under each line the same in Latin letters and its
+/// translation.
 @MainActor
 final class SongWords: ObservableObject {
   /// Someone scrolling reads somewhere else: the words wait this long before they follow the song again.
@@ -50,12 +51,14 @@ final class SongWords: ObservableObject {
   /// None while they're looked for.
   @Published private(set) var lyrics: Lyrics?
   @Published private(set) var lines: [Line] = []
-  /// Each line in Latin letters, if the song isn't in them.
-  @Published private(set) var latin: [String?]?
+  /// What helps read them, once it's worked out.
+  @Published private(set) var readings = SongWords.unread
   @Published private(set) var layer = Layer.none
   /// Whether they can follow the song.
   @Published private(set) var isTimed = false
   let sung = Sung()
+
+  private static let unread = Readings(sign: nil, over: nil, latin: nil)
 
   private let core: Crosstune
   private let clock: any AppClock
@@ -69,6 +72,7 @@ final class SongWords: ObservableObject {
   private var isOff = false
   private var readUntilMs: Int64 = 0
   private var looking: Task<Void, Never>?
+  private var reading: Task<Void, Never>?
   private var lighting: Task<Void, Never>?
   private var translating: Task<Void, Never>?
   private var waiting: Task<Void, Never>?
@@ -131,7 +135,7 @@ final class SongWords: ObservableObject {
 
   /// Ends all it waits for, once nobody sees it any more.
   func close() {
-    for task in [looking, lighting, translating, waiting] { task?.cancel() }
+    for task in [looking, reading, lighting, translating, waiting] { task?.cancel() }
   }
 
   func take(_ found: Lyrics) {
@@ -140,12 +144,24 @@ final class SongWords: ObservableObject {
     lyrics = showing.lyrics()
     // What was added under each line still is, when only their times are new.
     if changed == .words {
-      latin = showing.sheet().latin()
+      read(showing.sheet())
       dropTranslation()
       readUntilMs = 0
     }
     show()
     translate()
+  }
+
+  /// Works out how the lines are read, away from the screen: Japanese has a dictionary to open first.
+  private func read(_ sheet: Sheet) {
+    readings = Self.unread
+    reading?.cancel()
+    reading = Task {
+      let read = await Task.detached { sheet.readings() }.value
+      guard !Task.isCancelled else { return }
+      readings = read
+      if choices.now.showsReadings || choices.now.showsLatin { linesMoved() }
+    }
   }
 
   private func show() {

@@ -1,6 +1,8 @@
 //! A song's words for a screen that follows it.
 
+use crosstune_core::japanese::shipped;
 use crosstune_core::lyrics::{Clock, Line, Lyrics};
+use crosstune_core::readings::{Ruby, units};
 use crosstune_core::sheet::{Changed, Sheet as Lines, Showing as Words};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -17,6 +19,17 @@ impl From<Place> for Clock {
     fn from(place: Place) -> Self {
         Self { position_ms: place.position_ms, at_ms: place.at_ms, speed: place.speed, playing: place.playing }
     }
+}
+
+/// Of each line of a song, what helps read it. None of a kind is when no line has any.
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct Readings {
+    /// What a button for those over the line shows.
+    pub sign: Option<String>,
+    /// The line in parts with their readings over them, those of each unit on one row. None for one with nothing to read.
+    pub over: Option<Vec<Option<Vec<Vec<Ruby>>>>>,
+    /// The line in Latin letters, or none for one that's in them already.
+    pub latin: Option<Vec<Option<String>>>,
 }
 
 /// The line being sung.
@@ -109,9 +122,12 @@ impl Sheet {
         self.0.until_next(&place.into(), now_ms)
     }
 
-    /// Each line in Latin letters, those that aren't in them already, or none when the song can't be written so.
-    pub fn latin(&self) -> Option<Vec<Option<String>>> {
-        self.0.latin()
+    /// What helps read its lines. Japanese has a dictionary to open first, so it's asked for away from the screen.
+    pub fn readings(&self) -> Readings {
+        let read = self.0.readings(shipped);
+        let sign = read.sign().map(str::to_string);
+        let over = read.over.map(|lines| lines.iter().map(|line| line.as_deref().map(units)).collect());
+        Readings { sign, over, latin: read.latin }
     }
 }
 

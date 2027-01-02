@@ -9,6 +9,7 @@ use crate::pretend::{Desk, Folder, Paper, Pretend};
 use crate::settings::NotFound;
 use crosstune_core::destination::How;
 use crosstune_core::lyrics::{Found, Line, Lyrics};
+use crosstune_core::readings::Ruby;
 use crosstune_device::{Can, Error, Session};
 use futures_util::future::BoxFuture;
 use gpui_kit::base::Root;
@@ -1418,6 +1419,42 @@ fn words_in_chinese_are_read_in_pinyin(cx: &mut TestAppContext) {
     app.look(cx);
     let says = |line, cx: &mut TestAppContext| app.line(line, cx).map(|(says, _)| says);
     assert_eq!([says(0, cx), says(1, cx)], ["我听见\nwǒ tīng jiàn", "晴天\nqíng tiān"].map(|line| Some(line.to_string())));
+}
+
+#[gpui_kit::test]
+fn readings_go_over_the_words(cx: &mut TestAppContext) {
+    for (name, words, read) in [("kana", "君が明ける", "君:きみ|が|明:あ|け|る"), ("hanzi", "我爱你, baby", "我:wǒ|爱:ài|你:nǐ+, |baby")]
+    {
+        let app = App::open(name, "", cx);
+        let found = format!(r#"[{{"trackName":"Tune","artistName":"Singer","duration":200,"plainLyrics":"{words}\nHello"}}]"#);
+        app.web.answer("lrclib.net/api/search?track_name=Tune", 200, &found);
+        app.desk.plays(vec![session(true)]);
+        app.look(cx);
+        let part = |part: &Ruby| part.reading.as_ref().map_or_else(|| part.text.clone(), |reading| format!("{}:{reading}", part.text));
+        let unit = |unit: &Vec<Ruby>| unit.iter().map(part).collect::<Vec<_>>().join("+");
+        let line = |line: Shown| line.over.map(|units| units.iter().map(unit).collect::<Vec<_>>().join("|"));
+        let over = |cx: &mut TestAppContext| app.lines(cx).into_iter().map(line).collect::<Vec<_>>();
+        let height = |line: usize, cx: &mut TestAppContext| app.on(cx, |window, _| window.find(("line", line)).bounds().size.height);
+        assert_eq!((app.says("readings", cx).as_deref(), over(cx)), (Some("Readings over the words"), vec![None, None]), "{name}");
+        let before = [height(0, cx), height(1, cx)];
+        app.click("readings", cx);
+        assert_eq!(over(cx), [Some(read.to_string()), None], "{name}");
+        // They take a row of their own, half as high as the words', over a line that has them.
+        let took = height(0, cx) - before[0];
+        assert!(took >= px(11.) && took <= px(13.), "{name}: {took:?}");
+        assert_eq!(height(1, cx), before[1], "{name}");
+        assert!(app.kept().contains(r#""shows_readings": true"#), "{name}");
+        // Read aloud, the line is still only the song's own.
+        assert_eq!(app.line(0, cx).map(|(says, _)| says).as_deref(), Some(words), "{name}");
+        app.click("readings", cx);
+        assert_eq!((over(cx), height(0, cx)), (vec![None, None], before[0]), "{name}");
+    }
+    // A song with none has no button for them.
+    let app = App::open("none-over", r#"{"shows_readings":true}"#, cx);
+    app.desk.plays(vec![session(false)]);
+    app.look(cx);
+    assert_eq!(app.says("readings", cx), None);
+    assert!(app.says("latin", cx).is_some() && app.lines(cx).iter().all(|line| line.over.is_none()));
 }
 
 #[gpui_kit::test]

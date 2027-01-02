@@ -18,5 +18,6 @@
   "lyricsSettings": { "message": "Instellingen" },
   "lyricsTranslation": { "message": "Vertaling" },
   "lyricsTranslationFailed": { "message": "Kon nu niet vertalen." },
-  "lyricsLatin": { "message": "In Latijnse letters" }
+  "lyricsLatin": { "message": "In Latijnse letters" },
+  "lyricsReadings": { "message": "Uitspraak boven de woorden" }
 }

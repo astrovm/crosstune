@@ -8,6 +8,11 @@ on:
       - core/**
       - bridge/**
       - app/src/test/resources/names-golden.tsv.gz
+      # What Japanese is read with, which the app has too.
+      - app/src/main/resources/com/astrovm/crosstune/jmdict-readings.txt
+      - app/src/main/resources/com/astrovm/crosstune/old-kana.txt
+      - app/src/main/resources/com/astrovm/crosstune/shifted-words.txt
+      - app/src/main/resources/com/astrovm/crosstune/common-split-words.txt
       - .github/workflows/core.yml
 
 permissions:
@@ -44,6 +49,10 @@ jobs:
       # The version in rust-toolchain.toml, with its linter and formatter.
       - name: Install Rust
         run: rustup toolchain install --no-self-update
+
+      # The bridge's tests only read with the one the apps ship.
+      - name: Fetch the Japanese dictionaries
+        run: ../core/dictionaries.sh ipadic ${{ matrix.crate == 'core' && 'unidic' || '' }}
 
       - name: Format
         run: cargo fmt --check

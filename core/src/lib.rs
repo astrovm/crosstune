@@ -7,6 +7,7 @@ mod entities;
 pub mod finder;
 mod gbk;
 mod hangul;
+pub mod japanese;
 mod json;
 mod kana;
 pub mod kept;
@@ -25,6 +26,7 @@ mod pattern;
 mod phone;
 pub mod players;
 mod presto;
+pub mod readings;
 #[cfg(test)]
 mod recorded;
 #[cfg(test)]

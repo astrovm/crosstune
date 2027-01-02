@@ -71,8 +71,9 @@ jobs:
           else
             echo "app=false" >> "$GITHUB_OUTPUT"
           fi
-          # The extension runs the shared core. Its tests also read README and the privacy page's strings.
-          if grep -qE '^(extension/|core/|README\.md$|site/strings/|\.github/workflows/ci\.yml$)' <<< "$files"; then
+          # The extension runs the shared core, and has the word lists that reads Japanese with. Its tests also read README and the privacy
+          # page's strings.
+          if grep -qE '^(extension/|core/|app/src/main/resources/com/astrovm/crosstune/|README\.md$|site/strings/|\.github/workflows/ci\.yml$)' <<< "$files"; then
             echo "extension=true" >> "$GITHUB_OUTPUT"
           else
             echo "extension=false" >> "$GITHUB_OUTPUT"

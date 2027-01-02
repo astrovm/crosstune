@@ -4,6 +4,7 @@ mod card;
 mod covers;
 mod header;
 mod player;
+mod read_over;
 mod settings_page;
 mod sheet;
 mod state;
@@ -314,6 +315,7 @@ impl Crosstune {
         let language = self.language();
         Reading {
             language,
+            shows_readings: self.settings.shows_readings,
             shows_latin: self.settings.shows_latin,
             shows_translation: self.settings.shows_translation,
             into: self.settings.translate_into.clone().unwrap_or_else(|| self.own_target()),
@@ -343,6 +345,7 @@ impl Crosstune {
         let (finder, reading) = (self.tools.finder.clone(), self.reading());
         let sheet = cx.new(|cx| Sheet::new(finder, song, reading, cx));
         cx.subscribe_in(&sheet, window, |this, _, did, window, cx| match did {
+            Did::TurnReadings => this.choose(|settings| settings.shows_readings = !settings.shows_readings, window, cx),
             Did::TurnLatin => this.choose(|settings| settings.shows_latin = !settings.shows_latin, window, cx),
             Did::TurnTranslation => this.choose(|settings| settings.shows_translation = !settings.shows_translation, window, cx),
             Did::Seek(to) => this.press(Action::Seek(*to), cx),

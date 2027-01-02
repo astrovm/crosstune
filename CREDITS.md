@@ -1,6 +1,6 @@
 # Third-party credits
 
-Crosstune bundles or downloads the following works. Open **Settings** → **About** → **Licenses** for the full license texts, or see the [notice inventory](app/src/main/resources/com/astrovm/crosstune/notices/notices.txt). To use a modified copy of projectM, [build the app from source](CONTRIBUTING.md).
+The Android app bundles or downloads the following works. The apps for computers and iPhone and the browser extension have IPADIC, JMdict's words and the libraries on their own pages of licenses. Open **Settings** → **About** → **Licenses** for the full license texts, or see the [notice inventory](app/src/main/resources/com/astrovm/crosstune/notices/notices.txt). To use a modified copy of projectM, [build the app from source](CONTRIBUTING.md).
 
 | Work | By | License |
 | --- | --- | --- |

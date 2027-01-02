@@ -18,5 +18,6 @@
   "lyricsSettings": { "message": "सेटिंग्स" },
   "lyricsTranslation": { "message": "अनुवाद" },
   "lyricsTranslationFailed": { "message": "अभी अनुवाद नहीं हो सका।" },
-  "lyricsLatin": { "message": "लैटिन अक्षरों में" }
+  "lyricsLatin": { "message": "लैटिन अक्षरों में" },
+  "lyricsReadings": { "message": "शब्दों के ऊपर उच्चारण" }
 }

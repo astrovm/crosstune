@@ -18,5 +18,6 @@
   "lyricsSettings": { "message": "Setelan" },
   "lyricsTranslation": { "message": "Terjemahan" },
   "lyricsTranslationFailed": { "message": "Tidak bisa menerjemahkan sekarang." },
-  "lyricsLatin": { "message": "Dalam huruf Latin" }
+  "lyricsLatin": { "message": "Dalam huruf Latin" },
+  "lyricsReadings": { "message": "Bacaan di atas kata" }
 }

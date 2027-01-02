@@ -65,6 +65,8 @@ pub struct Settings {
     pub language: Option<String>,
     /// The tag of the language words are translated into, none for the app's.
     pub translate_into: Option<String>,
+    /// Kana over kanji, and pinyin over Chinese.
+    pub shows_readings: bool,
     pub shows_latin: bool,
     pub shows_translation: bool,
     /// How large the words are, 1 as they come.
@@ -81,6 +83,7 @@ impl Default for Settings {
             color: Color::default(),
             language: None,
             translate_into: None,
+            shows_readings: false,
             shows_latin: false,
             shows_translation: false,
             words_scale: 1.0,

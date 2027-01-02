@@ -19,7 +19,7 @@ final class SongWordsTests: XCTestCase {
 
   private func found(_ words: SongWords) async {
     await until("its words") { !words.lines.isEmpty }
-    await until("the last of them") { words.latin != nil }
+    await until("the last of them") { words.readings.latin != nil }
     await settle()
   }
 
@@ -108,13 +108,13 @@ final class SongWordsTests: XCTestCase {
     world.tools.choices.change { $0.showsTranslation = true }
     let words = words()
     await found(words)
-    XCTAssertNotNil(words.latin)
+    XCTAssertNotNil(words.readings.latin)
     await until("its translation") { if case .lines = words.layer { true } else { false } }
     let others = self.words("Heard")
     await until("its words") { !others.lines.isEmpty }
     words.take(try XCTUnwrap(others.lyrics))
     XCTAssertEqual(words.lines.map(\.text), ["One line", "Another line"])
-    XCTAssertNil(words.latin)
+    XCTAssertNil(words.readings.latin)
     XCTAssertEqual(words.layer, .asking)
   }
 
@@ -166,7 +166,7 @@ final class SongWordsTests: XCTestCase {
     await found(words)
     await until("its translation") { if case .lines = words.layer { true } else { false } }
     guard case .found(var better) = words.lyrics, case .lines(let translated) = words.layer else { return XCTFail("no words") }
-    let latin = try XCTUnwrap(words.latin)
+    let latin = try XCTUnwrap(words.readings.latin)
     better.lines = better.lines.map { line in
       var line = line
       line.ms -= 1_000
@@ -174,7 +174,7 @@ final class SongWordsTests: XCTestCase {
     }
     words.take(.found(better))
     XCTAssertEqual(words.lines.map(\.ms), better.lines.map(\.ms))
-    XCTAssertEqual(words.latin, latin)
+    XCTAssertEqual(words.readings.latin, latin)
     XCTAssertEqual(words.layer, .lines(translated))
     await settle()
     XCTAssertEqual(words.layer, .lines(translated))
@@ -256,7 +256,7 @@ final class SongWordsTests: XCTestCase {
   func testTheWordsAreReadInLatinLettersAndTranslated() async throws {
     let words = words()
     await found(words)
-    XCTAssertEqual(words.latin?.prefix(2), ["Privet, mir", "Eto moya pesnya"])
+    XCTAssertEqual(words.readings.latin?.prefix(2), ["Privet, mir", "Eto moya pesnya"])
     XCTAssertEqual(words.layer, .none)
     world.tools.choices.change { $0.showsTranslation = true }
     let before = try XCTUnwrap(words.brought?.before)
@@ -312,8 +312,29 @@ final class SongWordsTests: XCTestCase {
     let world = World(answers: [("lrclib.net/api/search", chinese)])
     let words = SongWords(song: songNamed(title: "Tune", artist: "Singer"), tools: world.tools, following: nil) { _, _ in }
     await until("its words") { !words.lines.isEmpty }
-    await until("they're read") { words.latin != nil }
-    XCTAssertEqual(words.latin, ["wǒ tīng jiàn", "qíng tiān"])
+    await until("they're read") { words.readings.latin != nil }
+    XCTAssertEqual(words.readings.latin, ["wǒ tīng jiàn", "qíng tiān"])
+    XCTAssertEqual(words.readings.sign, "拼")
+  }
+
+  /// Only a line that moves as they come is brought back to its place.
+  func testWordsInJapaneseHaveKanaOverTheirKanji() async throws {
+    let japanese = Self.english.replacing("One line", with: "君が明ける")
+    for (shows, brought) in [(false, 0), (true, 1)] {
+      let world = World(answers: [("lrclib.net/api/search", japanese)])
+      world.tools.choices.change { $0.showsReadings = shows }
+      var song = songNamed(title: "Tune", artist: "Singer")
+      song.lengthMs = 200_000
+      let following = SongWords.Following(place: Place(positionMs: 60_000, atMs: 0, speed: 1, playing: false), canSeek: false)
+      let words = SongWords(song: song, tools: world.tools, following: following) { _, _ in }
+      await until("they're read") { words.readings.over != nil }
+      let units = try XCTUnwrap(words.readings.over?[0])
+      XCTAssertEqual(units.joined().map(\.text), ["君", "が", "明", "け", "る"])
+      XCTAssertEqual(units.joined().compactMap(\.reading), ["きみ", "あ"])
+      XCTAssertNil(words.readings.over?[1])
+      XCTAssertEqual([words.readings.latin?[0], words.readings.sign], ["kimi ga akeru", "あ"])
+      XCTAssertEqual(words.brought?.before, brought)
+    }
   }
 
   func testWordsAlreadyReadableNeedNoTranslation() async {
@@ -322,7 +343,7 @@ final class SongWordsTests: XCTestCase {
     world.tools.choices.change { $0.showsTranslation = true }
     let words = SongWords(song: songNamed(title: "Tune", artist: "Singer"), tools: world.tools, following: nil) { _, _ in }
     await until("its words") { !words.lines.isEmpty }
-    XCTAssertNil(words.latin)
+    XCTAssertNil(words.readings.latin)
     await until("it's over") { words.layer != .none && words.layer != .asking }
     XCTAssertEqual(words.layer, .notNeeded)
     XCTAssertFalse(world.phone.wasAsked("translate"))

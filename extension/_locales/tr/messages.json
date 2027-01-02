@@ -18,5 +18,6 @@
   "lyricsSettings": { "message": "Ayarlar" },
   "lyricsTranslation": { "message": "Çeviri" },
   "lyricsTranslationFailed": { "message": "Şu an çevrilemedi." },
-  "lyricsLatin": { "message": "Latin harfleriyle" }
+  "lyricsLatin": { "message": "Latin harfleriyle" },
+  "lyricsReadings": { "message": "Kelimelerin üstünde okunuş" }
 }

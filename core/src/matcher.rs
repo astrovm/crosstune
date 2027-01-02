@@ -66,7 +66,7 @@ pub trait Guide: Shared {
     /// blank is none to pick. `videos` says they're videos anyone put up. Asked last, when nothing matches by name.
     fn pick<'a>(&'a self, song: &'a Song, rows: &'a [String], videos: bool) -> Waiting<'a, Option<usize>>;
 
-    /// A Japanese text as it's typed in Latin letters.
+    /// A Japanese text as it's typed in Latin letters. Without a dictionary only its kana are.
     fn japanese(&self, text: &str) -> String {
         crate::kana::romaji(text)
     }

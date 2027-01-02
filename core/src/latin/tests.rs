@@ -7,7 +7,8 @@ fn lines(lines: &[&str]) -> Vec<String> {
 
 /// A text's row in `latin.tsv.gz`, as the app's `CoreAnswersTest` has it.
 fn answers(text: &str, _: &str) -> Vec<String> {
-    let script = script_of(&lines(&[text]));
+    // Japanese is read with a dictionary, and its answers are in a file of their own.
+    let script = script_of(&lines(&[text])).filter(|script| *script != Script::Japanese);
     let said = |script| cell(latin_line(text, script).as_deref(), text);
     let named = script.map_or_else(|| "-".to_string(), |script| format!("{script:?}").to_lowercase());
     let own = script.filter(|script| *script != Script::Korean).map_or_else(|| "-".to_string(), said);
@@ -253,13 +254,19 @@ fn the_script_is_korean_or_chinese_for_any_of_their_letters_and_another_when_mos
     assert_eq!(script(&["OK", "да"]), None);
     assert_eq!(script(&["Only English", "♪", ""]), None);
     assert_eq!(script(&[]), None);
-    // Any kana is Japanese, which needs the app's dictionary. Hanja among Hangul is still Korean.
-    assert_eq!(script(&["愛してる"]), None);
-    assert_eq!(script(&["Привет, мир", "の"]), None);
+    // Any kana is Japanese. Hanja among Hangul is still Korean.
+    assert_eq!(script(&["愛してる"]), Some(Script::Japanese));
+    assert_eq!(script(&["Привет, мир", "の"]), Some(Script::Japanese));
     assert_eq!(script(&["我爱你"]), Some(Script::Chinese));
     assert_eq!(script(&["Привет, мир", "愛"]), Some(Script::Chinese));
     assert_eq!(script(&["사랑 愛"]), Some(Script::Korean));
     assert_eq!(script(&["ㅋㅋ 愛"]), Some(Script::Korean));
+    // The marks kept with the kana aren't any, as others write them too. Nor is a place there no letter has yet.
+    for mark in ["・", "･", "゠", "ー", "ｰ", "゛", "゜", "\u{3099}", "\u{309a}", "\u{3097}"] {
+        assert_eq!(script(&[&format!("我爱你{mark}我想你")]), Some(Script::Chinese), "{mark}");
+        assert_eq!(script(&[&format!("Hello{mark}World")]), None, "{mark}");
+        assert_eq!(script(&[&format!("Hello{mark}World"), "ゝ"]), Some(Script::Japanese), "{mark}");
+    }
     // A laugh in Hangul's loose letters doesn't make a Russian song Korean.
     assert_eq!(script(&["Привет, мир ㅋㅋ"]), Some(Script::Cyrillic));
     assert_eq!(script(&["ㅋㅋㅋ"]), Some(Script::Korean));

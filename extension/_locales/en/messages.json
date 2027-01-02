@@ -18,5 +18,6 @@
   "lyricsSettings": { "message": "Settings" },
   "lyricsTranslation": { "message": "Translation" },
   "lyricsTranslationFailed": { "message": "Couldn't translate just now." },
-  "lyricsLatin": { "message": "In Latin letters" }
+  "lyricsLatin": { "message": "In Latin letters" },
+  "lyricsReadings": { "message": "Readings over the words" }
 }

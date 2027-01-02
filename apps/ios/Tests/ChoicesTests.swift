@@ -10,8 +10,8 @@ final class ChoicesTests: XCTestCase {
 
   func testNothingIsChosenAtFirst() {
     let first = Settings(
-      service: nil, linkOpens: .inService, notFound: .ask, look: .system, tone: .violet, translateInto: nil, showsLatin: false,
-      showsTranslation: false, wordsScale: 1)
+      service: nil, linkOpens: .inService, notFound: .ask, look: .system, tone: .violet, translateInto: nil, showsReadings: false,
+      showsLatin: false, showsTranslation: false, wordsScale: 1)
     XCTAssertEqual(read(""), first)
   }
 
@@ -20,8 +20,8 @@ final class ChoicesTests: XCTestCase {
     let choices = Choices(shelf: shelf, reader: "en-US")
     XCTAssertEqual(choices.now, Settings())
     let chosen = Settings(
-      service: .tidal, linkOpens: .here, notFound: .search, look: .dark, tone: .rose, translateInto: "ja", showsLatin: true,
-      showsTranslation: true, wordsScale: 1.5)
+      service: .tidal, linkOpens: .here, notFound: .search, look: .dark, tone: .rose, translateInto: "ja", showsReadings: true,
+      showsLatin: true, showsTranslation: true, wordsScale: 1.5)
     choices.change { $0 = chosen }
     XCTAssertEqual(choices.now, chosen)
     XCTAssertEqual(Choices(shelf: shelf, reader: "en-US").now, chosen)
@@ -38,7 +38,8 @@ final class ChoicesTests: XCTestCase {
     XCTAssertEqual(
       kept.keys.sorted(),
       [
-        "color", "link_opens", "look", "not_found", "service", "shows_latin", "shows_translation", "translate_into", "words_scale",
+        "color", "link_opens", "look", "not_found", "service", "shows_latin", "shows_readings", "shows_translation", "translate_into",
+        "words_scale",
       ])
     XCTAssertEqual(["look", "color", "not_found", "link_opens"].map { kept[$0] as? String }, ["System", "Violet", "Ask", "InService"])
   }

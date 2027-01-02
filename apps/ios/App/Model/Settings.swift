@@ -40,6 +40,8 @@ struct Settings: Equatable {
   var tone = Tone.violet
   /// The tag of the language words are translated into, none for the app's.
   var translateInto: String?
+  /// Kana over kanji, and pinyin over Chinese.
+  var showsReadings = false
   var showsLatin = false
   var showsTranslation = false
   var wordsScale = 1.0
@@ -52,6 +54,7 @@ extension Settings: Codable {
     case notFound = "not_found"
     case tone = "color"
     case translateInto = "translate_into"
+    case showsReadings = "shows_readings"
     case showsLatin = "shows_latin"
     case showsTranslation = "shows_translation"
     case wordsScale = "words_scale"
@@ -70,6 +73,7 @@ extension Settings: Codable {
     read(.look, \.look)
     read(.tone, \.tone)
     translateInto = try? kept.decode(String.self, forKey: .translateInto)
+    read(.showsReadings, \.showsReadings)
     read(.showsLatin, \.showsLatin)
     read(.showsTranslation, \.showsTranslation)
     read(.wordsScale, \.wordsScale)
@@ -85,6 +89,7 @@ extension Settings: Codable {
     try kept.encode(look, forKey: .look)
     try kept.encode(tone, forKey: .tone)
     try kept.encodeIfPresent(translateInto, forKey: .translateInto)
+    try kept.encode(showsReadings, forKey: .showsReadings)
     try kept.encode(showsLatin, forKey: .showsLatin)
     try kept.encode(showsTranslation, forKey: .showsTranslation)
     try kept.encode(wordsScale, forKey: .wordsScale)

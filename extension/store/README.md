@@ -11,12 +11,12 @@ What the Chrome Web Store, Firefox Add-ons and Edge Add-ons ask for, ready to pa
 
 ## Chrome's privacy tab
 
-**Single purpose:** A companion for listening to music on the web: a click on a Spotify, YouTube Music, YouTube, Apple Music, Deezer, TIDAL or SoundCloud link opens the same song, album or artist in the chosen service, and a side panel shows the lyrics of what's playing on those sites and Amazon Music, with a translation or Latin letters under each line when asked.
+**Single purpose:** A companion for listening to music on the web: a click on a Spotify, YouTube Music, YouTube, Apple Music, Deezer, TIDAL or SoundCloud link opens the same song, album or artist in the chosen service, and a side panel shows the lyrics of what's playing on those sites and Amazon Music, with a translation or Latin letters under each line, or readings over its Japanese and Chinese words, when asked.
 
 **Permission justifications:**
 
 - `webNavigation`: sees when a tab is about to open a music link, so it can open the same item in the chosen service instead, and when that tab goes elsewhere meanwhile, so it's left alone. No other address is kept or sent.
-- `storage`: keeps the settings, on or off, the chosen service, and whether the lyrics panel shows Latin letters and a translation, in the browser, and for the session only, what each music tab says it plays, what was found for it, and the music pages a tab was sent on from, so that going Back to one stays there.
+- `storage`: keeps the settings, on or off, the chosen service, and whether the lyrics panel shows Latin letters, readings and a translation, in the browser, and for the session only, what each music tab says it plays, what was found for it, and the music pages a tab was sent on from, so that going Back to one stays there.
 - `sidePanel`: shows the lyrics in the browser's side panel. Chrome and Edge only; Firefox has its sidebar.
 - `scripting`: reaches the music tabs already open when the extension is installed or updated, so the lyrics work without reloading them. It runs only the extension's own script, on the music sites. It also registers the optional Amazon Music player on Chrome, Edge and Firefox.
 - `declarativeNetRequestWithHostAccess`: YouTube Music's and YouTube's search answers only requests that come from their own site, so the extension's searches to them say they come from it. Nothing else is changed.
@@ -32,7 +32,7 @@ What the Chrome Web Store, Firefox Add-ons and Edge Add-ons ask for, ready to pa
 Each store's first version, and its listing, can only be made in its dashboard. `npm run package` writes the zips to `dist/`.
 
 1. **Chrome Web Store** ($5 once): https://chrome.google.com/webstore/devconsole. Upload `crosstune-<version>-chrome.zip`, fill the listing from `listing.json` (English first, then **Add language** for each), the privacy tab from above, and submit.
-2. **Firefox Add-ons**: https://addons.mozilla.org/developers/addon/submit/. **On this site**, upload `crosstune-<version>-firefox.zip`, then `crosstune-<version>-source.zip` when it asks for source code, with the note: Build with Node 26 and Rust from rustup, which reads the exact version: `cd extension && npm ci && npm run build`. The add-on is `extension/dist/firefox`. `core.wasm` is compiled from `core/` and `extension/core/`.
+2. **Firefox Add-ons**: https://addons.mozilla.org/developers/addon/submit/. **On this site**, upload `crosstune-<version>-firefox.zip`, then `crosstune-<version>-source.zip` when it asks for source code, with the note: Build with Node 26 and Rust from rustup, which reads the exact version: `cd extension && npm ci && npm run build`. The add-on is `extension/dist/firefox`. `core.wasm` is compiled from `core/` and `extension/core/`. The Japanese dictionary in `japanese/` is IPADIC, which `core/dictionaries.sh` fetches from Maven Central and checks.
 3. **Edge Add-ons**: https://partner.microsoft.com/dashboard/microsoftedge. Upload the Chrome zip, fill the listing the same way, and submit.
 
 ## Keys for the release workflow

@@ -27,6 +27,7 @@ lyrics_none
 lyrics_pause
 lyrics_play
 lyrics_previous_song
+lyrics_readings
 lyrics_romanized
 lyrics_stop_listening
 lyrics_translation

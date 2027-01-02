@@ -10,7 +10,7 @@ description = "Song links in your music service, and the lyrics of what plays"
 
 [dependencies]
 anyhow = "1"
-crosstune-core = { path = "../../core" }
+crosstune-core = { path = "../../core", features = ["japanese"] }
 crosstune-device = { path = "../device" }
 directories = "6.0.0"
 futures-util = "0.3.34"

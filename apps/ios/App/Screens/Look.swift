@@ -102,14 +102,20 @@ struct OtherButton: ButtonStyle {
 struct Icon: View {
   let says: Phrase
   let name: String
+  /// Whether its name is what's shown, and not a picture of iOS's own.
+  var isLetter = false
 
   var body: some View {
-    Image(systemName: name)
+    shape
       .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
       .frame(width: 44, height: 44)
       .contentShape(Rectangle())
       .accessibilityLabel(says.text)
-      .accessibilityShowsLargeContentViewer { Label(says.text, systemImage: name) }
+      .accessibilityShowsLargeContentViewer { Label { Text(says.text) } icon: { shape } }
+  }
+
+  @ViewBuilder private var shape: some View {
+    if isLetter { Text(name).fontWeight(.medium) } else { Image(systemName: name) }
   }
 }
 
