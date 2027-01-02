@@ -7699,6 +7699,18 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aCardWhoseCharactersWereChangedToJapansTakesItsSongsLineAndReadingOnceItOpens() {
+        // Taken for Japanese, the song's own characters were too: 爱 was 愛.
+        val changed = skyKeptAsJapanese.copy(
+            text = "我愛你・我想你", reading = "わが愛你・わがそう你", romanized = "waga愛你・wagasō你",
+            ruby = listOf(Ruby("我", "わが"), Ruby("愛你・"), Ruby("我", "わが"), Ruby("想", "そう"), Ruby("你"))
+        )
+        val words = listOf("我爱你・我想你", "天空・世界")
+        val card = cardsOnceShown(words, listOf(changed), readings = true).single()
+        assertEquals(changed.copy(text = words[0]).readBy(Readings.of(words, Script.CHINESE).first()), card.copy(artworkUrl = null))
+    }
+
+    @Test
     fun aKanjiCardOfAJapaneseSongStaysJapaneseOnceItOpens() {
         val people = skyKeptAsJapanese.copy(text = "人・人々", reading = "ひと・ひと々", ruby = listOf(Ruby("人", "ひと"), Ruby("・"), Ruby("人", "ひと"), Ruby("々")))
         for (readings in listOf(false, true)) {
