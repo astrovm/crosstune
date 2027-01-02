@@ -63,6 +63,8 @@ pub(super) fn grouped(pieces: &[Piece]) -> Vec<Range<usize>> {
     let mut previous: Option<&Piece> = None;
     let mut is_opened = false;
     let mut is_orphan = false;
+    // Whether the word so far is all marks.
+    let mut is_marks = true;
     let mut quotes = 0;
     for (at, piece) in pieces.iter().enumerate() {
         if is_all_blank(&piece.surface) {
@@ -74,6 +76,7 @@ pub(super) fn grouped(pieces: &[Piece]) -> Vec<Range<usize>> {
         let Some(last) = previous else {
             is_orphan = is_kara(piece);
             words.push(at..at + 1);
+            is_marks = !piece.is_word();
             is_opened = is_opening;
             quotes += piece.surface.matches('"').count();
             previous = Some(piece);
@@ -118,9 +121,10 @@ pub(super) fn grouped(pieces: &[Piece]) -> Vec<Range<usize>> {
         let is_phrase_mark = is_opening_mark(last)
             || "、。，．,.！？!?；;：:…".contains(&last.surface)
             || (last.surface == "\"" && quotes % 2 == 1)
-            || (last.surface == "'" && words.last().is_some_and(|word| !pieces[word.clone()].iter().any(Piece::is_word)));
+            || (last.surface == "'" && is_marks);
         let is_explained = last.surface == "なん" && last.base == "なんだ" && piece.surface == "じゃ";
         let is_joined = is_opened || is_english || is_drawing || is_mark || goes_on || is_explained;
+        is_marks = (is_marks || !is_joined) && !piece.is_word();
         match words.last_mut().filter(|_| is_joined) {
             Some(word) => word.end = at + 1,
             None => words.push(at..at + 1),
@@ -205,7 +209,32 @@ pub(super) fn rubied(piece: &Piece) -> Vec<Ruby> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::piece::written;
     use super::*;
+    use crate::text::is_letter;
+
+    #[test]
+    fn an_apostrophe_starts_a_phrase_when_only_marks_are_before_it() {
+        let words = |surfaces: &[&str]| {
+            let pieces: Vec<Piece> = surfaces
+                .iter()
+                .map(|surface| match *surface {
+                    "から" => Piece::kana("から", "助詞", "格助詞"),
+                    "だ" => Piece::kana("だ", "助動詞", "*"),
+                    mark if !mark.contains(is_letter) => Piece::kana(mark, "記号", "一般"),
+                    word => Piece::kana(word, "名詞", "一般"),
+                })
+                .collect();
+            grouped(&pieces).iter().map(|word| written(&pieces[word.clone()])).collect::<Vec<_>>()
+        };
+        // から with no word before it is a noun, whose だ is its own.
+        assert_eq!(words(&["'", "から", "だ"]), ["'", "からだ"]);
+        assert_eq!(words(&["！", "'", "から", "だ"]), ["！'", "からだ"]);
+        assert_eq!(words(&["君", "'", "から", "だ"]), ["君'", "から", "だ"]);
+        assert_eq!(words(&["君", "！", "'", "から", "だ"]), ["君！'", "から", "だ"]);
+        assert_eq!(words(&["君", " ", "'", "から", "だ"]), ["君", "'", "からだ"]);
+        assert_eq!(words(&["君", "春", "'", "から", "だ"]), ["君", "春'", "から", "だ"]);
+    }
 
     #[test]
     fn kara_after_a_no_that_makes_a_noun_starts_a_word() {

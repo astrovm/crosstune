@@ -993,6 +993,13 @@ test("only a Japanese song opens the dictionary, and it has its words before tha
   assert.equal(opens.mock.callCount(), 2);
 });
 
+test("a line of any length has its readings", async (t) => {
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: `[00:10.00]${"我".repeat(140_000)}` }) });
+  const panel = await open(t, known, { layers: { readings: true } });
+  panel.play({ lengthMs: 200_000 });
+  await panel.shows(() => assert.equal(panel.words.children[0]?.children.length, 140_000));
+});
+
 test("kana are shown over a Japanese song's kanji, once that's turned on", async (t) => {
   const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: "[00:10.00]君が明ける\n[00:15.00]Baby" }) });
   const panel = await open(t, known, { layers: { latin: true } });
