@@ -192,7 +192,7 @@ function drawTools(): void {
   nodes.latin.setAttribute("aria-pressed", String(layers.latin === true));
   nodes.translate.hidden = !isTranslatable;
   nodes.translate.setAttribute("aria-pressed", String(layers.translate === true));
-  nodes.translate.setAttribute("aria-busy", String(layers.translate === true && translating === "asking"));
+  nodes.translate.setAttribute("aria-busy", String(translating === "asking"));
   // Said once, in words, under the tools: it couldn't be had, or there's no network to ask with.
   const problem = translating === "failed" || translating === "offline";
   nodes.translateFailed.hidden = nodes.translate.hidden || !layers.translate || !problem;

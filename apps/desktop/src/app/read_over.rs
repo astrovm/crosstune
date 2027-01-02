@@ -315,6 +315,12 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_line_has_no_name_nor_place_of_its_own() {
+        let line = ReadOver { units: Rc::new([]), left: None, dim: red() };
+        assert_eq!((line.id(), line.source_location()), (None, None));
+    }
+
     /// Where a letter was painted, how large, and its color.
     type Painted = ([f32; 4], Hsla);
 
@@ -340,12 +346,14 @@ mod tests {
         }
     }
 
+    /// A line, as wide as its words, and the same below what's seen of the page.
     struct Page(Units);
 
     impl Render for Page {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let line = ReadOver { units: self.0.clone(), left: Some(3..12), dim: red() };
-            div().p(px(10.)).text_size(px(20.)).line_height(px(27.)).font_weight(FontWeight::BOLD).text_color(blue()).child(line)
+            let line = || ReadOver { units: self.0.clone(), left: Some(3..12), dim: red() };
+            let page = div().p(px(10.)).text_size(px(20.)).line_height(px(27.)).font_weight(FontWeight::BOLD).text_color(blue());
+            page.child(div().flex().child(line())).child(div().absolute().top(px(500.)).child(line()))
         }
     }
 

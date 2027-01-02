@@ -934,7 +934,7 @@ test("lines are shown in Latin letters where they can be, once that's turned on"
   panel.node("latin").click();
   assert.deepEqual(panel.layersUnder().slice(0, 2), [["saranghae"], []]);
   assert.equal(panel.words.children[0]?.children[0]?.className, "layer latin");
-  assert.deepEqual(panel.browser.saved, [{ latin: true }]);
+  assert.deepEqual([panel.browser.saved, panel.node("latin").attributes["aria-pressed"]], [[{ latin: true }], "true"]);
   // Turned off in another window.
   panel.turn({ latin: { newValue: false } });
   assert.deepEqual(panel.layersUnder().slice(0, 2), [[], []]);
@@ -947,9 +947,10 @@ test("only a Japanese song opens the dictionary, and it has its words before tha
     panel.play({ title, lengthMs: 200_000 });
   };
   const opens = t.mock.method(Japanese, "open");
-  const { promise, resolve: arrive } = Promise.withResolvers<void>();
-  const known = Object.assign(web(t), { dictionary: promise });
-  const panel = await open(t, known, { layers: { latin: true } });
+  const [fails, arrives] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const known = Object.assign(web(t), { dictionary: fails.promise });
+  // The browser never says what language they're in, which their readings don't wait for.
+  const panel = await open(t, known, { layers: { latin: true }, sung: () => new Promise(() => {}) });
   const shown = () => [panel.over(), panel.node("readings").hidden, panel.node("readings").textContent];
   const korean = [["사랑해|saranghae"], true, ""];
   sing("Korean", "[00:10.00]사랑해");
@@ -958,13 +959,21 @@ test("only a Japanese song opens the dictionary, and it has its words before tha
   await panel.shows(() => assert.deepEqual(shown(), [["君が明ける"], true, ""]));
   panel.node("readings").click();
   assert.deepEqual(shown(), [["君が明ける"], true, ""]);
-  // By the time it's open another song plays.
+  // By the time it can't be had another song plays, which keeps what it has.
   sing("Korean again", "[00:10.00]사랑해");
   await panel.shows(() => assert.deepEqual(shown(), korean));
-  arrive();
-  await panel.shows(() => assert.equal(opens.mock.callCount(), 1));
+  fails.reject(new TypeError("Failed to fetch"));
   await settled();
   assert.deepEqual(shown(), korean);
+  // The next one tries again.
+  known.dictionary = arrives.promise;
+  sing("Late again", "[00:10.00]君が明ける");
+  await panel.shows(() => assert.deepEqual(shown(), [["君が明ける"], true, ""]));
+  await settled();
+  assert.equal(opens.mock.callCount(), 0);
+  arrives.resolve();
+  await panel.shows(() => assert.deepEqual(shown(), [["君:きみ|が|明:あ|ける|kimi ga akeru"], false, "あ"]));
+  assert.equal(opens.mock.callCount(), 1);
 });
 
 test("kana are shown over a Japanese song's kanji, once that's turned on", async (t) => {

@@ -19,7 +19,10 @@ for name in "${@:-ipadic}"; do
     if command -v sha256sum > /dev/null; then sum=$(sha256sum < "$new/jar"); else sum=$(shasum -a 256 < "$new/jar"); fi
     if [ "${sum%% *}" != "$sha256" ]; then echo "$jar isn't the one expected" >&2 && exit 1; fi
     mkdir "$new/files"
-    unzip -q -j "$new/jar" "com/atilika/kuromoji/$name/*.bin" -d "$new/files"
+    files="com/atilika/kuromoji/$name/*.bin"
+    # Git for Windows comes without unzip, but Windows has a tar that opens these.
+    if command -v unzip > /dev/null; then unzip -q -j "$new/jar" "$files" -d "$new/files"
+    else "${SYSTEMROOT:?unzip is missing}/System32/tar.exe" -x -f "$new/jar" -C "$new/files" --strip-components 4 "$files"; fi
     mv "$new/files" "dictionaries/$name"
     rm -rf "$new"
 done

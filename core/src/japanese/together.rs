@@ -184,9 +184,8 @@ impl Japanese {
         let last = last?;
         if last.is("連体詞") && last.surface.ends_with("んだ") && piece.surface == "り" && piece.is("助動詞") {
             let surface = without_last(&last.surface, 1);
-            if let Some((_, base)) = self.voiced_tari_stem(&[noun(surface, surface)]) {
-                let verb = Piece::kana(surface, "動詞", "自立").listed_as(base);
-                return instead(1, vec![verb, Piece::kana("だり", "助詞", "並立助詞")]);
+            if self.voiced_tari_stem(&[noun(surface, surface)]).is_some() {
+                return instead(1, vec![Piece::kana(surface, "動詞", "自立"), Piece::kana("だり", "助詞", "並立助詞")]);
             }
         }
         if piece.kana != "だり" || !piece.is_grammar() {
@@ -197,9 +196,9 @@ impl Japanese {
         if let Some((last, noun)) = candidate.last_mut().zip(as_read.as_ref()) {
             last.clone_from(noun);
         }
-        if let Some((count, base)) = self.voiced_tari_stem(&candidate) {
+        if let Some(count) = self.voiced_tari_stem(&candidate) {
             let surface = written(&out[out.len() - count..]);
-            return instead(count, vec![Piece::kana(surface, "動詞", "自立").listed_as(base), piece.clone()]);
+            return instead(count, vec![Piece::kana(surface, "動詞", "自立"), piece.clone()]);
         }
         as_read.map_or_else(|| alone(piece.clone()), |noun| instead(1, vec![noun, piece.clone()]))
     }
@@ -373,26 +372,21 @@ impl Japanese {
     }
 
     /// A kana stem split as nouns, or as another verb and its ending, つか + ん in つかんだり, can still be the voiced form of a known verb, つかむ. How
-    /// many pieces it is, and the verb.
-    fn voiced_tari_stem(&self, pieces: &[Piece]) -> Option<(usize, String)> {
+    /// many pieces it is.
+    fn voiced_tari_stem(&self, pieces: &[Piece]) -> Option<usize> {
         pieces.last().filter(|last| last.surface.ends_with('ん') && !last.is("動詞"))?;
         let in_kana = |piece: &&Piece| piece.surface.chars().all(|kana| matches!(kana, 'ぁ'..='ん'));
         let count = pieces.iter().rev().take_while(in_kana).count();
-        (1..=count).rev().find_map(|count| {
+        (1..=count).rev().find(|count| {
             let stem = written(&pieces[pieces.len() - count..]);
-            if length(&stem) < 2 {
-                return None;
-            }
-            let verb = |ending: char| {
+            let is_verb = |ending: char| {
                 let base = format!("{}{ending}", without_last(&stem, 1));
-                // IPADIC writes 死ぬ in kanji and splits its spelling in kana as し + ぬ.
-                let written = if base == "しぬ" { "死ぬ" } else { &base };
-                let word = self.splitter.known_word(written)?;
-                let is_it = self.splitter.feature(&word, feature::KIND) == "動詞"
-                    && hiragana(&self.splitter.feature(&word, feature::READING)) == base;
-                is_it.then_some(base)
+                let is_it = |word: &super::small_kana::Token| {
+                    self.splitter.feature(word, feature::KIND) == "動詞" && hiragana(&self.splitter.feature(word, feature::READING)) == base
+                };
+                self.splitter.known_word(&base).is_some_and(|word| is_it(&word))
             };
-            ['む', 'ぶ', 'ぬ'].into_iter().find_map(verb).map(|base| (count, base))
+            length(&stem) > 1 && ['む', 'ぶ', 'ぬ'].into_iter().any(is_verb)
         })
     }
 
