@@ -9,8 +9,6 @@ pub(super) struct OldKana {
     pub(super) today: HashMap<String, String>,
     /// Words in kana with ひ, ふ or ほ after their first kana, which are no old spelling.
     pub(super) modern: HashSet<String>,
-    /// Those with ひ or ふ.
-    pub(super) modern_with_hi_or_fu: HashSet<String>,
     pub(super) longest: usize,
     pub(super) longest_today: usize,
     /// Kana adjectives with their written forms.
@@ -20,6 +18,7 @@ pub(super) struct OldKana {
     pub(super) longest_search: usize,
     small_by_start: HashMap<[char; 2], Vec<Vec<char>>>,
     adjectives_by_start: HashMap<[char; 2], Vec<Vec<char>>>,
+    modern_by_start: HashMap<[char; 2], Vec<Vec<char>>>,
 }
 
 pub(super) fn length(word: &str) -> usize {
@@ -52,12 +51,12 @@ impl OldKana {
         let small: HashMap<String, String> = marked('+').map(|(word, written)| (word.to_string(), written.to_string())).collect();
         let longest = |words: &mut dyn Iterator<Item = &String>| words.map(|word| length(word)).max().unwrap_or(0);
         Self {
-            modern_with_hi_or_fu: modern.iter().filter(|word| word.chars().skip(1).any(|kana| "ひふ".contains(kana))).cloned().collect(),
             longest: longest(&mut modern.iter()),
             longest_today: longest(&mut today.keys()),
             longest_search: longest(&mut today.keys().chain(small.keys()).chain(adjectives.keys())),
             small_by_start: by_start(marked('+').map(|(word, _)| word)),
             adjectives_by_start: by_start(marked('~').map(|(word, _)| word)),
+            modern_by_start: by_start(modern.iter().map(String::as_str)),
             today,
             modern,
             adjectives,
@@ -83,6 +82,11 @@ impl OldKana {
     pub(super) fn adjectives_starting(&self, text: &[char]) -> &[Vec<char>] {
         Self::starting(&self.adjectives_by_start, text)
     }
+
+    /// The same for the words that are no old spelling.
+    pub(super) fn modern_starting(&self, text: &[char]) -> &[Vec<char>] {
+        Self::starting(&self.modern_by_start, text)
+    }
 }
 
 #[cfg(test)]
@@ -98,7 +102,7 @@ mod tests {
         assert_eq!(words.adjectives_starting(&text("いいよ")), [text("いい")]);
         assert_eq!(words.adjectives.get("いい").map(Vec::as_slice), Some(&["良い".to_string(), "好い".to_string()][..]));
         assert_eq!(["ち", "あう", "ふふ"].map(|kana| words.written(kana).map(String::as_str)), [Some("血"), Some("会う"), None]);
-        assert_eq!((words.modern.len(), words.modern_with_hi_or_fu.len()), (1, 1));
+        assert_eq!((words.modern.len(), words.modern_starting(&text("ふふふ"))), (1, &[text("ふふ")][..]));
         assert_eq!((words.longest, words.longest_today, words.longest_search), (2, 2, 4));
     }
 }

@@ -34,6 +34,9 @@ pub(crate) fn together(parts: impl IntoIterator<Item = Ruby>) -> Vec<Ruby> {
     })
 }
 
+/// The most letters the words of a song are read with, about an hour of speech. More would keep an app waiting for what no one sings.
+const MOST_LETTERS: usize = 20_000;
+
 /// Of each line of a song, what helps read it. None of a kind is when no line has any.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Readings {
@@ -51,10 +54,11 @@ impl Readings {
         Some(if first.contains(is_kana) { "あ" } else { "拼" })
     }
 
-    /// Of `lines`. Japanese has none without its dictionary, which is opened for no other song.
+    /// Of `lines`. Japanese has none without its dictionary, which is opened for no other song. Nor have more letters than any song's.
     #[must_use]
     pub fn of<'j>(lines: &[String], japanese: impl FnOnce() -> Option<&'j Japanese>) -> Self {
-        let Some(script) = script_of(lines) else { return Self::default() };
+        let letters: usize = lines.iter().map(|line| line.chars().count()).sum();
+        let Some(script) = script_of(lines).filter(|_| letters <= MOST_LETTERS) else { return Self::default() };
         let japanese = if script == Script::Japanese { japanese() } else { None };
         let read = lines.iter().map(|line| {
             let (parts, latin) = read(line, script, japanese);
@@ -140,6 +144,10 @@ mod tests {
         let read = of(&["君が明ける", "Hello", "きみと", ""], shipped());
         assert_eq!(over(&read), Some(["君:きみ|が|明:あ|ける", "", "", ""].map(str::to_string).to_vec()));
         assert_eq!((latin(&read), read.sign()), (Some(vec!["kimi ga akeru", "-", "kimi to", "-"]), Some("あ")));
+        // As many letters as any song has are read, and no more.
+        let (half, more) = ("君".repeat(MOST_LETTERS / 2), "君".repeat(MOST_LETTERS / 2 + 1));
+        assert!(of(&[&half, &half], shipped()).over.is_some_and(|lines| lines.iter().all(Option::is_some)));
+        assert_eq!(of(&[&half, &more], shipped()), Readings::default());
         // A song in kana alone has nothing over it.
         let read = of(&["きみと"], shipped());
         assert_eq!((over(&read), latin(&read), read.sign()), (None, Some(vec!["kimi to"]), None));

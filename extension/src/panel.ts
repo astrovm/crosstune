@@ -156,9 +156,7 @@ async function readLines(words: Sheet): Promise<void> {
 function drawLayers(): void {
   lines.forEach(({ text, row }, at) => {
     const over = layers.readings ? readings?.over(at) : undefined;
-    row.replaceChildren();
-    // One by one: a call takes only so many at once, and a line can have more.
-    for (const part of over ?? [{ text, reading: undefined }]) row.append(partOf(part));
+    row.replaceChildren(...(over?.map(partOf) ?? [text]));
     const latin = layers.latin ? (readings?.latin(at) ?? "") : "";
     const translation = layers.translate ? (translations?.[at] ?? "") : "";
     if (latin !== "") row.append(layerOf("latin", latin));
@@ -167,7 +165,7 @@ function drawLayers(): void {
 }
 
 /** A piece of a line under its reading, which isn't the song's: it's neither read aloud nor copied. */
-function partOf({ text, reading }: Pick<Ruby, "text" | "reading">): string | HTMLElement {
+function partOf({ text, reading }: Ruby): string | HTMLElement {
   if (reading === undefined) return text;
   const over = document.createElement("rt");
   over.textContent = reading;

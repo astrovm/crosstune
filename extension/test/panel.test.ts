@@ -993,11 +993,15 @@ test("only a Japanese song opens the dictionary, and it has its words before tha
   assert.equal(opens.mock.callCount(), 2);
 });
 
-test("a line of any length has its readings", async (t) => {
-  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: `[00:10.00]${"我".repeat(140_000)}` }) });
+test("a line as long as any that's read shows, and a longer one is only itself", async (t) => {
+  const known = web(t, { [LRCLIB]: onLrclib({ duration: 200, syncedLyrics: `[00:10.00]${"我".repeat(20_000)}` }) });
   const panel = await open(t, known, { layers: { readings: true } });
   panel.play({ lengthMs: 200_000 });
-  await panel.shows(() => assert.equal(panel.words.children[0]?.children.length, 140_000));
+  await panel.shows(() => assert.equal(panel.words.children[0]?.children.length, 20_000));
+  known.answers = { [LRCLIB]: [{ ...sheetOf({ duration: 200, syncedLyrics: `[00:10.00]${"我".repeat(20_001)}` }), trackName: "Longer" }] };
+  panel.play({ title: "Longer", lengthMs: 200_000 });
+  await panel.shows(() => assert.deepEqual([panel.lines()[0]?.length, panel.node("readings").hidden], [20_001, true]));
+  assert.equal(panel.words.children[0]?.children.length, 0);
 });
 
 test("kana are shown over a Japanese song's kanji, once that's turned on", async (t) => {

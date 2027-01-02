@@ -81,8 +81,10 @@ struct Rows: Layout {
     let most = (width ?? .infinity) + 0.01
     var rows: [(width: CGFloat, height: CGFloat, held: [CGSize])] = []
     for size in sizes {
-      if let row = rows.last, row.width + size.width <= most {
-        rows[rows.count - 1] = (row.width + size.width, max(row.height, size.height), row.held + [size])
+      if let last = rows.indices.last, rows[last].width + size.width <= most {
+        rows[last].width += size.width
+        rows[last].height = max(rows[last].height, size.height)
+        rows[last].held.append(size)
       } else {
         rows.append((size.width, size.height, [size]))
       }

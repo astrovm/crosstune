@@ -137,18 +137,21 @@ impl Japanese {
     /// Whether the kana at a place in the line is in a word JMdict has as written, like かいひ around いひ.
     fn is_written_today(&self, line: &[char], at: usize, within: Within, has_ho: bool) -> bool {
         let words = &self.splitter.words;
-        let modern = if has_ho { &words.modern } else { &words.modern_with_hi_or_fu };
-        let counts = |from: usize, to: usize, spelling: &str| match within {
+        let counts = |from: usize, to: usize, spelling: &[char]| match within {
             Within::Any => true,
             Within::Past(word) => from < word.start || to > word.end,
             Within::PastOrWhole(word) => {
-                from < word.start || to > word.end || (from == word.start && to == word.end && !OLD_VERBS.contains(&spelling))
+                let is_whole = || from == word.start && to == word.end && !OLD_VERBS.contains(&string(spelling).as_str());
+                from < word.start || to > word.end || is_whole()
             }
         };
         (at.saturating_sub(words.longest)..=at).any(|from| {
-            let longest = string(&line[from..line.len().min(from + words.longest)]);
-            let ends = longest.char_indices().map(|(at, kana)| at + kana.len_utf8()).zip(from + 1..);
-            ends.skip(at - from).any(|(end, to)| modern.contains(&longest[..end]) && counts(from, to, &longest[..end]))
+            let has_it = |word: &Vec<char>| {
+                let to = from + word.len();
+                let is_of_these = has_ho || word.iter().skip(1).any(|kana| matches!(kana, 'ひ' | 'ふ'));
+                to > at && is_of_these && line[from..].starts_with(word) && counts(from, to, word)
+            };
+            words.modern_starting(&line[from..]).iter().any(has_it)
         })
     }
 
