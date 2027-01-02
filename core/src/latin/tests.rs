@@ -261,8 +261,8 @@ fn the_script_is_korean_or_chinese_for_any_of_their_letters_and_another_when_mos
     assert_eq!(script(&["Привет, мир", "愛"]), Some(Script::Chinese));
     assert_eq!(script(&["사랑 愛"]), Some(Script::Korean));
     assert_eq!(script(&["ㅋㅋ 愛"]), Some(Script::Korean));
-    // The marks kept with the kana aren't any, as others write them too.
-    for mark in ["・", "゠", "ー", "ｰ", "゛", "゜", "\u{3099}", "\u{309a}"] {
+    // The marks kept with the kana aren't any, as others write them too. Nor is a place there no letter has yet.
+    for mark in ["・", "･", "゠", "ー", "ｰ", "゛", "゜", "\u{3099}", "\u{309a}", "\u{3097}"] {
         assert_eq!(script(&[&format!("我爱你{mark}我想你")]), Some(Script::Chinese), "{mark}");
         assert_eq!(script(&[&format!("Hello{mark}World")]), None, "{mark}");
         assert_eq!(script(&[&format!("Hello{mark}World"), "ゝ"]), Some(Script::Japanese), "{mark}");

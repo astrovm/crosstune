@@ -10,6 +10,9 @@ import { sleep } from "../src/browser.ts";
 import { DEFAULTS } from "../src/settings.ts";
 import { GOOGLE, LRCLIB, PLAYING, settled, sheetOf, urlOf, web } from "./support.ts";
 
+const runtime = { getURL: urlOf, getManifest: () => ({ version: "0.0.0" }) };
+Object.assign(globalThis, { chrome: { runtime } });
+
 const named = (host: string, title: string, artist: string, album = "") => {
   const song = Song.of({ host, title, artist, album });
   return song === undefined ? undefined : `${song.title} / ${song.artist}`;
@@ -48,7 +51,6 @@ test("a core that couldn't start is started again, and then stays", async (t) =>
     if (isBroken) throw new Error("No storage");
     return {};
   };
-  const runtime = { getURL: urlOf, getManifest: () => ({ version: "0.0.0" }) };
   Object.assign(globalThis, { chrome: { runtime, storage: { session: { get } } } });
   await assert.rejects(theCore(), /No storage/);
   isBroken = false;
@@ -134,16 +136,16 @@ test("Chinese has pinyin over its characters, and Japanese kana over its kanji o
 });
 
 test("a song in another language fetches none of the Japanese dictionary, not even one with the dot Japanese has among its kana", async (t) => {
-  const fetched = t.mock.method(globalThis, "fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   for (const [words, sign, latin] of [
     ["我爱你・我想你", "拼", "wǒ ài nǐ‧wǒ xiǎng nǐ"],
     ["Hello・World", undefined, undefined],
   ]) {
     web(t, { [LRCLIB]: [sheetOf({ duration: 200, syncedLyrics: `[00:10.00]${words}\n[00:20.00]Baby` })] });
-    const readings = await readingsOf(shown(await coreInNode().look(songOf({ lengthMs: 200_000 }), never())).sheet());
-    assert.deepEqual([readings.sign, readings.latin(0)], [sign, latin]);
+    const sheet = shown(await coreInNode().look(songOf({ lengthMs: 200_000 }), never())).sheet();
+    const fetched = t.mock.method(globalThis, "fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+    const readings = await readingsOf(sheet);
+    assert.deepEqual([readings.sign, readings.latin(0), fetched.mock.callCount()], [sign, latin, 0]);
   }
-  assert.equal(fetched.mock.callCount(), 0);
 });
 
 test("a dictionary that can't be opened leaves a song without readings, and the next one tries again", async (t) => {

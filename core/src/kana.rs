@@ -81,7 +81,7 @@ pub(crate) fn is_kana(letter: char) -> bool {
 
 /// Whether `letter` tells that words are in Japanese: any kana, but none of the marks Unicode keeps with them, as 我爱你・我想你 has one too.
 pub(crate) fn is_only_japanese(letter: char) -> bool {
-    is_kana(letter) && !matches!(letter, '゠' | '・' | 'ー' | 'ｰ' | '゛' | '゜' | '\u{3099}' | '\u{309a}')
+    is_kana_letter(letter) && letter != 'ー'
 }
 
 /// Whether `letter` is one Chinese writes and Japanese shares.
