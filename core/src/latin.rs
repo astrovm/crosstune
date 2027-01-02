@@ -4,7 +4,7 @@
 mod said;
 
 use crate::hangul::{is_hangul, is_syllable, romaja};
-use crate::kana::{is_han, is_kana};
+use crate::kana::{is_han, is_kana, is_only_japanese};
 use crate::readings::{Ruby, together};
 use crate::text::{is_letter, is_name_letter, normalize, trim};
 use crate::transform;
@@ -31,7 +31,7 @@ pub enum Script {
 #[must_use]
 pub fn script_of(lines: &[String]) -> Option<Script> {
     let has = |is_one: fn(char) -> bool| lines.iter().any(|line| line.contains(is_one));
-    if has(is_kana) {
+    if has(is_only_japanese) {
         return Some(Script::Japanese);
     }
     let (is_korean, has_han) = (has(is_hangul), has(is_han));

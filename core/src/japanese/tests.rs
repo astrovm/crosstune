@@ -60,6 +60,17 @@ fn a_file_cut_short_or_with_more_after_it_isnt_read() {
 }
 
 #[test]
+fn a_list_cut_short_where_a_line_ends_isnt_read() {
+    let first_line = |file: &[u8]| file.iter().position(|byte| *byte == b'\n').map_or(0, |end| end + 1);
+    let last_line = |file: &[u8]| file[..file.len() - 1].iter().rposition(|byte| *byte == b'\n').map_or(0, |end| end + 1);
+    for (name, _) in LISTS {
+        for cut_at in [first_line, last_line] {
+            assert!(with_file(name, |file| file[..cut_at(&file)].to_vec()).is_none(), "{name}");
+        }
+    }
+}
+
+#[test]
 fn a_file_that_tells_of_more_than_it_can_hold_isnt_read() {
     for name in files().filter(|name| name.ends_with(".bin")) {
         assert!(with_file(name, |_| i32::MAX.to_be_bytes().repeat(6)).is_none(), "{name}");

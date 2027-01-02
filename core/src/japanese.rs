@@ -34,12 +34,16 @@ use small_kana::Splitter;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-/// The word lists, which the Android app has too.
-const LISTS: [&str; 4] = ["old-kana.txt", "jmdict-readings.txt", "shifted-words.txt", "common-split-words.txt"];
+macro_rules! lists {
+    ($($name:literal)*) => { [$(($name, include_bytes!(concat!("../../app/src/main/resources/com/astrovm/crosstune/", $name)).len())),*] };
+}
+
+/// The word lists, which the Android app has too, and how long each is, which one cut short isn't.
+const LISTS: [(&str, usize); 4] = lists!("old-kana.txt" "jmdict-readings.txt" "shifted-words.txt" "common-split-words.txt");
 
 /// All it's read from, by name: IPADIC's files and the lists.
 pub fn files() -> impl Iterator<Item = &'static str> {
-    dictionary::FILES.into_iter().chain(LISTS)
+    dictionary::FILES.into_iter().chain(LISTS.map(|(name, _)| name))
 }
 
 /// How a line reads.
@@ -121,8 +125,7 @@ fn lines(file: &str) -> impl Iterator<Item = &str> {
 impl Japanese {
     /// Reads with IPADIC and the lists, which `file` gives by their names in [`files`]. None when one is missing, cut short or no such file.
     pub fn open(mut file: impl FnMut(&str) -> Option<Cow<'static, [u8]>>) -> Option<Self> {
-        // Each ends its last line, which one cut short doesn't.
-        let mut list = |name| String::from_utf8(file(name)?.into_owned()).ok().filter(|list| list.ends_with('\n'));
+        let mut list = |(name, length)| String::from_utf8(file(name)?.into_owned()).ok().filter(|list| list.len() == length);
         let [old_kana, listed, shifted, split] = LISTS.map(&mut list);
         let shifted = shifted?;
         Some(Self {

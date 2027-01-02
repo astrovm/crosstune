@@ -133,6 +133,19 @@ test("Chinese has pinyin over its characters, and Japanese kana over its kanji o
   assert.equal(Japanese.open(files.slice(1)), undefined);
 });
 
+test("a song in another language fetches none of the Japanese dictionary, not even one with the dot Japanese has among its kana", async (t) => {
+  const fetched = t.mock.method(globalThis, "fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  for (const [words, sign, latin] of [
+    ["我爱你・我想你", "拼", "wǒ ài nǐ‧wǒ xiǎng nǐ"],
+    ["Hello・World", undefined, undefined],
+  ]) {
+    web(t, { [LRCLIB]: [sheetOf({ duration: 200, syncedLyrics: `[00:10.00]${words}\n[00:20.00]Baby` })] });
+    const readings = await readingsOf(shown(await coreInNode().look(songOf({ lengthMs: 200_000 }), never())).sheet());
+    assert.deepEqual([readings.sign, readings.latin(0)], [sign, latin]);
+  }
+  assert.equal(fetched.mock.callCount(), 0);
+});
+
 test("a dictionary that can't be opened leaves a song without readings, and the next one tries again", async (t) => {
   web(t, { [LRCLIB]: [sheetOf({ duration: 200, syncedLyrics: "[00:10.00]君が明ける\n[00:20.00]Baby" })] });
   const sheet = shown(await coreInNode().look(songOf({ lengthMs: 200_000 }), never())).sheet();
