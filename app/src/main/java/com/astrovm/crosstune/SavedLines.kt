@@ -173,7 +173,7 @@ internal data class SavedLine(
 
     /** It as [shown], when it can be, spelled as the [lyrics] are: its kanji in kana, for Japanese, or its Latin letters; otherwise as written. */
     fun shownAs(shown: WordsAs, lyrics: Learning): String = when (shown) {
-        WordsAs.KANA -> (ruby?.kana ?: reading)?.takeIf { it.any(Readings::isKana) }?.inHiragana(lyrics.katakanaAsHiragana)
+        WordsAs.KANA -> (ruby?.kana ?: reading)?.takeIf { it.any(Readings::isJapanese) }?.inHiragana(lyrics.katakanaAsHiragana)
         WordsAs.LATIN -> latin(lyrics.romajiTyped)
         WordsAs.WRITTEN -> null
     } ?: text
@@ -423,7 +423,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
             SavedLine(
                 text, json.text("reading"), json.text("romanized"), json.text("translation"), json.optString("title"), json.optString("artist"), json.text("explanation"),
                 json.interval(), json.optInt("ease", START_EASE), json.optInt("step"), json.optLong("due"), json.time("start"), json.time("end"), json.time("next"), json.span("length"), json.optLong("lead"), json.text("app"), json.text("artwork"),
-                json.text("line"), json.ruby(), json.optBoolean("byHand"), json.text("typed"), json.reviews(),
+                json.text("line"), json.ruby()?.inLettersOf(text), json.optBoolean("byHand"), json.text("typed"), json.reviews(),
                 readWith = (json.opt(READ_WITH) as? Int)?.takeIf { it > 0 },
                 repeat = json.repeat(), heardFor = json.text("heardFor"), videoLength = json.optBoolean("videoLength")
             )
@@ -436,7 +436,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
      * kanji, are left to be worked out again, but for those put right by hand.
      */
     private fun asJapanWrites(lines: List<SavedLine>): List<SavedLine> {
-        val japanese = lines.filter { line -> line.text.any(Readings::isJapanese) }.map { it.title to it.artist }.toSet()
+        val japanese = songsWithKana(lines)
         return lines.map { line ->
             val text = Readings.asJapanWrites(line.text)
             val sungIn = line.line?.let(Readings::asJapanWrites)
@@ -703,6 +703,20 @@ private fun lettersMoved(was: String, now: String): IntArray {
     return moves
 }
 
+/** The songs of [lines], by name and artist, with kana in a line of theirs: they're in Japanese. */
+private fun songsWithKana(lines: List<SavedLine>): Set<Pair<String, String>> =
+    lines.filter { line -> line.text.any(Readings::isJapanese) }.map { it.title to it.artist }.toSet()
+
+/**
+ * These parts of [line] in its own letters. Before version 40 a katakana word right after a kanji was kept in hiragana,
+ * 空うめぇ for 空ウメェ. Parts that say something else stay as they are.
+ */
+private fun List<Ruby>.inLettersOf(line: String): List<Ruby> {
+    val written = joinToString("") { it.text }
+    if (written.length != line.length || Readings.hiragana(written) != Readings.hiragana(line)) return this
+    return placed().map { (at, part) -> part.copy(text = line.substring(at, at + part.text.length)) }
+}
+
 /** Each part where it starts in the line, with it. */
 private fun List<Ruby>.placed(): List<Pair<Int, Ruby>> = zip(runningFold(0) { at, part -> at + part.text.length }) { part, at -> at to part }
 
@@ -747,14 +761,32 @@ internal fun keeping(kept: List<LineReading>, now: List<LineReading>, from: Set<
 /**
  * [kept], the lines kept, with those read by an older dictionary read as this version's reads them, whether or not their
  * song is opened again, see [SavedLine.rereadAs]. A line counts as Japanese from what it stores itself:
- * kana in it, or in a reading kept for it. Not from kana in another line of the song. Each line is read alone, as a song's are. Null when none is.
+ * kana in it, or in a reading kept for it. Not from kana in another line of the song. One taken for Japanese for a mark
+ * alone is read in its own script, unless its song has kana. Each line is read alone, as a song's are. Null when none is.
  */
 internal fun readAgain(kept: List<SavedLine>): List<SavedLine>? {
-    val older = { line: SavedLine -> line.readByOlder && line.rereadable && line.wasReadAsJapanese() }
+    val japanese = songsWithKana(kept)
+    val mistaken = { line: SavedLine -> line.title to line.artist !in japanese && line.readForItsMarks() }
+    val older = { line: SavedLine -> line.readByOlder && line.rereadable && (line.wasReadAsJapanese() || mistaken(line)) }
     if (kept.none(older)) return null
     return kept.map { line ->
-        if (older(line)) line.copy(ruby = line.marked(Script.JAPANESE)).rereadAs(line.readBy(Readings.of(listOf(line.text), Script.JAPANESE).first()), Script.JAPANESE) else line
+        when {
+            !older(line) -> line
+            mistaken(line) -> line.readBy(Readings.scriptOf(listOf(line.text))?.let { Readings.of(listOf(line.text), it).single() })
+            else -> line.copy(ruby = line.marked(Script.JAPANESE)).rereadAs(line.readBy(Readings.of(listOf(line.text), Script.JAPANESE).first()), Script.JAPANESE)
+        }
     }
+}
+
+/**
+ * Whether only a mark made it Japanese, as the ・ of 我爱你・我想你 did before version 40. It has no kana, and was left with
+ * a character or a Korean letter unread, as the Japanese dictionary leaves most lines in another language. What a site,
+ * ChatGPT or the user put right in it says it is Japanese.
+ */
+private fun SavedLine.readForItsMarks(): Boolean {
+    val parts = ruby ?: listOf(Ruby(text))
+    return text.any(Readings::isKana) && text.none(Readings::isJapanese) && !readByHand && parts.none { it.by != null } &&
+        parts.any { part -> part.reading == null && part.text.any { Readings.isHan(it) || Readings.isHangul(it) } }
 }
 
 /** Legacy full lines only. An old hand edit can't reliably be told apart from the old dictionary's reading (Issue #963). */
@@ -767,7 +799,7 @@ internal val SavedLine.needsCachedReading: Boolean
  */
 private fun SavedLine.wasReadAsJapanese(): Boolean {
     if (text.any(Readings::isJapanese)) return true
-    return readingsKept().any { it.any(Readings::isKana) }
+    return readingsKept().any { it.any(Readings::isJapanese) }
 }
 
 /** The line and the readings kept on it, so kana there says it was read as Japanese. */

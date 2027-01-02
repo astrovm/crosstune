@@ -338,6 +338,8 @@ class RubyLineTest {
         assertEquals(LineBreak.WordBreak.Phrase, japanese.lineBreak.wordBreak)
         // Anything else is laid out as it was.
         assertEquals(style, style.writing("Plastic Love"))
+        // So is a Chinese line with the dot Unicode keeps among the kana.
+        assertEquals(style, style.writing("我爱你・我想你"))
     }
 
     @Test
@@ -346,6 +348,7 @@ class RubyLineTest {
         val korean = style.writing("사랑해 너를 정말로")
         assertEquals(LocaleList("ko"), korean.localeList)
         assertEquals(LineBreak.WordBreak.Phrase, korean.lineBreak.wordBreak)
+        assertEquals(korean, style.writing("너・나"))
         // Only how it breaks between words changes: the style's own way of filling its rows stays.
         assertEquals(LineBreak.Paragraph.strategy, korean.lineBreak.strategy)
         assertEquals(LineBreak.Paragraph.strictness, korean.lineBreak.strictness)

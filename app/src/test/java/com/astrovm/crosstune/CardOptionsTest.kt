@@ -75,6 +75,15 @@ class CardOptionsTest {
     }
 
     @Test
+    fun theMarksKeptWithTheKanaInAReadingMakeNoCardJapanese() {
+        val chinese = SavedLine("我爱你ーー", reading = "wǒ ài nǐーー", romanized = "wǒ ài nǐ ーー", title = "Night", artist = "Band", ruby = listOf(Ruby("我", "wǒ"), Ruby("爱", "ài"), Ruby("你", "nǐ"), Ruby("ーー")))
+        val korean = SavedLine("너・나", reading = "neo・na", title = "Night", artist = "Band")
+        assertEquals(listOf(Script.CHINESE, Script.KOREAN), listOf(chinese, korean).map(::cardScript))
+        assertEquals(WordsAs.WRITTEN, CardSide().writes(chinese, WordsAs.KANA))
+        assertEquals(listOf("我爱你ーー", "너・나"), listOf(chinese, korean).map { it.shownAs(WordsAs.KANA, Learning()) })
+    }
+
+    @Test
     fun bothSidesRoundTripAllLayersAndSizesIndependently() {
         val random = Random(42)
         repeat(30) {
